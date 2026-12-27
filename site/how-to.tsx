@@ -1,13 +1,20 @@
 import { inWords } from "../worker/app-object/board";
-import { OWN_LOGIN } from "../worker/guide";
+import type { z } from "zod";
+import { needLine } from "../worker/consent";
+import { CANNOT, OWN_LOGIN } from "../worker/guide";
+import { MATCHMAKING, ROOMS } from "../worker/numbers";
 import { APP, EXAMPLE_BOARDS, EXAMPLE_SETUP, ON_WEBSITE, settingsOf } from "../worker/reference";
-import { Check, Ref, Rule } from "./features";
+import type * as schemas from "../worker/schemas";
+import { Check, Err, ForAdults, Ref, Rule, count } from "./features";
 import { AGENTS } from "./guides";
 import { Code, Json, type Page, T, sample } from "./layout";
+import { Untried } from "./market/untried";
+import { FREE_MATCHES, ROOMS_PLAYER } from "./rooms";
 
 /*
- * Guides that start from a job: a coding agent, streaks across time zones, and an app that already has Firebase or Supabase.
+ * Guides that start from a job: a coding agent, streaks across time zones, an app that already has Firebase or Supabase, and a multiplayer game for the web.
  * scripts/site.tsx adds them beside those of guides.tsx. test/how-to.test.ts runs the SQL against the engine, and both functions against the API.
+ * test/how-to-multiplayer.test.ts plays the whole game of the last one.
  */
 
 /* ---- A coding agent ---- */
@@ -407,4 +414,417 @@ const { data } = await lessonDone({ attempt: finished.id, utc_offset: -new Date(
   ),
 };
 
-export const howTo: Page[] = [agent, time, backends];
+/* ---- A multiplayer web game ---- */
+
+const HANDS_KIND = { key: "duel", title: "Rock paper scissors", seats: { least: 2, most: 2 }, moves: "together", round_seconds: 30, rounds: 5, away_seconds: 60, referee: "agree" } satisfies z.input<typeof schemas.roomKind>;
+export const HANDS_SETUP = { rooms: [HANDS_KIND] } satisfies z.input<typeof schemas.setup>;
+/** The same game with strangers, and with a round a day. */
+export const HANDS_STRANGERS = { rooms: [{ ...HANDS_KIND, matchmaking: { wait_seconds: 60 } }] } satisfies z.input<typeof schemas.setup>;
+export const HANDS_DAYS = { rooms: [{ ...HANDS_KIND, round_seconds: 86_400, away_seconds: null }] } satisfies z.input<typeof schemas.setup>;
+
+const HANDS_RULES = `const at = (id) => document.getElementById(id);
+const BEATS = { rock: "scissors", paper: "rock", scissors: "paper" };
+const HANDS = Object.keys(BEATS);
+const names = []; // The name in each seat.
+let phase = "none"; // none, open, running, over or ended
+let me; // My seat, 0 or 1.
+let round = 0;
+let rounds = 0;
+let begins = 0; // When this round takes moves, by this device's clock.
+let picked = false; // Whether I moved in this round.
+let points = [0, 0];
+
+// The seat that gets the point, or undefined. No hand loses to any hand.
+function winner([first, second]) {
+  if (first === second) return;
+  return second === "nothing" || BEATS[first] === second ? 0 : 1;
+}
+
+const canPick = () => phase === "running" && round > 0 && !picked && Date.now() >= begins;
+
+function pick(hand) {
+  if (!canPick()) return;
+  picked = true;
+  sendMove({ hand });
+  draw("You picked " + hand + ".");
+}
+
+function roundLine() {
+  if (!round || phase === "none" || phase === "open") return "";
+  const score = "You " + points[me] + ", " + names[1 - me] + " " + points[1 - me] + ".";
+  if (phase !== "running") return score;
+  return "Round " + round + " of " + rounds + ". " + score + " " + (picked ? "Waiting for " + names[1 - me] + "." : canPick() ? "Pick one." : "Get ready.");
+}
+
+function draw(text) {
+  if (text !== undefined) at("say").textContent = text; // Set it as text, never as HTML.
+  at("round").textContent = roundLine();
+  at("lobby").hidden = phase !== "none" && phase !== "ended";
+  at("start").hidden = phase !== "open";
+  at("hands").hidden = phase !== "running";
+  for (const hand of HANDS) at(hand).disabled = !canPick();
+  at("again").hidden = phase !== "ended";
+  at("leave").hidden = phase === "none";
+}
+
+function report() {
+  sendResult([0, 1].map((seat) => ({ seat, place: points[seat] >= points[1 - seat] ? 1 : 2, score: points[seat] })));
+}
+
+function ending({ why, result }) {
+  if (why === "disputed") return "The two games didn't agree, so this match doesn't count.";
+  const place = (seat) => result?.find((one) => one.seat === seat)?.place;
+  if (!place(me)) return "The match ended without a winner.";
+  if (why === "walkover") return place(me) === 1 ? "The other player left. You win." : "You were gone too long.";
+  if (place(0) === place(1)) return "It's a tie.";
+  return place(me) === 1 ? "You win." : "You lose.";
+}
+
+// Every message of the room comes here, in the same order for both players.
+function hear(message) {
+  const { type, seat } = message;
+  switch (type) {
+    case "hello":
+      me = seat;
+      phase = message.state;
+      rounds = message.kind.rounds;
+      for (const one of message.seats) names[one.seat] = one.name ?? one.label;
+      if (phase !== "open") return draw();
+      if (message.code && message.seats[1 - me].status === "free") return draw("The code for your friend is " + message.code + ".");
+      return draw("Press I'm ready to start.");
+    case "joined":
+      names[seat] = message.name ?? message.label;
+      return draw(seat === me ? undefined : names[seat] + " is here. Press I'm ready to start.");
+    case "ready":
+      return draw(seat === me ? "You're ready." : names[seat] + " is ready.");
+    case "round":
+      phase = "running";
+      round = message.round;
+      picked = false;
+      begins = message.starts_at + match.late; // A few seconds ahead, by the clock of the server.
+      if (round === 1) points = [0, 0];
+      setTimeout(draw, begins - Date.now() + 10);
+      return draw(round === 1 ? "The match starts." : undefined);
+    case "move":
+      if (seat === me) picked = true;
+      return draw();
+    case "moved": // The other player's hand stays secret until \`shown\`.
+      return draw(names[seat] + " has picked.");
+    case "shown": {
+      const hands = [0, 1].map((one) => {
+        const hand = message.moves.find((made) => made.seat === one)?.move?.hand;
+        return HANDS.includes(hand) ? hand : "nothing"; // The room doesn't know the rules, so check every move.
+      });
+      const won = winner(hands);
+      if (won !== undefined) points[won]++;
+      const point = won === undefined ? "Nobody gets the point." : won === me ? "You get the point." : names[won] + " gets the point.";
+      return draw("You: " + hands[me] + ". " + names[1 - me] + ": " + hands[1 - me] + ". " + point);
+    }
+    case "over":
+      phase = "over";
+      report();
+      return draw();
+    case "missed":
+      return draw(seat === me ? "Your time ran out." : names[seat] + " ran out of time.");
+    case "away":
+      return draw(names[seat] + " lost the connection.");
+    case "back":
+      return draw(names[seat] + " is back.");
+    case "left":
+    case "gone":
+      return draw(names[seat] + " left.");
+    case "ended":
+      phase = "ended";
+      return draw(ending(message));
+    case "again":
+      if (message.room) return enterRoom(message.room, hear); // Both want another match.
+      return draw(seat === me ? "Waiting for the other player." : names[seat] + " wants to play again.");
+    case "lost":
+      phase = "none";
+      return draw("The connection is gone. Reload the page to come back.");
+  }
+}
+
+async function go(enter) {
+  const said = (await join()) ? await enter() : { error: "offline" };
+  if (said?.error) draw(said.error === "wrong_room_code" ? "That code doesn't work." : "That didn't work. Try again in a minute.");
+}
+
+at("host").onclick = () => go(() => hostRoom(hear));
+at("enter").onclick = () => go(() => joinRoom(at("code").value, hear));
+at("start").onclick = sayReady;
+for (const hand of HANDS) at(hand).onclick = () => pick(hand);
+at("again").onclick = () => say({ again: true });
+at("leave").onclick = () => {
+  giveUp();
+  phase = "none";
+  draw("");
+};
+at("forget").onclick = async () => {
+  const { deleted } = state.secret ? await call("DELETE", "/player", undefined, state.secret) : {};
+  if (deleted) keep({});
+  draw(state.secret ? "That didn't work. Try again in a minute." : "This device no longer knows you.");
+};
+
+draw();
+// After a reload, back into the match that is still open. The room sends all of its messages again.
+if (state.secret) {
+  const { rooms = [] } = await call("GET", "/rooms", undefined, state.secret);
+  const mine = rooms.find((one) => one.state === "open" || one.state === "running");
+  if (mine) enterRoom(mine.room, hear);
+}`;
+
+/** The whole file. The player and the connection are those of the page about rooms and of the guide that agents read. */
+export const HANDS_FILE = `<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Rock paper scissors</title>
+<style>
+  body { font: 1.2rem/1.5 system-ui; max-width: 30rem; margin: 2rem auto; padding: 0 1rem; }
+  button, input { font: inherit; padding: 0.5rem 1rem; margin: 0.25rem 0; }
+</style>
+<h1>Rock paper scissors</h1>
+<div id="lobby">
+  <p>Your friend sees a made-up name, your moves and whether you're connected. This game remembers you on this device until you press Forget me.</p>
+  <button id="host">Play with a friend</button>
+  <p><label>Code from a friend <input id="code" autocomplete="off"></label> <button id="enter">Join</button></p>
+  <button id="forget">Forget me</button>
+</div>
+<p id="say" role="status"></p>
+<p id="round"></p>
+<button id="start">I'm ready</button>
+<div id="hands">
+  <button id="rock">Rock</button>
+  <button id="paper">Paper</button>
+  <button id="scissors">Scissors</button>
+</div>
+<button id="again">Play again</button>
+<button id="leave">Leave the match</button>
+
+<script type="module">
+/* 1. The player: a guest of this device */
+
+${ROOMS_PLAYER.replaceAll("last-stick", "rock-paper-scissors")}
+/* 2. The connection: the same in every game */
+
+${sample("rooms", 0)}
+${sample("rooms", 1)}
+/* 3. The game: its rules and its buttons */
+
+${HANDS_RULES}
+</script>
+`;
+
+/** A piece of that file, from one text up to the next, so that what the page explains is what runs. */
+const piece = (from: string, to: string) => {
+  const start = HANDS_FILE.indexOf(from);
+  const end = HANDS_FILE.indexOf(to, start);
+  if (start < 0 || end < 0) throw new Error(`The game has no piece from ${from} to ${to}.`);
+  return HANDS_FILE.slice(start, end).trimEnd();
+};
+
+export const HANDS_PHASER = `class Table extends Phaser.Scene {
+  create() {
+    this.line = this.add.text(20, 20, "");
+    this.hands = HANDS.map((hand, i) => {
+      const button = this.add.text(20 + i * 140, 80, hand).setInteractive();
+      button.on("pointerdown", () => pick(hand));
+      return button;
+    });
+  }
+  update() {
+    this.line.setText(roundLine());
+    for (const button of this.hands) button.setAlpha(canPick() ? 1 : 0.4);
+  }
+}
+new Phaser.Game({ width: 480, height: 160, scene: Table });`;
+
+export const HANDS_FIND = `/* In the lobby:
+<p>If you look for an opponent, someone you don't know sees your name, look, rating and moves.</p>
+<button id="find">Find an opponent</button>
+*/
+at("find").onclick = () =>
+  go(() =>
+    findMatch((message) => {
+      at("find").disabled = Boolean(message.waiting); // One search at a time.
+      if (message.waiting) draw("Looking for an opponent.");
+      else if (message.type === "no" && phase === "none") draw("That didn't work. Try again in a minute.");
+      else if (message.nobody) draw("Nobody is here right now. Try again later.");
+      else hear(message);
+    }),
+  );`;
+
+const multiplayer: Page = {
+  path: "/docs/multiplayer-web-game",
+  nav: "A multiplayer web game",
+  title: "JavaScript multiplayer game tutorial | ScoreRoost docs",
+  description: "Make a two-player browser game in one HTML file: a room code, hidden moves over a WebSocket, a reconnect and a rematch. You write no server code.",
+  body: (
+    <>
+      <h1>Make a multiplayer web game in plain JavaScript</h1>
+      <p>You'll have rock paper scissors running in two browser windows: one player makes a room, the other types its code. It's one HTML file without a framework, and you write no code for a server.</p>
+      <p>
+        Two browsers still need something between them. Here that's a room in <a href="/docs/your-own-copy">your own copy of ScoreRoost</a>, which runs in your Cloudflare account. It passes on the moves, keeps the clock and holds a seat for someone who loses the connection. Your game has the rules.
+      </p>
+      <Untried of="rooms" />
+      <ForAdults of="rooms" />
+
+      <h2 id="set-up">Set up the match</h2>
+      <ol className="steps">
+        <li>
+          <p>
+            <a href="/docs/your-own-copy">Deploy your own copy</a> if you don't have one yet, and create an app in it. A <a href="/docs/test-app">test app</a> is fine for this.
+          </p>
+        </li>
+        <li>
+          <p>
+            Open Rooms in the app and make a room kind with the settings below, or send them to <Ref id="save-setup">POST /v1/setup</Ref>. It takes an owner or an admin.
+          </p>
+        </li>
+        <li>
+          <p>
+            Create a public key under “Keys and webhooks” with the origin <code>http://localhost:8000</code>. Add your website, such as <code>https://game.example</code>, when you have one.
+          </p>
+        </li>
+      </ol>
+      <Json what="In the body of POST /v1/setup">{HANDS_SETUP}</Json>
+      <p>
+        <code>together</code> means that both players move in the same round, and nobody gets the other's move before the round is over. There are {HANDS_KIND.rounds} rounds of up to {HANDS_KIND.round_seconds} seconds. With <code>agree</code>, the result counts if both games say the same.
+      </p>
+
+      <h2 id="file">Copy the game and play it in two windows</h2>
+      <p>
+        Save this as index.html. Replace <code>PUBLIC_KEY</code> with your public key{ON_WEBSITE && <>, and <code>{APP}</code> with your copy's address</>}.
+      </p>
+      <Code what="Your game, index.html">{HANDS_FILE}</Code>
+      <p>Start a small web server in that folder. A file that you open with a double click has no origin, so the key refuses it.</p>
+      <Code what="Your terminal">python3 -m http.server 8000</Code>
+      <p>
+        That needs Python, and on Windows the command often starts with <code>py</code> instead of <code>python3</code>. Any other static web server works too, as long as the origin on the key has its port.
+      </p>
+      <p>
+        Open <code>http://localhost:8000</code> in a normal window and in a private one. Two tabs of one window are the same player. Press “Play with a friend” in the first, type the code in the second, and press “I'm ready” in both.
+      </p>
+      <p>
+        If the game says that something didn't work, look at the browser's console and network tab. The usual reason is <Err of="origin_not_allowed" />: the origin on the key has to match the address bar, with the port. Plain http only works for localhost, so to play on a phone, put the file on a website with https.
+      </p>
+
+      <h2 id="meet">How two browsers get into the same room</h2>
+      <h3>Each player is a guest</h3>
+      <p>
+        Nobody signs in. The first press of a button <Ref id="start-guest">creates a guest</Ref>, and the browser keeps the player's id and secret. That secret is what brings them back after a reload.
+      </p>
+      <Code what="Your game, the player">{piece("// Creates the player when", "/* 2.")}</Code>
+      <h3>One makes the room, the other types the code</h3>
+      <p>
+        The first player <Ref id="guest-make-room">makes a room</Ref> of the kind <code>duel</code> and gets a code to pass on. The second <Ref id="guest-join-room">joins with it</Ref>. The code works until the match starts, for up to {ROOMS.waits.usual} hours.
+      </p>
+      <Code what="Your game, the room code">{sample("rooms", 1)}</Code>
+      <h3>Both open a WebSocket</h3>
+      <p>
+        A browser can't set headers on a WebSocket, so the player's token goes in as a second protocol. Never put it in the address, where it could end up in a log. <Ref id="connect-room">The first message</Ref> is <code>hello</code>, with your seat, the names and the state of the match.
+      </p>
+      <Code what="Your game, the socket">{piece("  // The token goes here", "  socket.onmessage")}</Code>
+
+      <h2 id="moves">Send a move, and find out who won</h2>
+      <p>
+        When both have said that they're ready, a <code>round</code> message comes with <code>starts_at</code>, {ROOMS.ahead} seconds ahead. A move is JSON of your own, up to {count(ROOMS.bytes.move)} bytes:
+      </p>
+      <Code what="Your game, a move">{piece("function pick(hand)", "function roundLine")}</Code>
+      <p>
+        The other game only gets <code>moved</code>, without the hand. When both have picked, or the time is up, <code>shown</code> brings both hands to both games. Each game works out the point by itself. They got the same messages in the same order, so they come to the same score.
+      </p>
+      <Code what="Your game, the end of a round">{piece('    case "shown": {', '    case "over":')}</Code>
+      <p>
+        After the last round the room says <code>over</code>, and each game reports the place of both seats. If they match, <code>ended</code> brings the result.
+      </p>
+      <Code what="Your game, the result">{piece("function report()", "function ending")}</Code>
+      <p>
+        For a rematch, each game sends <code>{'{ "again": true }'}</code> within {ROOMS.rematch / 60} minutes. Once both have, the room sends the id of a new room, and the games go there without a new code.
+      </p>
+
+      <h2 id="reconnect">Come back after a lost connection</h2>
+      <p>
+        Every message that the room stores has a number <code>n</code>, and the game remembers the last one. When the socket closes, it connects again with that number in <code>from</code> and gets what it missed. A move that got no response is sent again with the same <code>id</code>, so it counts once.
+      </p>
+      <Code what="Your game, the way back">{piece("// At random within", "const say =")}</Code>
+      <p>
+        A reload works too. The last lines of the file ask for <Ref id="guest-list-rooms">the player's open rooms</Ref> and go back into the match, which the room then sends from the start. To try it, reload one window in the middle of a round. The seat is kept for {HANDS_KIND.away_seconds} seconds, as <code>away_seconds</code> says. After that the other player wins.
+      </p>
+
+      <h2 id="phaser">Use it in Phaser or another engine</h2>
+      <p>
+        Parts 1 and 2 of the script don't touch the page, so they work in any engine that runs in a browser. In part 3, <code>hear</code> changes the state of the game, and your drawing code only reads it. In Phaser, that's a scene like this one, under the rest of the script:
+      </p>
+      <Code what="Your game, with Phaser">{HANDS_PHASER}</Code>
+      <p>
+        Load Phaser before the script, and keep the lobby as HTML above the canvas. Don't change the state in <code>update()</code>: a browser stops drawing a hidden tab, and messages still come in. ScoreRoost isn't made by or affiliated with Phaser.
+      </p>
+      <p>
+        For your own game, change <code>winner</code>, the buttons and what <code>sendMove</code> sends. If players take turns, as in chess, set <code>moves</code> to <code>turns</code>. <a href="/docs/rooms#game">The rooms page</a> has a whole game with turns.
+      </p>
+
+      <h2 id="more">Play with strangers, or over several days</h2>
+      <h3 id="strangers">Find an opponent</h3>
+      <p>
+        Give the room kind <code>matchmaking</code>, and players without a friend at hand can meet. <T>{needLine("matchmaking")}</T>
+      </p>
+      <Json what="In the body of POST /v1/setup">{HANDS_STRANGERS}</Json>
+      <p>
+        Add the button and both blocks to the end of the script. If nobody suitable comes within <code>wait_seconds</code>, the game says so. You can set it to up to {MATCHMAKING.wait.most}. A match with a stranger starts by itself when both are connected, so nobody has to press “I'm ready” there.
+      </p>
+      <Code what="Your game, the line for strangers">{sample("rooms", 2)}</Code>
+      <Code what="Your game, its button">{HANDS_FIND}</Code>
+      <p>
+        <a href="/docs/rooms#ladder">A ladder</a> gives players a rating, so that they meet others of about their level.
+        {ON_WEBSITE && (
+          <>
+            {" "}
+            <a href="/matchmaking">Matchmaking and ratings</a> shows who meets whom.
+          </>
+        )}
+      </p>
+      <h3 id="days">One round a day</h3>
+      <p>
+        With <code>away_seconds</code> set to <code>null</code>, nobody has to stay connected. This gives each round a day, and a player who misses one loses the seat. The file stays as it is: whoever opens it again is back in the match.
+      </p>
+      <Json what="In the body of POST /v1/setup">{HANDS_DAYS}</Json>
+      <p>
+        A match like that can take up to {ROOMS.life.days / 24} days. The file opens one match, so if players can have several, show them the list instead.
+        {ON_WEBSITE && (
+          <>
+            {" "}
+            There's more about <a href="/turn-based-games">matches that take days</a>.
+          </>
+        )}
+      </p>
+
+      <h2 id="cheating">What players can cheat with</h2>
+      <p>Anyone can open the browser's tools and change this game. A changed game can do some things and not others:</p>
+      <ul className="points">
+        <li>They can't see your hand early. The room doesn't send it before the round is over.</li>
+        <li>
+          They can't win by reporting a false score. The two games then disagree, the match ends as <code>disputed</code> and it counts for nobody. They can spoil a match that they're losing this way.
+        </li>
+        <li>They can send a move that your rules don't have. The room passes it on, so your game has to check it, as this one does.</li>
+        <li>
+          Two friends can agree on a false result, and one person can play both sides. Give nothing of value for a match like this, or <a href="/docs/rooms#server">let your server decide</a>: it gets every move and works out the result.
+        </li>
+      </ul>
+      <p>Rooms also have limits that no setting changes:</p>
+      <ul className="points">
+        {CANNOT.rooms.slice(0, 4).map((line) => (
+          <li key={line}>
+            <T>{line}</T>
+          </li>
+        ))}
+      </ul>
+      <p>
+        On Cloudflare's free plan, there's room for about {count(FREE_MATCHES)} matches a day between guests, by our own count of the database writes. <a href="/docs/rooms#cost">Calls and limits</a> has the details. Before real players come, put <a href="/docs/rooms#tell">the sentences about matches</a> into your privacy notice.
+      </p>
+    </>
+  ),
+};
+
+export const howTo: Page[] = [agent, time, backends, multiplayer];

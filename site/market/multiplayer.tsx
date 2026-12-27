@@ -132,7 +132,7 @@ const AWAY: [seconds: number, title: string, says: string][] = [
 
 const AGREED: [happens: string, result: string][] = [
   ["Both games report the same winner", "It counts"],
-  ["The match is over, and one game reports nothing", `The other report counts after ${ROOMS.answer.usual} seconds, or after ${ROOMS.answer.days / 86_400} days in a match that takes days`],
+  ["The match is over, and one game reports nothing", "The other report counts, once the time of the quiet game is up"],
   ["The games disagree", "It counts for nobody"],
 ];
 
@@ -148,14 +148,14 @@ const LACKS = [
 
 export const multiplayer: Show = {
   path: "/multiplayer",
-  title: "Turn-based multiplayer API with matchmaking | ScoreRoost",
-  description: "Add online matches to your card, board or quiz game: room codes, matchmaking by rating, turn timers and hidden moves, in your own Cloudflare account.",
+  title: "Multiplayer backend for card and board games | ScoreRoost",
+  description: "Multiplayer backend for card, board and quiz games: private rooms, matchmaking, turn clocks and reconnects, all in your own Cloudflare account.",
   sky: "night",
   files: ["multiplayer.css", "multiplayer.js"],
   body: (
     <>
       <Opening
-        title="Add online multiplayer to your turn-based game"
+        title="Add online multiplayer to your game"
         lead={`For card games, board games, quizzes and puzzle races with ${ROOMS.seats.least} to ${ROOMS.seats.most} players. They join with a room code or get matched by rating. ScoreRoost keeps the order of moves and the clock, and it can hide each move until everyone has made theirs.`}
         more={["/docs/rooms", "Rooms docs"]}
       >
@@ -177,7 +177,7 @@ export const multiplayer: Show = {
         <div className="head">
           <h2>Match players by rating, and widen the search as they wait</h2>
           <p>
-            A player joins the matchmaking queue, and ScoreRoost looks for someone close to their rating. It starts at {MATCHMAKING.near} points each way and adds {MATCHMAKING.wider} for every second that both have waited. You can also match on up to {MATCHMAKING.match_on} fields of your own, such as language or game mode.
+            A player joins the matchmaking queue, and ScoreRoost looks for someone close to their rating. It starts at {MATCHMAKING.near} points each way and adds {MATCHMAKING.wider} for every second that both have waited. You can also match on up to {MATCHMAKING.match_on} fields of your own, such as language or game mode. The page about <a href="/matchmaking">matchmaking</a> shows how a search goes.
           </p>
         </div>
         <figure className="search">
@@ -212,7 +212,7 @@ export const multiplayer: Show = {
         <div className="cases">
           <div>
             <h3>Play with friends</h3>
-            <p>One player opens a room and gets a code of {made.code.length} characters. Friends type it in, and the match starts when everyone's ready. Private matches never change a rating.</p>
+            <p>One player opens a room and gets a code of {made.code.length} characters. Friends type it in, and the match starts when everyone's ready. Private matches never change a rating. That's how <a href="/party-games">party games</a> work.</p>
           </div>
           <div>
             <h3>Play with strangers</h3>
@@ -240,7 +240,7 @@ export const multiplayer: Show = {
               ))}
             </dl>
             <p className="after">
-              Matches can also take days, with one move a day. Set <code>"away_seconds": null</code> and nobody has to stay connected, but one missed turn and a player is out. If you <a href="/docs/messages">write a message for it</a>, players who are away find it in your game's inbox when it's their turn.
+              <a href="/turn-based-games">Matches can also take days</a>, with a day or more for each turn. Set <code>"away_seconds": null</code> and nobody has to stay connected, but one missed turn and a player is out. If you <a href="/docs/messages">write a message for it</a>, players who are away find it in your game's inbox when it's their turn.
             </p>
           </div>
         </div>
@@ -405,7 +405,7 @@ export const multiplayer: Show = {
             <Sample what="Your game opens a private room">{`curl -X POST ${APP}/v1/public/PUBLIC_KEY/rooms \\\n  -H "Authorization: Bearer $PLAYER_SECRET" \\\n  -H "Content-Type: application/json" \\\n  -d '{ "kind": "${duel.key}" }'\n\n{\n  "room": "${made.room}",\n  **"code": "${made.code}"**, "seat": ${made.seat},\n  "expires_at": "${made.expires_at}"\n}`}</Sample>
             <Sample what="Then it connects and sends these messages">{`new WebSocket(\n  "${APP.replace("http", "ws")}/v1/public/PUBLIC_KEY/rooms/ROOM/connect",\n  ["scoreroost", PLAYER_TOKEN]\n);\n\n${MESSAGES}`}</Sample>
             <p className="after">
-              The <a href="/docs/rooms">rooms guide</a> has a whole game to copy, from the code to the result.
+              The <a href="/docs/rooms">rooms guide</a> has a whole game to copy, from the code to the result. New to this? The <a href="/docs/multiplayer-web-game">tutorial</a> builds one in a single HTML file.
             </p>
           </div>
         </div>
@@ -429,7 +429,7 @@ export const multiplayer: Show = {
         </div>
       </section>
 
-      <End title="Put two players in the same match" says="Deploy your copy, set up a kind of match and send a friend the code." next={["/tournaments", "/leaderboards", "/fair-play"]} />
+      <End title="Put two players in the same match" says="Deploy your copy, set up a kind of match and send a friend the code." next={["/matchmaking", "/turn-based-games", "/party-games"]} />
     </>
   ),
 };

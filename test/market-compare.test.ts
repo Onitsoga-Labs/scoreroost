@@ -1,10 +1,12 @@
 import { expect, it } from "vitest";
 import { build, fileOf } from "../scripts/site";
 import { CHECKED } from "../site/market/compare";
+import { MATCHMAKING, ROOMS } from "../worker/numbers";
 
 /* The pages that compare ScoreRoost with other products. What they say about another product links to that product, and no price stands on them. */
 
-const PAGES = { playfab: /(?:developer\.microsoft\.com|docs\.xbox\.com)/, lootlocker: /lootlocker\.com/, trophy: /trophy\.so/ };
+const PAGES = { playfab: /(?:developer\.microsoft\.com|docs\.xbox\.com)/, lootlocker: /lootlocker\.com/, nakama: /(?:heroiclabs\.com|github\.com\/heroiclabs)/, colyseus: /colyseus\.io/, trophy: /trophy\.so/ };
+const ALL = Object.keys(PAGES);
 const files = build(undefined, true);
 
 it("links each fact about another product to that product's own page, with the day it was read", () => {
@@ -20,7 +22,7 @@ it("links each fact about another product to that product's own page, with the d
 });
 
 it("names no price, and none of the words that these pages must not say", () => {
-  for (const name of Object.keys(PAGES)) {
+  for (const name of ALL) {
     const words = files[fileOf(`/${name}-alternative`)]!.split("<main")[1]!.split("</main>")[0]!.replace(/<[^>]+>/g, " ");
     // The two amounts are what a studio earned, ours and LootLocker's.
     expect(words.replaceAll("$100,000", ""), name).not.toMatch(/[$€£]|\bper month\b|\ba month\b|\/mo\b|\bSteam\b|codes? by email|faster than|cheaper|\bonly we\b/i);
@@ -32,6 +34,20 @@ it("has each sentence about what ScoreRoost lacks on one line of its own", () =>
   const lines = source.split("\n").filter((line) => line.includes("ScoreRoost has no "));
   expect(lines.length).toBeGreaterThan(10);
   for (const line of lines) expect(line).toMatch(/^ {2}\[\[[^\]]+\], "ScoreRoost has no [^"]+\."\],$/);
-  const shown = Object.keys(PAGES).map((name) => files[fileOf(`/${name}-alternative`)]!).join("");
+  const shown = ALL.map((name) => files[fileOf(`/${name}-alternative`)]!).join("");
   for (const line of lines) expect(shown).toContain(/"(ScoreRoost has no [^"]+)"/.exec(line)![1]!);
+});
+
+const mainOf = (name: string) => files[fileOf(`/${name}-alternative`)]!.split("<main")[1]!.split("</main>")[0]!;
+
+it("shows on both pages about multiplayer that rooms are untried, and the numbers of the engine", () => {
+  for (const name of ["nakama", "colyseus"]) {
+    const main = mainOf(name);
+    expect(main.split("</section>")[0], name).toContain('class="untried"');
+    const words = main.replace(/<[^>]+>/g, "");
+    for (const says of [`${ROOMS.seats.least} to ${ROOMS.seats.most} players`, `up to ${ROOMS.life.days / 24} days`, `${MATCHMAKING.near} points each way`]) expect(words, name).toContain(says);
+  }
+  for (const name of ["nakama", "colyseus"]) expect(mainOf(name)).toContain(`${ROOMS.of_app.games.toLocaleString("en-US")} open rooms`);
+  // "Up to half of both".
+  expect([ROOMS.of_app.made * 2, MATCHMAKING.made * 2]).toEqual([ROOMS.of_app.games, MATCHMAKING.waiting]);
 });

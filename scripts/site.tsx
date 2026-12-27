@@ -36,7 +36,7 @@ import { CHECK, LIST, PIRSCH, REPO, WEBSITE } from "../worker/website";
 const MENU: [title: string, paths: string[]][] = [
   ["Start", ["/docs", "/docs/your-own-copy", "/docs/cost", "/docs/mcp", "/docs/setup-file", "/docs/templates"]],
   ["Whole games", ["/docs/web-game", "/docs/unity", "/docs/godot"]],
-  ["How to", ["/docs/claude-code-cursor", "/docs/streaks-time-zones", "/docs/firebase-supabase"]],
+  ["How to", ["/docs/claude-code-cursor", "/docs/streaks-time-zones", "/docs/firebase-supabase", "/docs/multiplayer-web-game"]],
   ["Boards", ["/docs/boards", "/docs/results", "/docs/no-server", "/docs/reading", "/docs/player-tokens", "/docs/embed"]],
   ["Progress", ["/docs/streaks", "/docs/points", "/docs/goals", "/docs/leagues", "/docs/rules", "/docs/items", "/docs/rooms", "/docs/tournaments", "/docs/looks"]],
   ["Players", ["/docs/players", "/docs/guests", "/docs/names", "/docs/friends", "/docs/social", "/docs/online", "/docs/feedback", "/docs/messages", "/docs/push", "/docs/checks", "/docs/saves", "/docs/purchases", "/docs/creations", "/docs/sign-in", "/docs/player-accounts", "/docs/steam", "/docs/teams", "/docs/studio", "/docs/fair-play", "/docs/privacy"]],
@@ -87,10 +87,13 @@ const NAMED = WEBSITE_PAGES.filter(({ path }) => LIST.open || path !== LIST.at);
 /** Where a page is written. The assets of Cloudflare serve `docs/boards.html` as `/docs/boards`. */
 export const fileOf = (path: string) => (path === "/" ? "index.html" : `${path.slice(1)}.html`);
 
+/** The logo as pictures, for browsers, phones and search engines that want no SVG. Made from public/mark.svg. A copy has none: a browser asks for /favicon.ico by itself, also on a page that must not show our logo. */
+const ICONS = ["favicon.ico", "apple-touch-icon.png", "logo.png"];
+
 /** What the pages may link to besides each other: files of public/ and of this script, pages of the app (src/main.tsx), and the public repo once there is one. */
-const ELSEWHERE = ["/mark.svg", "/push-worker.js", "/form.js", "/site.css", "/home.css", "/play.js", "/visit.js", ...shows.flatMap(({ files = [] }) => files.map((file) => `/${file}`)), "/docs/docs.css", "/docs/deploy-to-cloudflare.svg", "/docs.js", "/missing.js", FONT, "/llms.txt", "/openapi.json", "/scoreroost.schema.json", ...(ON_WEBSITE ? [] : ["/signin", "/", `${WEBSITE}/docs/license`]), ...(REPO ? [REPO] : []), ...(CONTACT ? [CONTACT] : [])];
+const ELSEWHERE = ["/mark.svg", ...ICONS.map((file) => `/${file}`), "/push-worker.js", "/form.js", "/site.css", "/home.css", "/play.js", "/visit.js", ...shows.flatMap(({ files = [] }) => files.map((file) => `/${file}`)), "/docs/docs.css", "/docs/deploy-to-cloudflare.svg", "/docs.js", "/missing.js", FONT, "/llms.txt", "/openapi.json", "/scoreroost.schema.json", ...(ON_WEBSITE ? [] : ["/signin", "/", `${WEBSITE}/docs/license`]), ...(REPO ? [REPO] : []), ...(CONTACT ? [CONTACT] : [])];
 /** The documents of Google, Apple and Valve, for sign-in inside a game, those of Cloudflare about its bill, our own products on /showcase, what Pirsch says about its count, what Cloudflare says about its check for bots, Firebase's about its functions, and the pages of other products that a comparison takes its facts from. A person follows such a link, and no page loads anything from there. */
-const OUTSIDE = /^<a (?:class="[^"]*" )?href="https:\/\/(developer\.apple\.com|developers\.cloudflare\.com|developers\.google\.com|support\.google\.com|deploy\.workers\.cloudflare\.com|console\.developers\.google\.com|developer\.android\.com|partner\.steamgames\.com|steamcommunity\.com|lingoladders\.com|dicelinked\.com|docs\.pirsch\.io|pirsch\.io|www\.cloudflare\.com|firebase\.google\.com|developer\.microsoft\.com|docs\.xbox\.com|lootlocker\.com|docs\.lootlocker\.com|trophy\.so|docs\.trophy\.so)\/[^"]*"$/;
+const OUTSIDE = /^<a (?:class="[^"]*" )?href="https:\/\/(developer\.apple\.com|developers\.cloudflare\.com|developers\.google\.com|support\.google\.com|deploy\.workers\.cloudflare\.com|console\.developers\.google\.com|developer\.android\.com|partner\.steamgames\.com|steamcommunity\.com|lingoladders\.com|dicelinked\.com|docs\.pirsch\.io|pirsch\.io|www\.cloudflare\.com|firebase\.google\.com|developer\.microsoft\.com|docs\.xbox\.com|lootlocker\.com|docs\.lootlocker\.com|trophy\.so|docs\.trophy\.so|heroiclabs\.com|github\.com\/heroiclabs|colyseus\.io|docs\.colyseus\.io)\/[^"]*"$/;
 
 export function check(files: Record<string, string>) {
   const wrong: string[] = [];
@@ -248,7 +251,7 @@ if (import.meta.main) {
   for (const [path, text] of Object.entries(files)) writeFileSync(join(out, path), text);
   cpSync(join(root, "src/fonts"), join(out, "docs/fonts"), { recursive: true }); // With their licences.
   cpSync(join(root, "src/icons/LICENSE"), join(out, "docs/icons-license.txt"));
-  if (ON_WEBSITE) for (const [file, to] of [["deploy-to-cloudflare.svg", "docs/deploy-to-cloudflare.svg"], ["share.jpg", "share.jpg"]] as const) cpSync(join(root, "site", file), join(out, to));
+  if (ON_WEBSITE) for (const [file, to] of [["deploy-to-cloudflare.svg", "docs/deploy-to-cloudflare.svg"], ["share.jpg", "share.jpg"], ...ICONS.map((file) => [file, file] as const)] as const) cpSync(join(root, "site", file), join(out, to));
   // Our drawings, for the games that show them: worker/looks.ts says their addresses, all on the app. A name is never taken away.
   if (!ON_WEBSITE) for (const folder of ["src/logos", "src/drawings"]) cpSync(join(root, folder), join(out, "icons"), { recursive: true });
   // What a script loads later, and what two of them share, stands in a file of its own beside them.

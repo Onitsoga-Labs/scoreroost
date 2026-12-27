@@ -22,6 +22,8 @@ const soon = (id: string, load: () => Promise<unknown>) =>
 addEventListener("load", () => import("./home/near").catch(() => {})); // Without it, the parts further down keep the first score.
 soon("crowd", () => import("./home/crowd"));
 soon("counts", () => import("./home/rest"));
+// The two play their cards when most of the table is in view. Without this line they lie there face up.
+new IntersectionObserver(([entry], watch) => entry!.isIntersecting && ($("match").classList.add("in"), watch.disconnect()), { threshold: 0.6 }).observe(document.querySelector(".table")!);
 let turn: typeof import("./home/midnight").turn | undefined;
 soon("midnight", async () => {
   ({ turn } = await import("./home/midnight"));

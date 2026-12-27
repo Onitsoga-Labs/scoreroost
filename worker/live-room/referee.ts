@@ -103,19 +103,36 @@ const host = (state: State) => players(state)[0];
 /** The seats that are here while a lost signal keeps somebody waiting: a room has to look for one itself, because nobody tells it. */
 export const watched = (state: State, kind: Kind) => (state.phase === "running" && !overDays(kind) && here(state).length > 1 ? here(state) : []);
 
+/** Players whose move the match waits for. */
+export const toMove = (state: State, { moves }: Kind) =>
+  state.phase !== "running" ? [] : moves === "together" ? players(state).filter((i) => state.seats[i]!.moved < state.round && state.seats[i]!.done < state.round) : players(state).filter((i) => i === state.turn);
+/** When this turn began, or this round. */
+export const turnBegan = ({ starts, turn_ends }: State, { moves, turn_seconds }: Kind) => (moves === "turns" && turn_ends !== null && turn_seconds !== null ? turn_ends - turn_seconds * SECOND : starts);
+/** Whoever was never connected keeps the seat when the match begins: a server named them, or they joined a match over days with the code. */
+export const staysSeated = ({ mode }: State, kind: Kind) => mode === "server" || (mode === "private" && overDays(kind));
+
 /** Whether the match can begin now. The room then asks the app. */
 export function wantsStart(state: State, kind: Kind, now: number) {
   if (state.phase !== "open") return false;
   const there = here(state);
-  if (state.mode === "private") return there.length > 0 && there.every((i) => state.seats[i]!.ready) && (overDays(kind) ? players(state) : there).length + computers(state) >= kind.seats.least;
+  if (state.mode === "private") {
+    const ready = (i: number) => state.seats[i]!.ready;
+    if (!there.length || !there.every(ready)) return false;
+    // Nobody has to be there for a match over days. So it begins when no seat is free any more, or when the first player is ready as well.
+    if (overDays(kind)) return players(state).length + computers(state) >= kind.seats.least && (state.seats.every(({ status }) => status !== "free") || ready(host(state)!));
+    // Everybody with a seat is waited for, until they are back or their time to come back is over.
+    return there.length + computers(state) >= kind.seats.least && state.seats.every(({ status, computer }, i) => status === "free" || computer || ready(i));
+  }
   // Whoever is only in the app, and not here, is still expected.
   if (state.mode === "server" && overDays(kind)) return true;
   const all = state.seats.every(({ status }) => status === "free" || status === "here");
   return (all || (state.start_by !== null && now >= state.start_by)) && there.length > 0 && there.length + computers(state) >= kind.seats.least;
 }
-/** Whether everybody who is still in it wants another match. */
-export const wantsAgain = (state: State, kind: Kind) =>
-  state.phase === "ended" && canAgain(state, kind) && players(state).length + computers(state) >= kind.seats.least && here(state).length > 0 && players(state).every((i) => state.seats[i]!.again);
+/** Whether there is another match: everybody who is here asked for it, and enough are. Over days everybody who is still in it has to ask, because they are seldom here together. */
+export function wantsAgain(state: State, kind: Kind) {
+  const asked = overDays(kind) ? players(state) : here(state);
+  return state.phase === "ended" && canAgain(state, kind) && here(state).length > 0 && asked.length + computers(state) >= kind.seats.least && asked.every((i) => state.seats[i]!.again);
+}
 const canAgain = (state: State, kind: Kind) => kind.rematch && (state.mode === "private" || state.mode === "line") && state.until !== null;
 
 /** When the next clock runs out, or null. */
@@ -155,16 +172,16 @@ export function step(before: State, kind: Kind, happening: Happening, now: numbe
     for (const one of state.seats) one.gone_by = one.answer_by = null;
   };
 
-  /** In an open private room the time to come back runs only while somebody else is there. So the one who made it can leave the game to send the code. */
+  /** In an open private room the time to come back runs only while somebody else is there. So the one who made it can leave the game to send the code. Whoever joined and never connected has as long. */
   const awaited = () => {
     if (!open() || state.mode !== "private" || kind.away_seconds === null) return;
     const waits = here(state).length > 0;
     state.seats.forEach((one, i) => {
-      if (one.status !== "away") return;
+      if (one.status !== "away" && one.status !== "expected") return;
       if (!waits) one.gone_by = null;
       else if (one.gone_by === null) {
         one.gone_by = now + kind.away_seconds! * SECOND;
-        say("away", { seat: i, body: { gone_at: one.gone_by } });
+        if (one.status === "away") say("away", { seat: i, body: { gone_at: one.gone_by } });
       }
     });
   };
@@ -202,9 +219,9 @@ export function step(before: State, kind: Kind, happening: Happening, now: numbe
     const one = state.seats[i]!;
     if (!one.late) one.answer_by = overDays(kind) ? (one.answer_by ?? at + ROOMS.answer.days * SECOND) : one.status === "here" ? at + ROOMS.answer.usual * SECOND : null;
   };
-  /** What the games say, once all have, or their time is up. Whoever stays silent accepts what the others said. */
+  /** What the games say, once all have, or their time is up. Whoever stays silent accepts what the others said, and whoever closed the game after the last round as well. */
   function decide() {
-    const all = players(state);
+    const all = state.phase === "over" ? state.seats.flatMap(({ status, computer, order }, i) => (computer || status === "free" || order ? [] : [i])) : players(state);
     const said = all.flatMap((i) => (state.seats[i]!.result ? [{ i, text: JSON.stringify(settled(state, state.seats[i]!.result!)) }] : []));
     const same = said.length > 0 && said.every(({ text }) => text === said[0]!.text);
     const result = same ? (JSON.parse(said[0]!.text) as RoomResult) : null;
@@ -214,22 +231,28 @@ export function step(before: State, kind: Kind, happening: Happening, now: numbe
     } else if (kind.referee !== "none" && all.some((i) => !state.seats[i]!.result && !state.seats[i]!.late)) return;
     if (kind.referee === "server") return finish("server", result);
     if (result || kind.referee === "none") return finish(state.cut && !result ? "too_long" : "result", result);
-    if (!said.length) return finish(state.cut ? "too_long" : "disputed");
+    if (!said.length) return finish(state.cut ? "too_long" : players(state).length ? "disputed" : "empty");
     finish("disputed", null, said.map(({ i }) => i));
   }
   /** Looks at what is left after a change of who is in it, or of what somebody did. */
   const look = (left: boolean) => {
     // Nobody holds a seat any more, so nobody comes.
     if (state.phase === "open" && left && state.seats.every(({ status, computer }) => computer || status === "free")) return finish("empty");
+    if (state.phase === "over") return decide(); // Everything was played, so nobody can lose any more.
     if (!inMatch()) return;
     const all = players(state);
     if (left) {
       if (!all.length) return finish("empty");
       // In a tournament the server decides: with `stop` whoever loses could leave, and play the same game again.
       if (kind.when_left === "stop" && state.mode !== "cup") return finish("stopped");
-      if (all.length === 1 && !computers(state)) return kind.referee === "server" ? finish("server") : finish("walkover", settled(state, [{ seat: all[0]!, place: 1 }]));
+      if (all.length === 1 && !computers(state)) {
+        if (kind.referee === "server") return finish("server");
+        // Their own game can have said before that they lost, or that nobody won. A better place than the first is none, so that is no trick.
+        const { result } = state.seats[all[0]!]!;
+        const lost = !!result && result.some(({ seat, place }) => seat !== all[0] && place <= result.find((one) => one.seat === all[0])!.place);
+        return lost ? finish("result", result) : finish("walkover", settled(state, [{ seat: all[0]!, place: 1 }]));
+      }
     }
-    if (state.phase === "over") return decide();
     decide();
     if (state.phase !== "running") return;
     const ends = all.every((i) => state.seats[i]!.done >= state.round) || (kind.moves === "together" && state.seats.every(({ moved, done }, i) => !isIn(i) || moved >= state.round || done >= state.round));
@@ -245,7 +268,8 @@ export function step(before: State, kind: Kind, happening: Happening, now: numbe
       // Nobody has lost anything yet: another player can have the seat.
       state.seats[i] = seat("free");
       step.free.push({ seat: i, ban: false });
-    } else Object.assign(one, { status: "gone", order: ++state.order, gone_by: null, answer_by: null });
+    } else if (state.phase === "over") Object.assign(one, { status: "gone", late: true, gone_by: null, answer_by: null });
+    else Object.assign(one, { status: "gone", order: ++state.order, gone_by: null, answer_by: null });
     say(type, { seat: i });
   };
   const miss = (i: number) => {
@@ -350,7 +374,7 @@ export function step(before: State, kind: Kind, happening: Happening, now: numbe
       return say("again", { seat: i });
     }
     if ("result" in message) {
-      if (!inMatch() || now < state.starts) return refuse(state.phase === "running" || open() ? "too_early" : "round_over");
+      if (!inMatch() || (state.round === 1 && now < state.starts)) return refuse(state.phase === "running" || open() ? "too_early" : "round_over");
       const named = new Set(message.result.map(({ seat }) => seat));
       // A seat that is gone may be left out: its place is known.
       if (message.result.some(({ seat }) => !state.seats[seat] || state.seats[seat]!.status === "free") || state.seats.some((_, seat) => isIn(seat) && !named.has(seat))) return refuse("result_missing_seat");
@@ -410,7 +434,7 @@ export function step(before: State, kind: Kind, happening: Happening, now: numbe
     state.life = Math.min(state.last ?? Infinity, now + (overDays(kind) ? ROOMS.life.days : ROOMS.life.usual) * HOUR);
     state.seats.forEach((one, i) => {
       if (one.status !== "expected") return;
-      if (state.mode !== "server") state.seats[i] = seat("free");
+      if (!staysSeated(state, kind)) state.seats[i] = seat("free");
       else if (overDays(kind)) one.status = "away";
       else lose(i, "gone");
     });

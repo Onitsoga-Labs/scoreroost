@@ -10,7 +10,7 @@ import type { Reason } from "../reasons";
 import type { RoomResult } from "../schemas";
 import { plainBoard } from "./board";
 import { blocksOf } from "./friends";
-import { hasTemplate, tell } from "./inbox";
+import { hasTemplate, tell, untell } from "./inbox";
 import { type Change, dispute, rate, ratingOf, resetRating } from "./ladder";
 import { HOUR } from "./day";
 import { type By, type Holder, type Pass, callerNumber, endedOf, guestNumber, isMade, isUsed, no, partCall, scoreLine } from "./made";
@@ -330,7 +330,9 @@ export function leaveRoom(store: Store, who: Holder, id: string, now: number): R
     return { left: true as const };
   });
 }
-const goneFrom = (store: Store, room: string, seat: number) => void store.all("UPDATE room_seat SET gone = 1 WHERE room = ? AND seat = ? AND gone = 0", room, seat);
+function goneFrom(store: Store, room: string, seat: number) {
+  for (const { player } of store.all<{ player: number }>("UPDATE room_seat SET gone = 1 WHERE room = ? AND seat = ? AND gone = 0 RETURNING player", room, seat)) noNews(store, player, room);
+}
 /** The row stays below the seats, so that a room counts for the day of whoever began it, and a removed player does not come back. An open room without anybody is over. */
 function unseatRow(store: Store, row: Row, seat: number, removed: boolean, now: number) {
   store.all("UPDATE room_seat SET seat = -player - 1, party = iif(?, ?, party) WHERE room = ? AND seat = ?", Number(removed), REMOVED, row.id, seat);
@@ -394,8 +396,12 @@ export function serverRoom(store: Store, { key, kind: name, players, data = null
 
 /** A line for the player about a room. It never has a move or the name of another player. */
 function news(store: Store, what: "ready" | "result" | "your_turn", player: number, room: string, kind: string, more: object, now: number) {
-  if (hasTemplate(store, "room", what)) tell(store, { player, kind: "room", of: what, key: `room ${room}`, data: { what, room, kind, ...more }, ends: now + 7 * DAY, loud: true }, now);
+  if (hasTemplate(store, "room", what)) tell(store, { player, kind: "room", of: what, key: newsKey(room), data: { what, room, kind, ...more }, ends: now + 7 * DAY, loud: true }, now);
 }
+const newsKey = (room: string) => `room ${room}`;
+const hasNews = (store: Store, player: number, room: string) => store.all("SELECT 1 FROM inbox WHERE player = ?1 AND key = ?2 UNION ALL SELECT 1 FROM push WHERE player = ?1 AND key = ?2", player, newsKey(room)).length > 0;
+/** The line is old: they look at the match now, or have no part in it any more. A push that waits for the end of the quiet hours goes with it. Call it only inside `store.change`. */
+const noNews = (store: Store, player: number, room: string) => void (hasNews(store, player, room) && untell(store, player, newsKey(room)));
 
 type Waiting = { rooms: { room: string; kind: string; state: Row["state"]; ref: string | null; made_at: string }[]; next: string | null };
 /** The rooms of the app, one page after the other by their id. */
@@ -563,8 +569,8 @@ function madeOf(store: Store, row: Row): Beginning | null {
   };
 }
 export type Entry = { seat: number; party: number; handle: string | null; name: string | null; look: object | null; label: string; rating: number | null; made: Beginning | null };
-/** Whether this player may connect to a room, and what the others see of them. It writes nothing. */
-export function enterRoom(store: Store, { player: id, ended }: Pass, room: string): Refusal | Entry {
+/** Whether this player may connect to a room, and what the others see of them. It writes nothing, but takes back a message that it is their turn. */
+export function enterRoom(store: Store, { player: id, ended }: Pass, room: string, now: number): Refusal | Entry {
   if (endedOf(store, id) !== ended) return no(store, { refused: "bad_player_token" });
   const [me] = store.all<{ number: number; handle: string; name: string | null; name_tag: number | null; name_late: number; look_json: string | null; hidden: number; restricted: number | null }>(
     "SELECT number, handle, name, name_tag, name_late, look_json, hidden, restricted FROM player WHERE external_id = ?",
@@ -574,6 +580,7 @@ export function enterRoom(store: Store, { player: id, ended }: Pass, room: strin
   const mine = me && row && seatOf(store, room, me.number);
   if (!me || !row || !mine || mine.seat < 0) return no(store, { refused: "no_room" });
   if (me.restricted !== null) return no(store, { refused: "player_restricted" });
+  if ((row.state === "open" || row.state === "running") && hasNews(store, me.number, room)) store.change(now, () => noNews(store, me.number, room));
   const kind = kindOf(store, row);
   const made = row.state === "open" || (row.state === "running" && row.payer === "server") ? madeOf(store, row) : null;
   const ladder = kind && ladderOf(store, kind);
@@ -647,6 +654,7 @@ const endingOf = ({ outcome_json }: Pick<Row, "outcome_json">): Ending => {
 /** The room is over. Its row stays for 7 days, for the same two again. One that waited for the server keeps the end that it had, so nothing stays longer than 7 days after the match. */
 function close(store: Store, row: Row, outcome: Outcome) {
   if (row.state !== "waits") counted(store, row, -1);
+  for (const { player } of seatsOf(store, row.id)) noNews(store, player, row.id); // Before the result, which has the same key.
   store.all("UPDATE room SET state = 'over', code = NULL, data_json = NULL, outcome_json = ?, ends = ? WHERE id = ?", JSON.stringify(outcome), Math.min(row.state === "waits" ? row.ends : Infinity, Date.now() + ROOMS.record.days * DAY), row.id);
 }
 function tellServer(store: Store, row: Row, { why, result }: Ending, now: number) {

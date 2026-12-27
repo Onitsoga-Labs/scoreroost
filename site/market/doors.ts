@@ -1,7 +1,7 @@
 import type { Thing } from "../../src/signs";
 
 /* The pages of the website besides the docs, in the order of the menu, the footer and the sitemap. scripts/site.tsx stops when one of them is not written.
-   In the menu only the first four groups show `says` (site/frame.css). There 33 characters fit on one line. */
+   In the menu only the first five groups show `says` (site/frame.css). There 33 characters fit on one line. */
 
 export type Door = { path: string; nav: string; says: string; sign: Thing };
 export const DOORS: [title: string, doors: Door[]][] = [
@@ -11,7 +11,15 @@ export const DOORS: [title: string, doors: Door[]][] = [
       { path: "/leaderboards", nav: "Leaderboards", says: "Ranks, and who's just ahead.", sign: "board" },
       { path: "/leagues", nav: "Leagues & teams", says: "Weekly groups in tiers.", sign: "league" },
       { path: "/tournaments", nav: "Tournaments", says: "Brackets and score contests.", sign: "tournament" },
-      { path: "/multiplayer", nav: "Multiplayer", says: "Live matches and matchmaking.", sign: "room" },
+    ],
+  ],
+  [
+    "Multiplayer",
+    [
+      { path: "/multiplayer", nav: "Multiplayer", says: "Matches for 2 to 16 players.", sign: "room" },
+      { path: "/matchmaking", nav: "Matchmaking & ratings", says: "Find an opponent of your level.", sign: "ladder" },
+      { path: "/turn-based-games", nav: "Turn-based games", says: "Live, or with days for each turn.", sign: "turn" },
+      { path: "/party-games", nav: "Party games", says: "Friends join with a room code.", sign: "party" },
     ],
   ],
   [
@@ -64,6 +72,8 @@ export const DOORS: [title: string, doors: Door[]][] = [
     [
       { path: "/playfab-alternative", nav: "PlayFab alternative", says: "Where PlayFab is better, and what we lack.", sign: "why" },
       { path: "/lootlocker-alternative", nav: "LootLocker alternative", says: "A hosted backend, or your own copy.", sign: "why" },
+      { path: "/nakama-alternative", nav: "Nakama alternative", says: "Your own match code, or ready-made rooms.", sign: "why" },
+      { path: "/colyseus-alternative", nav: "Colyseus alternative", says: "Write the server, or set up the match.", sign: "why" },
       { path: "/trophy-alternative", nav: "Trophy alternative", says: "Streaks and leaderboards, compared.", sign: "why" },
     ],
   ],

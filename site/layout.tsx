@@ -79,7 +79,9 @@ export const Head = ({ path, title, description, hidden, css, children }: Pick<P
     <title>{title}</title>
     <meta name="description" content={description} />
     {hidden ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={`${ORIGINAL}${path}`} />}
+    {ON_WEBSITE && <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />}
     <link rel="icon" href="/mark.svg" type="image/svg+xml" />
+    {ON_WEBSITE && <link rel="apple-touch-icon" href="/apple-touch-icon.png" />}
     {/* What a chat shows of a link. */}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ScoreRoost" />
@@ -91,7 +93,7 @@ export const Head = ({ path, title, description, hidden, css, children }: Pick<P
         <meta property="og:image" content={`${SITE}/share.jpg`} />
         <meta property="og:image:width" content="1200" />
         <meta property="og:image:height" content="630" />
-        <meta property="og:image:alt" content="ScoreRoost: leaderboards, streaks and achievements from one API call" />
+        <meta property="og:image:alt" content="ScoreRoost: give your players something to climb. Leaderboards, multiplayer, streaks, quests and loot" />
       </>
     )}
     <meta name="twitter:card" content={ON_WEBSITE ? "summary_large_image" : "summary"} />
@@ -152,6 +154,7 @@ const PAGE_SIGNS: Record<string, Thing> = {
   "/docs/claude-code-cursor": "agent",
   "/docs/streaks-time-zones": "streak",
   "/docs/firebase-supabase": "app",
+  "/docs/multiplayer-web-game": "room",
   "/docs/boards": "board",
   "/docs/results": "event",
   "/docs/no-server": "browser",

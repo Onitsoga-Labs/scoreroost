@@ -102,6 +102,8 @@ export const SIGN = {
   puzzle: "puzzle-piece", // Its file is with those of the app.
   arcade: "joystick", // As a room, so its file is in src/icons.
   learning: "graduation-cap",
+  turn: "dice-five", // A game in turns, such as a board game.
+  party: "hands-clapping",
   // What a person does.
   add: "plus",
   done: "check-circle",

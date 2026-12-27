@@ -3,7 +3,7 @@ import { Mark } from "../../src/mark";
 import { SITE } from "../../worker/reference";
 import { Counted, Data, Deploy, Head, Icon, NOT_THEIRS, Sign } from "../layout";
 import { pretty } from "../pages";
-import { BUTTON, REPO } from "../../worker/website";
+import { BUTTON, LIST, REPO } from "../../worker/website";
 import { DOORS, doorOf } from "./doors";
 import { Eggs } from "./eggs";
 import { fieldsOf } from "./fields";
@@ -125,7 +125,7 @@ export const Foot = ({ made = true }: { made?: boolean }) => (
           <Mark size={28} />
           <span>ScoreRoost</span>
         </a>
-        <p>Leaderboards, achievements, streaks and in-game currencies for your game or app, in your own Cloudflare account.</p>
+        <p>Leaderboards, multiplayer, streaks, quests and in-game currencies for your game or app, in your own Cloudflare account.</p>
         {made && <p>The players on this page are made up. The rules are real.</p>}
         <Counted />
         <p>{NOT_THEIRS}</p>
@@ -230,7 +230,7 @@ export const Sample = ({ what, children, id }: { what: string; children: unknown
 export const Shown = ({ show: { path, nav = doorOf(path).nav, title, description, sky, body, files = [], made } }: { show: Show }) => {
   return (
     <html lang="en">
-      <Head title={title} description={description} path={path} css="/site.css">
+      <Head title={title} description={description} path={path} hidden={path === LIST.at && !LIST.open} css="/site.css">
         {files.map((file) => (file.endsWith(".css") ? <link key={file} rel="stylesheet" href={`/${file}`} /> : <script key={file} type="module" src={`/${file}`} />))}
         <Data of={{ "@type": "BreadcrumbList", itemListElement: [["ScoreRoost", "/"], [nav, path]].map(([name, to], i) => ({ "@type": "ListItem", position: i + 1, name, item: `${SITE}${to}` })) }} />
       </Head>

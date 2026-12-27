@@ -12,7 +12,7 @@ type Listed = Pick<Page, "path" | "nav" | "description">;
 /** `about` are the pages of the website that say what it is. The docs of a copy have none. */
 export const llms = (pages: Listed[], about: Listed[] = []) => `# ScoreRoost
 
-> A self-hosted leaderboard and gamification API for games and apps: leaderboards, achievements, quests, streaks, in-game currencies, XP, items, teams, weekly leagues, tournaments, small live matches and messages to players, with an MCP server for coding agents. It runs in your own Cloudflare account. You call it over plain HTTPS, with no package to install.
+> A self-hosted backend for games and apps: leaderboards, multiplayer matches for 2 to 16 players with matchmaking and ratings, tournaments, achievements, quests, streaks, in-game currencies, XP, items, teams, weekly leagues and messages to players, with an MCP server for coding agents. It runs in your own Cloudflare account. You call it over plain HTTPS, with no package to install.
 
 ## Start here
 
@@ -22,7 +22,7 @@ ${ON_WEBSITE ? `Every developer runs their own copy. ${BUTTON ? "" : "The code i
 - Without a server, the game can send scores to boards that you allow it on, and those scores can be faked. It can also send you messages from players, and keep game saves and friends, show friends who is online, and let players share levels they built (${SITE}/docs/creations.md), if you turn those on. The same goes for an inbox, live matches, invites to play and crash reports. Players can choose a public name in the game: ${SITE}/docs/names.md. It can also send the actions of streaks and achievements that you allow it on, and those give no rewards. Points, rules, leagues and tournaments need a server or one small cloud function. Read ${SITE}/docs/no-server.md first.
 - Complete code for a game without a server: ${SITE}/docs/web-game.md, ${SITE}/docs/unity.md and ${SITE}/docs/godot.md.
 - Google, Apple, Game Center, Play Games or Steam sign-in inside a game: ${SITE}/docs/sign-in.md, after no-server.md.
-- Online matches in rooms, matchmaking and ratings, with a whole browser game: ${SITE}/docs/rooms.md.
+- Online matches in rooms, live or over days, with matchmaking, ratings and a whole browser game: ${SITE}/docs/rooms.md. A tutorial that starts from nothing: ${SITE}/docs/multiplayer-web-game.md. Nobody has tried rooms on a real phone or on Cloudflare's real network yet.
 - A finished sign-in page for the players of a game, and a page where they delete their account: ${SITE}/docs/player-accounts.md.
 - Items that players own, buy and wear, bundles and gift codes: ${SITE}/docs/items.md.
 - Purchases at Apple and Google, checked on the server and given once: ${SITE}/docs/purchases.md. Nobody has tried it with a real purchase yet.
@@ -245,7 +245,7 @@ export function openapi() {
   return JSON.stringify(
     {
       openapi: "3.1.0",
-      info: { title: "ScoreRoost API", version: "1", description: "Leaderboards, streaks, points, achievements, quests, items, counters, rules, weekly leagues, tournaments, small live matches and messages to players, for games and apps. Each developer runs a copy in their own Cloudflare account." },
+      info: { title: "ScoreRoost API", version: "1", description: "Leaderboards, multiplayer matches, matchmaking, tournaments, streaks, points, achievements, quests, items, counters, rules, weekly leagues and messages to players, for games and apps. Each developer runs a copy in their own Cloudflare account." },
       servers: [{ url: APP, description: "The address of your own copy of ScoreRoost." }],
       paths,
       components: {
@@ -267,5 +267,5 @@ export function openapi() {
 export const sitemap = (pages: Pick<Page, "path">[]) =>
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${pages.map(({ path }) => `  <url><loc>${SITE}${path}</loc></url>`).join("\n")}\n</urlset>\n`;
 
-/** Closed to crawlers for now. public/_headers says the same. */
-export const robots = () => `User-agent: *\nDisallow: /\n${SITE === ORIGINAL ? `Sitemap: ${SITE}/sitemap.xml\n` : ""}`;
+/** The website is open to every crawler. The docs of a copy are the same pages, so they stay closed. */
+export const robots = () => `User-agent: *\n${ON_WEBSITE ? "Allow" : "Disallow"}: /\n${SITE === ORIGINAL ? `Sitemap: ${SITE}/sitemap.xml\n` : ""}`;

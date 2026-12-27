@@ -4,7 +4,7 @@ import type { Beginning, Entry, Use } from "./app-object/rooms";
 import type { App } from "./apps";
 import { birdName } from "./bird-name";
 import { guards, roomOf } from "./guard";
-import { type Ending, type Happening, type Line, type State, begin, nextDue, overDays, players, seenBy, step, wantsAgain, watched } from "./live-room/referee";
+import { type Ending, type Happening, type Line, type State, begin, nextDue, overDays, players, seenBy, staysSeated, step, toMove, turnBegan, wantsAgain, watched } from "./live-room/referee";
 import { ROOMS } from "./numbers";
 import { report } from "./report";
 import { roomMessage } from "./schemas";
@@ -166,15 +166,16 @@ export class LiveRoom extends DurableObject<Env> {
   /** Whoever is not connected hears of their turn by the app. */
   #turns(lines: Line[]) {
     const { state, desk, self } = this.#loaded!;
-    const together = self.made.kind.moves === "together";
-    const next = lines.some(({ type, body }) => (together ? type === "round" : body && "turn" in body && type !== "ended"));
+    const next = lines.some(({ type, body }) => (self.made.kind.moves === "together" ? type === "round" : body && "turn" in body && type !== "ended"));
+    const due = toMove(state, self.made.kind);
     // What waits for the app stays until it is not true any more: whoever moved can be gone a moment later.
-    const waits = next ? (together ? players(state) : [state.turn]) : desk.turns;
-    desk.turns = waits.filter((seat) => {
-      if (seat === null || state.phase !== "running") return false;
-      const { status, moved, done } = state.seats[seat]!;
-      return status === "away" && (together ? moved < state.round && done < state.round : state.turn === seat);
-    }) as number[];
+    desk.turns = due.filter((seat) => state.seats[seat]!.status === "away" && (next || desk.turns.includes(seat)));
+  }
+  /** This connection broke, and we last heard of it at `heard`. When their turn began after that, nobody told them yet. */
+  #lost(seat: number, heard: number) {
+    const { state, desk, self } = this.#loaded!;
+    const { kind } = self.made;
+    if (overDays(kind) && heard < turnBegan(state, kind) && toMove(state, kind).includes(seat) && !desk.turns.includes(seat)) desk.turns.push(seat);
   }
 
   #send(socket: WebSocket, message: object) {
@@ -277,11 +278,14 @@ export class LiveRoom extends DurableObject<Env> {
       socket.close(code, reason);
     } catch {}
   }
-  /** Closes a connection, and the seat is away. */
-  #cut(socket: WebSocket, code?: number, reason?: string) {
+  /** Closes a connection, and the seat is away. `broke`: nobody closed it. */
+  #cut(socket: WebSocket, code?: number, reason?: string, broke = false) {
     const held = heldOf(socket);
+    const heard = held ? this.#heardOf(socket) : 0;
     this.#shut(socket, code, reason);
-    if (held && !this.#of(held.seat).length) this.#do({ drop: held.seat });
+    if (!held || this.#of(held.seat).length) return;
+    this.#do({ drop: held.seat });
+    if (broke) this.#lost(held.seat, heard);
   }
   #heardOf = (socket: WebSocket) => Math.max(heldOf(socket)!.at, this.ctx.getWebSocketAutoResponseTimestamp(socket)?.getTime() ?? 0);
   /** When a seat last pinged or spoke. */
@@ -293,9 +297,12 @@ export class LiveRoom extends DurableObject<Env> {
     for (const [seat, { status, computer }] of state.seats.entries()) {
       if (status !== "here" || computer) continue;
       const [lost, live] = [[] as WebSocket[], [] as WebSocket[]];
+      const heard = this.#heard(seat);
       for (const socket of this.#of(seat)) (now < this.#heardOf(socket) + ROOMS.late * SECOND ? live : lost).push(socket);
       lost.forEach((socket) => this.#shut(socket));
-      if (!live.length) this.#do({ drop: seat });
+      if (live.length) continue;
+      this.#do({ drop: seat });
+      this.#lost(seat, heard);
     }
   }
 
@@ -332,15 +339,15 @@ export class LiveRoom extends DurableObject<Env> {
       return this.#go();
     });
   }
-  override webSocketClose(socket: WebSocket) {
+  override webSocketClose(socket: WebSocket, _code: number, _reason: string, clean: boolean) {
     return this.#safely(async () => {
       if (!heldOf(socket) || !this.#load()) return;
-      this.#cut(socket);
+      this.#cut(socket, undefined, undefined, !clean);
       return this.#go();
     });
   }
   override webSocketError(socket: WebSocket) {
-    return this.webSocketClose(socket);
+    return this.webSocketClose(socket, 1006, "", false);
   }
 
   /* ---- What the app says. ---- */
@@ -443,7 +450,7 @@ export class LiveRoom extends DurableObject<Env> {
         // Only a message to a player hangs on it, so it is not tried again.
         await Promise.all(turns.map((seat) => app.roomTurn(self.room, seat))).catch(() => {});
       } else if (state.phase === "starting") {
-        const met = state.seats.flatMap(({ status, computer }, seat) => (!computer && (status === "here" || status === "away") ? [seat] : []));
+        const met = state.seats.flatMap(({ status, computer }, seat) => (!computer && (status === "here" || status === "away" || (status === "expected" && staysSeated(state, self.made.kind))) ? [seat] : []));
         const said = await app.roomStarts(self.room, met);
         if (this.#loaded !== loaded) return false;
         if (!said) return await this.#close(), false;
@@ -535,7 +542,10 @@ export class LiveRoom extends DurableObject<Env> {
     const { self, state, desk } = this.#loaded;
     // While a report waits for its next try, that time is the one that counts: the report itself stays due.
     const reports = state.phase === "running" && desk.retry === null ? desk.told_at + DAY : null;
-    const times = [nextDue(state), desk.retry, reports, ...watched(state, self.made.kind).map((seat) => this.#heard(seat) + ROOMS.late * SECOND)].filter((time) => time !== null);
+    const { kind } = self.made;
+    // Over days it looks once after each turn began: for whoever has to move, and was not heard of since.
+    const unheard = overDays(kind) ? toMove(state, kind).filter((seat) => state.seats[seat]!.status === "here" && this.#heard(seat) < turnBegan(state, kind)) : [];
+    const times = [nextDue(state), desk.retry, reports, ...[...watched(state, kind), ...unheard].map((seat) => this.#heard(seat) + ROOMS.late * SECOND)].filter((time) => time !== null);
     if (!times.length) return;
     const next = Math.max(Date.now(), Math.min(...times));
     if (this.#alarm === undefined) this.#alarm = await this.ctx.storage.getAlarm();

@@ -166,9 +166,9 @@ describe("our code", () => {
     for (const path of [LIST.join, LIST.check]) expect(path).toMatch(/^\/list\/v1\/\w+$/);
   });
 
-  it("keeps our website out of search until the launch", () => {
+  it("keeps addresses for tests out of search, and not our website", () => {
     const [headers] = Object.values(import.meta.glob<string>("../public/_*", { query: "?raw", import: "default", eager: true }));
-    expect(headers).toContain(`\n${WEBSITE}/*\n  X-Robots-Tag: noindex\n`);
+    expect(headers!.match(/^\S+\n  X-Robots-Tag: .*$/gm)).toEqual(["https://:worker.:account.workers.dev/*\n  X-Robots-Tag: noindex"]);
   });
 
   it("loads nothing from an outside host", () => {

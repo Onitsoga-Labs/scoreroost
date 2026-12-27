@@ -55,7 +55,7 @@ it("has no style and no script of its own in a page, and none of the words that 
 
 it("says in the opening of each new part that nobody has tried it", () => {
   const files = build(undefined, true);
-  for (const path of ["/notifications", "/multiplayer", "/tournaments", "/items", "/invites", "/player-levels", "/live-ops"]) expect(files[fileOf(path)]!.split('<section class="part')[0], path).toContain('class="untried"');
+  for (const path of ["/notifications", "/multiplayer", "/matchmaking", "/turn-based-games", "/party-games", "/nakama-alternative", "/colyseus-alternative", "/tournaments", "/items", "/invites", "/player-levels", "/live-ops"]) expect(files[fileOf(path)]!.split('<section class="part')[0], path).toContain('class="untried"');
 });
 
 it("keeps the line and the handle of every slider in high contrast", async () => {

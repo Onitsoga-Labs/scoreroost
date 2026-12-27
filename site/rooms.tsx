@@ -222,7 +222,7 @@ export const rooms: Page = {
 
       <h2 id="game">A whole game to copy</h2>
       <p>
-        Two friends share 21 sticks. Each takes one, two or three in turn, and whoever takes the last one wins. It has a code to join, a rematch, and a way back in after a reload.
+        Two friends share 21 sticks. Each takes one, two or three in turn, and whoever takes the last one wins. It has a code to join, a rematch, and a way back in after a reload. If you've never made a multiplayer game, <a href="/docs/multiplayer-web-game">the tutorial</a> goes slower and explains each part.
       </p>
       <ol className="steps">
         <li>

@@ -33,6 +33,7 @@ export const DOCS: [path: string, name: string, also: string][] = [
   ["/docs/claude-code-cursor", "Claude Code and Cursor", "coding agent mcp prompt leaderboard guide"],
   ["/docs/streaks-time-zones", "Streaks and time zones", "sql sqlite daylight saving dst travel flight offset"],
   ["/docs/firebase-supabase", "Firebase and Supabase", "gamification edge function cloud function uid how to"],
+  ["/docs/multiplayer-web-game", "A multiplayer web game", "javascript tutorial phaser websocket html5 two players room code how to without a server"],
   ["/docs/results", "Send scores", "event score occurred_at idempotency key import duplicate"],
   ["/docs/no-server", "Scores without a server", "unchecked serverless client browser static public key faked signed signature signing hmac proof replay verify waiting live remote config values flags"],
   ["/docs/sign-in", "Google and Apple sign-in", "game center gamecenter play games gamekit pgs steam steamworks login oauth oidc account players sign in with id token nonce ios android unity godot"],

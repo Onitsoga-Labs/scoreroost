@@ -20,8 +20,6 @@
 /docs/fonts/*
   Cache-Control: public, max-age=2592000
 
-# Keeps addresses for tests, and our website, out of search.
+# Keeps addresses for tests out of search.
 https://:worker.:account.workers.dev/*
-  X-Robots-Tag: noindex
-https://scoreroost.com/*
   X-Robots-Tag: noindex

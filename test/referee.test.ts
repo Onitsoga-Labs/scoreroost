@@ -49,7 +49,7 @@ function match(more: Partial<Kind> = {}, mode: Mode = "line", taken = [0, 1], co
 
 describe("before the start", () => {
   it("begins a private match when all who are connected are ready and enough are there", () => {
-    const one = match({ seats: { least: 2, most: 4 } }, "private", [0, 1, 2]);
+    const one = match({ seats: { least: 2, most: 4 } }, "private", [0, 1]);
     one.enter(0);
     expect(one.say(0, { ready: true }, 0)).toBeUndefined();
     expect(one.state.phase).toBe("open");
@@ -61,6 +61,59 @@ describe("before the start", () => {
     one.does({ start: true }, 1);
     expect(one.state.seats.map(({ status }) => status)).toEqual(["here", "here", "free", "free"]);
     expect(one.last()).toMatchObject({ type: "round", at: NOW + S, body: { round: 1, seed: "seed", starts_at: NOW + 4 * S, ends_at: null, turn: 0, turn_ends_at: NOW + 34 * S } });
+  });
+
+  it("waits for everybody with a seat, as long as each of them has to come back", () => {
+    const three = { seats: { least: 2, most: 4 } };
+    // One joined with the code and never came, and one left the game before they were ready.
+    const one = match(three, "private", [0, 1, 2]);
+    one.enter(0, 1);
+    one.say(0, { ready: true }, 1);
+    one.say(1, { ready: true }, 2);
+    expect(one.state.phase).toBe("open");
+    one.does({ enter: 2 }, 30);
+    one.does({ drop: 2 }, 40);
+    one.does({ tick: true }, 99);
+    expect(one.state.phase).toBe("open");
+    one.does({ tick: true }, 100);
+    expect([one.state.phase, one.free]).toEqual(["starting", [{ seat: 2, ban: false }]]);
+    const never = match(three, "private", [0, 1, 2]);
+    never.enter(0, 1);
+    never.say(0, { ready: true }, 1);
+    never.say(1, { ready: true }, 2);
+    never.does({ tick: true }, 60);
+    expect([never.state.phase, never.free]).toEqual(["starting", [{ seat: 2, ban: false }]]);
+    // Whoever said that they are ready can be away for a moment.
+    const away = match(three, "private", [0, 1, 2]);
+    away.enter(0, 1, 2);
+    for (const seat of [2, 1]) away.say(seat, { ready: true }, 1);
+    away.does({ drop: 2 }, 2);
+    away.say(0, { ready: true }, 3);
+    expect(away.state.phase).toBe("starting");
+  });
+
+  it("begins a match over days among friends when the first of them says so, or when it is full", () => {
+    const many = { ...DAYS, seats: { least: 2, most: 3 } };
+    const one = match(many, "private", [0]);
+    one.enter(0);
+    one.does({ drop: 0 }, 5); // They send the code.
+    one.does({ enter: 1 }, 600);
+    one.say(1, { ready: true }, 601);
+    expect(one.state.phase).toBe("open"); // A third one can still come.
+    one.does({ enter: 0 }, 700);
+    one.say(0, { ready: true }, 701);
+    expect(one.state.phase).toBe("starting");
+    const full = match(many, "private", [0]);
+    full.enter(0);
+    full.does({ drop: 0 }, 5);
+    for (const seat of [1, 2]) (full.does({ enter: seat }, 600), full.say(seat, { ready: true }, 601));
+    expect(full.state.phase).toBe("starting");
+    // Whoever joined keeps the seat, also when their game never connected.
+    const joined = match(many, "private", [0, 1, 2]);
+    joined.enter(0, 1);
+    for (const seat of [1, 0]) joined.say(seat, { ready: true }, 1);
+    joined.does({ start: true }, 2);
+    expect(joined.state.seats.map(({ status }) => status)).toEqual(["here", "here", "away"]);
   });
 
   it("lets only the first seat remove players and set computers, and the next one takes over", () => {
@@ -416,8 +469,52 @@ describe("a match that nobody ends", () => {
       one.does({ enter: 1 }, 36);
       expect(one.state.seats[1]!.answer_by).toBeNull();
       one.does({ tick: true }, 65);
-      expect(one.state.verdict).toMatchObject(seats === 2 ? { why: "walkover" } : { why: "result", result: [{ place: 3 }, { place: 2 }, { place: 1 }] });
+      expect(one.state.verdict).toMatchObject(seats === 2 ? { why: "disputed", result: null } : { why: "result", result: [{ place: 3 }, { place: 2 }, { place: 1 }] });
     }
+  });
+
+  it("takes nothing from whoever closes the game or leaves after the last round", () => {
+    const free = { moves: "free" as const, turn_seconds: null, seats: { least: 2, most: 3 } };
+    for (const away of [{ drop: 0 }, { say: { leave: true as const }, seat: 0 }])
+      for (const when_left of ["last", "stop"] as const) {
+        const one = match({ ...free, when_left }, "line", [0, 1, 2]);
+        one.go();
+        for (const seat of [0, 1, 2]) one.say(seat, { done: 1 });
+        one.does(away, 5); // The winner is the first who goes.
+        one.result(1, [1, 2, 3], 6);
+        one.result(2, [1, 2, 3], 6);
+        one.does({ tick: true }, 66);
+        expect(one.state.verdict).toEqual({ why: "result", gone: [], disputed: [], result: [{ seat: 0, place: 1 }, { seat: 1, place: 2 }, { seat: 2, place: 3 }] });
+      }
+    // One says it and goes, and the other one goes without a word.
+    const both = match({ moves: "free", turn_seconds: null });
+    both.go();
+    for (const seat of [0, 1]) both.say(seat, { done: 1 });
+    both.result(0, [2, 1]);
+    both.say(0, { leave: true }, 6);
+    both.say(1, { leave: true }, 7);
+    expect(both.state.verdict).toMatchObject({ why: "result", gone: [], result: [{ place: 2 }, { place: 1 }] });
+  });
+
+  it("believes the last player who says that they lost, and gives nobody more than a win", () => {
+    for (const [places, why, result] of [[[2, 1], "result", [2, 1]], [[1, 1], "result", [1, 1]], [[1, 2], "walkover", [1, 2]]] as const) {
+      const one = match({ moves: "free", turn_seconds: null });
+      one.go();
+      one.result(0, [...places]);
+      one.does({ drop: 1 }, 6);
+      one.does({ tick: true }, 66);
+      expect(one.state.verdict).toMatchObject({ why, result: result.map((place, seat) => ({ seat, place })) });
+    }
+  });
+
+  it("takes a result between two rounds, and none before the first", () => {
+    const one = match({ moves: "together", turn_seconds: null, round_seconds: 20, rounds: 5 });
+    one.go();
+    expect(one.result(0, [1, 2], 1)).toBe("too_early");
+    for (const seat of [0, 1]) one.move(seat);
+    expect(one.state).toMatchObject({ round: 2, starts: NOW + 7 * S });
+    for (const seat of [0, 1]) expect(one.result(seat, [1, 2], 5)).toBeUndefined();
+    expect(one.state.verdict).toMatchObject({ why: "result", result: [{ place: 1 }, { place: 2 }] });
   });
 
   it("writes no more lines than a room can have, whatever its players repeat", () => {

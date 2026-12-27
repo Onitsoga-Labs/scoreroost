@@ -431,7 +431,7 @@ export const NOT_LISTED = "Not listed: the same event sent twice, scores and act
 
 const start = `# Set up ScoreRoost
 
-ScoreRoost keeps leaderboards, streaks, points, levels, goals, counters, rules and weekly leagues. The game's own server sends one event for each result or action, and reads places and progress whenever it wants to show them. A game without a server can send scores to boards marked \`unchecked\`, and actions for streaks and goals with the same mark. Both can be faked.
+ScoreRoost keeps leaderboards, streaks, points, levels, goals, counters, rules and weekly leagues. It also runs matches between players: guide \`rooms\`. The game's own server sends one event for each result or action, and reads places and progress whenever it wants to show them. A game without a server can send scores to boards marked \`unchecked\`, and actions for streaks and goals with the same mark. Both can be faked.
 
 Do these steps in order. Each one is safe to repeat.
 
@@ -5647,7 +5647,7 @@ Nothing is saved in the game for you. Build the match from the messages: the fir
 | \`round\` | A round begins at \`starts_at\`, ${ROOMS.ahead} seconds ahead. \`seed\` is 32 hex characters, the same for all, for your cards or dice. With \`turns\`: whose \`turn\`, until \`turn_ends_at\` |
 | \`move\` | \`seat\` moved. With \`turns\` it also says whose \`turn\` follows. Your own move comes back too: only then it counts |
 | \`turn\` | Somebody else has the turn, because one was missed or a seat is gone |
-| \`moved\`, \`shown\` | With \`together\`: that a seat moved, and then all moves of the round at once in \`moves\`, \`null\` for none |
+| \`moved\`, \`shown\` | With \`together\`: that a seat moved, and then all moves of the round at once in \`moves\`, a list of \`{ "seat": 0, "move": { … } }\` with \`null\` as the \`move\` for none |
 | \`missed\`, \`done\` | A clock ran out for this seat, or it finished its round |
 | \`away\`, \`back\`, \`gone\` | A seat lost the connection and has until \`gone_at\`, came back, or lost the seat |
 | \`private\` | \`data\` from your server, for this player only |
@@ -5661,7 +5661,7 @@ Nothing is saved in the game for you. Build the match from the messages: the fir
 
 | Message of the game | When |
 |---|---|
-| \`{ "ready": true }\` | In a private room. It starts when all who are connected are ready and enough are there. \`false\` takes it back, a few times at most |
+| \`{ "ready": true }\` | In a private room, see below. \`false\` takes it back, a few times at most |
 | \`{ "remove": 2 }\`, \`{ "fill": 1 }\` | Before the start, only from the first player: out with seat 2, or 1 seat for a computer |
 | \`{ "id": 7, "round": 1, "move": { "x": 3 } }\` | A move. \`id\` has to go up. \`next\` names the seat whose turn follows, and \`as\` a computer for which you move |
 | \`{ "done": 1 }\` | This player has finished round 1 |
@@ -5673,7 +5673,11 @@ The reasons in \`no\`: \`not_your_turn\`, \`too_early\` (before \`starts_at\`), 
 
 - A connection closes with 1008 after ${ROOMS.burst.messages} messages in ${ROOMS.burst.seconds} seconds, or ${ROOMS.burst.refused} refused ones in a row.
 - A match takes ${ROOMS.life.usual} hours at most, and ${ROOMS.lines.toLocaleString("en-US")} lines. A room where nobody starts goes after ${ROOMS.waits.usual} hours.
-- A game that stays silent after \`over\` accepts what the others say.
+- A private room starts when everybody with a seat is ready and enough are there. Whoever lost the connection or never came has \`away_seconds\` for it, and then loses the seat. A match over days waits for nobody: it starts when all who are connected are ready, and no seat is free or the first player is ready too.
+- For one button that starts the match, let every game send \`ready\` by itself. Only the first player's game sends it after a press.
+- A game that stays silent after \`over\` accepts what the others say, and so does a player who closed the game or left. When only one player is left before that, they win, unless their own game already sent a \`result\` that says otherwise.
+- A rematch needs \`again\` from everybody who is connected, and in a match over days from everybody who is still in it. Whoever closed the game keeps a seat in the new room.
+- In a match over days, a message of the kind \`room\` with \`of: "your_turn"\` tells a player about their turn when they are not connected as it begins. After a lost signal it can come up to ${ROOMS.late / 60} minutes later. It is taken back when they open the match.
 - Never put a text that a player typed into a move or into \`data\`. Nobody checks it. Send the number of a ready sentence instead.
 
 ## The line

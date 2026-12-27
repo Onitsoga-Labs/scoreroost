@@ -2,37 +2,42 @@ import type { ReactNode } from "react";
 import { forAdults } from "../../worker/children";
 import { ABOUT } from "../../worker/consent";
 import { FREE_UNDER } from "../../worker/license-words";
-import { EXPERIMENTS, ROOMS } from "../../worker/numbers";
+import { EXPERIMENTS, MATCHMAKING, ROOMS } from "../../worker/numbers";
 import { End, Opening, type Show, type Sky } from "./frame";
+import { Untried } from "./untried";
 
 /*
- * The pages that compare ScoreRoost with PlayFab, LootLocker and Trophy.
+ * The pages that compare ScoreRoost with PlayFab, LootLocker, Nakama, Colyseus and Trophy.
  * Each fact about another product links to that product's own page, and was read there on the day in CHECKED. Read the pages again before you change the day.
+ * There's none about Photon: its site lets no program read it, and we write nothing about pages that nobody read.
  * No price stands here, ours or theirs. A test holds that.
  */
 
 /** When the pages of the other products were last read. */
 export const CHECKED = "27 December 2026";
 
-type Key = "playfab" | "lootlocker" | "trophy";
+type Key = "playfab" | "lootlocker" | "nakama" | "colyseus" | "trophy";
 
 /** What ScoreRoost doesn't have, and on which pages it's said. One sentence on each line: when a thing is built, its line goes. */
 const LACKS: [on: Key[], says: string][] = [
-  [["playfab", "lootlocker", "trophy"], "ScoreRoost has no test on a real Cloudflare account yet, only on a simulated one."],
-  [["playfab", "lootlocker", "trophy"], "ScoreRoost has no hosted version, so you deploy and update it yourself."],
-  [["playfab", "lootlocker", "trophy"], "ScoreRoost has no official SDK for any engine or language."],
-  [["playfab", "lootlocker", "trophy"], "ScoreRoost has no support plan or uptime promise."],
-  [["playfab", "lootlocker", "trophy"], "ScoreRoost has no importer that reads another service for you."],
-  [["playfab", "lootlocker", "trophy"], "ScoreRoost hasn't tried its push, purchase checks or live matches on a real phone or in a real store yet."],
+  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no test on a real Cloudflare account yet, only on a simulated one."],
+  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no hosted version, so you deploy and update it yourself."],
+  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no official SDK for any engine or language."],
+  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no support plan or uptime promise."],
+  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no importer that reads another service for you."],
+  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost hasn't tried its push, purchase checks or live matches on a real phone or in a real store yet."],
   [["playfab", "trophy"], "ScoreRoost has no push for consoles, or for Windows apps outside a browser."],
   [["playfab", "trophy"], "ScoreRoost has no emails that bring players back."],
-  [["playfab"], "ScoreRoost has no hosting for game servers."],
-  [["playfab"], "ScoreRoost has no live matches for shooters or anything with shared physics."],
-  [["playfab"], "ScoreRoost has no voice or text chat."],
+  [["playfab", "nakama", "colyseus"], "ScoreRoost has no hosting for game servers."],
+  [["playfab", "nakama", "colyseus"], "ScoreRoost has no live matches for shooters or anything with shared physics."],
+  [["playfab", "nakama", "colyseus"], "ScoreRoost has no voice or text chat."],
+  [["nakama", "colyseus"], "ScoreRoost has no way to run your own code inside a match, or to check a move against the rules of your game."],
+  [["nakama", "colyseus"], "ScoreRoost has no way to watch a match or join one that has started."],
+  [["nakama", "colyseus"], "ScoreRoost has no ratings for teams, such as two against two."],
   [["playfab", "lootlocker"], "ScoreRoost has no payments for real money."],
   [["playfab", "lootlocker"], "ScoreRoost has no purchase checks for stores other than the App Store and Google Play."],
   [["playfab", "lootlocker"], "ScoreRoost has no game keys."],
-  [["playfab", "lootlocker"], "ScoreRoost has no sign-in with Xbox, PlayStation or Nintendo accounts."],
+  [["playfab", "lootlocker", "nakama", "colyseus"], "ScoreRoost has no sign-in with Xbox, PlayStation or Nintendo accounts."],
   [["lootlocker"], "ScoreRoost has no trading of items between players."],
   [["lootlocker"], "ScoreRoost has no Twitch Drops."],
   [["trophy"], "ScoreRoost has no monthly streaks."],
@@ -70,6 +75,32 @@ const LL = {
   friends: ["LootLocker friends docs", "https://docs.lootlocker.com/players/friends-and-followers/overview/"],
   data: ["LootLocker sub-processor list", "https://lootlocker.com/legal/subprocessors/"],
 } satisfies Record<string, Source>;
+const NK = {
+  home: ["Nakama product page", "https://heroiclabs.com/nakama/"],
+  repo: ["Nakama on GitHub", "https://github.com/heroiclabs/nakama"],
+  plans: ["Heroic Labs pricing page", "https://heroiclabs.com/pricing/"],
+  start: ["Nakama docs", "https://heroiclabs.com/docs/nakama/getting-started/"],
+  matchmaker: ["Nakama matchmaker docs", "https://heroiclabs.com/docs/nakama/concepts/multiplayer/matchmaker/"],
+  boards: ["Nakama leaderboard docs", "https://heroiclabs.com/docs/nakama/concepts/leaderboards/"],
+  cups: ["Nakama tournament docs", "https://heroiclabs.com/docs/nakama/concepts/tournaments/"],
+  hiro: ["Hiro product page", "https://heroiclabs.com/hiro/"],
+  enterprise: ["Nakama Enterprise page", "https://heroiclabs.com/enterprise/"],
+} satisfies Record<string, Source>;
+const CO = {
+  home: ["Colyseus home page", "https://colyseus.io/"],
+  plans: ["Colyseus pricing page", "https://colyseus.io/pricing"],
+  cloud: ["Colyseus Cloud page", "https://colyseus.io/cloud-managed-hosting/"],
+  start: ["Colyseus docs", "https://docs.colyseus.io/getting-started"],
+  room: ["Colyseus room docs", "https://docs.colyseus.io/room"],
+  state: ["Colyseus state docs", "https://docs.colyseus.io/state"],
+  back: ["Colyseus reconnection docs", "https://docs.colyseus.io/room/reconnection"],
+  matchmaker: ["Colyseus matchmaker docs", "https://docs.colyseus.io/matchmaker"],
+  queue: ["Colyseus queue docs", "https://docs.colyseus.io/matchmaker/queue"],
+  services: ["Colyseus database services", "https://docs.colyseus.io/database/services"],
+  size: ["Colyseus scalability docs", "https://docs.colyseus.io/scalability"],
+  deploy: ["Colyseus deployment docs", "https://docs.colyseus.io/deployment"],
+  faq: ["Colyseus FAQ", "https://docs.colyseus.io/faq"],
+} satisfies Record<string, Source>;
 const TR = {
   plans: ["Trophy pricing page", "https://trophy.so/pricing"],
   streaks: ["Trophy streak docs", "https://docs.trophy.so/features/streaks"],
@@ -97,6 +128,15 @@ const OURS = {
   ),
   boards: "Daily, weekly, monthly, season and one-off boards, plus the last 24 hours or 7 days. Ties share a rank or get a second number, and one request returns a player's rank and who's near them.",
   license: `Source available. A studio that earned less than ${FREE_UNDER} in 12 months doesn't pay us, and a larger one needs a commercial license to use it in production. Cloudflare may bill you for what your copy uses.`,
+};
+const DAYS = ROOMS.life.days / 24;
+/** What the two pages about multiplayer say about our rooms. */
+const MATCHES = {
+  engines: "An HTTP API, and a WebSocket for matches. The match code to copy in the docs is JavaScript, so in another language you or your coding agent write it.",
+  search: `By rating, once you set up ratings. The search starts at ${MATCHMAKING.near} points each way and widens while players wait. You can also match on up to ${MATCHMAKING.match_on} fields of your own, and friends can queue together.`,
+  days: `Each turn has a clock, from ${ROOMS.seconds.least} seconds to ${ROOMS.seconds.most / 86_400} days, and a live match can last up to ${ROOMS.life.usual} hours. If you set it up so that nobody has to stay connected, a match can take up to ${DAYS} days.`,
+  winner: "Your server reads the moves and sends the result, or the players' games report it. If those disagree, the match counts for nobody.",
+  progress: "Daily to seasonal leaderboards, streaks with freezes, achievements, quests, XP and coins. A match with a result can count toward streaks, achievements and quests.",
 };
 const ACCOUNT: [string, ReactNode] = [
   "Your players and scores stay in your account",
@@ -133,120 +173,130 @@ type Rival = {
   fits: [when: string, why: ReactNode][];
   moving: ReactNode;
   end: [title: string, says: string];
+  /** The page is about live matches, which nobody has tried for real yet. */
+  rooms?: true;
 };
 
-const Page = ({ rival: { key, name, h1, lead, pick, better, table, fits, moving } }: { rival: Rival }) => (
-  <>
-    <Opening
-      title={h1}
-      lead={lead}
-      more={["#theirs", `Where ${name} is better`]}
-      beside={
-        <div className="short">
-          {([[name, pick[0]], ["ScoreRoost", pick[1]]] as const).map(([who, items]) => (
-            <div key={who}>
-              <h2>Pick {who} if</h2>
-              <ul>
-                {items.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
+const Page = ({ rival: { key, name, h1, lead, pick, better, table, fits, moving, rooms } }: { rival: Rival }) => {
+  return (
+    <>
+      <Opening
+        title={h1}
+        lead={lead}
+        more={["#theirs", `Where ${name} is better`]}
+        beside={
+          <div className="short">
+            {([[name, pick[0]], ["ScoreRoost", pick[1]]] as const).map(([who, items]) => (
+              <div key={who}>
+                <h2>Pick {who} if</h2>
+                <ul>
+                  {items.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        }
+      >
+        {rooms && (
+          <div className="wrap not-yet">
+            <Untried of="rooms" />
+          </div>
+        )}
+      </Opening>
+
+      <section className="part wrap" id="theirs">
+        <div className="head">
+          <h2>When {name} is the better choice</h2>
+          <p>
+            We read {name}'s own pages on {CHECKED}. Each fact links to its page, and things change, so check there before you decide.
+          </p>
+        </div>
+        <dl className="lines why-them">
+          {better.map(([when, why]) => (
+            <div key={when}>
+              <dt>{when}</dt>
+              <dd>{why}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="part wrap" id="side">
+        <h2>{name} and ScoreRoost side by side</h2>
+        <table className="versus">
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="sr">Topic</span>
+              </th>
+              <th scope="col">{name}</th>
+              <th scope="col">ScoreRoost</th>
+            </tr>
+          </thead>
+          <tbody>
+            {table.map(([topic, theirs, ours]) => (
+              <tr key={topic}>
+                <th scope="row">{topic}</th>
+                <td>
+                  <b aria-hidden="true">{name}</b>
+                  {theirs}
+                </td>
+                <td>
+                  <b aria-hidden="true">ScoreRoost</b>
+                  {ours}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+
+      <section className="part wrap" id="lacks">
+        <div className="split">
+          <div>
+            <h2>What ScoreRoost doesn't have</h2>
+            <p>If your game needs one of these today, choose something that has it.</p>
+            <p>{forAdults(rooms ? "rooms" : "some")}</p>
+          </div>
+          <ul className="lacks">
+            {LACKS.filter(([on]) => on.includes(key)).map(([, says]) => (
+              <li key={says}>{says}</li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <section className="part wrap" id="fits">
+        <h2>When ScoreRoost fits better</h2>
+        <div className="cases">
+          {fits.map(([when, why]) => (
+            <div key={when}>
+              <h3>{when}</h3>
+              <p>{why}</p>
             </div>
           ))}
         </div>
-      }
-    />
+      </section>
 
-    <section className="part wrap" id="theirs">
-      <div className="head">
-        <h2>When {name} is the better choice</h2>
-        <p>
-          We read {name}'s own pages on {CHECKED}. Each fact links to its page, and things change, so check there before you decide.
-        </p>
-      </div>
-      <dl className="lines why-them">
-        {better.map(([when, why]) => (
-          <div key={when}>
-            <dt>{when}</dt>
-            <dd>{why}</dd>
+      <section className="part wrap" id="moving">
+        <div className="split">
+          <div>
+            <h2>Moving from {name}</h2>
           </div>
-        ))}
-      </dl>
-    </section>
-
-    <section className="part wrap" id="side">
-      <h2>{name} and ScoreRoost side by side</h2>
-      <table className="versus">
-        <thead>
-          <tr>
-            <th scope="col">
-              <span className="sr">Topic</span>
-            </th>
-            <th scope="col">{name}</th>
-            <th scope="col">ScoreRoost</th>
-          </tr>
-        </thead>
-        <tbody>
-          {table.map(([topic, theirs, ours]) => (
-            <tr key={topic}>
-              <th scope="row">{topic}</th>
-              <td>
-                <b aria-hidden="true">{name}</b>
-                {theirs}
-              </td>
-              <td>
-                <b aria-hidden="true">ScoreRoost</b>
-                {ours}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </section>
-
-    <section className="part wrap" id="lacks">
-      <div className="split">
-        <div>
-          <h2>What ScoreRoost doesn't have</h2>
-          <p>If your game needs one of these today, choose something that has it.</p>
-          <p>{forAdults("some")}</p>
-        </div>
-        <ul className="lacks">
-          {LACKS.filter(([on]) => on.includes(key)).map(([, says]) => (
-            <li key={says}>{says}</li>
-          ))}
-        </ul>
-      </div>
-    </section>
-
-    <section className="part wrap" id="fits">
-      <h2>When ScoreRoost fits better</h2>
-      <div className="cases">
-        {fits.map(([when, why]) => (
-          <div key={when}>
-            <h3>{when}</h3>
-            <p>{why}</p>
+          <div className="moving">
+            <p>{moving}</p>
+            <p>
+              You write the script that reads your data out of {name}. <a href="/docs/reference#import">The import call</a> loads up to 100 old scores at a time, and <a href="/docs/reference#import-progress">a second call</a> loads points, streaks and achievement counts for up to 100 players. Send a batch again and nothing is counted twice.
+            </p>
+            <p>Names of other products and companies belong to their owners. ScoreRoost isn't affiliated with or endorsed by {name}{key === "playfab" && " or Microsoft"}{key === "nakama" && " or Heroic Labs"}.</p>
           </div>
-        ))}
-      </div>
-    </section>
-
-    <section className="part wrap" id="moving">
-      <div className="split">
-        <div>
-          <h2>Moving from {name}</h2>
         </div>
-        <div className="moving">
-          <p>{moving}</p>
-          <p>
-            You write the script that reads your data out of {name}. <a href="/docs/reference#import">The import call</a> loads up to 100 old scores at a time, and <a href="/docs/reference#import-progress">a second call</a> loads points, streaks and achievement counts for up to 100 players. Send a batch again and nothing is counted twice.
-          </p>
-          <p>Names of other products and companies belong to their owners. ScoreRoost isn't affiliated with or endorsed by {name}{key === "playfab" && " or Microsoft"}.</p>
-        </div>
-      </div>
-    </section>
-  </>
-);
+      </section>
+    </>
+  );
+};
 
 const shown = (rival: Rival, next: Key[]): Show => ({
   path: rival.path,
@@ -258,7 +308,7 @@ const shown = (rival: Rival, next: Key[]): Show => ({
   body: (
     <>
       <Page rival={rival} />
-      <End title={rival.end[0]} says={rival.end[1]} next={[...next.map((one) => `/${one}-alternative`), "/why"]} />
+      <End title={rival.end[0]} says={rival.end[1]} next={[...next.map((one) => `/${one}-alternative`), rival.rooms ? "/multiplayer" : "/why"]} />
     </>
   ),
 });
@@ -655,4 +705,345 @@ export const trophyAlternative = shown(
     end: ["Start with one streak in a test app", "Deploy a copy, set up a streak and send one event. The response shows what it did."],
   },
   ["playfab", "lootlocker"],
+);
+
+export const nakamaAlternative = shown(
+  {
+    key: "nakama",
+    name: "Nakama",
+    path: "/nakama-alternative",
+    sky: "night",
+    rooms: true,
+    title: "Nakama alternative for turn-based games | ScoreRoost",
+    description: "A Nakama alternative that runs on Cloudflare: turn-based matches, leaderboards and streaks. See where Nakama is better and what ScoreRoost doesn't have.",
+    h1: "A Nakama alternative that runs on Cloudflare",
+    lead: "Nakama is a game server from Heroic Labs that can run your own match code, with chat, groups and SDKs for the big engines. ScoreRoost does less. It fits turn-based and simple live games, comes with leaderboards, streaks and quests, and you deploy it to your own Cloudflare account.",
+    pick: [
+      ["your match needs game code on the server", "you want an SDK for your engine", "your players need chat"],
+      ["your game is turn-based, a quiz or a puzzle race", "you want streaks and quests built in", "you don't want to run a server or a database"],
+    ],
+    better: [
+      [
+        "Your match needs game code on the server",
+        <>
+          Its server-authoritative matches run your own game loop, which checks what players send and can run up to 60 times a second. <From at={NK.home} />
+        </>,
+      ],
+      [
+        "You want an SDK",
+        <>
+          It has client libraries for Unity, Unreal, Godot, Defold, JavaScript, Flutter, Swift, Android and more. <From at={NK.start} />
+        </>,
+      ],
+      [
+        "You ship on consoles",
+        <>
+          Its docs name PlayStation, Xbox and Nintendo Switch. <From at={NK.start} />
+        </>,
+      ],
+      [
+        "Your players talk to each other",
+        <>
+          It has one-to-one, group and room chat, and clans with a members-only chat room. <From at={NK.home} />
+        </>,
+      ],
+      [
+        "You want to run it on any cloud",
+        <>
+          It runs with Docker or as a native binary, on any cloud provider, and the server is under the Apache 2.0 license. <From at={NK.repo} /> ScoreRoost only runs on Cloudflare, and its license has more conditions.
+        </>,
+      ],
+      [
+        "You want somebody else to run it",
+        <>
+          Heroic Cloud is their paid hosting for Nakama, with backups and scaling. Support packages are sold separately. <From at={NK.plans} />
+        </>,
+      ],
+    ],
+    table: [
+      [
+        "Who runs it",
+        <>
+          You do, on your own machines or cloud, <From at={NK.repo} /> or Heroic Labs does on its paid Heroic Cloud. <From at={NK.plans} />
+        </>,
+        OURS.runs,
+      ],
+      [
+        "Database",
+        <>
+          It needs CockroachDB or another database that speaks the Postgres protocol. The README advises separate nodes for the server and the database in production. <From at={NK.repo} />
+        </>,
+        "Cloudflare's own storage. The deploy sets it up, so you don't run a database server.",
+      ],
+      [
+        "Engines",
+        <>
+          Client libraries for Unity, Unreal, Godot, Defold and more. <From at={NK.start} />
+        </>,
+        MATCHES.engines,
+      ],
+      [
+        "Live matches",
+        <>
+          Relayed matches for games that trust their clients, and authoritative ones with your own code at 1 to 60 ticks a second. <From at={NK.home} />
+        </>,
+        <>
+          <a href="/multiplayer">Rooms for {ROOMS.seats.least} to {ROOMS.seats.most} players</a>, with moves in turns, all together or at any time. ScoreRoost keeps the order and the clock. It can't tell whether a move is legal.
+        </>,
+      ],
+      [
+        "Turn-based matches",
+        <>
+          Active and passive turn-based play, with your own server code. <From at={NK.home} />
+        </>,
+        <>
+          {MATCHES.days} More about <a href="/turn-based-games">turn-based games</a>.
+        </>,
+      ],
+      [
+        "Matchmaking",
+        <>
+          Players describe themselves and who they want to meet, with a smallest and a largest match size. Parties stay together. <From at={NK.matchmaker} />
+        </>,
+        <>
+          {MATCHES.search} See <a href="/matchmaking">how matchmaking works</a>.
+        </>,
+      ],
+      [
+        "Who decides the result",
+        <>
+          Your match code can, on the server. <From at={NK.home} />
+        </>,
+        MATCHES.winner,
+      ],
+      [
+        "Leaderboards",
+        <>
+          As many as you like, with reset schedules and records around a player. The sort order and the schedule can't change after you create one. <From at={NK.boards} />
+        </>,
+        OURS.boards,
+      ],
+      [
+        "Tournaments",
+        <>
+          Leaderboards with a start, a duration, a limit on players and a limit on attempts. <From at={NK.cups} />
+        </>,
+        <>
+          <a href="/tournaments">Score contests, brackets and Swiss rounds</a>, with prizes and an optional entry fee in game coins.
+        </>,
+      ],
+      [
+        "Achievements and streaks",
+        <>
+          Achievements come with Hiro, a separate library on top of Nakama with a yearly license per developer. <From at={NK.hiro} /> Nakama's own feature list names no achievements or streaks, but you can write them as custom server code. <From at={NK.repo} />
+        </>,
+        "Built in: achievements with levels, quests that reset, and daily or weekly streaks with freezes.",
+      ],
+      [
+        "Size",
+        <>
+          They say one server can hold thousands of matches, and that a test on Heroic Cloud reached 2 million connected players. <From at={NK.home} /> Running several servers as a cluster takes Nakama Enterprise. <From at={NK.enterprise} />
+        </>,
+        `Up to ${ROOMS.of_app.games.toLocaleString("en-US")} open rooms from your games and ${MATCHMAKING.waiting.toLocaleString("en-US")} players in the queue for each app. Guests that a game creates without a server get up to half of both. We haven't tested that load on Cloudflare.`,
+      ],
+      [
+        "Plans and license",
+        <>
+          Apache 2.0 for the server and the client libraries, with commercial licenses as well. <From at={NK.home} />
+        </>,
+        OURS.license,
+      ],
+    ],
+    fits: [
+      [
+        "You don't want to run servers",
+        <>
+          ScoreRoost runs on <a href="/your-cloud">Cloudflare's Workers and their storage</a>, so there's no machine to patch and no database server to keep up. You still deploy new versions yourself.
+        </>,
+      ],
+      [
+        "Your game takes turns",
+        <>
+          Turn clocks, missed turns, reconnects and <a href="/party-games">room codes</a> are built in, so you don't write a match loop. The <a href="/docs/rooms">rooms guide</a> has a whole game to copy.
+        </>,
+      ],
+      [
+        "You want people to come back tomorrow",
+        <>
+          A match can count toward <a href="/streaks">streaks</a> and <a href="/achievements">quests</a>, and ratings show on a normal <a href="/leaderboards">leaderboard</a>.
+        </>,
+      ],
+      AGENT,
+    ],
+    moving: "ScoreRoost takes your own player IDs, so scores can move over with them. Match code doesn't move. If your matches run code on Nakama, keep them there and send the results to ScoreRoost for leaderboards and streaks.",
+    end: ["Play one match before you decide", "Deploy a copy, set up a room in a test app and open it in two browsers."],
+  },
+  ["colyseus", "playfab"],
+);
+
+export const colyseusAlternative = shown(
+  {
+    key: "colyseus",
+    name: "Colyseus",
+    path: "/colyseus-alternative",
+    sky: "deep",
+    rooms: true,
+    title: "Colyseus alternative for turn-based games | ScoreRoost",
+    description: "A Colyseus alternative for turn-based games, quizzes and puzzle races, with leaderboards and streaks built in. See where Colyseus is the better choice.",
+    h1: "A Colyseus alternative without server code",
+    lead: "Colyseus is a Node.js framework: you write the server of your game, and it keeps every player in sync. With ScoreRoost you set up turns, rounds and clocks, and write no server. That's enough for card games, quizzes and puzzle races, and too little for anything fast.",
+    pick: [
+      ["the server has to know your game's rules", "your game is fast, such as a shooter", "you like writing the server yourself"],
+      ["players take turns or answer together", "a match can take days", "you want streaks, quests and leaderboards with it"],
+    ],
+    better: [
+      [
+        "The server has to know your rules",
+        <>
+          You write the room in TypeScript, and only the server can change the state of the game. <From at={CO.state} />
+        </>,
+      ],
+      [
+        "Your game is fast",
+        <>
+          It sends each player what changed, as small binary patches, and has client-side prediction and lag compensation. <From at={CO.home} />
+        </>,
+      ],
+      [
+        "You want an SDK",
+        <>
+          It has client SDKs for Unity, Godot, Defold, GameMaker, Construct 3, Cocos Creator, Flutter, Swift and the web. <From at={CO.start} />
+        </>,
+      ],
+      [
+        "Many players share a room",
+        <>
+          A room has no limit on players until you set one. <From at={CO.room} /> A room in ScoreRoost holds up to {ROOMS.seats.most}.
+        </>,
+      ],
+      [
+        "You want an open-source license",
+        <>
+          The framework is MIT licensed, and you can host it wherever you like. <From at={CO.plans} /> ScoreRoost only runs on Cloudflare, and its license has more conditions.
+        </>,
+      ],
+      [
+        "You want somebody else to run it",
+        <>
+          Colyseus Cloud is their paid hosting, with one command to deploy. <From at={CO.cloud} />
+        </>,
+      ],
+    ],
+    table: [
+      [
+        "What you write",
+        <>
+          A room for each kind of match, with its state and its rules, in TypeScript or JavaScript. <From at={CO.room} />
+        </>,
+        <>
+          The settings of a match, and the game itself. ScoreRoost keeps the order and the clock. It can't tell whether a move is legal.
+        </>,
+      ],
+      [
+        "Who runs it",
+        <>
+          You do, on your own Node.js server, <From at={CO.deploy} /> or they do on Colyseus Cloud. <From at={CO.cloud} />
+        </>,
+        OURS.runs,
+      ],
+      [
+        "Engines",
+        <>
+          Client SDKs for Unity, Godot, Defold, the web and more. <From at={CO.start} />
+        </>,
+        MATCHES.engines,
+      ],
+      [
+        "Live matches",
+        <>
+          Players see one shared state, which the server updates every 50 milliseconds unless you change that. <From at={CO.room} />
+        </>,
+        <>
+          <a href="/multiplayer">Rooms for {ROOMS.seats.least} to {ROOMS.seats.most} players</a>, with moves in turns, all together or at any time.
+        </>,
+      ],
+      [
+        "Matches that take days",
+        <>
+          A room closes when the last player leaves, unless you change that. <From at={CO.room} /> What should stay, you save in a database. <From at={CO.faq} />
+        </>,
+        <>
+          {MATCHES.days} More about <a href="/turn-based-games">turn-based games</a>.
+        </>,
+      ],
+      [
+        "Lost connections",
+        <>
+          Your room can hold a player's seat, and the SDK tries to reconnect by itself. <From at={CO.back} />
+        </>,
+        `The seat waits for ${ROOMS.away.least} seconds to ${ROOMS.away.most / 60} minutes, as you set it, and the game gets every move that it missed. You write the reconnect, or copy it from the docs.`,
+      ],
+      [
+        "Matchmaking",
+        <>
+          Rooms fill by the filters that you set, <From at={CO.matchmaker} /> and a queue can group players by rank and team. <From at={CO.queue} />
+        </>,
+        <>
+          {MATCHES.search} It can't match teams. See <a href="/matchmaking">how matchmaking works</a>.
+        </>,
+      ],
+      [
+        "Who decides the result",
+        <>
+          Your room does, on the server. <From at={CO.state} />
+        </>,
+        MATCHES.winner,
+      ],
+      [
+        "Leaderboards and rewards",
+        <>
+          Database services for leaderboards with optional seasons, cloud saves and live settings. We found no streaks or achievements in their docs. <From at={CO.services} />
+        </>,
+        MATCHES.progress,
+      ],
+      [
+        "Size",
+        <>
+          Several processes or machines need Redis to share what they know. <From at={CO.size} />
+        </>,
+        `Each match runs by itself, with no server to add. An app has room for up to ${ROOMS.of_app.games.toLocaleString("en-US")} open rooms from your games. We haven't tested that load on Cloudflare.`,
+      ],
+      [
+        "Plans and license",
+        <>
+          MIT for the framework, and paid plans for Colyseus Cloud. <From at={CO.plans} />
+        </>,
+        OURS.license,
+      ],
+    ],
+    fits: [
+      [
+        "You don't want to write a server",
+        <>
+          Turn clocks, rounds, hidden answers and <a href="/party-games">room codes</a> are settings. The <a href="/docs/multiplayer-web-game">tutorial</a> makes a whole game in one HTML file.
+        </>,
+      ],
+      [
+        "Your players take turns",
+        <>
+          A match can go on for days while nobody is connected, and <a href="/notifications">a push</a> can say whose turn it is.
+        </>,
+      ],
+      [
+        "You want people to come back tomorrow",
+        <>
+          A match can count toward <a href="/streaks">streaks</a> and <a href="/achievements">quests</a>, and ratings show on a normal <a href="/leaderboards">leaderboard</a>.
+        </>,
+      ],
+      AGENT,
+    ],
+    moving: "The code of your rooms doesn't move. If your matches need it, keep them on Colyseus, and let a room send its result to ScoreRoost for leaderboards, streaks and quests. ScoreRoost takes your own player IDs, so scores can move over with them.",
+    end: ["Try your turn-based game in a room", "Deploy a copy, set up a room in a test app and make a few moves in two browsers."],
+  },
+  ["nakama", "playfab"],
 );

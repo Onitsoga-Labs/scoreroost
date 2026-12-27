@@ -908,7 +908,7 @@ export class AppObject extends DurableObject<Env> {
   /** Whether a player may connect to a room. The answer goes to the room in a request of our own, and nobody else reaches it. */
   enterRoom(pass: Pass, room: string) {
     this.store.call();
-    return rooms.enterRoom(this.store, pass, room);
+    return rooms.enterRoom(this.store, pass, room, this.store.now());
   }
 
   /* And what a room and the line ask: worker/live-room.ts and worker/match-line.ts. */

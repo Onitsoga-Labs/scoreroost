@@ -66,9 +66,9 @@ body { --sky: var(--dusk); }
 :is(#pages, .end nav) a:is(:hover, [aria-current]) .icon { color: var(--egg); }
 :is(#pages, .end nav) a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
 #pages a { padding-block: var(--s-2); }
-/* The groups after the first four show names only, so that seven groups fit into a laptop's window. */
-#pages nav > div:nth-of-type(n + 5) a span { display: none; }
-#pages nav > div:nth-of-type(n + 5) a .icon { grid-row: auto; }
+/* The groups after the first five show names only, so that eight groups fit into a laptop's window. */
+#pages nav > div:nth-of-type(n + 6) a span { display: none; }
+#pages nav > div:nth-of-type(n + 6) a .icon { grid-row: auto; }
 
 /* ---- The opening ---- */
 .open { position: relative; overflow: clip; padding-block: clamp(2rem, 8svh, 5.5rem) clamp(3.5rem, 10svh, 6.5rem); }
@@ -121,6 +121,8 @@ h2 { font-size: clamp(2.1rem, 4.4vw, 4.25rem); font-weight: 730; letter-spacing:
 /* What is missing: one sentence on each line. */
 .lacks li { padding-block: var(--s-3); border-top: 1px solid var(--line); font-size: var(--t-3); }
 .lacks li:last-child { border-bottom: 1px solid var(--line); }
+/* An address in a sentence breaks on a narrow phone. */
+p code { overflow-wrap: anywhere; }
 /* What we have not tried yet (site/market/untried.tsx). It is never quieter than the text around it, also under a heading of .split. */
 :root .untried { color: var(--ink); font-size: var(--t-3); }
 .not-yet { margin-top: clamp(1.5rem, 4svh, 3rem); }

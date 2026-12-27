@@ -12,6 +12,7 @@ import { standingOf } from "../worker/app-object/streak";
 import { GUIDE, guide } from "../worker/guide";
 import { ALL_CALLS, EXAMPLE_NOW, EXAMPLE_SETUP, SITE } from "../worker/reference";
 import { streak } from "../worker/schemas";
+import { REPO } from "../worker/website";
 
 const files = build(undefined, true);
 // Read with a pattern that names one file each, as the other tests do: a test cannot open a file of the repo.
@@ -116,8 +117,9 @@ it("points each link to a call at its heading in the Markdown file of its group"
 });
 
 describe("the facts for search engines", () => {
-  it("name the site on the home page, and nothing else", () => {
-    expect(data(files[fileOf("/")]!)).toEqual([{ "@context": "https://schema.org", "@type": "WebSite", name: "ScoreRoost", url: `${SITE}/` }]);
+  it("name the site, its logo and its code on the home page, and nothing else", () => {
+    const schema = { "@context": "https://schema.org", name: "ScoreRoost", url: `${SITE}/` };
+    expect(data(files[fileOf("/")]!)).toEqual([{ ...schema, "@type": "WebSite" }, { ...schema, "@type": "Organization", logo: `${SITE}/logo.png`, sameAs: [REPO] }]);
   });
 
   it("give each docs page its way from the home page", () => {
@@ -128,6 +130,11 @@ describe("the facts for search engines", () => {
       expect(list.itemListElement.map((part: any) => [part.position, part.item])).toEqual((path === "/docs" ? ["/", "/docs"] : ["/", "/docs", path]).map((to, i) => [i + 1, `${SITE}${to}`]));
       expect(list.itemListElement.at(-1).name).toBe(path === "/docs" ? "Docs" : nav);
     }
+  });
+
+  it("come without the pictures of our logo in a copy, whose pages can hide our name", () => {
+    expect(files[fileOf("/docs")]).toContain('href="/mark.svg"');
+    expect(files[fileOf("/docs")]).not.toMatch(/favicon\.ico|apple-touch-icon/);
   });
 
   it("cannot be closed by a text inside them", () => {

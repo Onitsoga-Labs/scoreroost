@@ -1,0 +1,84 @@
+/* /matchmaking: players who wait on one wire, a search that widens on it, and two ratings that move. */
+.open { padding-block: clamp(1.25rem, 4svh, 3.5rem) clamp(2rem, 6svh, 4rem); }
+.open > .strings { position: absolute; }
+.open h1 { font-size: clamp(2.6rem, 4.8vw, 5.25rem); max-width: 15em; }
+.open .lead { max-width: 66ch; }
+
+/* The handle of the slider keeps half of its width from both ends, so the slider is that much wider than the wire. */
+.queue { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-5) var(--gap); }
+.lane { --tall: 44px; --half: calc(var(--tall) * 0.39); grid-column: 1 / -1; position: relative; height: clamp(7rem, 19svh, 10rem); margin: 0 var(--half) 4.25rem; }
+.lane > svg { display: block; }
+.lane line { stroke: var(--wire); stroke-width: 2; }
+.lane .lit { stroke: var(--wire-lit); stroke-width: 5; }
+.open.on .still { visibility: hidden; }
+.lane text { fill: var(--rail-ink); font: 500 var(--t-2)/1 var(--mono); text-anchor: middle; }
+.lane .speaks { font-family: inherit; font-weight: 400; }
+.lane .met text { fill: var(--ink); font-weight: 700; text-decoration: underline; text-underline-offset: 0.3em; }
+.lane .me { fill: var(--ink); font-weight: 650; }
+/* The slider is there for the hand, the keyboard and the focus ring. The canvas draws its wire and its egg. */
+.lane input.perch { position: absolute; inset: auto calc(-1 * var(--half)) 0; width: calc(100% + 2 * var(--half)); height: var(--tall); background-image: none; background-position-y: 100%; }
+.lane input.perch::-webkit-slider-thumb { width: calc(2 * var(--half)); height: var(--tall); margin-top: 0; background: none; }
+.lane input.perch::-moz-range-thumb { width: calc(2 * var(--half)); height: var(--tall); background: none; transform: none; }
+.lane input.perch:focus-visible { outline: none; }
+.lane input.perch:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--egg); outline-offset: 4px; }
+.lane input.perch:focus-visible::-moz-range-thumb { outline: 2px solid var(--egg); outline-offset: 4px; }
+
+.queue .says { max-width: none; min-height: 7.5rem; }
+.says b { display: block; font-size: clamp(1.75rem, 3.2vw, 3rem); font-weight: 750; letter-spacing: var(--tight); line-height: 1.05; font-variant-numeric: tabular-nums; }
+.says span { display: block; max-width: 48ch; margin-top: var(--s-2); color: var(--rail-ink); font-size: var(--t-3); font-variant-numeric: tabular-nums; }
+.aside { display: grid; gap: var(--s-4); align-content: start; }
+.aside p { max-width: 60ch; font-size: var(--t-3); }
+#how { color: var(--rail-ink); }
+
+.pick { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pick legend { padding: 0; margin-bottom: var(--s-2); font-weight: 600; }
+.pick > div { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.pick label { position: relative; cursor: pointer; }
+.pick input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; outline: none; }
+.pick label span { display: grid; place-items: center; min-height: var(--tap); padding-inline: var(--s-4); border: 1px solid var(--edge); border-radius: var(--r-2); background: var(--well); font-weight: 600; }
+.pick label:hover span { background: var(--hover); }
+.pick :checked + span { background: var(--egg-soft); color: var(--egg); text-decoration: underline; text-underline-offset: 0.3em; }
+.pick :focus-visible + span { outline: 2px solid var(--egg); outline-offset: 2px; }
+
+/* One size for the text of this page, below its headings. */
+.split h2 ~ p { font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+.cases p { font-size: var(--t-3); }
+.cases .sample { margin-top: var(--s-5); }
+.after { margin-top: var(--s-5); max-width: 68ch; color: var(--ink-2); font-size: var(--t-3); }
+.lines dd code { display: block; margin-bottom: var(--s-1); color: var(--ink); overflow-wrap: anywhere; }
+.reach { margin-top: 0; }
+.reach td { color: var(--ink); }
+
+/* Code that is wider than its column wraps in a wide window too, as it does on a phone (site/frame.css). */
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.line { padding-left: 4ch; text-indent: -4ch; }
+.one { display: inline-block; max-width: 100%; text-indent: 0; }
+.pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-6) var(--gap); margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.pair pre { font-size: var(--t-1); }
+
+/* Two ratings and a result. */
+.elo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5) var(--s-6); align-content: start; }
+.elo > :not(.peg) { grid-column: 1 / -1; }
+.elo .peg { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
+.elo .peg input { grid-column: 1 / -1; }
+.elo output { font: 650 var(--t-4)/1 var(--mono); }
+.case { color: var(--ink-2); font-size: var(--t-3); }
+.moved { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-6); border-block: 1px solid var(--line); padding-block: var(--s-5); }
+.moved dt { font-size: var(--t-4); font-weight: 650; }
+.moved b { display: block; margin-top: var(--s-2); font-size: clamp(2.75rem, 6vw, 5.5rem); font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: var(--tight); line-height: 1; }
+.moved span { display: block; margin-top: var(--s-2); color: var(--ink-2); font-size: var(--t-3); font-variant-numeric: tabular-nums; }
+.elo .after { margin-top: 0; }
+.rules { margin-top: clamp(3rem, 8vh, 5rem); }
+
+@media (max-width: 60rem) {
+  .queue, .pair { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 45rem) {
+  /* Six names in 280 pixels: every second one is a line lower. */
+  .lane { margin-bottom: 6.25rem; }
+  .lane text { font-size: var(--t-1); }
+  .lane g:nth-of-type(odd) > text { transform: translateY(2.25rem); }
+  .queue .says { min-height: 9rem; }
+}
+@media (max-width: 30rem) { .elo { grid-template-columns: minmax(0, 1fr); } }
+@media (forced-colors: active) { .pick :checked + span { outline: 2px solid Highlight; } }

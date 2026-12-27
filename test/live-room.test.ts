@@ -602,6 +602,66 @@ it("still tells whose turn it is when the one who moved closes the game at once"
   expect(turn.mock.calls).toEqual([[room, 1]]);
 });
 
+it("tells a player whose phone vanished before their turn began, and nobody who heard of it", async () => {
+  const game = await newGame({ rooms: [CHESS] });
+  await players(game, ["ann", "bob"]);
+  const turn = vi.spyOn(AppObject.prototype, "roomTurn");
+  const play = async (key: string, from: number, meanwhile: (bob: Awaited<ReturnType<typeof connect>>) => unknown) => {
+    at(from);
+    const { room } = (await inApp(game, (_, object) => object.serverRoom({ key, kind: "chess", players: ["ann", "bob"] }, budgetOf(1e6)))) as { room: string };
+    await settle(80);
+    turn.mockClear();
+    const [ann, bob] = [await connect(game, "ann", room), await connect(game, "bob", room)];
+    at(from + 100 * SECOND);
+    await say(ann, secretMove(1));
+    expect(last(bob)).toMatchObject({ type: "move", turn: 1 }); // For the room bob is still there.
+    expect(turn).not.toHaveBeenCalled();
+    await meanwhile(bob);
+    at(from + 151 * SECOND);
+    await ring(game, room);
+    const early = turn.mock.calls.length;
+    at(from + 600 * SECOND);
+    await ring(game, room);
+    await settle(60);
+    return [early, turn.mock.calls.slice()];
+  };
+  const gone = await play("one", 0, () => {});
+  expect(gone).toEqual([1, [[expect.any(String), 1]]]);
+  // Their game answered after the turn began, so they know.
+  expect(await play("two", HOUR, async (bob) => (at(HOUR + 140 * SECOND), await say(bob, { ready: true })))).toEqual([0, []]);
+  // And whoever closed the game had it open until then.
+  expect(await play("three", 2 * HOUR, async (bob) => (bob.socket!.close(1000), await settle()))).toEqual([0, []]);
+});
+
+it("takes the message back when they open the match, lose it, or it's over", async () => {
+  const game = await newGame({ rooms: [CHESS], messages: { templates: [{ key: "turn", on: "room", of: "your_turn", title: "Your turn", text: "In {title}." }], push: null } });
+  await players(game, ["ann", "bob"]);
+  const lines = (player: string) => inApp(game, (store) => store.all<{ what: string }>("SELECT data_json ->> '$.what' AS what FROM inbox WHERE player = ?", numberOf(store, player)).map(({ what }) => what));
+  // As a push that waits for the end of the quiet hours.
+  const waits = (player: string, room: string) => inApp(game, (store) => store.change(store.now(), () => store.all("INSERT INTO push (player, kind, key, template, due, ends) VALUES (?, 'room', ?, 'turn', ?, ?)", numberOf(store, player), `room ${room}`, start + 9 * HOUR, start + 7 * DAY)));
+  const pushes = () => inApp(game, (store) => store.all("SELECT 1 FROM push").length);
+  const begin = async (key: string) => {
+    const { room } = (await inApp(game, (_, object) => object.serverRoom({ key, kind: "chess", players: ["ann", "bob"] }, budgetOf(1e6)))) as { room: string };
+    await settle(80);
+    expect(await lines("ann")).toEqual(["your_turn"]);
+    await waits("ann", room);
+    return room;
+  };
+  const first = await begin("one");
+  const ann = await connect(game, "ann", first);
+  expect([await lines("ann"), await pushes()]).toEqual([[], 0]);
+  ann.socket!.close(1000);
+  await settle();
+  const second = await begin("two");
+  await inApp(game, (_, object) => object.closeRoom(second));
+  expect([await lines("ann"), await pushes()]).toEqual([[], 0]);
+  const third = await begin("three");
+  at(DAY + 4 * SECOND);
+  await ring(game, third); // Their turn is over, and with it the match.
+  await settle(60);
+  expect([await lines("ann"), await pushes()]).toEqual([[], 0]);
+});
+
 it("says in a player's copy which matches it did not ask for the moves", async () => {
   const game = await duel();
   const rooms = Array.from({ length: 22 }, (_, i) => ({ room: String(i).padStart(32, "0"), seat: 0 }));

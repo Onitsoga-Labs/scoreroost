@@ -3,7 +3,8 @@ import { ABOUT } from "../worker/consent";
 import { CARD_DAYS } from "../worker/end-dates";
 import { ALL_CALLS, SITE } from "../worker/reference";
 import { FREE_UNDER } from "../worker/license-words";
-import { BUTTON } from "../worker/website";
+import { ROOMS } from "../worker/numbers";
+import { BUTTON, REPO } from "../worker/website";
 import { ACTION, BOARDS, type Board, LATE_DAYS, NIGHT, PLAYER, START, STEPS, after, along, cardX, flock, nth, placeOf, played, stepOf } from "./demo";
 import { embedded, nameOf, near } from "./home/people";
 import type { Thing } from "../src/signs";
@@ -11,14 +12,15 @@ import { fresh, says, weekdays } from "./home/rules";
 import { Data, Head, Sign } from "./layout";
 import { doorOf } from "./market/doors";
 import { Quota, NAMES, Untested, Verdicts } from "./market/control";
-import { Eggs } from "./market/eggs";
+import { Egg, Eggs } from "./market/eggs";
 import { Bar, Foot, Line, Marked, Start } from "./market/frame";
+import { Untried } from "./market/untried";
 
 /* The home page, plain HTML like the docs, and complete without a script. site/play.ts brings it to life. */
 
 export const HOME = {
-  title: "Leaderboards, streaks & achievements API | ScoreRoost",
-  description: "Send one event, and ScoreRoost updates ranks, streaks, achievements, coins and XP. For games and apps, in your own Cloudflare account.",
+  title: "Leaderboard & multiplayer API for games | ScoreRoost",
+  description: "Leaderboards, streaks, quests and live matches for your game, from one API. It runs in your own Cloudflare account, and your coding agent can set it up.",
 };
 
 /** A wire passes here at both ends of its lane, in percent of the height of its row. site/home.css has the same two numbers. */
@@ -173,8 +175,19 @@ const REST: [page: string, sign: Thing, name: string, says: string, shows: React
   ],
 ];
 
+/** The code that a room answers with, as the docs show it. */
+const { code: CODE } = ALL_CALLS.find(({ id }) => id === "guest-make-room")!.example!.answer as { code: string };
+/** The ways into a match, each with the page that shows it. */
+const PLAY: [page: string, name: string, says: ReactNode][] = [
+  ["/party-games", "Friends join with a code", <>Your game shows eight characters, and up to {ROOMS.seats.most} players type them in. In a quiz, their answers stay hidden until everyone has picked one.</>],
+  ["/matchmaking", "Strangers meet by rating", "Matchmaking looks for somebody of about the same level who's waiting now. Ranked matches move both ratings, and the ratings make a leaderboard."],
+  ["/turn-based-games", "Or take a day for a turn", <>A turn can last from {ROOMS.seconds.least} seconds to {ROOMS.seconds.most / 86_400} days. In a long match nobody has to stay online, and a push can say whose turn it is. If both are there, they just play on.</>],
+];
+/** The two cards of the picture: a face for each, and who plays it. */
+const HAND = [["9", "you"], ["6", "robin"]] as const;
+
 /** The parts that a game adds later. /features has the others. */
-const MORE = ["/multiplayer", "/tournaments", "/items", "/notifications", "/features"];
+const MORE = ["/tournaments", "/items", "/notifications", "/features"];
 /** What a player can ask for, each one call. */
 const RIGHTS: [id: string, says: string][] = [
   ["get-player", "Returns what the game stores about a player."],
@@ -397,6 +410,7 @@ export const Home = () => (
       <link rel="stylesheet" href="/home.css" />
       <script type="module" src="/play.js" />
       <Data of={{ "@type": "WebSite", name: "ScoreRoost", url: `${SITE}/` }} />
+      <Data of={{ "@type": "Organization", name: "ScoreRoost", url: `${SITE}/`, logo: `${SITE}/logo.png`, ...(REPO && { sameAs: [REPO] }) }} />
     </Head>
     <body>
       <a className="skip" href="#content">
@@ -408,10 +422,10 @@ export const Home = () => (
         <div className="sky first" data-at="21:14">
           <div className="opening wrap">
             <h1>
-              <span>Leaderboards, streaks</span> <span>and achievements</span> <span>from one API&nbsp;call</span>
+              <span>Leaderboards, streaks</span> <span>and multiplayer</span> <span>for your game</span>
             </h1>
             <p className="lead">
-              When a round or a lesson ends, your server sends one event. ScoreRoost updates the player's rank, streak, achievements, coins and XP. It's for games and apps, and it runs in your own Cloudflare account.
+              When a round ends, your server sends one event, and the player's rank, streak, achievements, coins and XP all move. When they want an opponent, a room code or matchmaking finds one. It's for games and apps, and it runs in your own Cloudflare account.
             </p>
             <p className="go">
               <Start />
@@ -507,6 +521,55 @@ export const Home = () => (
               <p>The API rejects the whole event and names the field it doesn't know, so you catch a typo right away. This event has an email address in it. Take that out and send the event again with the same key.</p>
               <pre>{EMAIL}</pre>
             </div>
+          </div>
+        </section>
+
+        <section className="part wrap match" id="match" data-at="21:36">
+          <pre className="poster" aria-hidden="true">
+            "code": <b>"{CODE}"</b>
+          </pre>
+          <div className="split">
+            <div>
+              <h2>Let your players play each other</h2>
+              <p>Add live rooms for 2 to {ROOMS.seats.most} players to your game. ScoreRoost keeps the seats, the turns and the clocks, and a player whose phone lost its signal can come back to the same seat.</p>
+              <p>It's made for cards, boards, quizzes and puzzle races. A shooter needs something faster.</p>
+              <p>
+                <a className="to" href="/multiplayer"><Sign of="room" />Play a round of multiplayer against Robin</a>
+              </p>
+              <Untried of="rooms" />
+            </div>
+            <figure className="table">
+              <div aria-hidden="true">
+                <svg className="line" viewBox="0 0 100 10" preserveAspectRatio="none">
+                  <path d="M0 0Q50 14 100 0" vectorEffect="non-scaling-stroke" />
+                </svg>
+                {HAND.map(([value, who]) => (
+                  <Fragment key={who}>
+                    <span className={`one ${who}`}>
+                      {who === "you" && <Sign of="owner" />}
+                      <Egg blue={who === "you"} />
+                    </span>
+                    <span className={`card ${who}`}>
+                      <i>
+                        <Egg />
+                      </i>
+                      <b>{value}</b>
+                    </span>
+                  </Fragment>
+                ))}
+              </div>
+              <figcaption>Both cards stay face down until you and Robin have played one.</figcaption>
+            </figure>
+          </div>
+          <div className="cases three">
+            {PLAY.map(([page, name, says]) => (
+              <div key={page}>
+                <h3>
+                  <a href={page}>{name}</a>
+                </h3>
+                <p>{says}</p>
+              </div>
+            ))}
           </div>
         </section>
 
@@ -692,7 +755,7 @@ export const Home = () => (
         </section>
 
         <section className="part wrap games" data-at="04:20">
-          <h2>Add multiplayer, items and messages when you need them</h2>
+          <h2>Add tournaments, items and messages when you need them</h2>
           <p>Each one is off until you turn it on.</p>
           <Untested />
           <ul>

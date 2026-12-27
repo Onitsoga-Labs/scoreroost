@@ -1,11 +1,21 @@
 # Help with ScoreRoost
 
-Reports of bugs and ideas are welcome. Open an issue, and say what you did, what you expected and what happened.
+Bug reports and ideas are welcome. Open an issue and tell us what you did, what you expected and what happened.
 
-**Tests on Steam help most.** The sign-in with Steam, and the scores and achievements that go there, were never tried against Steam itself. If your game is on Steam, connect a test app and tell us what worked. Leave keys, SteamIDs and names of players out of the issue.
+**Steam testers help most.** The sign-in with Steam, and the scores and achievements that go there, were never tried against Steam itself. If your game is on Steam, connect a test app and tell us what worked. Leave keys, SteamIDs and players' names out of the issue.
 
-**We cannot take code from outside yet.** We sell a commercial license beside the public one. For that we need the right to all of the code. An agreement for that comes first, and we are still writing it. Until then we close pull requests without merging them.
+## Nobody gets paid for a contribution
+
+Whatever you send us, such as code, a translation, a bug report or an idea, is a gift to the project. We don't pay for it, now or later, even if ScoreRoost earns money with it. You keep your own work, and you give us the right to use it in every version and under every license, including one that we sell.
+
+Section 8 of the [license](LICENSE) has the exact terms, and you agree to them when you send something. Only an agreement that we signed before the work started can change that. A bounty that somebody else puts on an issue isn't from us.
+
+## Code
+
+**We can't merge code from outside yet.** The terms are in the license now, but we still have to set up how each contributor confirms them. Until then we close pull requests without merging them.
 
 You may change your own copy at any time. The [license](LICENSE) says how.
 
-Write about a security problem in private: [SECURITY.md](SECURITY.md).
+## Security
+
+Write to us about a security problem in private: [SECURITY.md](SECURITY.md).

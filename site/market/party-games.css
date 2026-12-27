@@ -1,0 +1,64 @@
+/* /party-games: five friends in one room. The upper wire has the players, and the lower one what they picked. */
+.open > .strings { position: absolute; }
+.beside > .wrap { align-items: start; }
+.beside h1 { font-size: clamp(2.6rem, 4.3vw, 4.75rem); }
+
+.evening > * { max-width: none; }
+.evening .code { color: var(--rail-ink); font-size: var(--t-3); }
+.evening .code b { display: block; color: var(--ink); font: 600 clamp(3rem, 7.6vw, 6rem)/1.05 var(--mono); letter-spacing: -0.02em; }
+.still { display: block; }
+.open.on .still { visibility: hidden; }
+.still line { stroke: var(--wire); stroke-width: 2; }
+.ring { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 4 4; }
+#room { height: clamp(4.5rem, 13svh, 7rem); }
+#answers { height: 4.25rem; }
+#people { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: var(--s-3); text-align: center; }
+#people :is(b, span) { display: block; font-size: var(--t-2); line-height: 1.35; }
+#people b { font-weight: 650; }
+#people span { color: var(--rail-ink); }
+#ask { margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--hair); font-size: var(--t-4); font-weight: 600; line-height: 1.3; }
+.options { min-height: calc(var(--tap) + var(--s-3)); padding-top: var(--s-3); }
+#picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); min-width: 0; margin: 0; padding: 0; border: 0; }
+#picks .button { min-width: 0; margin-inline: 3px; padding-inline: var(--s-1); }
+/* Picked: the three stay as the names of the places on the wire. */
+.evening #picks .button[aria-disabled="true"] { border-color: transparent; background: none; box-shadow: none; cursor: default; }
+.evening #picks .button[aria-pressed="true"] { border-color: var(--ink); font-weight: 650; }
+/* It keeps its height, so that no word moves the wires. */
+.now { display: flex; align-items: start; justify-content: space-between; gap: var(--s-4); min-height: 6.5rem; margin-top: var(--s-5); }
+.now b { display: block; font-size: clamp(1.4rem, 2vw, 1.875rem); font-weight: 720; letter-spacing: -0.025em; line-height: 1.15; text-wrap: balance; }
+.now span { display: block; margin-top: var(--s-1); color: var(--rail-ink); font-size: var(--t-3); }
+.now .button { flex: none; min-height: 3.125rem; padding-inline: var(--s-5); }
+.now .button[aria-disabled="true"] { border-color: var(--hair); background: none; box-shadow: none; color: var(--rail-ink); cursor: default; }
+
+/* Code that is wider than its column wraps in a wide window too, as it does on a phone (site/frame.css). */
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.line { padding-left: 4ch; text-indent: -4ch; }
+.one { display: inline-block; max-width: 100%; text-indent: 0; }
+
+.part .split h2 ~ p { font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+.after { max-width: 68ch; margin-top: var(--s-5); color: var(--ink-2); font-size: var(--t-3); }
+:is(.pair, .split) .after { margin-top: var(--s-2); }
+:is(#lobby, #setup) h3 { font-size: var(--t-4); font-weight: 650; letter-spacing: -0.015em; }
+.after + :is(h3, .sample) { margin-top: var(--s-6); }
+#games .lines { margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+#games dd code { color: var(--ink); }
+.steps p { max-width: 56ch; color: var(--ink-2); }
+.steps li { padding-block: var(--s-4); }
+.steps li:last-child { border-bottom: 1px solid var(--line); }
+.steps b { display: block; color: var(--ink); font-size: var(--t-4); font-weight: 650; letter-spacing: -0.015em; line-height: 1.3; }
+.team tbody th { width: 40%; font-size: var(--t-4); }
+.pair { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-6) var(--gap); margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.pair pre { font-size: var(--t-1); }
+
+@media (max-width: 60rem) {
+  .evening .code b { font-size: clamp(2.75rem, 15vw, 7rem); }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 40rem) {
+  #people :is(b, span) { font-size: var(--t-1); }
+  #picks .button { font-size: var(--t-2); }
+  .now { flex-direction: column; min-height: 12rem; }
+  .now .button { width: 100%; }
+}
+@media (max-width: 45rem) { .team tbody th { width: auto; } }
+@media (max-width: 24rem) { #picks .button { font-size: var(--t-1); } }

@@ -20,7 +20,8 @@ Change License: GNU General Public License, version 3.0 or any later version
 For a commercial license or a partner agreement:
 https://scoreroost.com/docs/license
 
-Additional Use Grant: sections 1 to 7 below, up to the line "Terms".
+Additional Use Grant: sections 1 to 7 below. Section 8, up to the line "Terms",
+is about contributions and is not part of the grant.
 
 1. Free production use
 
@@ -181,6 +182,48 @@ Code samples in the documentation of the Licensed Work, and the files in
 examples/, are offered under the MIT License in examples/LICENSE, and not
 under the License. You do not have to include the Licensor's copyright notice
 when You paste a sample.
+
+8. Contributions
+
+This section is for people who send work to the Licensor. It changes nothing
+for people who only use the Licensed Work, and limits none of their rights.
+
+"Contribution" means any code, text, translation, picture, report, idea or
+other work that a person or legal entity (the "Contributor") sends to the
+Licensor on purpose for use in the Licensed Work, such as in a pull request,
+an issue or a message.
+
+By sending a Contribution, the Contributor agrees to these terms:
+
+   1. No payment. A Contribution is given for free. The Licensor owes the
+      Contributor no payment for it, now or later. That covers wages, fees,
+      royalties, a share of income or ownership, and the refund of costs. It
+      stays so when the Licensor earns money with the Licensed Work, with the
+      Contribution or with a commercial license.
+
+   2. The rights of the Licensor. The Contributor keeps the ownership of the
+      Contribution, and gives the Licensor a right to it that is worldwide,
+      non-exclusive, free of charge, perpetual, irrevocable and transferable.
+      The Licensor may use, copy, modify, publish, distribute, sublicense and
+      sell the Contribution, alone or as part of the Licensed Work, under the
+      License or under any other terms, commercial terms included. The same
+      right covers each patent of the Contributor that the Contribution needs.
+
+   3. The right to give it. The Contributor made the Contribution, or has the
+      right to give it on these terms. Where an employer or a client could
+      own it, they allowed it. The Contributor names each part that somebody
+      else made, together with its license.
+
+   4. No other claim. The Licensor does not have to use, keep or credit a
+      Contribution. Sending one creates no employment, no partnership and no
+      share in the Licensed Work or in the Licensor.
+
+   5. Exceptions in writing only. Only an agreement that the Licensor signed
+      before the work started can promise payment for it. A comment, a label
+      on an issue or an offer of somebody else, such as a bounty, cannot.
+
+Where a law gives the Contributor a right that cannot be given up, this
+section applies as far as that law allows.
 
 Terms
 
