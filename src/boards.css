@@ -1,0 +1,154 @@
+/* The pages of the boards: the list, one board, the form and the lines to share. */
+
+/* A whole board on one wire (roost.tsx). The wire hangs a little, and swings when it is hit. An egg goes along it to its new place. */
+.roost { --dip: calc((var(--weight) + 3) * 2); position: relative; container-type: inline-size; height: 7.5rem; min-width: 0; user-select: none; }
+.roost.press { cursor: pointer; }
+.roost svg { position: absolute; left: 0; bottom: 12px; width: 100%; height: 10px; overflow: visible; }
+.roost path { fill: none; stroke: var(--wire); stroke-width: 1.5; vector-effect: non-scaling-stroke; transform: scaleY(calc(var(--dip) / 10)); }
+.roost i { --fore: var(--at); --own: var(--size); position: absolute; left: 0; bottom: 22px; width: calc(var(--own) * 0.78); height: var(--own); margin-left: calc(var(--own) * -0.39); border-radius: var(--egg-shape); background: var(--shell-round);
+  transform: translate(calc(var(--size) / 2 + var(--fore) * (100cqi - var(--size)) + var(--side)), calc(var(--fore) * (1 - var(--fore)) * 4px * var(--dip))); translate: 0 calc(-1 * var(--up)); transition: --fore var(--move), translate var(--move), opacity var(--turn); }
+/* The ones behind stand in the shade of the ones in front. */
+.roost i[data-deep="1"] { background: linear-gradient(color-mix(in oklab, var(--nest) 24%, transparent) 0 0), var(--shell-round); }
+.roost i[data-deep="2"] { background: linear-gradient(color-mix(in oklab, var(--nest) 44%, transparent) 0 0), var(--shell-round); }
+.roost i.over { outline: 2px solid var(--ink); outline-offset: 1px; }
+.roost i.me { --own: calc(var(--size) * 1.55); background: var(--egg-round); }
+@starting-style { .roost.open i { translate: 0 calc(-1 * var(--up) - 2.5rem * var(--far)); opacity: 0; } }
+.roost .says { position: absolute; z-index: 201; translate: -50% 0; max-width: 12rem; padding: var(--s-1) var(--s-2); overflow: hidden; border: 1px solid var(--edge); border-radius: var(--r-2); background: var(--raised); box-shadow: var(--lift); font: 400 var(--t-1)/1.4 var(--mono); text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+
+/* The list. Each line is a board: its name, its wire, and who leads. */
+.nests { display: grid; border-top: 1px solid var(--line); }
+.nests li { position: relative; display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr) minmax(0, 11rem); gap: var(--s-2) var(--s-5); align-items: center; min-height: 7rem; padding: var(--s-4) var(--s-2); border-bottom: 1px solid var(--line); transition: background-color var(--touch); }
+.nests li:hover { background: var(--raised); }
+.nests li > * { min-width: 0; }
+.nests h2 { overflow-wrap: anywhere; }
+.nests a.whole { color: var(--ink); text-decoration: none; }
+.nests a.whole::after { content: ""; position: absolute; inset: 0; z-index: 202; }
+.nests li:hover a.whole { color: var(--egg); }
+.nests a.whole:focus-visible { outline: none; }
+.nests a.whole:focus-visible::after { outline: 2px solid var(--egg); outline-offset: -2px; border-radius: var(--r-2); }
+.nests .about { display: grid; gap: var(--s-1); }
+.nests .did { gap: var(--s-1) var(--s-3); font-size: var(--t-1); }
+.nests .roost { height: 4.75rem; }
+.nests .leader { display: grid; align-content: center; min-height: 4rem; }
+.nests .leader b { overflow-wrap: anywhere; font: 600 var(--t-5)/1.15 var(--mono); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.nests .leader .mono, .edges a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nests .leader .button { position: relative; z-index: 203; justify-self: start; margin-top: var(--s-1); }
+.nests .shut { grid-column: 2 / -1; }
+
+/* One board. Its whole list on one wire, with the two ends in words, and the player that somebody follows. */
+.perch > header h2 { font-variant-numeric: tabular-nums; }
+.perch .days { gap: var(--s-1); }
+.perch .days p { min-width: 11rem; line-height: 1.3; }
+.perch .days p > span { display: block; }
+.perch .when { line-height: 1.3; }
+.perch .when span { display: block; }
+.edges { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--s-3) var(--s-6); min-height: 4.25rem; }
+.edges > p { display: grid; min-width: 0; max-width: 100%; }
+.edges > .best { margin-left: auto; text-align: right; justify-items: end; }
+.edges p > span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); }
+.edges .best > span { justify-content: end; }
+.edges b { font: 600 var(--t-4)/1.2 var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.edges .best b { font-size: var(--t-6); letter-spacing: -0.03em; }
+.perch.following .edges .best b { font-size: var(--t-4); letter-spacing: 0; }
+.edges a, .mine a { color: var(--ink); text-decoration-color: var(--edge); }
+.edges p > span { max-width: 100%; }
+.edges a { display: block; min-width: 0; max-width: 100%; }
+.mine a { overflow-wrap: anywhere; }
+.follow { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--s-4) var(--s-6); min-height: 6.5rem; padding-top: var(--s-4); border-top: 1px solid var(--hair); }
+.follow > * { min-width: 0; }
+.follow .ask { flex: 1 1 24rem; }
+.follow .segment { flex: 0 1 12rem; }
+.mine { flex: 1 1 24rem; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-5); align-self: center; }
+.mine .big { font: 700 calc(var(--t-6) * 1.35)/1 var(--sans); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; color: var(--egg); }
+.mine .big .figure { font-family: inherit; }
+.mine .where { flex: 1 1 14rem; display: grid; min-width: 0; }
+.mine .where > p:first-child { font-size: var(--t-4); line-height: 1.3; overflow-wrap: anywhere; }
+
+/* The list of places. It waits while somebody is on it, and says so in a line that is always there. */
+.row.waits { min-height: var(--tap); }
+.places-list { display: grid; gap: var(--s-3); }
+.places-list:focus-visible { outline-offset: 6px; }
+.table:is(.places, .teams) th:first-child { width: 1%; }
+.table.places tbody tr { cursor: pointer; }
+.table.places tr.is-mine, .table.places tr.is-mine:hover { background: var(--egg-soft); }
+.table.places td { height: 3.25rem; padding-block: var(--s-1); }
+.table:is(.places, .teams) .who { max-width: 24rem; overflow-wrap: anywhere; }
+.table.places td.place { color: var(--ink-2); }
+.table.places td.score { font-size: var(--t-3); font-weight: 600; }
+.table.places td.gap { color: var(--ink-2); }
+.table.places .word { font-family: var(--sans); font-size: var(--t-1); }
+.table.places tr.out { cursor: default; }
+.table.places tr.out:hover { background: none; }
+.table.places tr.out td { height: 2.75rem; border-bottom-style: dashed; color: var(--ink-2); font-size: var(--t-1); text-align: center; }
+.table.places .button { color: var(--ink-2); }
+.table.places .button[aria-pressed="true"] { color: var(--egg); }
+
+/* The form. The starts come first, and beside the rules a board with made-up players shows them at work. */
+.starts .field { max-width: none; }
+.starts .field > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); gap: var(--s-2); }
+.starts .choice + .choice { margin-top: 0; }
+.starts .choice { align-content: start; }
+.sheet > .does { position: sticky; top: var(--s-5); display: grid; gap: var(--s-4); min-width: 0; }
+.sheet:has(> .does) { grid-template-columns: minmax(0, 34rem) minmax(18rem, 26rem); }
+.sheet > .does > .stack { gap: var(--s-3); }
+.sheet > .does .rules { font-size: var(--t-1); color: var(--ink-2); gap: var(--s-1); }
+.trial .roost { height: 6.5rem; }
+.trial ol { display: grid; gap: var(--s-1); min-height: 3.5rem; font-variant-numeric: tabular-nums; }
+.trial li { color: var(--ink-2); transition: color var(--turn); }
+.trial li.here { color: var(--ink); }
+.trial .now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-3); }
+.trial .now b { font: 600 var(--t-6)/1.1 var(--mono); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.trial .next { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--hair); }
+.trial .next .roost { height: 2.25rem; }
+details.more > summary { gap: var(--s-3); font-weight: 600; color: var(--ink); }
+details.more { border-top: 1px solid var(--line); padding-top: var(--s-2); }
+details.more > .stack { gap: var(--s-5); padding-bottom: var(--s-4); }
+
+/* The lines to share: what comes out, its look beside it, and the code under both. */
+.share { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 19rem); gap: var(--s-6); align-items: start; }
+.share .color { grid-template-columns: minmax(0, 1fr) auto; }
+.share .stage { position: sticky; top: var(--s-6); align-content: start; max-height: calc(100dvh - 2 * var(--s-6)); overflow-y: auto; scrollbar-width: thin; }
+/* The width of a phone, or one at which the frame has its wide layout. A narrow window then scrolls sideways. */
+.screen { overflow-x: auto; scrollbar-width: thin; }
+/* Without a scheme of its own the frame would stand on white here, and show it at its corners. */
+.screen iframe { display: block; width: min(100%, 23.4375rem); margin-inline: auto; border: 0; color-scheme: light; }
+.screen .wide { width: max(100%, 37rem); }
+.swatch:has(input) { position: relative; cursor: pointer; }
+.swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.swatch:has(input):hover { border-color: var(--ink-3); }
+.swatch:has(:focus-visible) { outline: 2px solid var(--egg); outline-offset: 2px; }
+
+@media (max-width: 60rem) {
+  /* The picture comes before the rules that change it, and the button after them. */
+  .sheet:has(> .does) { grid-template-columns: minmax(0, 1fr); }
+  .sheet > .does { display: contents; }
+  .sheet > .does > .stage { order: -1; }
+  .sheet > .does > .send { order: 1; }
+  .share { grid-template-columns: minmax(0, 1fr); }
+  .share .stage { position: relative; top: 0; max-height: none; }
+  .nests li { grid-template-columns: minmax(0, 1fr) minmax(0, 9rem); }
+  .nests .roost { grid-row: 2; grid-column: 1 / -1; }
+  .nests .leader { text-align: right; }
+  .nests .leader .button { justify-self: end; }
+  .nests .shut { grid-column: 1 / -1; }
+}
+@media (max-width: 40rem) {
+  .nests li { padding-inline: 0; }
+  .perch .days { order: -1; }
+  .perch .days p { flex: 1; min-width: 0; }
+  .follow .ask, .mine { flex-basis: 100%; }
+  .follow .segment { flex: 1 1 100%; }
+  .follow .ask { grid-template-columns: minmax(0, 1fr) auto; }
+  .follow .ask > .button { grid-row: 3; margin-top: 0; }
+  /* Place, player, score and the button on the first line. The rest stands under the player. */
+  .table.places tbody tr { display: grid; grid-template-columns: minmax(2rem, max-content) minmax(0, 1fr) auto auto; gap: 0 var(--s-3); align-items: center; padding: var(--s-1) 0; }
+  .table.places tbody td { display: block; height: auto; padding: 0; }
+  .table.places tbody td::before { content: none; }
+  .table.places tbody td.n { text-align: right; }
+  .table.places tbody td.place { text-align: left; }
+  .table.places tbody td.end { order: 1; }
+  .table.places tbody td.gap, .table.places tbody td.also { order: 2; grid-column: 2 / -1; text-align: left; font-size: var(--t-1); color: var(--ink-2); }
+  .table.places tbody :is(td.gap, td.also)::before { content: attr(data-name) " "; font: inherit; font-family: var(--sans); }
+  .table.places tbody td.gap:has(.word)::before { content: none; }
+  .table.places tbody tr.out td { grid-column: 1 / -1; height: auto; padding: var(--s-2) 0; }
+}

@@ -1,0 +1,61 @@
+{
+  "name": "scoreroost",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@better-auth/mcp": "1.7.31",
+    "@better-auth/oauth-provider": "1.7.31",
+    "@modelcontextprotocol/server": "2.6.0",
+    "better-auth": "1.7.31",
+    "hono": "^5.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router": "^8.5.5",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.3",
+    "@cloudflare/vitest-plugin": "^1.13.0",
+    "@modelcontextprotocol/client": "2.6.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.0"
+  },
+  "license": "BUSL-1.1",
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "site": "bun scripts/site.tsx",
+    "dev": "bun scripts/site.tsx && vite dev",
+    "setup": "bun scripts/install.ts setup",
+    "update": "bun scripts/install.ts update",
+    "code": "bun scripts/install.ts code",
+    "types": "wrangler types --strict-vars=false",
+    "deploy": "bun scripts/button.ts",
+    "check": "bun run types && bun scripts/check.ts"
+  },
+  "cloudflare": {
+    "bindings": {
+      "OPS_ROOT_EMAIL": {
+        "description": "Your email address. You sign in with it, and it becomes the owner of the copy."
+      },
+      "SETUP_PASSWORD": {
+        "description": "Make up a password for your first sign-in, with 12 characters or more. It works once."
+      },
+      "DB": {
+        "description": "The accounts, the studios and the keys. If Cloudflare makes this one outside the EU, the copy makes a second one in the EU and uses that. This one then stays empty."
+      },
+      "BACKUPS": {
+        "description": "Each night, a copy of the boards, the players and the accounts, in the EU. Keys and pictures are not in it."
+      },
+      "PICTURES": {
+        "description": "Logos, icons and screenshots, in the EU."
+      }
+    }
+  }
+}

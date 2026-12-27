@@ -1,0 +1,250 @@
+Business Source License 1.1
+
+License text copyright © 2017 MariaDB Corporation Ab, All Rights Reserved.
+"Business Source License" is a trademark of MariaDB Corporation Ab.
+
+Parameters
+
+Licensor: Onitsoga Labs, Inc.
+
+Licensed Work: ScoreRoost, version 0.1.0, (c) 2026 Onitsoga Labs, Inc.
+The Licensed Work does not include files that carry a license of their own, or
+the work that THIRD-PARTY.md names. That work stays under its own terms. Each
+published version is a separate Licensed Work.
+
+Change Date: 2030-12-26
+
+Change License: GNU General Public License, version 3.0 or any later version
+(GPL-3.0-or-later)
+
+For a commercial license or a partner agreement:
+https://scoreroost.com/docs/license
+
+Additional Use Grant: sections 1 to 7 below, up to the line "Terms".
+
+1. Free production use
+
+You may make production use of the Licensed Work, free of charge, if
+
+   (a) the Total Earnings of Your Studio in the Last 12 Months are less than
+       US $100,000, or
+
+   (b) You are a school, a university or another recognized educational
+       institution, or a registered charity, and You use the Licensed Work for
+       Your own educational or charitable purpose,
+
+and the use stays within the limits in sections 3, 3a and 4. This includes use
+in games and other products that You sell.
+
+Those sections limit only this extra right to production use. Nothing in this
+grant limits the rights that the License itself gives to copy, modify, make
+derivative works, redistribute and make non-production use of the Licensed
+Work.
+
+2. Definitions
+
+"The License" means the Business Source License 1.1. Its text stands below the
+line "Terms".
+
+"You" means the person or legal entity that uses the Licensed Work.
+
+"Client" means another person or entity for whom You build or operate a
+product, or for whom a Setup Provider installs, configures or maintains the
+Licensed Work.
+
+"Your Studio" means You together with every entity that controls You, that You
+control, or that is under common control with You. "Control" means ownership
+of more than half of the voting rights, or the power to direct the management.
+A person who works alone is a studio.
+
+"Total Earnings" means all money that Your Studio receives from its
+activities, before any cost or tax is taken off. It includes sales,
+subscriptions, advertising, advances and payments from publishers or
+platforms, and fees for work for clients. It is not limited to earnings from
+products that use the Licensed Work. It does not include investment in Your
+Studio in exchange for equity, loans, or money that the owners of Your Studio
+put in from their own means.
+
+"The Last 12 Months" means the 12 full calendar months before the day on which
+the question is asked. Amounts in another currency are converted at the
+average published rate of those months.
+
+"Work for a Client" means a product that You build, or operate in an account
+that belongs to the Client, on behalf of a Client. For the use of the Licensed
+Work in that product, the Total Earnings of the Client and its affiliates
+decide under section 1, and not Yours. Your fee still counts toward Your own
+Total Earnings for every other use.
+
+"Setup Service" means an offer to install, configure or maintain the Licensed
+Work for a Client, for money, as a service of its own. Paid upkeep of a copy
+by an outside company is a Setup Service. Work for a Client in which the
+Licensed Work is only one part of the product that is built is no Setup
+Service. Neither is the work of a person, employed or not, who works in the
+team of a studio on that studio's own copy and under its direction.
+
+"Setup Provider" means the person or entity that offers a Setup Service or an
+automatic installation of the Licensed Work, together with its affiliates as
+in "Your Studio".
+
+"Others" means every person or entity outside Your Studio. The people who play
+or use Your games, apps and websites are not Others when they reach the
+Licensed Work only through those products. People who work together with Your
+Studio on one product are not Others for that product.
+
+3. Production use that this grant does not cover
+
+Unless You have a separate written agreement with the Licensor, the right to
+production use in section 1 does not cover a production use in which You
+
+   (a) sell, rent, lease or sublicense the Licensed Work, alone or as the main
+       value of another product, or
+
+   (b) offer the Licensed Work to Others as a hosted or managed service,
+       whether paid or free. A copy that lets Others join it, such as studios
+       outside Your Studio, is such a service.
+
+To install, configure and maintain the Licensed Work for a Client, for a fee
+as well, is no hosted or managed service if it runs in an account that belongs
+to the Client and the Client itself is allowed to use it. Section 3a says when
+that needs a written agreement.
+
+3a. Copies from a Setup Provider
+
+   1. The right to production use in section 1 does not cover a copy of the
+      Licensed Work that a Setup Provider installed, configured or maintains
+      for a Client without a written partner agreement with the Licensor, in
+      these two cases:
+
+      (a) the copy comes from a Setup Service, or a Setup Service maintains
+          it, and the Total Earnings of the Setup Provider in the Last 12
+          Months are US $100,000 or more, or
+
+      (b) the copy comes from an automatic installation on servers or accounts
+          that the Setup Provider provides to Others, whatever its Total
+          Earnings are.
+
+   2. A Setup Provider whose Total Earnings in the Last 12 Months are less
+      than US $100,000 needs no agreement for a Setup Service, and pays
+      nothing for it.
+
+   3. Case (b) does not include the buttons and commands that the Licensor
+      itself publishes, or the provider on which they run.
+
+   4. A partner agreement covers the service only. Each Client still needs a
+      right of its own to use the Licensed Work: section 1, or a commercial
+      license.
+
+   5. A Client who did not know that the Setup Provider needed an agreement
+      and had none keeps its rights under this grant, also for that copy.
+
+4. The name and the license key
+
+The right to production use in section 1 covers a copy only under these
+conditions:
+
+   1. The Licensed Work shows the name of ScoreRoost on frames, score cards
+      and board pages. The copy keeps that name there, readable, and with its
+      link where the Licensed Work has one, unless a valid license key that
+      the Licensor issued to Your Studio removes it.
+
+   2. The license key and its check are not removed, changed, disabled or
+      worked around in that copy, and the copy uses no key that the Licensor
+      did not issue to Your Studio.
+
+Two more points about them:
+
+   3. The end of a license key does not switch off any function of the
+      Licensed Work.
+
+   4. This grant gives You no right in the names and marks of the Licensor,
+      beyond showing them as the Licensed Work does.
+
+5. When Your Studio grows
+
+If Your Studio no longer meets section 1, Your right under this grant
+continues for 90 days from the first day on which it does not. Within that
+time You must buy a commercial license or stop the production use. If Your
+Total Earnings later fall under the amount in section 1 again, this grant
+applies again.
+
+6. Mistakes
+
+If You used the Licensed Work beyond this grant without intent, and You buy
+the license that You need or stop that use within 30 days after the Licensor
+first writes to You about it, the Licensor treats Your rights as if they had
+not ended. This section does not cover a breach of section 3 or section 4.2
+that You knew of.
+
+7. Samples
+
+Code samples in the documentation of the Licensed Work, and the files in
+examples/, are offered under the MIT License in examples/LICENSE, and not
+under the License. You do not have to include the Licensor's copyright notice
+when You paste a sample.
+
+Terms
+
+The Licensor hereby grants you the right to copy, modify, create derivative
+works, redistribute, and make non-production use of the Licensed Work. The
+Licensor may make an Additional Use Grant, above, permitting limited
+production use.
+
+Effective on the Change Date, or the fourth anniversary of the first publicly
+available distribution of a specific version of the Licensed Work under this
+License, whichever comes first, the Licensor hereby grants you rights under
+the terms of the Change License, and the rights granted in the paragraph
+above terminate.
+
+If your use of the Licensed Work does not comply with the requirements
+currently in effect as described in this License, you must purchase a
+commercial license from the Licensor, its affiliated entities, or authorized
+resellers, or you must refrain from using the Licensed Work.
+
+All copies of the original and modified Licensed Work, and derivative works
+of the Licensed Work, are subject to this License. This License applies
+separately for each version of the Licensed Work and the Change Date may vary
+for each version of the Licensed Work released by Licensor.
+
+You must conspicuously display this License on each original or modified copy
+of the Licensed Work. If you receive the Licensed Work in original or
+modified form from a third party, the terms and conditions set forth in this
+License apply to your use of that work.
+
+Any use of the Licensed Work in violation of this License will automatically
+terminate your rights under this License for the current and all other
+versions of the Licensed Work.
+
+This License does not grant you any right in any trademark or logo of
+Licensor or its affiliates (provided that you may use a trademark or logo of
+Licensor as expressly required by this License).
+
+TO THE EXTENT PERMITTED BY APPLICABLE LAW, THE LICENSED WORK IS PROVIDED ON
+AN “AS IS” BASIS. LICENSOR HEREBY DISCLAIMS ALL WARRANTIES AND CONDITIONS,
+EXPRESS OR IMPLIED, INCLUDING (WITHOUT LIMITATION) WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, AND
+TITLE.
+
+MariaDB hereby grants you permission to use this License’s text to license
+your works, and to refer to it using the trademark “Business Source License”,
+as long as you comply with the Covenants of Licensor below.
+
+Covenants of Licensor
+
+In consideration of the right to use this License’s text and the “Business
+Source License” name and trademark, Licensor covenants to MariaDB, and to all
+other recipients of the licensed work to be provided by Licensor:
+
+1. To specify as the Change License the GPL Version 2.0 or any later version,
+   or a license that is compatible with GPL Version 2.0 or a later version,
+   where “compatible” means that software provided under the Change License can
+   be included in a program with software provided under GPL Version 2.0 or a
+   later version. Licensor may specify additional Change Licenses without
+   limitation.
+
+2. To either: (a) specify an additional grant of rights to use that does not
+   impose any additional restriction on the right granted in this License, as
+   the Additional Use Grant; or (b) insert the text “None”.
+
+3. To specify a Change Date.
+
+4. Not to modify this License in any other way.

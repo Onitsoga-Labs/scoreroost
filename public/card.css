@@ -1,0 +1,109 @@
+/* The page around a score card. The card has its colors in its shapes. */
+@font-face { font-family: "Atkinson Next"; src: url("/docs/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Atkinson Next"; src: url("/docs/fonts/atkinson-hyperlegible-next-latin-ext-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+/* The same tokens as the app. */
+:root {
+  color-scheme: dark;
+  --nest: oklch(0.175 0.012 55);
+  --raised: oklch(0.215 0.015 55);
+  --hover: oklch(0.255 0.017 55);
+  --edge: oklch(0.53 0.022 60);
+  --ink: oklch(0.95 0.01 80);
+  --ink-2: oklch(0.8 0.018 72);
+  --egg: oklch(0.84 0.095 192);
+  --egg-hover: oklch(0.89 0.08 192);
+  --egg-soft: oklch(0.29 0.04 195);
+  --on-egg: oklch(0.21 0.035 205);
+  --t-5: 1.625rem;
+  --r-1: 3px;
+  --r-2: 6px;
+  --r-3: 10px;
+  --lift: 0 16px 48px oklch(0.08 0.01 55 / 0.7);
+  --tap: 44px;
+  --out: cubic-bezier(0.16, 1, 0.3, 1);
+  --lit: oklch(1 0.01 80 / 0.09);
+  --touch: 90ms ease-out;
+  --turn: 160ms var(--out);
+  --move: 320ms linear(0, 0.006 1.8%, 0.023 3.5%, 0.053 5.5%, 0.096 7.8%, 0.183 11.5%, 0.49 23.5%, 0.58 27.5%, 0.656 31.3%, 0.767 38%, 0.855 45.3%, 0.897 50%, 0.93 55%, 0.955 60.3%, 0.975 66.3%, 0.998 81%, 1);
+  --trail: 480ms linear(0, 0.006 1.8%, 0.024 3.8%, 0.052 5.8%, 0.093 8%, 0.182 12%, 0.486 24.5%, 0.572 28.5%, 0.65 32.5%, 0.758 39.3%, 0.844 46.5%, 0.886 51.2%, 0.92 56.3%, 0.947 61.5%, 0.969 67.5%, 0.994 81.8%, 1);
+  --ring: 800ms linear(0, 0.009 0.5%, 0.052 1.3%, 0.129 2%, 0.232 2.8%, 0.449 4%, 1.038 7%, 1.315 8.8%, 1.468 10.3%, 1.532 11.8%, 1.518 13%, 1.453 14.2%, 1.35 15.5%, 0.987 19%, 0.855 20.5%, 0.753 22.3%, 0.717 23.8%, 0.722 25%, 0.755 26.3%, 1.074 32.5%, 1.13 34.3%, 1.152 36%, 1.122 38.8%, 0.952 45%, 0.919 48%, 0.931 50.5%, 1.019 56.5%, 1.043 59.8%, 0.977 71.8%, 1.012 83.8%, 1);
+  --far: 1;
+  @media (prefers-reduced-motion: reduce) { --far: 0; --move: 0ms linear; --trail: 0ms linear; --ring: 0ms linear; --fall: 0ms linear; }
+}
+
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { background: var(--nest); color: var(--ink); font: 400 0.9375rem/1.5 "Atkinson Next", ui-sans-serif, system-ui, sans-serif; -webkit-text-size-adjust: 100%; scrollbar-color: var(--edge) transparent; }
+body { display: flex; flex-direction: column; gap: 1rem; min-height: 100dvh; padding: 1.5rem 1rem 0.5rem; }
+::selection { background: var(--egg); color: var(--on-egg); }
+:focus-visible { outline: 2px solid var(--egg); outline-offset: 2px; border-radius: var(--r-1); }
+[hidden] { display: none !important; }
+p { text-wrap: pretty; overflow-wrap: anywhere; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+main { display: flex; flex-direction: column; align-items: center; gap: 1rem; width: 100%; max-width: 60rem; margin: auto; }
+
+/* The card. It is an object that a player takes away, so it alone has a shadow. The stage keeps its height, so the buttons stay put. */
+.stage { display: grid; place-items: center; width: 100%; min-height: min(66svh, 34rem); }
+.card { display: none; max-width: 100%; height: auto; border-radius: var(--r-3); box-shadow: var(--lift); animation: in var(--turn); }
+.card text { user-select: none; }
+.wide { width: 100%; }
+.square { width: min(34rem, max(18rem, 66svh)); }
+.tall { width: min(19.1rem, max(14rem, 37.1svh)); }
+.card.wide, main:has(input[value="square"]:checked) .card.square, main:has(input[value="tall"]:checked) .card.tall { display: block; }
+main:has(input[value="square"]:checked) .card.wide, main:has(input[value="tall"]:checked) .card.wide { display: none; }
+@keyframes in { from { opacity: 0; transform: translateY(calc(6px * var(--far))); } }
+
+/* The three sizes. The one that is chosen has a ground and bold words. */
+.sizes { display: flex; min-width: 0; border: 1px solid var(--edge); border-radius: var(--r-2); }
+.sizes label { position: relative; display: flex; align-items: center; justify-content: center; gap: 0.5rem; min-width: 5.5rem; min-height: var(--tap); padding: 0 0.875rem; color: var(--ink-2); cursor: pointer; transition: color var(--turn), background-color var(--turn); }
+.sizes label + label { border-left: 1px solid var(--edge); }
+.sizes label:hover { background: var(--hover); color: var(--ink); }
+.sizes label:has(:checked) { background: var(--egg-soft); color: var(--egg); font-weight: 700; }
+.sizes label:has(:focus-visible) { outline: 2px solid var(--egg); outline-offset: 2px; border-radius: var(--r-1); }
+.sizes input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.sizes i { display: block; flex: none; border: 1.5px solid currentColor; border-radius: var(--r-1); }
+.sizes i.wide { width: 20px; height: 11px; }
+.sizes i.square { width: 14px; height: 14px; }
+.sizes i.tall { width: 10px; height: 17px; }
+
+.act { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
+.button { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: var(--tap); min-width: 8rem; padding: 0 1.25rem; border: 1px solid var(--edge); border-radius: var(--r-2); background: transparent; box-shadow: inset 0 1px 0 var(--lit); color: var(--ink); font: inherit; font-weight: 500; text-decoration: none; cursor: pointer; transition: background-color var(--turn), border-color var(--turn), transform var(--touch); }
+.button:hover { border-color: var(--ink-2); background: var(--hover); }
+.button:active { transform: translateY(calc(1px * var(--far))); background: var(--raised); }
+.button.main { min-width: 13rem; border-color: var(--egg); background: var(--egg); color: var(--on-egg); font-weight: 600; }
+.button.main:hover { border-color: var(--egg-hover); background: var(--egg-hover); }
+.button.main:active { background: var(--egg); }
+
+/* Saved: a check is drawn. Not saved: the button is shoved, and says so. */
+.tick { display: none; width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.done .tick { display: block; }
+.done .tick path { stroke-dasharray: 1; animation: draw var(--move) both; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+.failed { animation: shove var(--move); }
+@keyframes shove { 25% { translate: calc(-6px * var(--far)) 0; } 60% { translate: calc(4px * var(--far)) 0; } }
+.said { min-height: 1.5rem; max-width: 46ch; text-align: center; }
+
+.facts { display: grid; justify-items: center; gap: 0.25rem; max-width: 46ch; text-align: center; }
+.quiet { color: var(--ink-2); }
+h1 { font-size: var(--t-5); font-weight: 600; line-height: 1.2; text-wrap: balance; }
+
+/* A card that cannot be shown. */
+.gone { display: grid; justify-items: start; gap: 0.75rem; width: 100%; max-width: 34rem; margin-block: 2rem; }
+.gone .button { margin-top: 0.5rem; }
+
+footer { text-align: center; }
+footer a { display: inline-flex; align-items: center; min-width: var(--tap); min-height: var(--tap); color: var(--ink-2); font-weight: 600; text-underline-offset: 0.22em; }
+footer a:hover { color: var(--egg); }
+
+/* On a narrow window the card is nearly as wide as the page, so the stage takes its height. */
+@media (max-width: 40rem) {
+  .stage { min-height: 0; }
+  .square { width: min(100%, max(18rem, 80svh)); }
+}
+@media (max-width: 24rem) {
+  .sizes label { min-width: 0; padding: 0 0.75rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card, .tick path, .failed { animation: none !important; }
+}

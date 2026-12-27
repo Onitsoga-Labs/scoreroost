@@ -1,0 +1,126 @@
+import { runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { describe, expect, it } from "vitest";
+import { type AppObject, appObject } from "../worker/app-object";
+import type { AppInfo, BoardLine, EventLine, KeyLine } from "../worker/contract";
+import { setup } from "../worker/schemas";
+import { room } from "./room";
+
+/* The overview, the events and the keys: what they work out by themselves. */
+
+const load = async (files: Record<string, () => Promise<Record<string, any>>>) => Object.values(files)[0]!();
+const { codesOf, covered, fits, fixOf, kindsOf, partsOf } = await load(import.meta.glob<Record<string, any>>("../src/events.tsx"));
+const { spanOf, spread } = await load(import.meta.glob<Record<string, any>>("../src/live.tsx"));
+const { todayOf } = await load(import.meta.glob<Record<string, any>>("../src/app.tsx"));
+const { keyIn, stateOf } = await load(import.meta.glob<Record<string, any>>("../src/keys.tsx"));
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+const NOW = Date.parse("2026-12-22T12:00:00.000Z");
+const event = (more: Partial<EventLine> = {}): EventLine => ({ id: 1, received_at: new Date(NOW).toISOString(), player: "ada-7", handle: "h", refused: null, board: null, scores: [{ board: "daily", period: "2026-12-22", result: "counted" }], actions: [], ...more });
+const board = (key: string, more: object = {}) => ({ key, title: key, period: "day", closes_after: 0, opens_before: 0, least: null, most: null, ...more }) as unknown as BoardLine;
+
+describe("the wire of events", () => {
+  const every = (gap: number, n: number) => Array.from({ length: n }, (_, i) => NOW - i * gap);
+
+  it("covers minutes for a busy app and days for a quiet one", () => {
+    expect(spanOf(every(100, 100), NOW)).toBe(0); // One minute.
+    expect(spanOf(every(3000, 100), NOW)).toBe(1); // Five.
+    expect(spanOf([NOW, NOW - DAY, NOW - 6 * DAY], NOW)).toBe(7); // All seven days, and nothing is left out.
+    expect(spanOf([NOW - 9 * DAY], NOW)).toBe(7);
+    expect(spanOf([NOW], NOW)).toBe(1);
+  });
+
+  it("gets shorter only when there is room to spare", () => {
+    const near = every(4.8 * MINUTE, 2); // Just under five minutes.
+    expect(spanOf(near, NOW)).toBe(1);
+    expect(spanOf(near, NOW, 2)).toBe(2);
+    expect(spanOf(every(MINUTE, 2), NOW, 2)).toBe(1);
+  });
+
+  it("lets new events in as far apart as they came, and all of them in time", () => {
+    expect(spread([NOW, NOW + 1000, NOW + 3000], 3400)).toEqual([0, 1000, 3000]);
+    expect(spread([NOW, NOW + MINUTE], 3400)).toEqual([0, 3400]);
+    expect(spread([NOW, NOW], 3400)).toEqual([0, 0]);
+  });
+});
+
+describe("what an event did", () => {
+  const mixed = event({ scores: [{ board: "daily", period: "", result: "refused", reason: "closed" }, { board: "high", period: "", result: "counted" }, { board: "week", period: "", result: "kept" }], actions: [{ name: "puzzle", amount: 3 }] });
+
+  it("says it in short, and finds every reason", () => {
+    expect(partsOf(mixed).map(({ text }: { text: string }) => text)).toEqual(["refused on daily: closed", "counted on high", "kept the older result on week", "did puzzle (3)"]);
+    expect(codesOf(mixed)).toEqual(["closed"]);
+    expect(codesOf(event({ refused: "too_old", scores: [] }))).toEqual(["too_old"]);
+    expect(codesOf(event())).toEqual([]);
+  });
+
+  it("is found by its player, a board, an action or a reason", () => {
+    for (const text of ["ADA", " week ", "puz", "closed"]) expect(fits(mixed, text), text).toBe(true);
+    expect(fits(mixed, "bob")).toBe(false);
+    expect(fits(event({ player: null, refused: "unknown_board", board: "dayly", scores: [] }), "dayly")).toBe(true);
+  });
+
+  it("names the change that ends a refusal, only where it knows it", () => {
+    const boards = [board("daily", { closes_after: 90 }), board("high", { least: 0, most: 500 })];
+    expect(fixOf("unknown_board", "dayly", boards).line).toEqual(['"board": ', '"daily"', ""]);
+    expect(fixOf("unknown_board", "arena", boards)).toMatchObject({ go: { to: "boards/+new" } });
+    expect(fixOf("unknown_board", "arena", boards).line).toBeUndefined();
+    expect(fixOf("tiebreak_missing", "daily", boards).line.join("")).toBe('{ "board": "daily", "score": 27, "tiebreak": 90 }');
+    expect(fixOf("out_of_range", "high", boards).say).toBe("`high` counts scores from 0 up to 500.");
+    expect(fixOf("closed", "daily", boards).say).toContain("90 minutes more");
+    expect(fixOf("not_recent", "hot", [board("hot", { period: "last_7_days" })]).say).toBe("`hot` counts the last 7 days only, and this result is older.");
+    expect(fixOf("too_old", null, boards)).toEqual({});
+    expect(fixOf("unknown_board", "daily", boards)).toEqual({}); // The board was made since.
+  });
+});
+
+it("adds to today only what came after the app was read", () => {
+  const app = { today: { events: 10, used: 0, players: 4, refused: { closed: 1 } }, last_event_at: new Date(NOW).toISOString() } as Pick<AppInfo, "today" | "last_event_at">;
+  const later = event({ id: 2, received_at: new Date(NOW + 1000).toISOString(), refused: "closed", scores: [] });
+  expect(todayOf(app, [later, event()])).toEqual({ events: 11, players: 4, refused: { closed: 2 } });
+  expect(todayOf(app)).toEqual({ events: 10, players: 4, refused: { closed: 1 } });
+  expect(app.today.refused).toEqual({ closed: 1 });
+});
+
+it("takes the start of a secret key from an address, and never a whole one", () => {
+  expect(keyIn("#sr_sk_abcdef")).toEqual({ prefix: "sr_sk_abcdef", whole: false });
+  expect(keyIn(`#sr_sk_abcdef${"x".repeat(37)}`)).toEqual({ prefix: "sr_sk_abcdef", whole: true });
+  expect(keyIn("#work")).toBeUndefined();
+  expect(keyIn("")).toBeUndefined();
+});
+
+it("keeps each kind of event as far back as it goes, and draws only the time that both cover", () => {
+  const at = (id: number, ago: number, refused: string | null = null) => event({ id, received_at: new Date(NOW - ago).toISOString(), refused, scores: [] });
+  const taken = Array.from({ length: 100 }, (_, i) => at(1000 - i, i * 3000));
+  const old = at(2, DAY, "closed");
+  const near = at(999, 1500, "too_old");
+  const all = [taken[0]!, near, ...taken.slice(1), old];
+  expect(kindsOf(all).refused).toEqual([near, old]);
+  expect(covered(all)).toEqual([taken[0]!, near, ...taken.slice(1)]);
+  expect(covered([taken[0]!, near, old])).toEqual([taken[0]!, near, old]); // Neither kind is full, so nothing is missing.
+});
+
+const key = (prefix: string, more: Partial<KeyLine> = {}): KeyLine => ({ name: prefix, prefix, kind: "full", created: 1, last_used: null, revoked: null, works: !more.revoked, ...more });
+
+it("says the state of the keys and the webhooks in one line", () => {
+  const since = new Date(NOW).toISOString();
+  expect(stateOf([key("a", { last_used: Date.now() }), key("b", { revoked: 5 })], [{ off: false, failing_since: since }])).toEqual({ keys: "1 secret key, last used just now", hooks: "1 webhook does not arrive", is: "warn" });
+  expect(stateOf([key("a"), key("b")], [{ off: true, failing_since: since }, { off: true, failing_since: null }])).toEqual({ keys: "2 secret keys, not used yet", hooks: "1 webhook turned off by us", is: "bad" });
+  expect(stateOf([key("b", { revoked: 5 })], [{ off: false, failing_since: null }])).toMatchObject({ keys: "No secret key works", hooks: "1 webhook, none failing" });
+  expect(stateOf([key("a", { revoked: Date.now() + 1000, works: true }), key("b")])).toMatchObject({ keys: "2 secret keys, not used yet" }); // The old one of a rotation, on its last day.
+  expect(stateOf([])).toMatchObject({ hooks: "No webhook" });
+});
+
+it("tells the overview of a webhook that fails, and the list of apps of a reward", () =>
+  runInDurableObject(appObject(env, { id: "status-of-hooks", jurisdiction: "eu" }), async (app: AppObject) => {
+    expect(app.status(room(100))).not.toHaveProperty("rewards");
+    expect(app.status(room(100))).not.toHaveProperty("hooks");
+    await app.saveSetup(setup.parse({ streaks: [{ key: "daily", title: "Daily", on: "play" }] }), room(1e9));
+    await app.saveWebhook({ url: "https://game.example/hook", events: ["goal.done"], off: false }, room(1e9));
+    expect(app.status(room(100))).toMatchObject({ rewards: true, hooks: [{ off: false, failing_since: null }] });
+    app.store.all("UPDATE endpoint SET failing = ?, off = ?", NOW, NOW);
+    expect(app.status(room(100)).hooks).toEqual([{ off: true, failing_since: new Date(NOW).toISOString() }]);
+    await app.saveSetup(setup.parse({ streaks: [{ key: "daily", title: "Daily", on: "play", off: true }] }), room(1e9));
+    expect(app.status(room(100))).not.toHaveProperty("rewards");
+  }));

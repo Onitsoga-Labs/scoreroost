@@ -1,0 +1,594 @@
+import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { randomBytes } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type AppObject, appObject } from "../worker/app-object";
+import { saveBoards } from "../worker/app-object/board";
+import { DAY } from "../worker/app-object/day";
+import { erase } from "../worker/app-object/erase";
+import { dueAway, dueLines, nextTry } from "../worker/app-object/outbox";
+import { guestScores, startGuest } from "../worker/app-object/made";
+import { guestMove } from "../worker/app-object/signed-in";
+import { countEvent } from "../worker/app-object/score";
+import type { Store } from "../worker/app-object/store";
+import { createApp } from "../worker/apps";
+import { recordDeletion } from "../worker/players";
+import { board, gameSave, importBatch, setup } from "../worker/schemas";
+import { madeStudio, studioOf } from "./agent";
+import { room } from "./room";
+
+const [source] = Object.values(import.meta.glob<string>("../worker/app-object.ts", { query: "?raw", import: "default", eager: true }));
+
+/* What one app may write in a day, and that nobody gets past it. */
+
+const LOTS = room(1e9);
+const BUDGET = room(900); // 27,000 rows, of which strangers may use 21,000. One change may write 5,000.
+const HOUR = 3_600_000;
+const NOON = Date.parse("2042-03-04T12:00:00Z"); // Far ahead, so that no alarm goes off by itself.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOON }));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+const open = (name: string) => appObject(env, { id: name, jurisdiction: "eu" });
+const inside = <T>(name: string, run: (store: Store, object: AppObject) => T) => runInDurableObject(open(name), (object) => run(object.store, object));
+const today = (store: Store) => store.today(store.now());
+const written = (store: Store) => today(store).rows_written;
+const setRows = (store: Store, rows: number) => store.all("INSERT INTO usage_day (day, rows_written) VALUES (?1, ?2) ON CONFLICT DO UPDATE SET rows_written = ?2", new Date().toISOString().slice(0, 10), rows);
+const boards = (store: Store, n = 1, more: object = {}) =>
+  saveBoards(store, Array.from({ length: n }, (_, i) => board.parse({ key: `b${i}`, title: "B", mode: "best", ...more })), false, Date.now());
+const score = (store: Store, player: string, points: number, budget = LOTS, on = ["b0"]) =>
+  countEvent(store, { player, key: randomBytes(8).toString("hex"), at: Date.now(), scores: on.map((board) => ({ board, score: points })) }, budget, Date.now()) as any;
+const OPEN = { most: 1000, run_code: true, least_seconds: 5, unchecked: true };
+
+/** An app where each of these calls would work: a player, two guests, a team, codes, a run and another app of the studio. */
+async function whole(name: string) {
+  const object = open(name);
+  return runInDurableObject(object, async (app) => {
+    const { store } = app;
+    const said = await app.saveSetup(
+      setup.parse({
+        names: true, friends: "open", teams: { size: 5 }, feedback: true, saves: { from: "game" },
+        boards: [{ key: "b0", title: "B", mode: "best", public: true }, { key: "g", title: "G", mode: "best", ...OPEN }],
+        currencies: [{ key: "coins", title: "Coins" }],
+        streaks: [{ key: "daily", title: "Daily", on: "play", every: "day" }],
+        goals: [{ key: "ten", title: "Ten", steps: [{ on: "tap", count: 10 }] }],
+        counters: [{ key: "taps", title: "Taps" }, { key: "all", title: "All", for: "everyone" }],
+      }) as never,
+      LOTS,
+    );
+    expect(said).toMatchObject({ saved: true });
+    countEvent(store, { player: "p", key: "first", at: NOON, name: "Quillon", scores: [{ board: "b0", score: 5 }] } as never, LOTS, NOON);
+    score(store, "guest", 1);
+    store.change(NOON, () => store.all("UPDATE player SET guest = 1 WHERE external_id = 'guest'"));
+    await app.saveTeam("t", "Finches", LOTS);
+    for (const [one, other] of [["p", "mate"], ["p", "foe"]]) (score(store, other!, 1), await app.relate({ id: one! }, { id: other! }, { as: "friend", agreed: true }, LOTS));
+    score(store, "new", 1);
+    await app.setSwitches({ id: "p" }, { takes_followers: true }, LOTS);
+    const { code: friendly } = (await app.friendCode({ id: "mate" }, LOTS)) as { code: string };
+    const { player } = startGuest(store, LOTS, NOON) as { player: string };
+    const { code } = (await app.moveCode("p", "move", LOTS)) as { code: string };
+    const { code: guestly } = (await app.guestCode(player, LOTS)) as { code: string };
+    store.change(NOON, () => store.all("UPDATE meta SET studio_from = '[\"other\"]'"));
+    const { run } = (await app.guestRun(player, "g", LOTS)) as { run: string };
+    await app.signIn({ ...proof("pl_one", "google", "n1"), server: false }, LOTS);
+    const { code: first } = (await app.linkCode(proof("pl_one", "google", "n2"), LOTS)) as { code: string };
+    await app.link(proof("pl_two", "apple", "n3"), first, undefined, LOTS);
+    const { code: joins } = (await app.linkCode(proof("pl_one", "google", "n4"), LOTS)) as { code: string };
+    store.change(NOON, () => (store.all("INSERT INTO steam_state (one, steam_app) VALUES (1, 480)"), store.all("INSERT INTO steam_player (player, steam, sign_in, yes, sent_json) SELECT number, external_id, 'pl_x', 1, '{\"boards\":{\"1\":2}}' FROM player WHERE external_id IN ('p', ?)", player)));
+    const { handle } = store.all<{ handle: string }>("SELECT handle FROM player WHERE external_id = 'p'")[0]!;
+    await app.saveSetup(setup.parse({ names: { from: "everyone" } }) as never, LOTS); // Now, because an event sets no name after it.
+    return { app: object, player, code, guestly, friendly, joins, run, handle };
+  });
+}
+
+type Fixture = Awaited<ReturnType<typeof whole>>;
+type Calls = Record<string, (made: Fixture) => unknown[]>;
+const AT = new Date(NOON).toISOString();
+const text = { kind: "bug", text: "It stops here." };
+const proof = (id: string, provider: "google" | "apple" | "steam", nonce: string) => ({ id, provider, nonce, ends: NOON + HOUR });
+
+/** These give or turn on, so they need room. Each has the arguments of a call that would work if there was some. The budget is `BUDGET`. */
+const NEED_ROOM: Calls = {
+  record: () => [{ player: "p", key: "k", at: NOON, scores: [{ board: "b0", score: 9 }] }, BUDGET],
+  look: () => ["p", { avatar: 1 }, NOON, BUDGET],
+  decideName: () => ["p", "allow", BUDGET],
+  reportName: ({ handle }) => [handle, "Quillon", BUDGET],
+  checkNames: () => [BUDGET],
+  saveTeam: () => ["u", "Wrens", BUDGET],
+  joinTeam: () => ["t", "p", "member", BUDGET],
+  decideTeamName: () => ["t", "allow", BUDGET],
+  import: () => [importBatch.parse({ board: "b0", entries: [{ player: "q", occurred_at: AT, score: 1 }] }), BUDGET],
+  importProgress: () => [{ players: [{ player: "q", occurred_at: NOON, points: [{ currency: "coins", balance: 1 }] }] }, BUDGET],
+  merge: () => ["p", { guest: "guest", add: false }, "k", BUDGET],
+  moveCode: () => ["p", "recovery", BUDGET],
+  useMoveCode: ({ code }) => [code, BUDGET],
+  passkeyOptions: () => ["p", { site: "game.example", name: "Game" }, "Player", BUDGET],
+  savePasskey: () => ["p", {}, BUDGET],
+  usePasskey: () => [{}, BUDGET],
+  startRun: () => [{ player: "p", board: "b0" }, BUDGET],
+  answerProof: () => ["AAAAAAAAAAAAAAAA", true, BUDGET],
+  startGuest: () => [BUDGET],
+  signIn: () => [{ id: "pl_a", nonce: "n", ends: NOON + HOUR, server: false }, BUDGET],
+  linkCode: () => [proof("pl_one", "google", "n"), BUDGET],
+  link: ({ joins }) => [proof("pl_new", "steam", "n"), joins, undefined, BUDGET],
+  serverJoin: () => ["p", proof("pl_new", "steam", "n"), { add: false }, BUDGET],
+  guestRun: ({ player }) => [player, "g", BUDGET],
+  guestScores: ({ player, run }) => [player, { key: "k", scores: [{ board: "g", score: 1, run }] }, BUDGET],
+  guestCode: ({ player }) => [player, BUDGET],
+  guestMove: ({ guestly }) => [{ code: guestly }, BUDGET],
+  feedback: () => ["p", { ...text, occurred_at: NOON }, "k", BUDGET],
+  guestFeedback: ({ player }) => [player, text, "k", BUDGET],
+  finishFeedback: () => ["AAAAAAAAAAAAAAAA", false, BUDGET],
+  stopFeedback: () => ["p", false, BUDGET],
+  putSave: () => [{ id: "p" }, "main", { base: 0, data: "x" }, BUDGET],
+  friendCode: () => [{ id: "p" }, BUDGET],
+  takeFriendCode: ({ friendly }) => [{ id: "new" }, friendly, BUDGET],
+  giveGoal: () => ["p", "ten", 1, "k", BUDGET],
+  saveBoards: () => [[board.parse({ key: "b9", title: "B", mode: "best" })], false, BUDGET],
+  saveSetup: () => [setup.parse({ boards: [{ key: "b9", title: "B", mode: "best" }] }), BUDGET],
+  studio: () => ["p", true, BUDGET],
+  points: () => ["p", { currency: "coins", amount: 5 }, "k", BUDGET],
+  streak: () => ["p", { streak: "daily", freezes: 1, utc_offset: 0 }, "k", BUDGET],
+  counter: () => ["p", { counter: "taps", add: 1 }, "k", BUDGET],
+  setTotal: () => [{ counter: "all", set: 1 }, BUDGET],
+  fromStudio: () => ["other", 1, { player: "p", action: "go", amount: 1 }, BUDGET],
+  saveWebhook: () => [{ url: "https://game.example/hook", events: ["level.up"] }, BUDGET],
+  newSecret: () => ["AAAAAAAAAAAAAAAA", BUDGET],
+  addSigningKey: () => [BUDGET],
+  sendAgain: () => [1, BUDGET],
+  sendSteamAgain: () => [BUDGET],
+  testWebhook: () => ["AAAAAAAAAAAAAAAA", BUDGET],
+};
+/** These need room only for the half that gives. What takes away stands in the next list. */
+const NEED_ROOM_FOR_A_YES: Calls = {
+  hide: () => ["p", "nobody", BUDGET],
+  restrict: () => ["kept", false, BUDGET],
+  chooseSegments: () => ["p", true, BUDGET],
+  setSwitches: () => [{ id: "new" }, { takes_requests: true }, BUDGET],
+  relate: () => [{ id: "p" }, { id: "new" }, { as: "friend", agreed: true }, BUDGET],
+  guestChoice: ({ player }) => [player, "segments", true, BUDGET],
+  setGuestName: ({ player }) => [player, { name: "Wrenna", check: false }, BUDGET],
+};
+/** These take away, so nothing stops them, and the same again writes nothing. */
+const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknown[]]> = {
+  "a player's no to segments": ["chooseSegments", () => ["p", false, BUDGET]],
+  "a guest's no to segments": ["guestChoice", ({ player }) => [player, "segments", false, BUDGET]],
+  "a guest who hides": ["guestChoice", ({ player }) => [player, "hidden", true, BUDGET]],
+  "a player who hides, by the server": ["hide", () => ["p", "public", BUDGET, null, true]],
+  "a guest's name that goes": ["setGuestName", ({ player }) => [player, { name: null, check: false }, BUDGET]],
+  "a player's no to the other apps": ["studio", () => ["p", false, BUDGET]],
+  "a name that the server takes away": ["look", () => ["p", undefined, NOON + 1, BUDGET, null]],
+  "a name that is refused": ["decideName", () => ["p", "refuse", BUDGET, "Quillon"]],
+  "a team name that is refused": ["decideTeamName", () => ["t", "refuse", BUDGET, "Wrens"]],
+  "a name that is stopped": ["decideName", () => ["p", "stop", BUDGET]],
+  "a team name that is stopped": ["decideTeamName", () => ["t", "stop", BUDGET]],
+  "a player's no to Steam": ["stopSteam", () => [{ id: "p" }]],
+  "accounts deleted at Steam": ["forgetSteamAccounts", () => [[{ id: "pl_gone", steam: "76561197960287930" }], NOON]],
+  "a guest's no to Steam": ["stopSteam", ({ player }) => [{ holder: player }, true]],
+  disconnectSteam: ["disconnectSteam", () => [{ user: "u", workspace: "w", role: "owner" }]],
+  leaveSteam: ["leaveSteam", () => [{ user: "u", workspace: "w", role: "owner" }]],
+  "messages that are stopped": ["stopFeedback", () => ["p", true, BUDGET]],
+  "a message that is done": ["finishFeedback", () => ["AAAAAAAAAAAAAAAA", true, BUDGET]],
+  hide: ["hide", () => ["p", "everyone", BUDGET]],
+  "a player whom the developer only keeps": ["restrict", () => ["p", true, BUDGET]],
+  "a player who is blocked": ["relate", () => [{ id: "p" }, { id: "foe" }, { as: "block" }, BUDGET]],
+  "a friend who is removed": ["unrelate", () => [{ id: "p" }, { id: "mate" }, BUDGET]],
+  "a player who takes no followers": ["setSwitches", () => [{ id: "p" }, { takes_followers: false }, BUDGET]],
+  leaveTeam: ["leaveTeam", () => ["t", "p"]],
+  deleteTeam: ["deleteTeam", () => ["t"]],
+  "a sign-in that the player takes away": ["unlink", () => [proof("pl_one", "google", "n"), "pl_two"]],
+  serverUnlink: ["serverUnlink", () => ["pl_one", "pl_two"]],
+  "a player who leaves with a sign-in": ["leave", () => [proof("pl_two", "google", "n2"), BUDGET]],
+  removePasskey: ["removePasskey", () => ["p", "AAAA"]],
+  removeFeedback: ["removeFeedback", () => [{ id: "p" }, "AAAAAAAAAAAAAAAA"]],
+  clearFeedback: ["clearFeedback", () => [{ done: true }]],
+  deleteSave: ["deleteSave", () => [{ id: "p" }, "main", NOON]],
+  clearSaves: ["clearSaves", () => []],
+  removeEntry: ["removeEntry", () => ["p", "b0", ""]],
+  "a mark that a person calls fine": ["markFine", () => ["p", "b0", ""]],
+  removeGoal: ["removeGoal", () => ["p", "ten"]],
+  dropPicture: ["dropPicture", () => ["AAAAAAAAAAAAAAAA"]],
+  removeWebhook: ["removeWebhook", () => ["AAAAAAAAAAAAAAAA"]],
+  endSigningKey: ["endSigningKey", () => [1]],
+  removeGuests: ["removeGuests", () => [{ from: NOON - 1000, to: NOON + 1000, check: false }]],
+  eraseGuest: ["eraseGuest", ({ player }) => [player, BUDGET]],
+  erase: ["erase", () => ["p", NOON, BUDGET]],
+};
+/**
+ * These ask for room by themselves, and their own tests say how, but for the restore, whose rows are not the app's.
+ * `endSecrets` takes away and is never refused. The same again writes, because a player can have signed in again in between: test/player-sign-in.test.ts. `countKey` counts a call that was answered already: test/traces.test.ts.
+ * `connectSteam` writes one row, for an owner who has the key of a Steam app: test/steam-sync.test.ts.
+ * `newSteamKey` ends a pause, for an admin who gave Steam a key that it took: the same file.
+ * `setMailCode` writes one row for each mail, and the number of mails is the limit: test/player-mail.test.ts.
+ */
+const BY_THEMSELVES = ["setMailCode", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "forward", "resetClock", "connectSteam", "newSteamKey"];
+
+const callOf = (made: Fixture, method: string, args: unknown[]) => runInDurableObject(made.app, (app) => (app as unknown as Record<string, (...args: unknown[]) => Promise<any>>)[method]!(...args));
+
+describe("every method that writes", () => {
+  it("needs room or takes away: a new one must choose", () => {
+    const methods = [...source!.matchAll(/^  (?:async )?(\w+)\([^\n]*\{\n([\s\S]*?)^  \}/gm)].filter(([, , body]) => /this\.#(write|spend|give|try)\b/.test(body!)).map(([, name]) => name!);
+    expect(methods.length).toBeGreaterThan(50);
+    const known = new Set([...Object.keys(NEED_ROOM), ...Object.keys(NEED_ROOM_FOR_A_YES), ...Object.values(TAKE_AWAY).map(([method]) => method), ...BY_THEMSELVES]);
+    expect(new Set(methods)).toEqual(known);
+  });
+
+  it("refuses what gives when the rows are full, and a refusal writes nothing", async () => {
+    const made = await whole("full");
+    await callOf(made, "record", [{ player: "kept", key: "k-kept", at: NOON, actions: [{ name: "go", amount: 1 }], scores: [] }, LOTS]);
+    for (const [method, args] of Object.entries(NEED_ROOM_FOR_A_YES)) {
+      if (method === "setSwitches" || method === "relate") continue; // The next list has their no.
+      if (method === "setGuestName") continue; // It says no to nothing: to take a name away stands in the next list.
+      const no = method === "hide" ? ["p", "everyone", LOTS] : method === "guestChoice" ? [...args(made).slice(0, 2), false, LOTS] : [...args(made).slice(0, 1), method === "restrict", LOTS];
+      expect(await callOf(made, method, no), method).not.toHaveProperty("refused");
+    }
+    await inside("full", (store) => setRows(store, BUDGET.rows));
+    for (const [method, args] of Object.entries({ ...NEED_ROOM, ...NEED_ROOM_FOR_A_YES })) {
+      const said = await callOf(made, method, args(made)); // The first refusal of the day is written down, for the desk.
+      const before = await inside("full", written);
+      await callOf(made, method, args(made));
+      expect([method, await inside("full", written)]).toEqual([method, before]);
+      // The visitor who reports a name hears nothing, and the studio only whether it arrived.
+      if (method === "reportName") expect(said).toBe(undefined);
+      else if (method === "fromStudio") expect(said).not.toBe(true);
+      else expect([method, said.refused]).toEqual([method, "over_budget"]);
+    }
+  });
+
+  it("lets everything through that takes away, and writes nothing the second time", async () => {
+    const made = await whole("away");
+    await inside("away", (store) => setRows(store, 1e12));
+    for (const [what, [method, args]] of Object.entries(TAKE_AWAY)) {
+      const said = await callOf(made, method, args(made));
+      if (said && typeof said === "object") expect([what, said.refused]).not.toEqual([what, "over_budget"]);
+      const before = await inside("away", written);
+      await callOf(made, method, args(made));
+      expect([what, await inside("away", written)]).toEqual([what, before]);
+    }
+    expect(await inside("away", (store) => store.all("SELECT external_id FROM player ORDER BY 1"))).toEqual(["foe", "guest", "mate", "new", "pl_one"].map((external_id) => ({ external_id })));
+  });
+});
+
+describe("the rows of a change", () => {
+  const many = (store: Store, n: number) => {
+    for (let i = 0; i < n; i++) store.all("INSERT INTO deleted (hash, at, received) VALUES (?, 1, 1)", `${i}`);
+  };
+  it("count when it throws after a thousand", () =>
+    inside("throws", (store) => {
+      expect(() =>
+        store.change(NOON, () => {
+          many(store, 1000);
+          throw new Error("late");
+        }),
+      ).toThrow("late");
+      expect(store.all("SELECT 1 FROM deleted")).toEqual([]);
+      expect(written(store)).toBeGreaterThanOrEqual(1000);
+    }));
+
+  it("are undone above what one change may write, and count, and the next change works", () =>
+    inside("once", (store) => {
+      const { once } = BUDGET;
+      expect(once).toBe(5000);
+      expect(store.capped(once, () => store.change(NOON, () => many(store, 6000)))).toEqual({ refused: "too_large" });
+      expect(store.all("SELECT 1 FROM deleted")).toEqual([]);
+      expect(written(store)).toBeGreaterThan(5000);
+      expect(written(store)).toBeLessThan(5010);
+      expect(JSON.parse(today(store).refused_json)).toEqual({ too_large: 1 });
+      expect(store.capped(once, () => store.change(NOON, () => (many(store, 4000), "done")))).toBe("done");
+      expect(store.all("SELECT 1 FROM deleted")).toHaveLength(4000);
+      store.change(NOON, () => store.all("DELETE FROM deleted")); // What takes away has no such end.
+      store.change(NOON, () => many(store, 6000));
+      expect(store.all("SELECT 1 FROM deleted")).toHaveLength(6000);
+    }));
+
+  const NAMES = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5100)`;
+  it("have no such end when all names go, but have one in a trial", () =>
+    inside("names", async (store, object) => {
+      await object.saveSetup(setup.parse({ names: true }) as never, LOTS);
+      store.change(NOON, () => store.all(`${NAMES} INSERT INTO player (external_id, handle, created, name) SELECT 'p' || i, 'h' || i, 0, 'Wren' || i FROM n`));
+      const left = () => store.all<{ n: number }>("SELECT count(*) AS n FROM player WHERE name IS NOT NULL")[0]!.n;
+      const trial = () => store.undone(() => store.taking(() => void store.all("UPDATE player SET name = NULL")));
+      expect([store.capped(BUDGET.once, trial), left()]).toEqual([{ refused: "too_large" }, 5100]);
+      expect(await object.saveSetup(setup.parse({ names: false }) as never, BUDGET)).toMatchObject({ saved: true });
+      expect(left()).toBe(0);
+      expect(written(store)).toBeGreaterThan(5100); // They count for the day all the same.
+      // The rest of such a change still has its end.
+      expect(store.capped(BUDGET.once, () => store.change(NOON, () => (store.taking(() => void store.all("DELETE FROM player")), many(store, 6000))))).toEqual({ refused: "too_large" });
+    }));
+
+  it("may be more for what a guest has, up to half of what is left", async () => {
+    const lines = (store: Store, guest: string) =>
+      store.change(NOON, () => {
+        const [{ number }] = store.all<{ number: number }>("SELECT number FROM player WHERE external_id = ?", guest) as [{ number: number }];
+        const [{ id }] = store.all<{ id: number }>("SELECT id FROM rule WHERE key = 'coins'") as [{ id: number }];
+        store.all("UPDATE player SET last_day = '2042-03-03' WHERE number = ?", number);
+        store.all(`${NAMES} INSERT INTO ledger (player, rule, number, amount, why, at) SELECT ?, ?, i, 1, 'on:go', ? FROM n`, number, id, NOON);
+        store.all("INSERT INTO balance (player, rule, amount) VALUES (?, ?, 5100)", number, id);
+      });
+    const count = (store: Store, id: string) => store.all<{ n: number }>("SELECT count(*) AS n FROM ledger WHERE player = (SELECT number FROM player WHERE external_id = ?)", id)[0]!.n;
+    await whole("moves");
+    await inside("moves", (store) => lines(store, "guest"));
+    await inside("moves", (store) => setRows(store, BUDGET.rows - 9000)); // Too little is left, and the day keeps some.
+    expect(await inside("moves", (_, object) => object.merge("p", { guest: "guest", add: true }, "k", BUDGET))).toEqual({ refused: "too_large" });
+    await inside("moves", (store) => setRows(store, 0));
+    expect(await inside("moves", (_, object) => object.merge("p", { guest: "guest", add: true }, "k", BUDGET))).toMatchObject({ duplicate: false });
+    expect(await inside("moves", (store) => count(store, "p"))).toBeGreaterThanOrEqual(5100);
+
+    const { player } = await whole("enters");
+    await inside("enters", (store) => lines(store, player));
+    await inside("enters", (store) => setRows(store, 0));
+    expect(await inside("enters", (_, object) => object.signIn({ id: "pl_a", provider: "google", nonce: "n", ends: NOON + HOUR, guest: player, server: false }, BUDGET))).not.toHaveProperty("refused");
+    expect(await inside("enters", (store) => count(store, "pl_a"))).toBeGreaterThanOrEqual(5100);
+  });
+});
+
+describe("the rows that a call reads", () => {
+  const FILL = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000)`;
+  const reads = (store: Store, run: () => unknown) => {
+    const before = store.rowsRead;
+    run();
+    return store.rowsRead - before;
+  };
+
+  it("are the log once for an event, also when it is full", () =>
+    inside("reads log", (store) => {
+      boards(store);
+      for (let i = 0; i < 200; i++) store.all("INSERT INTO event_log VALUES (?, ?, '{}', '[]', NULL, ?)", i, i, NOON);
+      score(store, "p", 1);
+      expect(reads(store, () => score(store, "p", 2))).toBeLessThan(260);
+    }));
+
+  it("are few for the page of messages, however many guests there are", async () => {
+    const { player } = await whole("reads feedback");
+    await inside("reads feedback", async (store, object) => {
+      await object.guestFeedback(player, text as never, "k", LOTS);
+      store.all(`${FILL} INSERT INTO player (external_id, handle, created, guest, device) SELECT 'g' || i, 'g' || i, 0, 1, 1 FROM n`);
+      let page: { empty_guests: number } | undefined;
+      expect(reads(store, () => (page = object.feedbackPage({ state: "open" } as never)))).toBeLessThan(200);
+      expect(page).toMatchObject({ empty_guests: 1 });
+    });
+  });
+
+  it("are few for a guest's own copy, however many runs and messages of others there are", async () => {
+    const { player } = await whole("reads copy");
+    await inside("reads copy", (store, object) => {
+      const [{ number }] = store.all<{ number: number }>("SELECT number FROM player WHERE external_id = ?", player) as [{ number: number }];
+      store.all(`${FILL} INSERT INTO run (hash, player, board, started) SELECT 'h' || i, ? + 1 + i, 1, 0 FROM n`, number);
+      store.all(`${FILL} INSERT INTO outbox (number, endpoint, kind, body, state, due, ends) SELECT i, 'a', 'level.up', json_object('data', json_object('player', 'x' || i)), 'waiting', 0, 9e15 FROM n`);
+      expect(reads(store, () => object.guestCopy(player))).toBeLessThan(400);
+    });
+  });
+
+  it("are few for the alarm, whichever kind of message waits", () =>
+    inside("reads outbox", (store) => {
+      store.all("INSERT INTO endpoint (id, url, events_json, created) VALUES ('a', 'https://game.example/hook', '[]', 0)");
+      for (const [kind, first] of [["level.up", 0], ["studio", 20_000]] as const) {
+        store.all("DELETE FROM outbox");
+        store.all(`${FILL} INSERT INTO outbox (number, endpoint, kind, body, state, due, ends) SELECT i + ?, 'a', ?, '{"data":{"player":"p"}}', 'waiting', 0, 9e15 FROM n`, first, kind);
+        expect([kind, reads(store, () => [dueLines(store, NOON), dueAway(store, NOON), nextTry(store)])]).toEqual([kind, expect.toSatisfy((rows: number) => rows < 200)]);
+      }
+    }));
+});
+
+describe("strangers", () => {
+  it("stop first, and the server goes on until its own end", () =>
+    inside("strangers", (store) => {
+      boards(store);
+      saveBoards(store, [board.parse({ key: "g", title: "G", mode: "best", ...OPEN })], false, NOON);
+      const { player } = startGuest(store, LOTS, NOON) as { player: string };
+      const guestly = () => guestScores(store, player, { key: randomBytes(8).toString("hex"), scores: [] }, BUDGET, NOON) as any;
+      setRows(store, 20_900);
+      expect(guestly()).not.toHaveProperty("refused");
+      setRows(store, 21_000);
+      expect([guestly().refused, score(store, "p", 5, BUDGET).scores[0].result]).toEqual(["over_budget", "counted"]);
+      setRows(store, 27_000);
+      expect([guestly().refused, score(store, "p", 6, BUDGET).refused]).toEqual(["over_budget", "over_budget"]);
+    }));
+
+  it("write nothing with a thousand wrong move codes, and a guest can still play", async () => {
+    const made = await whole("guesses");
+    await inside("guesses", (store) => {
+      const before = [written(store), today(store).open_calls];
+      for (let i = 0; i < 1000; i++) expect(guestMove(store, { code: "NOPENOPE" }, BUDGET, NOON)).toEqual({ refused: "wrong_move_code" });
+      expect([written(store), today(store).open_calls]).toEqual(before);
+      expect(guestScores(store, made.player, { key: "k", scores: [{ board: "g", score: 1, run: made.run }] }, BUDGET, NOON + 10_000)).toMatchObject({ scores: [{ result: "counted" }] });
+    });
+  });
+
+  it("use up rows with each opening of the game", () =>
+    inside("opens", async (store, object) => {
+      const before = written(store);
+      for (let i = 0; i < 10; i++) await object.countOpen({ platform: "web", country: "PT" } as never, BUDGET);
+      expect(written(store) - before).toBeGreaterThanOrEqual(10);
+      setRows(store, 21_000);
+      await object.countOpen({ platform: "web", country: "PT" } as never, BUDGET);
+      expect(store.all("SELECT count FROM open_day")).toEqual([{ count: 10 }]);
+    }));
+});
+
+describe("deletions", () => {
+  it("of the same moment write one line, also in D1", async () => {
+    await inside("again", (store) => {
+      boards(store);
+      score(store, "p", 1);
+      expect(erase(store, "p", NOON, LOTS, NOON)).toMatchObject({ deleted: true });
+      const before = written(store);
+      for (let i = 0; i < 1000; i++) expect(erase(store, "p", NOON, LOTS, NOON + i)).toMatchObject({ deleted: false });
+      expect(written(store)).toBe(before);
+    });
+    const studio = "guard-studio";
+    await madeStudio(studio);
+    const app = (await createApp(env.DB, await studioOf(env.DB, `owner of ${studio}`), "Guard")) as any;
+    const changes = async (at: number) => (await recordDeletion(env, app, "hash", at)).meta.changes;
+    expect([await changes(5), await changes(5), await changes(4), await changes(6)]).toEqual([1, 0, 0, 1]);
+    expect(await env.DB.prepare("SELECT at FROM deleted_player WHERE app = ?").bind(app.id).first("at")).toBe(6);
+  });
+});
+
+describe("a normal game", () => {
+  it("sends 50 events, imports 500 lines, saves a large setup and goes on, with a small day too", async () => {
+    const budget = 1000;
+    await inside("normal", async (store, object) => {
+      const large = setup.parse({
+        boards: Array.from({ length: 20 }, (_, i) => ({ key: `b${i}`, title: `Board ${i}`, mode: "best", period: "day" })),
+        currencies: [{ key: "coins", title: "Coins", earn: [{ on: "play", each: 1 }] }],
+        streaks: [{ key: "daily", title: "Daily", on: "play", every: "day" }],
+        counters: Array.from({ length: 20 }, (_, i) => ({ key: `c${i}`, title: "C" })),
+        goals: Array.from({ length: 50 }, (_, i) => ({ key: `goal${i}`, title: "G", steps: [{ on: "tap", count: i + 1 }] })),
+      });
+      expect(await object.saveSetup(large as never, room(budget))).toMatchObject({ saved: true });
+      const events = Array.from({ length: 50 }, (_, i) => ({ player: `p${i}`, key: `k${i}`, at: NOON, scores: ["b0", "b1", "b2"].map((board) => ({ board, score: i })), actions: [{ name: "play", amount: 1 }] }));
+      const said = (await object.recordAll(events as never, room(budget))) as any[];
+      expect(said.map(({ scores }) => scores?.[2].result)).toEqual(Array(50).fill("counted"));
+      for (let batch = 0; batch < 5; batch++) {
+        const entries = Array.from({ length: 100 }, (_, i) => ({ player: `old${batch}-${i}`, occurred_at: AT, score: i }));
+        expect(await object.import(importBatch.parse({ board: "b3", entries }), room(budget))).toMatchObject({ counted: 100 });
+      }
+      expect(await object.putSave({ id: "p1" }, "main", gameSave.parse({ base: 0, data: "x" }) as never, room(budget))).toMatchObject({ refused: "saves_off" });
+      expect(written(store)).toBeLessThan(room(budget).rows);
+    });
+  });
+});
+
+describe("a batch", () => {
+  const line = (store: Store) => store.all<Record<string, number>>("SELECT events, players, new_players, refused_json, actions_json, rows_written FROM usage_day")[0]!;
+  const event = (key: string, on: string[], more: object = {}) => ({ player: `p-${key}`, key, at: NOON, scores: on.map((board) => ({ board, score: 7 })), actions: [{ name: "play", amount: 2 }], ...more });
+  const many = Array.from({ length: 20 }, (_, i) => `b${i}`);
+  /** Twelve events: one is refused, one writes too much, one comes twice. */
+  const EVENTS = Array.from({ length: 9 }, (_, i) => event(`e${i}`, ["b0"]));
+  EVENTS.splice(4, 0, event("none", ["nowhere"]), event("large", many), event("e2", ["b0"]));
+  const start = (store: Store) => (boards(store, 20), store.bill(1)); // As the alarm leaves one.
+  const oneByOne = (store: Store, budget = LOTS) => EVENTS.map((one) => store.capped(budget.once, () => countEvent(store, one as never, budget, NOON)));
+  const small = { ...LOTS, once: 40 };
+
+  it("counts as its events do one by one, and writes the line of the day once", async () => {
+    const alone = await inside("batch-alone", (store) => (start(store), { said: oneByOne(store, small), line: line(store) }));
+    const batch = await inside("batch-one", async (store, object) => (start(store), { said: await object.recordAll(EVENTS as never, small), line: line(store) }));
+    expect(alone.said.filter((said) => "refused" in said)).toMatchObject([{ refused: "unknown_board" }, { refused: "too_large" }]);
+    expect(batch.said).toEqual(alone.said);
+    const { rows_written, ...counts } = alone.line;
+    expect(counts).toMatchObject({ events: 10, refused_json: '{"unknown_board":1,"too_large":1}', actions_json: '[["play",9,18]]' });
+    expect(batch.line).toEqual({ ...counts, rows_written: rows_written! - 10 }); // 11 lines, because the repeat has none.
+  });
+
+  it("stops at the same event as one by one, wherever the day ends", async () => {
+    const stops = (said: object[]) => said.map((one) => ("refused" in one ? one.refused : "ok"));
+    const seen = new Set<string>();
+    for (let rows = 25; rows < 160; rows += 3) {
+      const budget = { ...small, rows };
+      const alone = await inside(`stop-alone-${rows}`, (store) => (start(store), { said: stops(oneByOne(store, budget)), refused: line(store).refused_json }));
+      const batch = await inside(`stop-batch-${rows}`, async (store, object) => (start(store), { said: stops(await object.recordAll(EVENTS as never, budget)), refused: store.told(NOON).refused }));
+      expect(batch.said, `${rows}`).toEqual(alone.said);
+      seen.add(batch.said.join());
+      const over = batch.said.filter((one) => one === "over_budget").length;
+      expect(batch.refused.over_budget ?? 0).toBe(over);
+    }
+    expect(seen.size).toBeGreaterThan(8);
+  });
+
+  const failing = (store: Store, when: (query: string, values: SqlStorageValue[]) => boolean, act = () => { throw new Error("broken"); }) => {
+    const real = store.all.bind(store);
+    return vi.spyOn(store, "all").mockImplementation(((query: string, ...values: SqlStorageValue[]) => (when(query, values) && act(), real(query, ...values))) as never);
+  };
+  const stored = (store: Store) => store.all<{ key: string }>("SELECT key FROM event_key ORDER BY key").map(({ key }) => key);
+
+  it("keeps the events when their line could not be written, and the next change counts them", async () => {
+    await inside("batch-line", async (store, object) => {
+      start(store);
+      const broken = failing(store, (query) => query.startsWith("INSERT INTO usage_day"));
+      const said = (await object.recordAll(EVENTS as never, small)) as object[];
+      broken.mockRestore();
+      expect(said.filter((one) => "refused" in one)).toHaveLength(2);
+      expect(stored(store)).toHaveLength(9);
+      expect(line(store)).toMatchObject({ events: 0, players: 0 });
+      const waits = store.today(NOON).rows_written;
+      expect(waits).toBeGreaterThan(50); // The end of the day sees them already.
+      await object.recordAll([event("next", ["b0"])] as never, small);
+      expect(line(store)).toMatchObject({ events: 11, players: 10, refused_json: '{"unknown_board":1,"too_large":1}', actions_json: '[["play",10,20]]' });
+      expect(line(store).rows_written).toBeGreaterThan(waits);
+    });
+  });
+
+  it("keeps the events before one that breaks, with their count", async () => {
+    await inside("batch-breaks", async (store, object) => {
+      start(store);
+      const broken = failing(store, (query, values) => query.startsWith("INSERT INTO event_key") && values[1] === "e2");
+      await expect(object.recordAll(EVENTS as never, small)).rejects.toThrow("broken");
+      broken.mockRestore();
+      expect(stored(store)).toEqual(["e0", "e1"]);
+      expect(line(store)).toMatchObject({ events: 2, players: 2, actions_json: '[["play",2,4]]' });
+    });
+  });
+});
+
+describe("the alarm", () => {
+  const alarmAt = (name: string) => runInDurableObject(open(name), (_, { storage }) => storage.getAlarm());
+  const ring = async (name: string) => {
+    expect(await runDurableObjectAlarm(open(name))).toBe(true);
+    return (await alarmAt(name))! - Date.now();
+  };
+  /** An app whose alarm has something due. `answer` stands in for the two questions about timers, as a broken version of us could answer them. */
+  const broken = (name: string, answer: () => void) =>
+    inside(name, async (store, object) => {
+      boards(store);
+      score(store, "p", 1);
+      await object.leaveTeam("t", "p"); // Any call that writes sets the alarm.
+      const real = store.all.bind(store);
+      vi.spyOn(store, "all").mockImplementation(((query: string, ...values: SqlStorageValue[]) => {
+        if (query.startsWith("SELECT min(due) AS due FROM timer")) return [{ due: Date.now() - 1000 }];
+        if (query.startsWith("SELECT kind, ref, due FROM timer")) answer();
+        return real(query, ...values);
+      }) as never);
+    });
+  const change = (name: string) => inside(name, (_, object) => object.leaveTeam("t", "p"));
+
+  it("wakes once an hour when it can finish nothing, says so, and no change wakes it sooner", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    await broken("stuck", () => {});
+    for (let hours = 0; hours < 5; hours++) {
+      const wait = await ring("stuck");
+      expect(wait).toBe(HOUR);
+      await change("stuck");
+      expect((await alarmAt("stuck"))! - Date.now()).toBe(wait);
+      vi.setSystemTime(Date.now() + wait);
+    }
+    expect(said.mock.calls.filter(([line]) => String(line).includes("alarm_stuck"))).toHaveLength(5);
+  });
+
+  it("tries again after a change when a timer failed, each time later, and an hour at most", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await broken("fails", () => {
+      throw new Error("broken");
+    });
+    const waits: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      expect(await ring("fails")).toBe(HOUR);
+      await change("fails");
+      const wait = (await alarmAt("fails"))! - Date.now();
+      waits.push(wait / 60_000);
+      vi.setSystemTime(Date.now() + wait);
+    }
+    expect(waits).toEqual([2, 4, 8, 16, 32, 60, 60, 60]);
+  });
+
+  it("sleeps until midnight when the rows are full, and wakes then", async () => {
+    const studio = "guard-midnight";
+    await madeStudio(studio);
+    const app = (await createApp(env.DB, await studioOf(env.DB, `owner of ${studio}`), "Midnight")) as any;
+    const object = appObject(env, app);
+    await runInDurableObject(object, async (one) => {
+      boards(one.store);
+      score(one.store, "p", 1);
+      await one.leaveTeam("t", "p");
+      setRows(one.store, 1e12);
+    });
+    expect(await runDurableObjectAlarm(object)).toBe(true);
+    const midnight = (Math.floor(NOON / DAY) + 1) * DAY;
+    expect(await runInDurableObject(object, (_, { storage }) => storage.getAlarm())).toBeGreaterThanOrEqual(midnight);
+    // The day after, scores and the alarm go on.
+    vi.setSystemTime(midnight + 1000);
+    await runInDurableObject(object, (one) => expect(score(one.store, "p", 9, BUDGET).scores[0].result).toBe("counted"));
+  });
+});

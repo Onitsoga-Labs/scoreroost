@@ -1,0 +1,130 @@
+/* The pages outside the app: sign in, let an agent in, join a workspace. A brown wall, and a door through which the night is seen (gate.tsx). */
+.gate {
+  --pad: clamp(1rem, 5cqi, 5rem);
+  --column: 25rem;
+  --mid: 74cqi; /* The middle of the door. */
+  --wide: calc((25 + 17 * var(--open)) * 1cqi);
+  --top: 10%;
+  --floor: 90%;
+  --round: calc(var(--wide) / 2);
+  --frame: 12px;
+  display: grid; grid-template: minmax(100svh, auto) / minmax(0, 1fr); overflow: clip; container-type: inline-size;
+}
+.gate.long { --column: 34rem; --mid: 80cqi; }
+.gate > * { grid-area: 1 / 1; min-width: 0; }
+
+/* The door. Its sides stand still in the window while a long page scrolls beside it. */
+.gate .scene { position: sticky; top: 0; align-self: start; height: 100svh; overflow: clip; }
+.gate .scene > div { position: absolute; inset: 0; }
+.gate .night { background: linear-gradient(var(--dusk), var(--low)); clip-path: inset(var(--top) calc(100% - var(--mid) - var(--wide) / 2) calc(100% - var(--floor)) calc(var(--mid) - var(--wide) / 2) round var(--round) var(--round) 0 0); transition: clip-path var(--trail); }
+.gate .jamb { background: linear-gradient(80deg, var(--raised), var(--line) 70%, var(--edge)); clip-path: inset(calc(var(--top) - var(--frame)) calc(100% - var(--mid) - var(--wide) / 2 - var(--frame)) calc(100% - var(--floor)) calc(var(--mid) - var(--wide) / 2 - var(--frame)) round calc(var(--round) + var(--frame)) calc(var(--round) + var(--frame)) 0 0); transition: clip-path var(--trail); }
+.gate .floor { top: var(--floor); height: 1px; bottom: auto; left: calc(var(--pad) + var(--column)); background: linear-gradient(90deg, transparent, var(--line) 20%); }
+/* The light that falls out of it. */
+.gate .spill { background: linear-gradient(transparent var(--floor), color-mix(in oklab, var(--low) 60%, var(--nest)) var(--floor), var(--nest) 100%); clip-path: polygon(calc(var(--mid) - var(--wide) / 2) var(--floor), calc(var(--mid) + var(--wide) / 2) var(--floor), calc(var(--mid) + var(--wide) / 2 + 3rem) 100%, calc(var(--mid) - var(--wide) / 2 - 3rem) 100%); transition: clip-path var(--trail), opacity var(--turn); }
+
+/* The boards. They start beyond the column, so that no wire ever runs behind words. */
+.gate .boards { position: absolute; inset: var(--top) 0 calc(100% - var(--floor)) max(40cqi, var(--pad) + 27rem); transform-origin: 100% 60%; mask: linear-gradient(90deg, transparent, var(--ink) 14%); transition: transform var(--trail); }
+.gate .board, .gate .board svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.gate .board polyline { fill: none; stroke: var(--wire); stroke-width: calc(var(--egg-wide) / 9); vector-effect: non-scaling-stroke; }
+.gate .board i { position: absolute; width: var(--egg-wide); aspect-ratio: 1 / 1.3; margin: calc(var(--egg-wide) * -1.3) 0 0 calc(var(--egg-wide) / -2); border-radius: var(--egg-shape); background: var(--shell-round); transform-origin: 50% 100%; }
+.gate .board:nth-child(1) { --egg-wide: 0.6rem; opacity: 0.45; }
+.gate .board:nth-child(2) { --egg-wide: 0.8rem; opacity: 0.7; }
+.gate .board:nth-child(3) { --egg-wide: 1.1rem; }
+.gate .board:nth-child(4) { --egg-wide: 1.6rem; }
+.gate .moon { position: absolute; top: 21%; left: calc(var(--mid) + 1cqi); width: 6.5cqi; aspect-ratio: 1; border-radius: 50%; background: var(--low-line); }
+
+/* All the way open: one step in. The browser is on its way to the next page by then. */
+.gate.in :is(.night, .jamb) { clip-path: inset(0 0 0 0 round 0 0 0 0); }
+.gate.in .spill { opacity: 0; }
+.gate.in .boards { transform: scale(calc(1 + 0.04 * var(--far))); }
+/* The air that comes in rocks the players on their wires. */
+.gate.open .board i { animation: rock var(--ring); }
+.gate.open .board i:nth-of-type(3n) { animation-delay: 60ms; }
+.gate.open .board i:nth-of-type(3n + 1) { animation-delay: 120ms; }
+@keyframes rock { from { transform: rotate(calc(7deg * var(--far))); } }
+/* A wrong code: the door does not give way. */
+.gate:has(.eight.no) :is(.night, .jamb) { animation: rattle var(--ring); }
+@keyframes rattle { from { transform: translateX(calc(5px * var(--far))); } }
+
+/* The one thing to do. */
+.gate .fore { position: relative; display: grid; grid-template-rows: auto 1fr; padding: 0 var(--pad); pointer-events: none; }
+.gate .fore :is(header, main) > * { pointer-events: auto; }
+.gate header { padding: var(--s-4) 0; }
+.gate main { display: grid; grid-template-columns: minmax(0, var(--column)); align-content: center; gap: var(--s-5); padding: var(--s-4) 0 var(--s-8); }
+.gate h1 { font-size: var(--t-6); letter-spacing: -0.02em; line-height: 1.1; overflow-wrap: anywhere; }
+.gate h1:focus { outline: 0; } /* Only a screen reader is put here. */
+.gate .way b { overflow-wrap: anywhere; font-weight: 600; }
+.gate .way { display: grid; gap: var(--s-4); transition: opacity var(--leave); }
+/* Address and code have the same height, so the button stays where it is. */
+.gate .upper { display: grid; align-content: end; gap: var(--s-5); min-height: 18rem; }
+.gate .upper > .parts { margin-top: calc(var(--s-2) - var(--s-5)); }
+.gate .input { min-height: 3rem; font-size: max(1rem, 16px); } /* A phone zooms in on smaller letters. */
+.gate .input:-webkit-autofill { box-shadow: inset 0 0 0 3rem var(--nest); -webkit-text-fill-color: var(--ink); }
+.gate .way > .button { min-height: 3rem; font-size: 1rem; font-variant-numeric: tabular-nums; }
+/* Room for two lines, so that the words about the puzzle move nothing. */
+.gate .way > .stack { gap: var(--s-3); }
+.gate .way > .stack > .small { min-height: 2lh; }
+.gate .row .button { font-variant-numeric: tabular-nums; }
+.gate .way .row .button:first-child:not(.plain) { min-width: 10rem; }
+.gate .row .button.plain:first-child { margin-left: calc(var(--s-3) * -1); }
+.gate .choice span { color: inherit; font-size: inherit; } /* What an agent may do is no small print. */
+
+/* A question with more to read fits a window of 800 px, so that nobody answers it without its end. */
+.gate.long h1 { font-size: var(--t-5); }
+.gate.long main { gap: var(--s-4); padding: 0 0 var(--s-5); }
+
+/* The parts of the puzzle, in the line under the field where a refusal would stand. */
+.gate .parts { display: grid; grid-template-columns: repeat(8, 1fr); align-items: center; gap: 6px; height: calc(var(--t-1) * 1.5); }
+.gate .parts i { height: 4px; border-radius: var(--r-1); background: linear-gradient(90deg, var(--egg) 50%, var(--line) 50%) 100% 0 / 200% 100%; transition: background-position var(--turn); }
+.gate .parts .done { background-position: 0 0; }
+
+/* Eight boxes, and one real field over them. */
+.gate .eight { --pitch: calc((min(var(--column), 100cqi - 2 * var(--pad)) + 6px) / 8); --box: calc(var(--pitch) - 6px); position: relative; display: grid; grid-template-columns: repeat(8, var(--box)); gap: 6px; height: 3.5rem; }
+.gate .eight > span { display: grid; place-items: center; border: 1px solid var(--edge); border-radius: var(--r-2); background: var(--nest); font: 600 var(--t-5)/1 var(--mono); transition: border-color var(--touch), background-color var(--turn); animation: grow var(--trail); }
+.gate .eight:hover > span { border-color: var(--ink-3); }
+.gate .eight > .full { background: var(--raised); }
+.gate .eight.no > span { border-color: var(--bad); }
+.gate .eight:focus-within > .here { border-color: var(--egg); outline: 2px solid var(--egg); outline-offset: 0; }
+.gate .eight b { font-weight: inherit; animation: land var(--turn) var(--late, 0ms) backwards; }
+.gate .eight.no { animation: rattle var(--ring); }
+/* Room for a refusal of two lines, so that the button stays. */
+.gate .field > :is(.eight + .parts, .eight + .wrong) { min-height: calc(var(--t-1) * 3); align-content: start; }
+/* They grow out of the eight parts of the puzzle. */
+@keyframes grow { from { clip-path: inset(calc((100% - 4px) * var(--far)) 0 0); } to { clip-path: inset(0); } }
+@keyframes land { from { opacity: 0; transform: translateY(calc(0.6rem * var(--far))); } }
+/* One pitch wider than the boxes, so that eight letters never make it scroll. What is too much is cut off. */
+.gate .eight input { position: absolute; inset: 0 auto 0 0; width: calc(var(--pitch) * 9); padding: 0 0 0 calc((var(--box) - 1ch) / 2); border: 0; outline: 0; background: none; clip-path: inset(0 calc(var(--pitch) + 6px) 0 0); color: transparent; -webkit-text-fill-color: transparent; caret-color: var(--egg); font: 600 var(--t-5)/1 var(--mono); letter-spacing: calc(var(--pitch) - 1ch); text-transform: uppercase; }
+.gate .eight input::selection { background: color-mix(in oklch, var(--egg) 28%, transparent); color: transparent; -webkit-text-fill-color: transparent; }
+.gate .eight input:-webkit-autofill { background-clip: text; -webkit-text-fill-color: transparent; }
+
+/* Through the door. The words stand where the form stood. */
+.gate main:has(.welcome) > * { grid-area: 1 / 1; }
+.gate .way[inert] { opacity: 0; }
+.gate .welcome { align-self: center; display: grid; gap: var(--s-2); animation: come var(--turn) 80ms backwards; }
+.gate .welcome p { color: var(--rail-ink); }
+@keyframes come { from { opacity: 0; } }
+
+/* Small: the door stands above what there is to do, and scrolls away with the page. */
+@media (max-width: 59.99rem) {
+  .gate, .gate.long { --unit: min(1cqi, 0.34rem); --mid: 50cqi; --wide: calc((44 + 34 * var(--open)) * var(--unit)); --top: 4.5rem; --tall: clamp(7.5rem, 23svh, 12rem); --floor: calc(var(--top) + var(--tall)); --frame: 8px; }
+  .gate.long { --tall: 7rem; }
+  .gate .scene { position: absolute; inset: 0; align-self: stretch; height: auto; }
+  .gate .floor { left: 0; background: var(--line); }
+  .gate .spill { background: linear-gradient(transparent var(--floor), color-mix(in oklab, var(--low) 60%, var(--nest)) var(--floor), var(--nest) calc(var(--floor) + 5rem)); clip-path: polygon(calc(var(--mid) - var(--wide) / 2) var(--floor), calc(var(--mid) + var(--wide) / 2) var(--floor), calc(var(--mid) + var(--wide) / 2 + 2rem) calc(var(--floor) + 5rem), calc(var(--mid) - var(--wide) / 2 - 2rem) calc(var(--floor) + 5rem)); }
+  .gate .boards { left: 0; mask: none; }
+  .gate .board:nth-child(1) { --egg-wide: 0.4rem; }
+  .gate .board:nth-child(2) { --egg-wide: 0.55rem; }
+  .gate .board:nth-child(3) { --egg-wide: 0.75rem; }
+  .gate .board:nth-child(4) { --egg-wide: 1rem; }
+  .gate .moon { top: calc(var(--top) + var(--tall) * 0.14); left: calc(50cqi + 6 * var(--unit)); width: calc(var(--tall) * 0.19); }
+  .gate main, .gate.long main { align-content: start; justify-content: center; padding: calc(var(--floor) + 0.5rem) 0 var(--s-7); }
+  .gate .upper { min-height: 0; }
+}
+@media (forced-colors: active) {
+  .gate .eight b { display: none; }
+  .gate .eight input { color: CanvasText; -webkit-text-fill-color: CanvasText; }
+  .gate .board i { forced-color-adjust: none; }
+}
+/* Who runs this copy, under the one thing to do. */
+.gate .run-by { padding-top: var(--s-4); border-top: 1px solid var(--line); }
+.gate .run-by a { display: inline-block; margin-right: var(--s-3); }

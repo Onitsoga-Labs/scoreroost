@@ -1,0 +1,83 @@
+/* /arcade-games: the darkest hour, and a game on a wire that is cut. */
+.open { min-height: min(calc(100svh - var(--bar-high)), 54rem); display: flex; flex-direction: column; justify-content: space-between; padding-block: clamp(1.5rem, 5svh, 4rem) 0; }
+.open > .sr { position: absolute; }
+.beside > .wrap { grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: start; }
+.beside h1 { max-width: 11em; font-size: clamp(2.6rem, 5vw, 5rem); }
+.hud { justify-self: end; text-align: right; }
+.hud p:not(.how) { max-width: none; }
+.hud { display: grid; justify-items: end; }
+.score { font-size: clamp(5rem, 11.5vw, 12.5rem); font-weight: 760; letter-spacing: -0.05em; line-height: 0.82; font-variant-numeric: tabular-nums; }
+.state { min-height: 1.4em; margin-top: var(--s-4); font-size: clamp(1.25rem, 1.9vw, 1.75rem); line-height: 1.4; color: var(--egg); }
+.keys { display: flex; justify-content: flex-end; gap: var(--s-3); margin-top: var(--s-4); }
+.keys .button { min-width: 7rem; min-height: 3.125rem; font-size: var(--t-3); }
+.keys [aria-pressed="true"] { border-color: var(--egg); color: var(--egg); }
+.how { max-width: 27em; margin-top: var(--s-3); text-wrap: balance; min-height: 1.5em; color: var(--rail-ink); font-size: var(--t-2); }
+
+.game { position: relative; height: clamp(15rem, 40svh, 25rem); touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+.game.on { cursor: pointer; }
+.still { display: block; width: 100%; height: 100%; }
+.still path { fill: none; }
+.still .line { stroke: var(--wire); stroke-width: 2.5; }
+.still .post { stroke: var(--rail-here); stroke-width: 3; }
+.still .arc { stroke: var(--wire); stroke-width: 1.5; stroke-dasharray: 2 9; stroke-linecap: round; }
+.still g[transform] path { fill: url(#egg-light); }
+.game .strings ~ .still { display: none; }
+
+/* The table. The line under each row is its wire, and the egg stands on it. */
+.table { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--gap); align-items: start; }
+.table h2 { font-size: clamp(2.1rem, 3.7vw, 3.5rem); }
+.table h2 ~ p { max-width: 38ch; margin-top: var(--s-5); color: var(--ink-2); font-size: var(--t-3); }
+.high { width: 100%; border-collapse: collapse; font-size: clamp(1.25rem, 2.7vw, 2.75rem); letter-spacing: -0.03em; line-height: 1.1; }
+.high td { height: 1.75em; padding: 0; border-bottom: 2px solid var(--edge); vertical-align: bottom; padding-bottom: 0.22em; }
+.high td:first-child { width: 2.4em; font: 400 0.6em/1 var(--mono); padding-bottom: 0.5em; color: var(--ink-3); }
+.high td:last-child { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.high td:nth-child(2) { position: relative; padding-left: 1.5em; font-weight: 550; color: var(--ink-2); }
+.high .egg { position: absolute; left: 0; bottom: -2px; height: 1em; width: auto; }
+.high .me :is(td, td:first-child) { color: var(--egg); }
+.high .me td { border-color: var(--wire-lit); }
+.high .me .egg { height: 1.4em; }
+.high .gap td { height: 3.1em; }
+.unchecked { margin-top: var(--s-4); color: var(--ink-2); font-size: var(--t-3); }
+
+/* Three calls, one step down for each. */
+.stairs { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) minmax(0, 6fr); gap: var(--s-7) var(--s-6); margin-top: clamp(2.5rem, 7vh, 4.5rem); align-items: start; }
+.stairs li:nth-child(2) { margin-top: 7rem; }
+.stairs li:nth-child(3) { margin-top: 14rem; }
+.stairs li { padding-top: var(--s-4); border-top: 2px solid var(--line); transition: border-color var(--trail); }
+.stairs li.sent { border-color: var(--egg); }
+.stairs h3 { font-size: var(--t-5); font-weight: 680; letter-spacing: -0.02em; }
+.stairs li > p { margin-block: var(--s-2) var(--s-5); color: var(--ink-2); font-size: var(--t-3); max-width: 50ch; }
+.stairs pre, .fake pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.fake > h2 { max-width: 15em; }
+.fake .split > div:first-child { position: static; }
+.plain { margin-bottom: var(--s-6); font-size: clamp(1.0625rem, 1.25vw, 1.25rem); color: var(--ink-2); max-width: 44ch; }
+.tries { border-top: 1px solid var(--line); }
+.tries > div { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--s-2) var(--s-5); padding-block: var(--s-5); border-bottom: 1px solid var(--line); }
+.tries dt { font-size: clamp(1.25rem, 1.8vw, 1.625rem); font-weight: 620; letter-spacing: -0.02em; line-height: 1.25; max-width: 19em; }
+.tries dd { display: flex; align-items: center; gap: var(--s-2); font-size: var(--t-3); color: var(--bad); }
+.tries .in { color: var(--warn); }
+.tries + p { margin-top: var(--s-5); max-width: 58ch; color: var(--ink-2); font-size: var(--t-3); }
+details { margin-top: var(--s-4); }
+summary { display: flex; align-items: center; min-height: var(--tap); width: fit-content; color: var(--egg); cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
+details p { max-width: 62ch; padding-block: var(--s-2) var(--s-4); color: var(--ink-2); font-size: var(--t-3); }
+
+.engines { margin-top: clamp(2rem, 6vh, 4rem); border-bottom: 1px solid var(--line); }
+.engines a { display: grid; grid-template-columns: clamp(2.5rem, 5vw, 5rem) minmax(0, 5fr) minmax(0, 6fr); gap: 0 var(--s-5); align-items: center; padding-block: clamp(1rem, 2.6vh, 1.75rem); border-top: 1px solid var(--line); color: var(--ink); text-decoration: none; }
+.engines .icon { width: clamp(2rem, 3.4vw, 3.25rem); height: clamp(2rem, 3.4vw, 3.25rem); color: var(--shell); transition: color var(--turn); }
+.engines b { font-size: clamp(1.75rem, 4.2vw, 4rem); font-weight: 730; letter-spacing: var(--tight); line-height: 1.05; }
+.engines span { color: var(--ink-2); font-size: var(--t-3); max-width: 44ch; }
+.engines a:hover .icon { color: var(--egg); }
+.engines a:hover b { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.12em; }
+.other { margin-top: var(--s-5); color: var(--ink-2); font-size: var(--t-3); }
+
+@media (max-width: 60rem) {
+  .beside > .wrap { gap: var(--s-6); }
+  .hud { justify-self: stretch; justify-items: start; text-align: left; }
+  .keys { justify-content: flex-start; }
+  .beside > .wrap, .table { grid-template-columns: minmax(0, 1fr); }
+  .stairs { grid-template-columns: minmax(0, 1fr); }
+  .stairs li:nth-child(n) { margin-top: 0; }
+  .engines a { grid-template-columns: 2.5rem minmax(0, 1fr); }
+  .engines span { grid-column: 2; margin-top: var(--s-2); }
+}

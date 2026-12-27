@@ -1,0 +1,131 @@
+/* /your-cloud: one account as a roost, the door for ids, and what goes on which day. */
+.open { display: grid; grid-template-rows: auto 1fr; min-height: min(calc(100svh - var(--bar-high)), 58rem); padding-block: clamp(1.5rem, 5svh, 3.5rem) clamp(1.5rem, 4svh, 3rem); }
+.map > .wrap { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s-6) var(--gap); align-items: start; }
+.map h1 { max-width: 10em; font-size: clamp(2.7rem, 5vw, 5.25rem); }
+/* What the chosen part holds. All of them lie on each other, so the picture below stays where it is. */
+.kept { display: grid; padding-top: var(--s-3); }
+.kept article { grid-area: 1 / 1; visibility: hidden; }
+.kept article:is(.on, :target), .kept:not(.asked, :has(:target)) article:first-child { visibility: visible; }
+.kept.asked article:not(.on) { visibility: hidden; }
+.kept h2 { font-size: clamp(1.5rem, 2.3vw, 2.25rem); letter-spacing: -0.025em; line-height: 1.1; }
+.kept p { margin-top: var(--s-3); color: var(--rail-ink); font-size: var(--t-3); }
+.kept dl { margin-top: var(--s-4); }
+.kept dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-5); padding-block: var(--s-2); border-top: 1px solid var(--hair); }
+.kept dt { color: var(--rail-ink); }
+.kept dd { font-weight: 600; }
+.kept .has div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); }
+.kept .has dt { color: var(--ink); font-weight: 600; }
+.kept .has dd { color: var(--rail-ink); font-weight: 400; }
+.kept .has + dl { margin-top: var(--s-3); }
+
+/* The pole is the Worker. Boxes are stores for your team, and a wire is the store of one game. */
+.roost { position: relative; display: grid; grid-template-columns: calc(var(--in) + 17.5rem) 2.5rem minmax(0, 1fr); grid-template-rows: repeat(3, minmax(7rem, 1fr)); margin-top: var(--s-7); }
+.roost a { position: relative; min-width: 0; color: var(--ink); text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.roost a > span { display: block; }
+.roost b { font-size: var(--t-4); font-weight: 650; letter-spacing: -0.015em; transition: color var(--turn); }
+.roost small { margin-left: var(--s-1); padding: 0 0.35em; border: 1px solid var(--rail-ink); border-radius: var(--r-1); color: var(--rail-ink); font: 600 0.6875rem/1.5 var(--sans); vertical-align: 0.2em; }
+.roost a:is(:hover, [aria-current]) b { color: var(--egg); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
+.roost a:focus-visible { outline-offset: -4px; border-radius: var(--r-2); }
+.pole { grid-area: 1 / 2 / 4 / 3; }
+.pole b { position: absolute; bottom: calc(100% + var(--s-2)); left: 50%; white-space: nowrap; translate: -50%; }
+.pole::before { content: ""; position: absolute; inset: 0 calc(50% - 5px) calc(-1 * clamp(1.5rem, 4svh, 3rem)); border-radius: 5px 5px 0 0; background: linear-gradient(90deg, var(--shell-dim), var(--shell) 60%, var(--wire-lit) 80%, var(--shell-dim)); transition: filter var(--turn); }
+.pole:is(:hover, [aria-current])::before { filter: brightness(1.35); }
+.box { grid-column: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-4); padding-right: 1.75rem; text-align: right; }
+.box::after { content: ""; position: absolute; top: 58%; right: -1.25rem; width: 3.2rem; height: 5px; background: var(--shell-dim); }
+.nest { position: relative; z-index: 1; width: auto; height: clamp(4.5rem, 11svh, 6rem); transform-origin: 90% 58%; }
+.walls { fill: var(--shell-dim); }
+.roof { fill: none; stroke: var(--shell); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.hole { fill: var(--well); transition: fill var(--turn); }
+.perch-of { stroke: var(--wire-lit); stroke-width: 4; stroke-linecap: round; }
+.box[aria-current] .walls { fill: var(--shell); }
+.box[aria-current] .roof { stroke: var(--shell-lit); }
+.box[aria-current] .hole { fill: var(--on-egg); }
+.game { grid-column: 3; }
+.game > span { position: absolute; top: calc(62% + var(--s-2)); left: var(--s-5); }
+.at0 { grid-row: 1; } .at1 { grid-row: 2; } .at2 { grid-row: 3; }
+.plain { position: absolute; inset: 0; margin-left: -1.25rem; }
+.plain line { stroke: var(--wire); stroke-width: 2; }
+.wired .plain { visibility: hidden; }
+
+/* ---- The door ---- */
+.gate { margin-top: clamp(1.75rem, 4vh, 3.5rem); }
+.typed { max-width: none; }
+.typed label { display: block; color: var(--ink-2); font-size: var(--t-3); }
+.typed :is(input, b) { display: block; width: 100%; min-height: 1.3em; padding: 0; border: 0; border-bottom: 2px solid var(--edge); border-radius: 0; background: none; color: var(--ink); caret-color: var(--egg); font: 500 clamp(1.625rem, 6.4vw, 6.5rem)/1.3 var(--mono); letter-spacing: -0.05em; }
+.typed input:focus-visible { outline: 0; border-color: var(--egg); }
+.tries { display: flex; flex-wrap: wrap; gap: var(--s-2); max-width: none; margin-top: var(--s-5); }
+.landing { margin-top: 0; }
+.landing line { stroke: var(--wire); stroke-width: 2; }
+.landing use { transform-box: fill-box; }
+.answer { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-5) var(--gap); margin-top: var(--s-5); }
+.answer p { color: var(--ink-2); max-width: 44ch; font-size: var(--t-3); }
+.answer b[role] { display: block; margin-bottom: var(--s-2); color: var(--ink); font-size: var(--t-5); font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; }
+.answer pre { min-height: 13.2em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer .line { padding-left: 4ch; text-indent: -4ch; } .answer .one { text-indent: 0; }
+
+/* ---- The days ---- */
+.last-days .top { align-items: end; }
+.stays { position: relative; display: grid; grid-template-columns: minmax(0, 22rem) 5.5rem minmax(0, 1fr); margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.stays .day { grid-area: 1 / 1 / 2 / 3; align-self: end; padding-bottom: var(--s-3); font-size: clamp(2.5rem, 5.6vw, 5.75rem); font-weight: 750; letter-spacing: var(--tight); line-height: 0.95; font-variant-numeric: tabular-nums; }
+.stays .day b { color: var(--ink); font-weight: inherit; }
+.through { grid-area: 1 / 3; align-self: end; }
+.through input { appearance: none; display: block; width: 100%; height: 3.5rem; margin: 0; background: linear-gradient(var(--edge), var(--edge)) 50% 50% / 100% 2px no-repeat; cursor: grab; touch-action: pan-y; }
+.through input::-webkit-slider-thumb { appearance: none; width: 1.25rem; height: 2.25rem; border: 0; border-radius: var(--r-1); background: var(--ink); }
+.through input::-moz-range-thumb { width: 1.25rem; height: 2.25rem; border: 0; border-radius: var(--r-1); background: var(--ink); }
+.stays ul { grid-area: 2 / 1 / 3 / -1; display: grid; grid-template-columns: subgrid; }
+.stays li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: end; padding-block: var(--s-3); border-top: 1px solid var(--line); font-size: var(--t-3); }
+.stays li:last-child { border-bottom: 1px solid var(--line); }
+.stays li span { padding-right: var(--s-4); font-weight: 600; transition: color var(--turn); }
+.stays li b { font: 400 var(--t-2)/1.6 var(--mono); color: var(--ink-2); }
+/* The thumb is 1.25rem wide, so its middle is half of that from each end. */
+.stays li > svg { width: calc(100% - 1.25rem); margin-left: 0.625rem; }
+.stays line { stroke: var(--wire); stroke-width: 2; transition: stroke var(--turn); }
+.stays rect { fill: var(--shell); }
+.stays li g { transition: transform var(--fall), opacity var(--fall); }
+.stays .gone :is(span, b) { color: var(--ink-3); text-decoration: line-through; text-decoration-thickness: 1px; }
+.stays .gone line { stroke: var(--line); }
+.stays .gone g { transform: translateY(calc(2.5rem * var(--far))) rotate(calc(50deg * var(--far))); opacity: 0; }
+.stays .now { grid-area: 2 / 3 / 3 / 4; position: relative; width: calc(100% - 1.25rem); margin-left: 0.625rem; align-self: stretch; pointer-events: none; }
+.stays .now::before { content: ""; position: absolute; left: var(--at); top: -0.6rem; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink-3); }
+.stays { --at: 0%; }
+
+/* ---- The file ---- */
+.leaves h2 { max-width: 14em; }
+.leaves ol { margin-top: clamp(2rem, 6vh, 4rem); }
+.leaves li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: var(--s-2) var(--gap); padding-block: var(--s-4); border-top: 1px solid var(--line); }
+.leaves h3 { font-size: var(--t-3); font-weight: 600; color: var(--ink-2); line-height: 1.5; }
+.leaves pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.leaves ol + p { margin-top: var(--s-5); color: var(--ink-2); font-size: var(--t-3); }
+
+.calls .says { max-width: 58ch; margin-top: var(--s-5); color: var(--ink-2); font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+.calls .lines { margin-top: clamp(2rem, 6vh, 3.5rem); }
+
+@media (max-width: 60rem) {
+  .map > .wrap { display: contents; }
+  .open { grid-template: auto auto auto / minmax(0, 1fr); min-height: 0; }
+  .map :is(.words, .kept) { padding-inline: var(--edge-in); }
+  /* The picture chooses the part, so what the part holds stands right below it. */
+  .roost { order: 2; }
+  .kept { order: 3; padding-top: var(--s-4); }
+  .roost { grid-template-columns: calc(var(--edge-in) + 1.25rem) minmax(0, 1fr); grid-template-rows: repeat(3, 5.25rem) repeat(3, 4.25rem); margin-top: 3.5rem; margin-bottom: var(--s-5); }
+  .pole { grid-area: 1 / 1 / 7 / 2; }
+  .pole b { left: var(--edge-in); translate: 0; }
+  .pole::before { inset: 0 0 0 auto; width: 10px; }
+  .game, .box { grid-column: 2; }
+  .game > span { left: var(--s-4); }
+  .plain { margin-left: 0; }
+  .box { flex-direction: row-reverse; justify-content: flex-end; padding: 0 0 0 1.5rem; text-align: left; }
+  .box::after { right: auto; left: 0; width: 2rem; }
+  .nest { height: 4rem; }
+  .box.at0 { grid-row: 4; } .box.at1 { grid-row: 5; } .box.at2 { grid-row: 6; }
+  .answer { grid-template-columns: minmax(0, 1fr); }
+  .stays { grid-template-columns: minmax(0, 1fr) auto; }
+  .stays .day { grid-area: 1 / 1 / 2 / -1; }
+  .through { grid-area: 2 / 1 / 3 / -1; }
+  .stays ul { grid-area: 3 / 1 / 4 / -1; }
+  .stays li > svg { grid-column: 1 / -1; }
+  .stays .now { grid-area: 3 / 1 / 4 / 3; z-index: -1; }
+  .stays .now::before { background: var(--line); }
+  .stays { isolation: isolate; }
+  .leaves li { grid-template-columns: minmax(0, 1fr); }
+}

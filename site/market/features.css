@@ -1,0 +1,26 @@
+/* /features: every part of the product, as a list that is quick to read. */
+.jump { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: clamp(3rem, 12svh, 7rem); padding-bottom: clamp(0rem, 3svh, 2rem); }
+/* The wire under the signs. */
+.jump a { display: grid; justify-items: start; align-content: start; color: var(--rail-ink); text-decoration: none; font-size: var(--t-3); line-height: 1.3; padding-right: var(--s-4); }
+.jump .icon { width: clamp(2.25rem, 4vw, 3.75rem); height: auto; margin-bottom: var(--s-1); color: var(--shell); transition: transform var(--turn), color var(--turn); }
+.jump .icon + * { margin: 0; }
+.jump a::before { content: ""; grid-row: 2; justify-self: stretch; height: 2px; margin-right: calc(var(--s-4) * -1); margin-bottom: var(--s-3); background: var(--wire); }
+.jump a:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 0.25em; }
+.jump a:hover .icon { color: var(--egg); transform: translateY(calc(-0.375rem * var(--far))); }
+.group { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--s-5) var(--gap); }
+.group > div { position: sticky; top: calc(var(--bar-high) + var(--s-6)); align-self: start; }
+.group h2 { font-size: clamp(2rem, 3.4vw, 3.25rem); }
+.group h2 + p { margin-top: var(--s-4); color: var(--ink-2); font-size: var(--t-3); }
+.group ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--gap); align-content: start; }
+.group li { padding-block: var(--s-3) var(--s-4); border-top: 1px solid var(--line); }
+.group li a { display: flex; align-items: center; min-height: var(--tap); font-size: var(--t-4); font-weight: 650; letter-spacing: -0.015em; line-height: 1.25; color: var(--ink); text-decoration: none; }
+.group li a:hover { color: var(--egg); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
+.group li p { color: var(--ink-2); max-width: 40ch; }
+.room h2 { max-width: 12em; }
+.room p { margin-top: var(--s-4); max-width: 56ch; color: var(--ink-2); font-size: var(--t-4); }
+@media (max-width: 60rem) {
+  .group { grid-template-columns: minmax(0, 1fr); }
+  .group > div { position: static; }
+  .jump { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--s-5); }
+}
+@media (max-width: 40rem) { .group ul { grid-template-columns: minmax(0, 1fr); } .jump { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

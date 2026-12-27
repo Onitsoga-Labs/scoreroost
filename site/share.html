@@ -1,0 +1,39 @@
+<!doctype html>
+<!-- The picture that a chat shows of a link to the website, 1200 by 630. Open it in a browser of that size and save what you see as site/share.jpg. -->
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: "Next"; src: url("../src/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2"); font-weight: 200 800; }
+  body { margin: 0; width: 1200px; height: 630px; overflow: hidden; position: relative; background: linear-gradient(200deg, oklch(0.255 0.045 213), oklch(0.175 0.012 55) 62%); color: oklch(0.95 0.01 80); font: 500 34px/1.35 "Next"; }
+  .name { position: absolute; left: 72px; top: 60px; display: flex; align-items: center; gap: 18px; font-size: 40px; font-weight: 700; }
+  h1 { position: absolute; left: 72px; top: 152px; margin: 0; width: 960px; font-size: 78px; line-height: 1.06; font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; }
+  p { position: absolute; left: 72px; top: 418px; margin: 0; color: oklch(0.83 0.022 200); }
+  svg.wires { position: absolute; inset: 0; }
+</style>
+<div class="name">
+  <svg viewBox="0 0 32 32" width="60" height="60"><path fill="oklch(0.84 0.095 192)" d="M16 1C19.96 1 23.21 5.99 24.24 12.1C24.33 12.63 24.04 13.2 23.5 13.2L8.5 13.2C7.96 13.2 7.67 12.63 7.76 12.1C8.79 5.99 12.04 1 16 1Z" /><path fill="oklch(0.95 0.01 80)" d="M6.5 15.7L25.5 15.7C26.11 15.7 26.5 16.31 26.44 16.92C25.96 21.37 22.91 23.97 19.6 24.8C18.5 25.1 18.5 27.2 20.2 27.2L22.2 27.2C22.92 27.2 23.5 27.78 23.5 28.5L23.5 30.4C23.5 30.73 23.23 31 22.9 31L9.1 31C8.77 31 8.5 30.73 8.5 30.4L8.5 28.5C8.5 27.78 9.08 27.2 9.8 27.2L11.8 27.2C13.5 27.2 13.5 25.1 12.4 24.8C9.09 23.97 6.04 21.37 5.56 16.92C5.5 16.31 5.89 15.7 6.5 15.7Z" /></svg>
+  ScoreRoost
+</div>
+<h1>Leaderboards, streaks and achievements from one API call</h1>
+<p>For games and apps, in your own Cloudflare account</p>
+<svg class="wires" width="1200" height="630">
+  <defs>
+    <radialGradient id="s" cx="0.64" cy="0.2" r="0.95"><stop offset="0" stop-color="oklch(0.9 0.03 78)" /><stop offset="0.46" stop-color="oklch(0.74 0.035 68)" /><stop offset="1" stop-color="oklch(0.5 0.04 56)" /></radialGradient>
+    <radialGradient id="e" cx="0.64" cy="0.2" r="0.95"><stop offset="0" stop-color="oklch(0.95 0.045 190)" /><stop offset="0.46" stop-color="oklch(0.84 0.095 192)" /><stop offset="1" stop-color="oklch(0.62 0.092 203)" /></radialGradient>
+    <path id="egg" d="M0 -50C10 -50 19 -33 19 -20C19 -8 11 0 0 0C-11 0 -19 -8 -19 -20C-19 -33 -10 -50 0 -50Z" />
+  </defs>
+  <line x1="-10" y1="586" x2="1210" y2="514" stroke="oklch(0.62 0.03 70)" stroke-width="3" />
+</svg>
+<script>
+  // The crowd in the middle, a few ahead, and the one that this is about.
+  const wires = document.querySelector(".wires");
+  const at = [96, 178, 250, 306, 352, 394, 436, 480, 522, 566, 610, 656, 708, 772, 852, 1092, 1160];
+  at.forEach((x) => put(x, 0.86, "s"));
+  put(976, 1.6, "e");
+  function put(x, size, light) {
+    const egg = document.createElementNS("http://www.w3.org/2000/svg", "use");
+    egg.setAttribute("href", "#egg");
+    egg.setAttribute("fill", `url(#${light})`);
+    egg.setAttribute("transform", `translate(${x} ${586 - ((x + 10) * 72) / 1220 - 1}) rotate(-3.4) scale(${size})`);
+    wires.append(egg);
+  }
+</script>

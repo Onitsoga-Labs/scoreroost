@@ -1,0 +1,18 @@
+/* /list. The fields and the button come from showcase.css, as on /showcase. */
+.open h1 { font-size: clamp(2.6rem, 6vw, 5.5rem); }
+.last { padding-bottom: clamp(5rem, 13vh, 9rem); }
+.tell fieldset { display: grid; gap: var(--s-1); margin: 0; padding: 0; border: 0; }
+.tell legend { padding: 0 0 var(--s-2); font-weight: 600; }
+.tell fieldset label { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3); min-height: var(--tap); font-weight: 400; cursor: pointer; }
+.tell input[type="checkbox"] { appearance: none; display: grid; place-items: center; width: 1.375rem; min-height: 0; height: 1.375rem; margin: 0; padding: 0; border-radius: var(--r-1); cursor: pointer; }
+.tell input[type="checkbox"]:checked { border-color: var(--egg); background: var(--egg); box-shadow: none; }
+.tell input[type="checkbox"]:checked::before { content: ""; width: 0.8rem; height: 0.8rem; background: var(--on-egg); clip-path: polygon(14% 47%, 0 62%, 38% 98%, 100% 24%, 85% 10%, 37% 68%); }
+.tell input[type="checkbox"]:focus-visible { outline-offset: 2px; }
+@media (forced-colors: active) { .tell input[type="checkbox"] { appearance: auto; } .tell input[type="checkbox"]:checked::before { content: none; } }
+.tell .hint a, .again a { color: var(--egg); }
+#said { max-width: 34rem; margin-top: var(--s-5); }
+#said:empty { position: absolute; } /* As in showcase.css. */
+#said:is([data-is="good"], [data-is="bad"]) { padding: var(--s-4); border: 1px solid var(--bad); border-radius: var(--r-3); background: var(--bad-soft); }
+#said[data-is="good"] { margin-top: 0; border-color: var(--good); background: var(--raised); }
+.again { max-width: 65ch; margin-top: clamp(3rem, 8vh, 5rem); padding-top: var(--s-5); border-top: 1px solid var(--line); color: var(--ink-2); }
+.again b { color: var(--ink); }

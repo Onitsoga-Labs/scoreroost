@@ -1,0 +1,763 @@
+import type { z } from "zod";
+import type { AppPart, OwnWords, Tried, TryPart, Wording, WordingState } from "./clef-words";
+import type { Role } from "./gate";
+import type { CopyLimits, Known, Per, Plan, Product } from "./guard-words";
+import type { NEEDED, SHOTS } from "./listing-words";
+import type { looksOf } from "./looks";
+import type { BoardInput, FeedbackInput, BoardSettings, Shown, CounterInput, CurrencyInput, GoalInput, LeagueInput, NameSettings, RuleInput, SegmentInput, SignInNow, StreakInput, Json, Provider, profile } from "./schemas";
+import type { SecretKind } from "./which-key";
+
+/**
+ * What our pages and the Worker agree on. Only types, so that the pages can import this file.
+ * A time that ends in `_at` is an ISO text. Every other time is in milliseconds.
+ * An error is always { error: a code of reasons.ts, message: a sentence for the person }.
+ * A player's id never goes into an address: the browser and every proxy would keep it. So a search for a player is a POST.
+ */
+
+/** GET /api/me */
+export type Me = { email: string; mcp: string; ops: boolean; desk?: DeskSign };
+/** Only for the owner of the copy, for the number on the menu of the desk and the sign in the app. `errors`: how many causes are open. `mail`: whether email works. */
+export type DeskSign = { errors: number; mail: MailNow["state"] };
+/** POST /api/broken → { noted: true }, for a page that broke in the browser of somebody who is signed in. `page`: `pageOf(location.pathname)` of worker/page-names.ts. `name`: of the error, letters only. `file`: the name of our script without its folder. Never send the message of the error: it can hold what was typed. 10 in an hour for each person, then 429 slow_down. */
+export type BrokenPage = { page: string; name: string; file: string; line: number; column: number };
+
+/* ---- Spending limits: worker/guard.ts. The words and the prices are in worker/guard-words.ts, which a page may import. ---- */
+
+/** What is full. `who`: strangers are calls that do not come from the developer's server, and they stop first. `level` is whose limit it is. For a studio or an app, "copy" also stands for its part of the copy's day. */
+export type Stop = { product: Product; level: "copy" | "studio" | "app"; who: "all" | "strangers" };
+/** One product at one level. Object time is in GB-seconds, and stored data in bytes. */
+export type LimitLine = {
+  product: Product;
+  known: Known; // "about": from a sample, so the page says "about".
+  per: Per; // What the limit counts: a day in UTC, the month, or what is stored now.
+  used_today: number | null; // Null for stored data, and for what is not counted yet.
+  used_month: number | null; // The same for the month, with today.
+  used: number | null; // Of the day or the month of the limit, with today. For stored data: now.
+  limit: number | null; // The number of this level. Null: it has none, and on the desk the limit is off.
+  most?: number; // For an app the number of its studio, and for a studio the most that the desk allows. A higher number is refused.
+  usual?: number; // On the desk: the default, for "Back to the default".
+  dollars?: number; // On the desk: what this limit can cost a month above the plan.
+  full: { who: Stop["who"]; level: Stop["level"] } | null;
+  reaches: string | null; // At this pace the limit of the month is used up on this day, such as "2027-01-15".
+};
+type LimitsOf = { begins: string; ends: string; lines: LimitLine[]; rows_per_score: number | null }; // The month of the counts: its first day, and the first day of the next. `rows_per_score`: measured here, null before 100 scores.
+/** GET /api/apps/:app/limits. PUT { limits: { rows_written: 50000 } } or { limits: null } for "Use the studio's limits" answers the same. A product that is left out has no number. 422 limit_too_high { product, most }. 429 too_many_limit_saves. */
+export type AppLimits = LimitsOf & { own: boolean; may: May };
+/** GET and PUT /api/studios/:workspace/limits, in the same way. Null is "Use the limits of the whole copy". */
+export type StudioLimits = AppLimits;
+/** GET /api/ops/limits. PUT takes `settings` whole and answers the same: a product that is left out goes back to its default, and null turns its limit off. */
+export type OpsLimits = LimitsOf & { settings: CopyLimits; defaults: CopyLimits; mail: boolean; backups: FewerBackups }; // `mail`: false when no warning can reach the owner.
+/** `fewer`: apps that lost old backups in the last 30 days because the storage was full, and the day. `none`: apps that got no new one in the last night, for the same reason. `settings.backups` says how many stay: null deletes none. `settings.quiet`: the limits of the copy about which no mail goes out. */
+export type FewerBackups = { fewer: { app: string; name: string; since: string }[]; none: { app: string; name: string }[] };
+
+/* ---- Studios. Tables, routes and fields say `workspace`. ---- */
+
+/* POST /api/studios { name } → { id }. 429 too_many_studios. */
+/** GET /api/studios/:workspace, for the owner: what a deletion takes away. `players`: at least so many, because it is the best month of each app. DELETE { name } answers { deleted: true }. */
+export type StudioGoes = { apps: number; players: number; people: number; fresh: boolean };
+/* What needs a sign-in of the last 10 minutes answers 403 sign_in_again when it is older: the deletion above, that of an app and of an account, and each POST of a handover. On the desk also what makes somebody the owner.
+   POST /api/studios/:workspace/handover { receiver, name } → { from, until }, by the owner. DELETE …/handover → { stopped: true }, by the owner or the receiver.
+   POST …/handover/accept → { accepted: true }, by the receiver. POST …/take → { taken: true }, by an admin of a studio without an owner. */
+/** GET /api/studios/:workspace/sign-in, for whoever may `clear`: the client ids with which players sign in inside its games. PUT them with `was`, the ids that were read before, answers what is saved, or 409 sign_in_ids_changed. A new id needs `manage`. */
+export type SignInIds = { google: string[]; apple: string[] };
+/**
+ * GET /api/apps/:app/player-accounts, for whoever may `clear`: what sign-in needs for this app. The settings are `sign_in` in the setup, and POST …/setup takes `sign_in: { email, contact, mail, page }`: what is left out stays, also inside `page`, and null takes a field away.
+ * Any change needs `manage`. 409 privacy_link_missing, 409 no_mail, 409 sign_in_page_incomplete with `fields`, 409 sign_in_page_id. `page: null` turns the page off and forgets its settings, except the ids, which go to `delete_with` for the page that deletes accounts.
+ * `ways`: "ready", "off", or what is missing in words. `mail`: whether this app can send codes. "no_yes": the owner of the copy has to allow the studio on the desk. `mails`: how many the whole copy can send to players in a month and on a busy day.
+ * `addresses`: of the sign-in page and of the page that deletes an account, both null in an app without a public key, and `back`: the one that Google and Apple need as return address. Its host is the domain that Apple asks for.
+ * The first two are open whatever `ways.page` says: the page then tells a player that it is closed, and the deletion still works.
+ * `clients`: the ids of the studio that the page can use. A test app sends no mail, and takes `test:` and a made-up name.
+ * POST …/player-accounts/preview { contact, page, screen } → { html }: the page itself with these settings, without its script. `screen`: "first", "email" or "name". It saves nothing.
+ */
+export type PlayerAccounts = { ways: Record<Provider | "page", string>; mail: "ready" | "no_sender" | "no_yes"; mails: { a_month: number; a_day: number }; clients: SignInIds; addresses: { page: string | null; delete: string | null; back: string } };
+/** What that GET answers. `play_games`: the client ids at Google Play Games, each with a secret that no answer has.
+ * PUT /api/studios/:workspace/play-games { client_id, secret } adds one or gives it a new secret, and DELETE { client_id } takes it away. Both answer { play_games }. 422 too_many_play_games.
+ * `steam`: the App IDs at Steam, each with a publisher key that no answer has. PUT /api/studios/:workspace/steam { app_id, key } asks Steam once and then adds one or replaces its key. It needs `manage`.
+ * 409 steam_refused, 503 steam_unavailable, 429 too_many_steam_tries, 422 too_many_steam_apps: then nothing is saved. DELETE { app_id, take_off } takes it away, for whoever may `clear`. Both answer { steam }. `take_off` as in SteamSync. */
+export type SignInWays = SignInIds & { play_games: string[]; steam: number[] };
+/** GET /api/studios/:workspace/steam, for whoever may `clear`: which of its apps sends scores to which Steam app, so that the page asks about them before a key or the studio goes. Also one whose scores come off now. */
+export type SteamUses = { uses: { app_id: number; app: string }[] };
+/**
+ * GET /api/apps/:app/steam, for everybody in the studio: whether the scores of this app go to Steam. Counts only, and no answer has a SteamID.
+ * `app_id`: the App ID that the app is connected with, or null. `choices`: the App IDs of the studio that this app can take, so not those of another app. A test app has none.
+ * `state`: "paused" says that nothing is sent now, and `why` has the reason: "steam_refused" (the key) or "steam_slow" (too many calls). `until`: when we ask Steam again. A new key has it asked at once.
+ * "leaving": the scores come off Steam first, and then the app is disconnected, at the latest at `until`. No score goes there any more.
+ * `linked`: players who said yes. `waiting`: of those, how many have something to send. `failed`: how many we gave up on, until something of theirs changes. `too_large`: scores that Steam cannot hold, so they are not sent.
+ * `removing`: scores that we ask Steam to remove. `not_removed`: scores that Steam did not remove within 2 days, since the app was connected. The owners get one mail about them, at most once a day.
+ * PUT { app_id } connects it, for `manage`: 409 steam_live_only, 404 unknown_steam_app, 409 steam_app_taken, 409 steam_connected with another one, 409 steam_leaving, 409 not_for_children. The same again changes nothing.
+ * DELETE disconnects it, for `clear`. The page asks "Take our scores off Steam first?" With { take_off: true } the state is "leaving" until that is done. Without it, or without a body, every SteamID is deleted at once and the scores stay on Steam. That also ends a goodbye that runs.
+ * It works in a closed app and over every limit. During a restore, with `take_off`: 503 closed_for_now, here and in the three calls below. Both answer as the GET does.
+ * The same `take_off` goes with DELETE /api/studios/:workspace/steam, DELETE /api/apps/:app and DELETE /api/studios/:workspace. The app or the studio is closed at once, and its data goes when the scores are off, after 2 days at the latest.
+ * POST …/steam/again, for `manage`, sends everything once more: { sending: true }. 409 steam_not_connected, 409 steam_leaving.
+ * What a board or a goal sends is `steam` in the setup: the id of a leaderboard on a board, a list of API names on a goal, null for nothing. A change of it needs `manage`.
+ */
+export type SteamSync = {
+  app_id: number | null; choices: number[]; state: "off" | "on" | "paused" | "leaving"; why: "steam_refused" | "steam_slow" | null; until: string | null;
+  linked: number; waiting: number; failed: number; too_large: number; removing: number; not_removed: number; calls_today: number;
+};
+/** GET /api/apps/:app/steam/leaderboards, for `manage`: asks Steam each time. 409 steam_not_connected, 409 steam_refused, 503 steam_unavailable. Steam's names are as the developer typed them there. */
+export type SteamLeaderboards = { leaderboards: { id: number; name: string }[] };
+/**
+ * GET /api/agents/:client: who asks to come in, and the studios of the person. `refused` on a studio: why the agent cannot go into that one.
+ * `refused` beside them: why it can go into none. The yes is POST /auth/oauth2/consent with `studio`, the id of the one that the person picked.
+ */
+export type AgentAsks = { name: string | null; email: string; studios: (WorkspaceLine & { refused: string | null })[]; refused: string | null };
+/**
+ * GET /api/people/:workspace/agents: the agents that reach this studio. Whoever may `clear` sees all of them, everybody else their own.
+ * An agent key that works is one of them: `client` is its first 12 characters, `name` is from its person, `seen` is its last call, and `ends` is there.
+ * POST { name, write, days, prefix, hash } makes one for the person → { client }. It needs a sign-in of the last 10 minutes, or it answers 403 sign_in_again.
+ * `user` and `email` are of the person who let it in, and `name` is what it calls itself. DELETE /api/people/:workspace/agents/:user/:client → { stopped: true }, or 404 no_agent.
+ */
+export type StudioAgents = { agents: StudioAgent[] };
+export type StudioAgent = AgentLine & { user: string; email: string; you: boolean };
+/**
+ * GET /api/people/:workspace/changes?app=&before=: who changed what in the last 12 months, newest first, for whoever may `clear`. `before` is the `next` of the page before.
+ * `who`: the address of a person who is in the studio now, or the name of the secret key. `agent`: what the agent calls itself, or the name of its agent key. Each is null when it is gone, but of an agent key that is gone the first characters stay.
+ * `what`: the kind of change, and `on` what it was about: src/changes.tsx has the words. `apps`: all of the studio, for the filter.
+ */
+export type Changes = { lines: ChangeLine[]; apps: { id: string; name: string }[]; next: string | null };
+export type ChangeLine = { id: number; time: number; app: { id: string; name: string | null } | null; by: "person" | "agent" | "key" | "scoreroost"; who: string | null; you: boolean; agent: string | null; what: string; on: string | null };
+type AgentLine = { client: string; name: string | null; write: boolean; since: string; seen: string | null; ends?: number };
+/** GET /api/agents: the person's own, in every studio. `studio` is the name of the one that it reaches, or null. DELETE /api/agents/:client stops one, and DELETE /api/agents all of them. */
+export type MyAgents = { agents: (AgentLine & { studio: string | null })[] };
+
+/*
+ * Logos. `logo` of a studio or an app is null (the page draws one from the id), 'own:<n>' (one of our drawings, 0 to 11) or the address of a picture, /picture/<id>.
+ * POST /api/studios/:workspace/logo and POST /api/apps/:app/logo: the body is the picture itself (PNG, JPEG or WebP, 256 by 256, 200 KB at most) or { own } → { logo }.
+ * DELETE on both → { logo: null }. A test app shows the logo of its live app.
+ */
+
+/* ---- The apps: /api/apps ---- */
+
+/** GET /api/apps. POST { name, workspace } makes one and answers { id }. */
+export type Apps = { apps: AppLine[]; workspaces: WorkspaceLine[]; invites: MyInvite[]; last_day?: string }; // `workspaces` is empty for somebody without a studio. `invites`: those for the address of this person that still work. `last_day`: when the service ends, such as "2027-03-31" in UTC.
+/**
+ * A studio that the person is in, the ones that they own first. `state` is one of gate.ts, with `state_until` for its end. A closing one without that date waits for our desk.
+ * `most`: how many live apps it may have. `room`: how many more fit now.
+ * `viewer_messages`: whether its viewers read what players write to the developer, no by default. PUT /api/studios/:workspace/viewers { messages } → { messages }: `manage` turns it on, `clear` turns it off.
+ * `owned`: false when its owner deleted the account. Then an admin can take it. `offer`: an open one to change the owner.
+ */
+export type WorkspaceLine = { id: string; name: string; logo: string | null; role: Role; state: string; state_until: number | null; frozen: boolean; may: May; most: number; room: number; owned: boolean; viewer_messages: boolean; offer: Offer | null };
+/**
+ * An open offer to make somebody else the owner. Only the owner and that admin see it. The role in the line says which of the two reads it.
+ * `desk`: we made it, because the owner does not answer. The receiver can say yes between `from` and `until`. The owner can stop it at any time.
+ */
+export type Offer = { desk: boolean; receiver: string; from: number; until: number };
+/** `clear`: what only takes away or gives out, such as an export, a deleted player, a stopped key or a removed person. `messages`: read what players wrote to the developer. Both stay while a studio closes. */
+export type May = { boards: boolean; manage: boolean; clear: boolean; messages: boolean; own: boolean };
+/** `used`: how much of its fullest own limit is gone today, in percent, for the numbers of the app and of its studio. 100 when it is full. Null when only the limits of the whole copy count, which a studio does not see. */
+/** `test`: a test app of the live app `test_of`, whose clock is `ahead` of ours by so many milliseconds. */
+export type AppLine = { test?: true; test_of?: string; ahead?: number; id: string; name: string; logo: string | null; workspace: string; status: "live" | "suspended" | "restoring"; boards: number; keys: number; events: number; used: number | null; players: number; refused: number; last_event_at: string | null; rewards?: true };
+
+/** GET /api/apps/:app. PATCH { name } answers { id, name }. DELETE { name } answers { deleted: true }. */
+export type AppInfo = {
+  id: string;
+  name: string;
+  logo: string | null;
+  banner: string | null; // The path of the picture. A test app has that of its live app.
+  workspace: { id: string; name: string };
+  may: May; // What this person may do in this app.
+  status: "live" | "suspended" | "restoring";
+  created: number;
+  /** What is full now, for the calls of the developer's server. A `level` of "copy" is no number of this studio: the whole copy has no room left for it. Nothing when all goes on. */
+  full?: { product: Product; level: Stop["level"] };
+  boards: BoardLine[];
+  keys: KeyLine[];
+  today: { events: number; used: number | null; players: number; refused: Record<string, number> };
+  month_players: number;
+  days: DayLine[]; // The last 30, oldest first. A day without an event is left out.
+  last_event_at: string | null;
+  hooks?: Pick<WebhookLine, "off" | "failing_since">[]; // Only when the app has a webhook.
+  reported?: number; // How many player names visitors reported and nobody answered. Only above 0.
+  feedback?: number; // How many messages of players the developer has not finished. Only above 0.
+  /** On a test app: the live app that it copies, and how far its clock is ahead of ours in milliseconds. */
+  test_of?: { id: string; name: string };
+  ahead?: number;
+  for_children: boolean | null; // What the profile says, and null until somebody answered. A test app goes by its live app.
+  test_app?: string; // On a live app: the id of its test app.
+};
+/** POST /api/apps/:app/test { test: true } → { id } of the test app. POST …/clock { forward_minutes } → { now, ahead_minutes }. POST …/clock/reset { reset: true } answers the same. */
+export type DayLine = { day: string; events: number; players: number; refused: number };
+
+/** GET /api/apps/:app/boards → { boards }. POST { boards, check } answers Saved, or 409 board_in_use with `fields`. */
+export type BoardLine = { key: string; title: string; locked: boolean; reads: string } & BoardSettings;
+export type { BoardInput };
+export type Saved = { saved: boolean; needs?: FeatureNeed[]; for_children?: string; boards: { key: string; result: "created" | "changed" | "same"; reads: string }[] };
+
+/** GET /api/apps/:app/boards/:board/top?period=&segment=&from= . POST …/find { player, period?, segment? } answers Found. GET …/buckets?period=&segment= answers Buckets. */
+// GET …/boards/:board/csv?period=&segment= → the whole list as a file, for who may take data out: worker/csv.ts.
+export type Top = { board: string; shown: Shown; unchecked?: true; period: string[]; since?: string; of: number; list: PlaceLine[]; next: string | null }; // `unchecked`: the game sends these scores itself. `since`: only on a board for the last 24 hours or 7 days. No score on the list is from before.
+export type Found = { board: string; shown: Shown; unchecked?: true; period: string[]; since?: string; of: number; place: number | null; better: number | null; list: PlaceLine[] };
+export type PlaceLine = { place: number; player: string; handle: string; name?: string; tag?: number; label: string; score: number; tiebreak: number; period: string | null; hidden?: "public" | "everyone" }; // `name` and `tag`: only for a player with a name. `label`: the text to show.
+/**
+ * GET /api/apps/:app/boards/:board/unusual → Unusual, for who may read. Only while the board's setting `unusual` is a number, else the list is empty. The one that is furthest out comes first, 100 at most.
+ * A line goes when a person says that it is fine, when the entry is removed, when the player is hidden from everyone, or after 30 days.
+ * POST …/unusual/fine { player, period } → { fine }, for who may `manage`. `period` as in the line, null on a board for all time. `fine: false`: there was no such mark any more.
+ * To remove the score: POST …/players/remove-entry { player, board, period }. To hide the player: POST …/players/hidden { player, from }. `public` keeps the line here, with `hidden`.
+ * It is a sign for a person, never a proof. Never show it to a player.
+ */
+export type Unusual = { board: string; list: UnusualLine[] };
+/** `times`: how many times further than usual the score lies, with one decimal. `at`: when it was marked. `score` is in the form that the developer sent. `place` counts everyone, also below `list_from`. `hidden_by_you`: what the developer set, while `hidden` can also be the player's own wish. */
+export type UnusualLine = Pick<PlaceLine, "player" | "handle" | "name" | "tag" | "label" | "place" | "score" | "period" | "hidden"> & { hidden_by_you?: "public"; times: number; at: string };
+/**
+ * GET /api/apps/:app/boards/:board/waiting → Waiting: the scores of a board with `proof` that wait for a yes, for who may read. The oldest first, 100 at most, and `of` how many there are. Also after `proof` went off.
+ * POST /api/apps/:app/waiting { id, ok } → { board, period, result }, for who may `manage`. `result`: "counted", "kept" (the player has a better one), or "refused" (after a no, or with `reason` `total_too_large`). 404 `no_proof` when it was answered before or ended.
+ * The proof is never in it. Only the developer's server reads it.
+ */
+export type Waiting = { board: string; of: number; list: WaitingLine[] };
+/** `at`: when it was sent, and it counts with that time. `ends`: then it goes, and never counts. `bytes`: how large the proof is. `score` is in the form that the game sent. */
+export type WaitingLine = Pick<PlaceLine, "player" | "handle" | "name" | "tag" | "label" | "score" | "period"> & { id: string; bytes: number; at: string; ends: string };
+export type Buckets = { board: string; shown: Shown; unchecked?: true; period: string[]; since?: string; buckets: { score: number; count: number }[] };
+
+/**
+ * GET /api/apps/:app/boards/:board/teams?period&from → TeamTop. GET /api/apps/:app/teams?from → TeamList. POST …/teams/find { team } → TeamInfo, or 404 no_team.
+ * POST …/teams/name { team, decision, name? } → NameDecided, as for a player.
+ */
+export type TeamLine = { place: number; team: string; handle: string; name?: string; tag?: number; label: string; members: number; score: number; period: string | null };
+export type TeamTop = { board: string; shown: Shown; unchecked?: true; period: string[]; of: number; list: TeamLine[]; next: string | null };
+export type TeamRole = "leader" | "member";
+export type TeamList = { teams: { team: string; handle: string; name?: string; tag?: number; label: string; members: number; created_at: string }[]; next: string | null };
+export type TeamInfo = TeamList["teams"][number] & { no_name?: true; name_reported?: true; at_home?: true; waiting_name?: string; refused_names?: RefusedName[]; players: { player: string; handle: string; name?: string; tag?: number; label: string; role: TeamRole; joined_at: string; hidden?: "public" | "everyone" }[] };
+
+/** A name that the developer or the AI check refused, and until when the player or the team cannot have it again. */
+export type RefusedName = { name: string; until: string };
+/** POST /api/apps/:app/players/find { player } → PlayerInfo, or 404 no_player. `player` is an id, or a name with its number, such as Ann#7310. The same with /copy gives the whole copy as a file. */
+export type PlayerInfo = {
+  player: string;
+  handle: string;
+  name?: string;
+  tag?: number; // The number of the name. Together they are unique in an app.
+  label: string; // The text to show: the name, the name with its number, or the words for a player without one.
+  no_name?: true; // The developer stopped names for this player.
+  waiting_name?: string; // A name that is not public yet.
+  name_reported?: true; // It is in ReportedNames, and nobody has answered. Only on our page.
+  at_home?: true; // As there.
+  refused_names?: RefusedName[]; // The newest first. The player cannot take one of them again before its day.
+  name_chosen_at?: string; // When the player last changed the name themself.
+  names_today?: number; // How many names the player set today, of 20.
+  can_change_name?: boolean; // Now, by the player or with `by_player`. Only while names are on.
+  next_name_change_at?: string | null;
+  no_feedback?: true; // The developer stopped messages of this player.
+  feedback?: FeedbackMessage[]; // What they wrote to the developer, newest first. Only on our page, and only for who may `messages`.
+  saves?: { slot: string; version: number; saved_at: string; bytes: number }[]; // Their game saves. What is in one is only in the copy of the player's data.
+  friends?: { friends: number; following: number; followers: number; blocked: number }; // How many of each. Who they are is only in the copy of the player's data. Not there when all are 0.
+  no_segments?: true; // They said no to player segments, so they are in none.
+  restricted_since?: string | null; // The developer only keeps them since then: nothing new about them is taken.
+  segments?: string[]; // The titles of the player segments that they are in now.
+  first_event_at: string;
+  last_day: string | null;
+  guest?: true;
+  hidden?: "public" | "everyone"; // The developer hid them from public lists, or from everyone but themself.
+  hidden_by_player?: true; // They hid themself from public lists. The developer cannot undo it.
+  studio?: true; // They said yes to the other games of the studio.
+  made_by_game?: true; // A guest that the game made itself, without a server.
+  team?: { team: string; handle: string; name?: string; tag?: number; label: string; role: TeamRole };
+  signed_in?: true; // They signed in inside the game, with Google, Apple, Game Center, Play Games, Steam or a code by email.
+  signed_in_with?: Provider; // The one of their first sign-in. Not there for a player with an id of the developer, or a guest who got a sign-in later.
+  sign_ins?: { id: string; provider: Provider; added_at: string; used_at?: string }[]; // Oldest first. Only for who has or had more than one, and then it says it all: `signed_in_with` can be gone from it. No page can join or remove one, because nobody at a studio can prove whose it is.
+  entries: { board: string; title: string; period: string | null; segment: string | null; score: number; tiebreak: number; place: number | null; of: number; occurred_at: string; shown?: Shown; unchecked?: true }[]; // `shown` and `unchecked` only on /v1.
+};
+/** POST …/players/delete { player } → { deleted, studio?, sign_ins? }. `studio`: they had said yes to the other games too. `sign_ins`: the ids of their joined sign-ins, told only now. In the other games the same person can be a player under each. POST …/players/remove-entry { player, board, period } → { removed }. */
+
+/**
+ * POST …/players/progress { player } → PlayerProgress. Days are those of UTC.
+ * POST …/players/league { player, league } → LeagueGroup.
+ * POST …/players/hidden { player, from } → { hidden, hidden_by_player? }: what holds after it. A player who hid themself stays hidden from the public. POST …/players/restricted { player, on } → { restricted }, for who may `clear`. POST …/players/end-secrets { player } → { ended }, for who may `clear`: every secret of the player in a game stops. `ended` is false for a player who never had one. POST …/players/move-code { player, kind } → { code, expires_at }, shown once.
+ */
+/** How a thing looks. `icon` and `banner` are full addresses of ours: worker/looks.ts. */
+export type Shows = ReturnType<typeof looksOf>;
+export type PlayerProgress = {
+  streaks: (Shows & { streak: string; title: string; unchecked?: true; every: "day" | "week"; run: number; best: number; freezes: number; last: string | null; state: "done_today" | "open" | "broken"; day_starts?: number })[]; // `day_starts`: minutes after midnight, only above 0.
+  currencies: (Shows & { currency: string; title: string; balance: number; level: number | null; next_at: number | null; lines: { number: number; amount: number; why: string; at: string }[] })[];
+  // `unchecked`: the game can send its actions itself, so it can be faked. `drawn` only on a quest of the daily draw: whether it is on today. The next draw is at `next_draw_at`.
+  goals: (Shows & { goal: string; title: string; unchecked?: true; drawn?: boolean; next_draw_at?: string; rare: number; starts: string | null; ends: string | null; resets: GoalInput["resets"]; for: GoalInput["for"]; steps: { on: string; count: number; of: number }[]; level: number; levels: number; done: boolean; done_at: string | null; secret: boolean; shared?: true })[]; // `rare`: how many players have this level, or the first one. `shared`: one for everyone.
+  counters?: (Shows & { counter: string; title: string; value: number; least: number; most: number; next_at: string | null; shared?: true })[]; // Only with a counter that is on. `shared`: one for everyone.
+  leagues?: (Shows & { league: string; title: string; week: string; tier: number; name: string; place: number | null; of: number; ends_at: string; goes_up: number; goes_down: number })[]; // Only with a league that is on.
+};
+
+/**
+ * POST …/players/points { player, key, currency, amount, to_zero?, reason } → as POST /v1/players/:id/points.
+ * POST …/players/counters { player, key, counter, add } → as POST /v1/players/:id/counters.
+ * `key` is new for each change, and the same one again counts once.
+ * POST …/players/streaks { player, key, streak, freezes | run } → StreakChanged. Days are those of UTC.
+ * POST …/players/give-goal { player, key, goal, level? } → GoalGiven.
+ * POST …/players/remove-goal { player, goal } → { removed }.
+ * POST …/players/history { player, currency?, limit?, from? } → PointsHistory, newest first. `next` is the `from` of the page after.
+ * GET /api/apps/:app/boards/:board/periods?limit=&from= → Periods, the newest first, each by its first day.
+ */
+export type StreakChanged = { duplicate: true } | { duplicate: false; streak: string; run: number; best: number; freezes: number };
+export type GoalGiven = { duplicate: true } | { duplicate: false; goal: string; level: number; given: boolean }; // `level`: what the player has now. `given`: false when they had it already.
+export type PointsHistory = { player: string; lines: { currency: string; amount: number; reason: string; at: string }[]; next: string | null };
+export type Periods = { board: string; periods: { period: string; of: number }[]; next: string | null };
+
+/** GET /v1/public/:key/platforms: shares of the opens of the last days, in whole percent. Null when there are too few. */
+type Share = { platform: string; percent: number };
+export type Platforms = { days: number; everywhere: Share[] | null; country: string | null; in_country: Share[] | null };
+export type Opens<Of extends "country" | "platform"> = Record<Of, string> & { opens: number };
+/**
+ * GET /api/apps/:app/stats/csv?days= , 1 to 760 → a file with how often each action was done on each day, for every member: worker/csv.ts.
+ * GET /api/apps/:app/stats?days= → Stats, and GET /v1/stats answers the same. Counts only, by UTC. Null is a number that was not counted.
+ * `days`: oldest first, today last. `active.week_before` and `month_before` go up to the same day of the week and the month.
+ * `span`: the days of `days` together. `returning` counts a player once for each day. `before`: the same for as many days before them.
+ * `new_from`: the first day with a count of new players, when a day before it has none. `opens_from`: the day of the first open that we have.
+ * `country`: an ISO code or "unknown". `other_countries`: the opens of all countries that are too small for a line.
+ * `actions`: what your events said that players did, the most frequent first, 30 at most. `times`: how often it was sent. `by_day`: the same for each of `days`.
+ * `other_actions`: how often all others were sent. `actions_from`: the first day with these counts, when a day of the span has none.
+ * `goals`: each goal of one player that is on. `stopped`: started, not finished, and no event for 14 days. `steps`: how many reached each step or level.
+ * Null for a goal of several steps that starts again. `goals` and `weeks` can be an hour old.
+ * `weeks`: the last 8, the newest first, each from its Monday. `after_7` and `after_30`: how many of `joined` had an event that many days or more after their first. Null: not yet.
+ */
+export type Stats = {
+  days: { day: string; active: number; new: number | null; returning: number | null; opens: number | null; visitors: number | null }[];
+  visitors_month: number | null; // Browsers that said yes and came for the first time this month. Null before the first one. The days cannot be added up.
+  active: { today: number; yesterday: number; week: number | null; week_before: number | null; month: number; month_before: number };
+  span: Totals;
+  before: Totals;
+  new_from: string | null;
+  opens_from: string | null;
+  countries: Opens<"country">[];
+  other_countries: number;
+  platforms: Opens<"platform">[];
+  actions: { action: string; times: number; amount: number; by_day: (number | null)[] }[];
+  other_actions: number;
+  actions_from: string | null;
+  goals: { goal: string; title: string; unchecked?: true; daily_draw?: true; started: number; finished: number; stopped: number; steps: { on: string; count: number; players: number }[] | null }[];
+  weeks: { week: string; joined: number; after_7: number | null; after_30: number | null }[];
+};
+type Totals = { new: number | null; returning: number | null; opens: number | null };
+
+/** A league as one player sees it now: their line of the progress, and their group. */
+export type LeagueGroup = NonNullable<PlayerProgress["leagues"]>[number] & { list: { place: number; player: string; handle: string; name?: string; tag?: number; label: string; score: number }[] };
+
+/**
+ * GET /api/apps/:app/players/reported → ReportedNames: 50 at most, and how many there are in all.
+ * GET …/players/refused → RefusedNames: the names of players and teams that a person or the AI check refused, the newest first, 50 at most.
+ * POST …/players/name { player, decision, name? } → NameDecided. `name` is the text that the person read, and `keep` and `refuse` need it. 409 name_changed: it is another one by now.
+ * `keep`: a report of the name counts no more. `refuse`: this name goes for 30 days, and the player can choose another one at once. `stop`: the player has no name. `allow`: they may again. With a `name` from `refused_names` it takes that refusal back.
+ * POST …/players/remove-made { from, to, check } → RemovedMade: the guests that the game made from `from` to `to`, by the app's clock.
+ * With `check` they are counted. Else one part of them goes, and the page sends the same again while `more` is true.
+ */
+export type ReportedNames = { of: number; list: { player: string; name: string; tag: number; label: string; at_home?: true }[]; teams?: { team: string; name: string; tag: number; label: string; at_home?: true }[] };
+export type RefusedNames = { list: ({ player?: string; team?: string } & RefusedName)[]; more: boolean };
+export type NameDecided = { name: string | null; stopped: boolean };
+export type RemovedMade = { count: number } | { removed: number; more: boolean };
+
+/**
+ * The AI check of names. `checks: { names }` in the setup turns it on and off, which needs the right to manage. 409 no_ai_checks: this copy has no model.
+ * GET /api/apps/:app/names/check → NameChecks. `ready`: whether the switch can go on here. `waiting`: names of players and teams that are not public yet.
+ * POST …/names/check {} → NameChecks, for who may `manage`: looks at the names that are here, some at a time and inside the spending limits. `running` until it is through, and `left` is how many are still to go.
+ * 409 names_off, name_check_off. Pressed again it starts over. In PlayerInfo and TeamInfo, `waiting_name` is a name that waits. A refused one is in `refused_names`, and `allow` of NameDecided puts it in place.
+ * One that the check is not sure about shows, and is in ReportedNames like one that a visitor reported. With `at_home` there, say: "It may be an ordinary word where the player lives." No page hears which country that is.
+ * The switch `checks: { country }` in the setup works only while `checks.names` is on. Say so beside it, and that nobody has measured it yet.
+ */
+export type NameChecks = { on: boolean; ready: boolean; running: boolean; waiting: number; left: number };
+
+/**
+ * The wording of the AI checks. `check_config` of Rewards has each part with the words that count, the fields that are not ours (`changed`), ours beside them, and `times`: about how many times as much as with ours one question costs.
+ * POST …/setup takes `check_config: { names?, messages?, texts?, pictures? }`, for who may `manage`. A part that is sent replaces that part whole, so send every field that is not ours. A field that is left out is ours, `null` brings back ours for the part, and a part that is left out stays.
+ * The limits are WORDING in worker/numbers.ts. `question` and `orders` are questions, the other texts say what an answer means, and `unsure_from` is never above `refuse_from`. The answer has a line for each part that was sent, with `key`.
+ * POST /api/apps/:app/checks/try WordingTry → WordingTried, for who may `manage`, on a live app, also while the check is off. It stores nothing. `words` is a part as the setup takes it, and null or left out is ours. Pictures have no try.
+ * For `names` a try can have `country`, one of COUNTRIES in worker/countries.ts, whose names are `countryName`. Then `at_home: true` beside `unsure` says that the name is bad for the world and ordinary there. It works also while the switch is off.
+ * `kind` is the field that decided, or null for `ok`. A message is `marked` or `ok`. When the wording is ours, both are the same answer and the model is asked once. A test app gives fixed answers for `test_refuse` and `test-unsure`.
+ * 409 no_ai_checks, not_for_children. 422 wording_unanswered. 429 checks_used_up { retry_after } in seconds, slow_down. 503 check_unavailable { retry_after }.
+ * On the desk, `upload_wording` of OpsSettings is the same for uploads. PATCH /settings { upload_wording: { …fields } or null }.
+ */
+export type CheckConfig = { [Part in AppPart]: WordingState<Part> };
+export type { AppPart, OwnWords, Tried, TryPart, Wording, WordingState };
+export type WordingTry = { [Part in TryPart]: { part: Part; words?: Partial<Wording[Part]> | null; text: string } & (Part extends "names" ? { country?: string | null } : object) }[TryPart];
+export type WordingTried = { yours: Tried; ours: Tried };
+
+/**
+ * What players wrote to the developer. The text is plain text, never HTML and never Markdown, and a player can write anything in it.
+ * GET /api/apps/:app/feedback?state=new|done|all&kind=&marked=hide&from= → FeedbackList, for who may `messages`, else 403 not_allowed, 50 at a time and newest first. `state` left out is `new`. `from` is the `next` of the page before.
+ * `marked: true` on a message: the AI check takes it for rude or spam. `marked=hide` leaves those out. The switch is `checks: { feedback }` in the setup, for who may `manage`, and 409 no_ai_checks when this copy has no model. Turned off, the marks go.
+ * The third switch, `checks: { calls }`, opens POST /v1/check for the developer's server. It has no page of its own.
+ * POST …/feedback/done { id, done } → FeedbackDone, or 404 no_feedback. For who may `boards`.
+ * POST …/feedback/delete { id } | { all: true } | { empty_guests: true } → { removed }, how many went. For who may `clear`.
+ * POST …/players/feedback { player, stop } → { stopped }, or 404 no_player. For who may `manage`. It stops new messages, and leaves those that are there.
+ */
+export type FeedbackKind = FeedbackInput["kind"];
+export type FeedbackMessage = { id: string; kind: FeedbackKind; text: string; version: string | null; marked?: true; sent_at: string; done_at: string | null; ends_at: string };
+export type FeedbackLine = FeedbackMessage & { player: string; handle: string; stopped?: true };
+/** `of`: how many in this state and of this kind, without the marked ones when they are hidden. `marked`: how many of them the AI check marked, whether they are hidden or not. `empty_guests`: how many, in all, are from guests that the game made and that have nothing else. */
+export type FeedbackList = { of: number; marked: number; empty_guests: number; list: FeedbackLine[]; next: string | null };
+export type FeedbackDone = Pick<FeedbackMessage, "done_at" | "ends_at">;
+
+/**
+ * GET /api/apps/:app/setup → Rewards. POST { boards?, streaks?, currencies?, goals?, counters?, rules?, leagues?, config?, guest_days?, daily_draw_size?, quiet_days?, feedback_days?, ledger_days?, log_days?, names?, checks?, check_config?, show_platforms?, feedback?, friends?, online?, saves?, teams?, studio_from?, check, replay? }
+ * answers SavedRewards, or 409 setup_in_use with `fields`. `guest_days`, a change of the four other times, `studio_from`, a rule that names another app, a change of `names`, `checks` or `check_config` and a change
+ * of the `unchecked` of a board, a streak or an achievement, or of anything that has it, need the right to manage the app. `replay`, only with `check`, adds what the last events would count, as Replayed.
+ * `config`: [{ key, value, note?, for? }]. `value: null` removes one, a `note` or a `for` that is left out stays, and `null` removes it. Any real change needs the right to manage. Too much is 422 config_too_large.
+ * POST …/simulate { days, players } → Simulated, on a test app.
+ * POST …/play { steps } → Played, on any app. A step is { do: an action, amount? } or { day: true }, 60 at most.
+ */
+type Told = { reads: string; held: boolean }; // `held`: players have something from it, so most of it stays as it is.
+export type StreakLine = StreakInput & Told;
+export type CurrencyLine = Omit<CurrencyInput, "boost"> & { boost: { times: number; starts: string; ends: string } | null } & Told;
+export type GoalLine = Omit<GoalInput, "starts" | "ends"> & { starts: string | null; ends: string | null; players: { level: number; count: number }[]; drawn?: boolean; next_draw_at?: string } & Told; // The last two as in PlayerProgress.
+/** `value`: only on one that all players share, its number now. `public`, left out of a save, stays as it is. To turn it on needs the right to manage the app.
+ * POST /api/apps/:app/counters { counter, set } → { counter, value }, for whoever may `manage`: sets a shared one, and keeps it between its `least` and `most`. 422 counter_of_a_player. */
+export type CounterLine = CounterInput & Told & { value?: number };
+export type RuleLine = RuleInput & Told & { tried: { times: number; last_at: string } | null }; // `tried`: what it would have done while on trial.
+export type LeagueLine = LeagueInput & Told;
+/** A player segment: a group of players by a condition. Not the `segment` of a board. Saved with POST …/setup as `segments`: [{ key, title, off?, when }], 20 at most. Any change forgets its size. 422 not_for_segments { segment, name }. */
+export type SegmentLine = SegmentInput & { reads: string };
+/**
+ * GET /api/apps/:app/segments → Segments, with the last sizes. It counts nothing. `size`, `players` (of how many) and `counted_at` are null before the first count.
+ * POST …/segments/count {} → Segments, for whoever may `boards`. It counts each one that is on and that has no size of the last hour. 409 segments_changed, 429 slow_down while another count runs.
+ * GET …/segments/:segment/csv → the players in it as a file, for whoever may `clear`: worker/csv.ts. 404 unknown_segment.
+ */
+export type Segments = { segments: { segment: string; title: string; reads: string; off: boolean; size: number | null; players: number | null; counted_at: string | null }[] };
+/**
+ * `friends` in the setup: null is off, `codes` is by a code only, `open` is also requests and followers. Any change needs the right to manage. The answer of a check and of a save has `friends: { reads, result }`.
+ * From `open` to `codes` every request and follower goes, and with null everything does: ask before that. `friends_ending`: what a change ended is still being removed, for some minutes in a large app.
+ * Until then nothing can be turned on again: 409 friends_ending. With `open` left on the way to `codes`, only `open` has to wait. 409 not_for_children as for the other features.
+ * `online` in the setup: whether friends see who of them is online. Any change needs the right to manage. The answer of a check and of a save has `online: { reads, result }`.
+ * It needs `friends`, now or in the same save: else 409 friends_off. `friends: null` turns it off too, and the answer then has a line for both. Off ends what each player chose, so ask before that.
+ */
+export type Rewards = { segments: SegmentLine[]; streaks: StreakLine[]; currencies: CurrencyLine[]; goals: GoalLine[]; counters: CounterLine[]; rules: RuleLine[]; leagues: LeagueLine[]; guest_days: number; daily_draw_size: number; quiet_days: number; feedback_days: number; ledger_days: number; log_days: number; names: NameSettings | null; checks: { names: boolean; feedback: boolean; calls: boolean; country: boolean }; check_config: CheckConfig; show_platforms: boolean; feedback: boolean; friends: "codes" | "open" | null; friends_ending: boolean; online: boolean; privacy_url: string | null; unique_visitors: boolean; sign_in: SignInNow; saves: SavesSetup | null; teams: { size: number } | null; studio_from: string[]; config: ConfigLine[]; flow: FlowLine[] };
+/**
+ * Game saves, or null when they are off and none is left. `from`: who may save, or null while they are off. The setup takes `saves: { from, room_mb }` or null, and any change needs the right to manage.
+ * `bytes`: of all saves. `guest_bytes`: of them, those of players that games made, which can have half of the room. 1 MB is 1,000,000 bytes.
+ * `ends_at`: when what is left goes, 30 days after saves were turned off.
+ * POST /api/apps/:app/saves/delete {} → { more }, for who may `clear`: deletes all that is left now, while saves are off, else 409 saves_on. One part goes with each call, and the page sends the same again while `more` is true.
+ * POST …/players/saves/delete { player, slot } → { deleted }, for who may `clear`. The list is in PlayerInfo.
+ */
+export type SavesSetup = { from: "server" | "game" | null; room_mb: number; bytes: number; guest_bytes: number; ends_at: string | null };
+/** A value of live config, by its key. `value` is any JSON but null. Its limits are CONFIG_LIMITS in worker/numbers.ts, and `configItem` in worker/schemas.ts checks one. */
+export type ConfigLine = { key: string; value: Json; note: string | null; for: { segment: string; value: Json }[] | null; changed_at: string }; // `for`: other values for the players of a segment, the first match counts.
+/**
+ * What one currency gave and took in the last 30 days, by UTC, from one source: `call` for your server, `app` for a change on our pages,
+ * or `on:`, `goal:`, `rule:` or `prize:` and a key. It names no player. A currency that nothing moved has no line.
+ */
+export type FlowLine = { currency: string; source: string; given: number; taken: number };
+/**
+ * What a feature needs that a save turns on: worker/consent.ts. In the answer of a check and of a save, for POST …/setup and POST …/boards, and only for what was off. Left out when that is nothing.
+ * `docs` is a whole address. `for_children` beside it is a question: the profile does not say yet if the app is made for children, and what this turns on is not for them.
+ */
+export type FeatureNeed = { feature: string; needs: "ask" | "object" | "notice" | "nothing"; who: string; why: string; todo: string; docs: string };
+export type SavedRewards = { saved: boolean; needs?: FeatureNeed[]; for_children?: string } & Record<Exclude<keyof Rewards, "guest_days" | "daily_draw_size" | "quiet_days" | "feedback_days" | "ledger_days" | "log_days" | "names" | "checks" | "check_config" | "show_platforms" | "feedback" | "friends" | "friends_ending" | "online" | "privacy_url" | "unique_visitors" | "sign_in" | "saves" | "teams" | "studio_from" | "config" | "flow" | "segments"> | "boards", { key: string; reads: string; result: "created" | "changed" | "same" }[]> & { segments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; config?: { key: string; reads: string; result: "created" | "changed" | "same" | "removed" }[]; check_config?: { key: AppPart; reads: string; result: "changed" | "same" }[] };
+/** What the events of the log count, with the setup of now and with the draft. Counts only. */
+export type Counted = {
+  points: { currency: string; amount: number; players: number }[];
+  goals: { goal: string; times: number; players: number }[];
+  rules: { rule: string; times: number; players: number }[];
+  streaks: { streak: string; longest: number }[];
+};
+export type Replayed = { events: number; players: number; now: Counted; then: Counted };
+/**
+ * One made-up player after all the steps. `day`: the date that it is for them, by UTC. `days`: the last 7 days of each streak of days, today last.
+ * `moved`: what the last step changed. `refused`: what listens to its action and did not move, and why. Without a `list` nothing listens to the action.
+ */
+export type Played = {
+  day: string;
+  progress: PlayerProgress;
+  days: Record<string, ("done" | "frozen" | "missed" | "off" | "none" | "open")[]>;
+  moved: {
+    points: { currency: string; amount: number; balance: number; level: number | null }[];
+    levels: { currency: string; level: number; was: number }[];
+    goals: { goal: string; level: number; reached: boolean }[];
+    streaks: { streak: string; run: number; was: number; freezes: number; had: number }[];
+    counters: { counter: string; value: number; was: number }[];
+    leagues: string[];
+    rules: string[];
+    trials: string[];
+    acts: { action: string; amount: number }[];
+  };
+  refused: { list: "streaks" | "currencies" | "goals" | "rules" | null; key: string; why: "unheard" | "team" | "counted" | "wait" | "day_cap" | "most" | "empty" | "done" | "after" | "not_drawn" | "not_open" | "condition" | "condition_or_once" | "once" }[];
+};
+/** Each kind of made-up player on at most 30 days, spread evenly. `warnings` are in words. */
+export type Simulated = {
+  players: { name: string; days: { day: number; balances: Record<string, number>; levels: Record<string, number>; goals: number; streak: Record<string, number> }[] }[];
+  warnings: string[];
+};
+
+/**
+ * GET /api/apps/:app/signing-keys → SigningKeys: the versions of the key that the game signs its scores with, the oldest first. For who may read.
+ * POST …/signing-keys {} → SigningKeyLine, a new version, for who may `manage`. The older ones go on. 409 `too_many_signing_keys` at the sixth.
+ * POST …/signing-keys/show { version } → { version, key }, for who may `clear`. The only answer with a key.
+ * POST …/signing-keys/end { version } → { ended: true }, for who may `clear`. 409 `last_signing_key` while an open board has `signed`. 404 `no_signing_key` for an unknown or ended one, also from `show`.
+ */
+export type SigningKeyLine = { version: number; made: number }; // `made` in milliseconds.
+export type SigningKeys = { keys: SigningKeyLine[] };
+
+/**
+ * GET /api/apps/:app/webhooks → Webhooks. Without the right to manage, an address ends after its host.
+ * POST { id?, url, events, off } answers the WebhookLine. POST …/webhooks/secret { id } → { secret }.
+ * POST …/webhooks/new-secret { id } → { secret, old_secret_until }. POST …/webhooks/remove { id } → { removed: true }.
+ * POST …/webhooks/message { number } → { sent }, the text of that message. For whoever may manage: it can name players.
+ * POST …/webhooks/send-again { number } → { queued: true }. POST …/webhooks/test { id } → { queued: true, number }.
+ */
+export type WebhookLine = { id: string; url: string; events: string[]; off: boolean; failing_since: string | null };
+export type MessageLine = { number: number; webhook: string; type: string; created_at: string; state: "waiting" | "sent" | "failed"; tries: number; status: number | null; next_try_at: string | null };
+export type Webhooks = { webhooks: WebhookLine[]; messages: MessageLine[] };
+
+/* GET /api/apps/:app/events/csv → the same events with their scores as a file, for whoever may `clear`: worker/csv.ts. */
+/** GET /api/apps/:app/events → { events }, newest first: the last 100 that every board took, and the last 100 of which something was refused (`refused`, or a score with
+ * the result "refused"). The oldest line of each kind says how far back that kind reaches. Further back, the list has lines of the other kind only. */
+export type EventLine = {
+  id: number; // Rises with each event.
+  received_at: string;
+  player: string | null;
+  handle: string | null;
+  refused: string | null; // A code. The whole event was refused.
+  board: string | null; // The board that made us refuse it.
+  scores: { board: string; period: string; result: "counted" | "kept" | "refused"; reason?: string }[];
+  actions: { name: string; amount?: number }[];
+};
+
+/** GET /api/apps/:app/keys → { keys }. POST { name, prefix, hash, kind? } answers { name, prefix, kind }. POST …/keys/revoke { name, prefix } answers { revoked: true }.
+ * `kind`: "full" (the default), "send" or "read", from worker/which-key.ts. It never changes, and a rotation keeps it.
+ * POST …/keys/rotate { name, prefix, new_prefix, hash, overlap } answers { name, prefix, old_stops }, with null when the old one has stopped. `revoked` is when a key stops: after a rotation with an overlap it is ahead, and the key still `works`. */
+/** Why a key deserves a look: `old` was made more than a year ago, `unused` did nothing for 90 days. Missing when neither is so. We never stop one for it. */
+export type KeyHint = { hint?: "old" | "unused" };
+export type KeyLine = KeyHint & { name: string; prefix: string; kind: SecretKind; created: number; last_used: number | null; revoked: number | null; works: boolean };
+
+/** GET /api/apps/:app/public-keys → { keys }. POST { name, origins } answers the new PublicKeyLine. PATCH { key, name?, origins? } answers it changed. POST …/public-keys/revoke { key } answers { revoked: true }. A public key is no secret, so we make it and show it at any time. */
+export type PublicKeyLine = { key: string; name: string; origins: string[]; created: number; revoked: number | null };
+
+/**
+ * GET /api/apps/:app/keys/use → KeyUses, for everybody in the studio: how many calls of each kind each secret key made, by day in UTC, the newest day first, for 90 days. `key`: its first 12 characters. A key that is gone keeps its lines.
+ * `lists`: calls whose answer names several players. `deletions`: calls that delete. `refused`: calls that the kind of the key does not open. Of the rest, only calls that were answered count. Of a key with more than 100 calls a day, up to 1 percent can be missing.
+ */
+export type KeyUses = { days: { day: string; key: string; reads: number; lists: number; writes: number; deletions: number; refused: number }[] };
+
+/* Both exports below, of an app and of a studio, need a sign-in of the last 10 minutes, or they answer 403 sign_in_again. So ask for `fresh` of GET /api/account before the link is pressed. */
+/* GET /api/apps/:app/export is a file of JSON lines: each board, each player with their entries, their event keys ("keys_of" lines), then the usage of each day. */
+
+/**
+ * GET /api/studios/:workspace/export is a file with every app of the studio: worker/copies.ts. GET /v1/studio/export is the same file for a copy key.
+ * GET /api/studios/:workspace/copy-keys → { keys }. POST { prefix, hash } answers { prefix }. POST …/copy-keys/revoke { prefix } answers { revoked: true }.
+ */
+export type CopyKeyLine = KeyHint & { prefix: string; created: number; last_used: number | null };
+
+/* ---- People: /api/people ---- */
+
+/**
+ * GET /api/people. `people` and `invites` are null where the person may not see them.
+ * PATCH /:workspace { name }. POST /:workspace/invites { email, role } → Invited. POST /:workspace/invites/revoke { id } → { revoked: true }.
+ * PATCH /:workspace/members/:user { role } → { role }. DELETE /:workspace/members/:user { stop_keys? } → { removed: true }. The body can be left out. With `stop_keys`, the keys of LeftKeys stop too. POST /:workspace/leave → { left: true }.
+ */
+export type People = { workspaces: (WorkspaceLine & { people: Member[] | null; invites: Invite[] | null })[] };
+/** GET /api/people/:workspace/members/:user/keys: what this person made here and still works. `key`: a public key, or the first 12 characters of a secret one. */
+export type LeftKeys = { keys: { kind: "secret" | "public"; app: string; app_name: string; name: string; key: string }[] };
+/** Nobody can remove the owner or change their role. */
+export type Member = { user: string; email: string; role: Role; since: number; you: boolean };
+export type Invite = { id: string; email: string; role: Role; created: number; expires: number };
+/** The link is shown once. `sent`: we also mailed it. The code stands after `#`, so that it never reaches a server's log: /invite#<code>. */
+export type Invited = { link: string; sent: boolean };
+/** POST /api/people/invite { code } → InviteInfo, POST /api/people/invite/accept { code } or { id } → { workspace }. 404 no_invite, 403 other_address. */
+export type InviteInfo = { workspace: string; role: Role; by: string; expires: number };
+/** An invite in the list of the invited person. The sign-in proved the address, so the `id` is enough to join, and only for that person. POST /api/people/invite/decline { id } → { declined: true }: it takes the invite away. 404 no_invite. */
+export type MyInvite = InviteInfo & { id: string };
+
+/* ---- The account: /api/account ---- */
+
+/** GET /api/account */
+export type Account = { email: string; created: number; studios: { id: string; name: string; role: Role; then?: StudioThen }[]; agents: number; sessions: { created: number; ends: number; here: boolean }[]; sign_ins: number[]; may_change_email: boolean; fresh: boolean }; // `sign_ins`: when somebody signed in to this account, the last 10, newest first. Sessions that ended are in it too.
+/** What the deletion of the account does to a studio that the person owns. `stays`: it has an admin, who can take it within 30 days. `people` counts everybody in it. */
+export type StudioThen = { stays: boolean; apps: number; people: number };
+/* GET /api/account/copy is a file with all that we hold about the person.
+   POST /api/account/sign-out-others → { ended }.
+   DELETE /api/account { email } → { deleted: true }, or 403 sign_in_again when the sign-in is older than 10 minutes. `fresh` says so before. */
+
+/* ---- Signing in, for everybody ---- */
+
+/** Cloudflare's login of a copy. `team`: the host of its sign-out, such as acme.cloudflareaccess.com. Null while the settings are wrong, and then nobody comes in that way. */
+export type CloudflareLogin = { team: string | null };
+/** Who runs this copy, for the sign-in page, an invite, the account page and the mails. `contact`: an email address or an https page. `notice`: the address of their privacy notice. Each can be empty but the name. */
+export type RunBy = { name: string; contact: string; notice: string };
+/** GET /api/door. `run_by`: missing until the desk names somebody. `cloudflare`: people sign in with Cloudflare, and no code goes out. `ready`: we can send a code. `open`: a new person can join now. `again`: when they can, if not now. Null while sign-up is closed. `invites`: somebody with an invite can join all the same. `setup`: the password that lets the owner of a copy in, once, or what is wrong with it. Missing where there is none. */
+export type Door = { ready: boolean; open: boolean; again: number | null; invites: boolean; signed_in: boolean; run_by?: RunBy; cloudflare?: CloudflareLogin; setup?: "open" | "short" | "used" | "no_owner" };
+/** GET /auth/puzzle. worker/puzzle.ts solves it, for one address. */
+export type Puzzle = { puzzle: string; bits: number };
+/** POST /auth/code { email, puzzle, guesses }. The same answer for every address. `throwaway`: its domain is on the list of temporary inboxes, so it opens no new account. */
+export type CodeSent = { sent: true; throwaway: boolean };
+/* POST /auth/code/check { email, code, oauth_query? } → { url }. POST /auth/setup { email, password, oauth_query? } → { url }. */
+
+/* ---- The owner's desk: /api/ops. 404 for everybody else. Every write goes to the audit. ---- */
+
+/** GET /overview?days=30 */
+export type OpsOverview = { needs: Need[]; today: OpsDay; days: OpsDay[]; apps: number; people: number; many_players: number | null };
+/** What needs the owner first, the worst at the top. `to` is a page of the desk. `act` is what its fix acts on: the cause of an error, or the name of a job. */
+export type Need = { kind: "error" | "job" | "backup" | "budget" | "size" | "listing" | "alerts" | "sign_ups" | "studio"; text: string; to: string; since: number; act?: string };
+export type OpsDay = { day: string; sign_ups: number; apps: number; events: number; players: number; refused: number; rows: number; errors: number; cost: number };
+
+/** GET /people?before= . One person: GET /people/:user . POST /people/:user/freeze { frozen } , POST /people/:user/sign-out → { ended }, DELETE /people/:user { email }. */
+export type OpsPeople = { people: OpsPerson[]; next: number | null };
+/** `workspace`: the first studio that they own, or empty. `frozen`: we stopped the person, with every studio that they own. `apps` counts all of those. */
+export type OpsPerson = { user: string; email: string; created: number; last_seen: number | null; workspace: string; frozen: boolean; apps: number; agents: number };
+/** `studios`: every one that they are in, their own first. */
+export type OpsPersonInfo = OpsPerson & { studios: (Pick<OpsStudio, "id" | "name" | "state" | "frozen"> & { role: Role })[]; list: OpsApp[]; trail: AuditLine[] };
+
+/** Why a studio waits for us: worker/waits.ts. */
+export type Waits = "back" | "played" | "alone";
+/** GET /studios?before=&needs=1 . `owner` is an address. `events`: today, of all its apps. */
+export type OpsStudios = { studios: OpsStudio[]; next: number | null };
+export type OpsStudio = { id: string; name: string; created: number; state: string; state_until: number | null; frozen: boolean; owner: string | null; apps: number; people: number; events: number; waits: Waits | null };
+/**
+ * GET /studios/:workspace. PUT /studios/:workspace/limits { apps, most }. PUT /studios/:workspace/player-mail { on } → { on }. POST /studios/:workspace/freeze { frozen } → { frozen }, which stays true under an owner who is frozen.
+ * POST /studios/:workspace/offer { receiver }, and DELETE takes it back. POST /studios/:workspace/owner { user } or { email }. DELETE /studios/:workspace/pictures/:picture . DELETE /studios/:workspace { name }.
+ */
+export type OpsStudioInfo = OpsStudio & {
+  stopped: "itself" | "owner" | null; // Stopped alone, or together with its owner.
+  may_end: boolean; // Whether the desk may delete it now.
+  warned: number | null; // The last warning, in days before the end.
+  gives: { apps: number }; // What it has without the exceptions.
+  player_mail: boolean; // The owner of the copy lets this studio send codes to players by email.
+  player_mail_free: boolean; // It is a studio of the copy's owner, which needs no yes.
+  player_mail_from: "own" | "shared" | "none"; // Whether PLAYER_MAIL_FROM is set, or the address of all other mail sends these too, or the copy has none.
+  own: { apps: number | null; most: Partial<Record<Product, number>> }; // The exceptions. `most`: the highest limits that this studio may use, for a day or a month as the plan counts now.
+  plan: Plan; // Of the whole copy. It says whether a number is for a day or for a month.
+  wait_days: number; // How long an owner can stop our offer.
+  offer: { receiver: string; desk: boolean; from: number; until: number } | null;
+  members: { user: string; email: string; role: Role; frozen: boolean; created: number }[];
+  list: OpsApp[];
+  pictures: { id: string; app: string | null; kind: "logo" | "icon" | "banner" | `screenshot_${Screenshot["shape"]}`; name: string; shown: boolean }[]; // `app`: whose picture it is, or null for the studio's own logo. `name` is of that one. `shown` of an icon or a banner is a day old at most.
+  copy_keys: { live: number; last_used: number | null }; // `last_used`: of those that work.
+  trail: AuditLine[];
+};
+
+/** GET /apps. One app: GET /apps/:app . PATCH /apps/:app { status }. POST /apps/:app/keys/revoke { name, prefix }. POST /apps/:app/restore { date }: the `date` of a backup, or a minute of the last 30 days as `minuteName` writes it. */
+export type OpsApps = { apps: OpsApp[] };
+export type OpsApp = { id: string; name: string; workspace: string; status: "live" | "suspended" | "restoring" | "deleting"; used: number | null; created: number; events: number; players: number; refused: number; rows: number; storage: number; month_players: number; cost: number };
+export type OpsAppInfo = OpsApp & {
+  user: string; // The id of the owner of the workspace, or empty when it has none.
+  keys: KeyLine[];
+  days: (DayLine & { rows: number; cost: number; reasons: Record<string, number> })[];
+  live: { last_minute: number; last_hour: number; last_event_at: string | null; next_timer: number | null } | null; // Asked from the app itself, and null when it did not answer. From 100 on there may have been more.
+  backups: { date: string; bytes: number }[]; // `date`: a day, a minute such as at-2026-12-26T10-32Z, or before-restore- and a moment.
+  trail: AuditLine[];
+};
+
+/** GET /usage: this month, the most expensive app first. Prices are Cloudflare's, with the date when we read them. */
+export type OpsUsage = { month: string; apps: (OpsApp & { events_month: number; requests_month: number; rows_month: number; cost_month: number })[]; total: number; prices: { what: string; price: string }[]; read_on: string };
+
+/** GET /usage/:day, such as 2026-12-22: each app of that day, the most expensive first. `name` is null for an app that is gone. */
+export type OpsUsageDay = { day: string; errors: number; sign_ups: number; apps: { id: string; name: string | null; events: number; players: number; refused: number; rows: number; cost: number }[] };
+
+/**
+ * GET /errors. POST /errors/:cause/solve . POST /errors/:cause/mute { mute } → { muted }: no mail about this one for a day, a week, a month or until it is solved, and "off" ends that. POST /jobs/:job/run → { ok }.
+ * `hours`: the errors of the last 48 hours in UTC, this one last. `usual`: in one hour of the 7 days before. `high`: the last full hour had far more.
+ */
+export type OpsErrors = { errors: OpsError[]; jobs: OpsJob[]; hours: { hour: string; times: number }[]; usual: number; high: boolean };
+/** `says` and `next`: what it most likely means, and what to do. `app_name`: null when the app is gone, and then no link. `again`: how often it came back after it was solved. `version`: of the copy, as Cloudflare names the deploy. `short`: a short fault of Cloudflare, which is mailed only from the third in an hour. One that did not come for 7 days is solved by itself. */
+export type OpsError = { cause: string; place: string; name: string; message: string; app: string | null; first: number; last: number; times: number; solved: number | null; says: string; next: string; short: boolean; app_name: string | null; again: number; muted: number | "solved" | null; version: string | null };
+export type OpsJob = { job: string; late: boolean; runs: { started: number; ended: number | null; ok: boolean | null; note: string | null }[] };
+
+/** GET /audit?before=&app=&workspace=&by= . What the owner did on the desk, and every change by developers and their agents, in one list. */
+export type OpsAudit = { lines: AuditLine[]; next: number | null };
+export type AuditLine = { time: number; by: "owner" | "scoreroost" | "developer" | "agent" | "key"; who: string | null; what: string; target: string | null; studio: 0 | 1; detail: string | null }; // `scoreroost`: what our daily job did. `studio`: whether the target is a studio that is there.
+
+/** Whether email works, from real sends only. `says` is what happened and `next` what to do, with the page of Cloudflare's dashboard for it. `codes`: a sentence when Cloudflare refuses mail to other people because of the plan. */
+export type MailNow = { state: "no_sender" | "not_tested" | "works" | "fails"; since: number | null; code: string | null; says: string; next: string | null; link: { name: string; url: string } | null; codes: string | null };
+export type MailWhy = { code: string; says: string; next: string; link: { name: string; url: string } };
+/** The next step of "Set up this copy". PATCH /settings { first_setup } saves it, also when a step is skipped. After "done" it never goes back. `list` is there only while our mailing list is open (worker/website.ts). */
+export type SetupStep = "plan" | "mail" | "who" | "list";
+/** GET /mail. `alert_to`: where the alerts go when it is not `owner`, the sign-in address. `alert_to_fails`: why the last alert did not go there, so that the sign-in address got it. `first_setup`: the step to show, or null when there is nothing to set up. DELETE /mail/alert-to is "Use my sign-in address" and answers the same. */
+export type OpsMail = { mail: MailNow; from: string | null; owner: string; alert_to: string | null; alert_to_fails: MailWhy | null; alerts: "on" | "off"; first_setup: SetupStep | null; tests_left: number };
+/** POST /mail/test { to? } sends a mail with a code of 6 digits, without `to` to the sign-in address. A mail that did not go out is `sent: false` with `why`. 409 no_mail_sender, 429 too_many_test_mails. POST /mail/confirm { to?, code } answers OpsMail, and the alerts go there. 422 wrong_code, also after 5 tries. */
+export type TestMail = { sent: boolean; why: MailWhy | null; now: OpsMail };
+
+/** The kinds of alerts to the owner. `now`: a mail at once. `daily`: in one summary a day. `desk`: no mail. */
+export type AlertKind = "limits" | "errors" | "jobs" | "apps" | "people";
+export type AlertRules = { kinds: Record<AlertKind, "now" | "daily" | "desk">; hour: number; quiet_hours: 1 | 6 | 24; error_mails: number };
+/**
+ * GET /alerts. PUT /alerts takes all rules and answers the same. A field that is left out gets our default, so {} is "Back to the defaults".
+ * `hour`: of the summary, in UTC. `quiet_hours`: how long the same error sends no second mail. `error_mails`: the most in an hour, for all errors together. `waiting`: how many alerts wait for the summary. Limits count only when they are in it. The choices are ALERTS in worker/numbers.ts.
+ * The switch that stops all of these mails is `alerts` in the settings. Mails about the safety of an account are no alerts.
+ */
+export type OpsAlerts = { rules: AlertRules; defaults: AlertRules; alerts: "on" | "off"; waiting: number };
+
+/** GET and PATCH /settings. `upload_wording`: what the check of uploads asks, as in CheckConfig. The PATCH takes the fields that are not ours, or null for ours. `check_pictures`: an AI model looks at each picture that is uploaded in this copy, and a clear nude or gore one is refused with 422 picture_refused. `ai`: whether this copy has a model. Without one, "on" is 409 no_ai_checks. `run_by`, `run_by_contact` and `run_by_notice`: who runs the copy, an email address or an https page, and the https address of their notice. An empty text takes one away. */
+export type OpsSettings = { intake: "on" | "off"; mcp: "on" | "off"; sign_ups_per_day: string; alerts: "on" | "off"; studio_moves: "on" | "off"; directory: "on" | "off"; check_pictures: "on" | "off"; upload_wording: WordingState<"uploads">; ai: boolean; quiet_login_months: string; run_by: string; run_by_contact: string; run_by_notice: string; first_setup: "" | SetupStep | "done"; last_day: string; email: boolean; cloudflare?: CloudflareLogin }; // `email`: whether we can send one. `cloudflare`: its login decides who joins.
+
+/**
+ * GET /quiet: the logins that nobody used for `months` months, or will not have in 30 days. `months` is null when the setting `quiet_login_months` is "off", and then the list goes by 24.
+ * PATCH /settings { quiet_login_months } takes "off" or a number from 6 to 120 as a text, and then everybody is told again before they go.
+ * `deletes`: whether the daily job deletes them. Not when it is off, when no mail can go out, or once the service has a last day. DELETE /people/:user deletes one by hand.
+ * `month`: of the last sign-in, such as "2026-12". `warned`: when our mail went out. `goes`: the day of the deletion, once it did. `more`: how many are left out.
+ */
+export type OpsQuiet = { months: number | null; mail: boolean; deletes: boolean; people: { user: string; email: string; month: string; warned: number | null; goes: number | null }[]; more: number };
+
+/**
+ * GET /ending. PUT /ending { from, last_day, word } sets the last day of the service, or moves it to a later one, and DELETE /ending { from } calls it off.
+ * Both need a sign-in of the last 10 minutes. `from` is the day that the page showed, or null. Days are texts such as "2027-03-31", in UTC.
+ */
+export type OpsEnding = {
+  last_day: string | null;
+  over: boolean; // The last day is behind us.
+  fetch_until: string | null; // The last day on which everybody can download for sure.
+  may_delete: boolean; // That day is behind us too, so the desk may delete each studio.
+  first: string; // The earliest last day that can be set now.
+  word: string; // What the person types.
+  mails: { sent: number; wait: number; a_day: number; held: boolean }; // People. `sent`: who had the newest mail. `held`: the daily job is off.
+  left: { studios: number; apps: number };
+};
+
+/**
+ * GET /license. PUT /license { key, sure? } saves one, and `sure` replaces one that is better: 409 without it. DELETE /license takes it away. Each answers the same.
+ * `many_players`: how many played in the busier month, this one or the last, when that is many and the copy has no key. Else null. The desk shows it, and nobody else hears of it.
+ * No answer ever holds the key. `name_until`: the last day in UTC on which it keeps our name away. `hides_name`: whether it does so now.
+ */
+export type OpsLicense = { state: "none" | "wrong" | "unknown_key" | "starts" | "valid" | "ending" | "ended"; license: { order: string; studio: string; from: string; until: string } | null; hides_name: boolean; name_until: string | null; many_players: number | null };
+
+/* The profile of an app, and the directory that shows it. */
+export type ProfileWords = z.output<typeof profile>;
+export type Screenshot = { id: string; shape: keyof typeof SHOTS; alt: string };
+export type Profile = ProfileWords & { screenshots: Screenshot[] };
+/** With the pictures that the app itself has. `logo`: 'own:<n>', or the id of a picture, as `banner`. */
+export type WholeProfile = Profile & { logo: string | null; banner: string | null };
+/**
+ * GET /apps/:app/profile → { profile }, null before the first save. PUT /apps/:app/profile takes all the words and answers the same.
+ * POST /apps/:app/profile/screenshots/:shape with the file → { id }. PUT /apps/:app/profile/screenshots { screenshots: [{ id, alt }] } names it, and says the order.
+ * It has to name every screenshot that is there. DELETE /apps/:app/profile/screenshots/:id takes one away. GET shows one to who may read the app, also before our yes.
+ */
+/** `left`: what players wrote and saved before the app was marked as made for children, when there is any. The Feedback page and the page of the game saves delete it. `proofs`: scores with a proof that still wait. They go when they are answered, or after 7 days. */
+export type ProfilePage = { profile: Profile | null; left?: { messages: number; saves: number; proofs: number } };
+
+export type ListingState = "draft" | "waiting" | "shown" | "refused" | "down";
+/**
+ * How far the public page of the profile is. GET /apps/:app/listing → ListingPage. POST /apps/:app/listing/prove and
+ * POST /apps/:app/listing/ask { may_use_pictures? } answer the same. DELETE /apps/:app/listing → { removed }. All but GET are for whoever may `manage`.
+ */
+export type ListingInfo = {
+  open: boolean; // False: the directory is not open yet, and nobody can ask.
+  listing: {
+    state: ListingState;
+    reason: { code: string; says: string } | null; // Why the owner said no.
+    proved_at: string | null;
+    how: "dns" | "file" | null;
+    misses: number; // Weekly checks in a row that did not find the code. 3 take the page down.
+    confirmed: boolean; // They said that they may use the pictures.
+    shown: WholeProfile | null; // What everybody sees now.
+    address: string | null; // The public page, when there is one.
+  } | null;
+  missing: (keyof typeof NEEDED)[]; // What the profile needs before they can ask.
+  proof: { host: string; value: string; record: string; file: string } | null; // A TXT record named `record`, or the file at `file`, holding `value`.
+  use: { events: number; players: number; need_events: number; need_players: number }; // The last 30 days.
+};
+
+/** `sets`: the setup in the words of the public page. Empty while the directory is not open. */
+export type ListingPage = ListingInfo & { sets: string };
+
+/**
+ * GET /directory: what waits for a yes and has its proof, the oldest first, and what is shown, the most reported first.
+ * POST /directory/:app/yes { changed } , /no { changed, reason } and /down {} answer { state }.
+ */
+export type OpsDirectory = { on: boolean; queue: OpsListing[]; shown: OpsListing[] };
+export type OpsListing = {
+  app: string;
+  name: string;
+  workspace: string;
+  state: ListingState;
+  reason: string | null;
+  proved: number | null;
+  how: "dns" | "file" | null;
+  misses: number;
+  reports: Record<string, number>; // By reason: broken, misleading, harmful, copied.
+  now: WholeProfile; // What a yes makes public.
+  shown: WholeProfile | null; // What is public.
+  created: number;
+  changed: number; // Send it back with yes or no.
+};

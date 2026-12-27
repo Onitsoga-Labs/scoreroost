@@ -1,0 +1,179 @@
+import { useCallback, useDeferredValue, useEffect, useRef, useState } from "react";
+import type { BrokenPage } from "../worker/contract";
+import { pageOf } from "../worker/page-names";
+import { REASONS } from "../worker/reasons";
+
+/** What went wrong, in words for the person. `code` is ours, or "offline". */
+export type Problem = { code: string; message: string } & Record<string, unknown>;
+const OFFLINE: Problem = { code: "offline", message: "We cannot reach ScoreRoost. Check your connection and try again." };
+export const BROKEN: Problem = { code: "internal", message: "Something broke on our side. Try again in a moment." };
+/** `Wrong`, `Trouble` and a field put a link to the sign-in beside these words. */
+export const SIGNED_OUT = "Your sign-in ended. Sign in in another tab, then press again.";
+
+/** The API speaks to a program or an agent. Here a person reads it, so some refusals need other words. */
+const WORDS: Record<string, string> = {
+  signed_out: SIGNED_OUT,
+  internal: BROKEN.message,
+  busy: "Too much is going on at once. Try again in a few seconds.",
+  closed_for_now: "This app is being restored. Try again in a few minutes.",
+  no_app: "There is no app here. It may be deleted, or you are not in its studio.",
+  no_workspace: "You are not in this studio any more.",
+  no_key: "This key is stopped already.",
+  too_many_keys: "This app has 5 live keys, and that is the limit. Stop one first.",
+  rotated_before: "This key was rotated already, and still works for some hours. To end that now, press Stop beside it.",
+  too_many_old_keys: "Too many old keys of this app still work for some hours. Stop one first, or let this one stop now.",
+  used_before: "This key was used before. Make a new one.",
+  no_copy_key: "This copy key is stopped already.",
+  board_in_use: "This board has results now, or scores that wait for your server, so its rules stay as they are. Make a new board for other rules.",
+  unchecked_pays: "Players can fake what the game itself sends, so no points, rule, player segment or checked achievement can come from it.",
+  one_period_only: "This board shows one period at a time.",
+  too_large: "That is too much for one request.",
+  over_budget: "A spending limit is reached. Try again after midnight UTC, or ask an owner or an admin to raise it.",
+  no_webhook: "This webhook or message is not there any more.",
+  webhook_off: "This webhook is off. Turn it on, then send the message again.",
+  not_for_children: "An app made for children cannot use some features. Turn them off first. If the app is not made for children, change that in its profile.",
+  privacy_link_missing: "Unique visitors need the address of your privacy notice. Add it first, and keep it while they are on.",
+  no_ai_checks: "This copy has no AI model, so nothing can be checked. Whoever runs it has to update it first.",
+  check_unavailable: "The AI model didn't answer, so nothing was checked. Try again in a minute.",
+  not_a_test_app: "Only a test app has a clock that you can move, and only it runs a simulation.",
+};
+
+export const isProblem = (value: unknown): value is Problem => typeof value === "object" && value !== null && "code" in value && "message" in value;
+
+/** Sends the person to sign in, and back to this page after it. */
+export const toSignIn = () => location.assign(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`);
+
+/** One call to our own API. A file goes as it is, and everything else as JSON. It throws a Problem. */
+export async function api<T>(path: string, { method = "GET", body, signal }: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, { method, signal, headers: body === undefined || body instanceof Blob ? {} : { "Content-Type": "application/json" }, body: body === undefined || body instanceof Blob ? body : JSON.stringify(body) });
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    throw OFFLINE;
+  }
+  const said = await res.json().catch(() => null);
+  if (res.ok && said) return said as T;
+  const { error, message, ...more } = said ?? {};
+  const field = (more.issues as { message: string }[] | undefined)?.[0]?.message;
+  // The desk has words of its own for a restore that stopped half way, and they stay.
+  const words = error === "closed_for_now" && message !== REASONS.closed_for_now ? undefined : WORDS[error];
+  throw error ? { ...more, code: error, message: field ?? words ?? message ?? BROKEN.message } : BROKEN;
+}
+
+/** Where a page broke: the kind of error, the place in our own file and the pattern of the page. Never the words of the error, which can hold what was typed. Nothing when no file of ours is named, such as when one is gone after an update. */
+export function brokenAt(error: unknown, path: string): BrokenPage | undefined {
+  const { name = "", stack = "", message = "" } = error instanceof Error ? error : {};
+  // The words of the error stand at the start of the stack, and could look like a file.
+  const at = /\/([\w-]{1,60}\.js):(\d{1,7}):(\d{1,8})/.exec(stack.replace(message, ""));
+  return at ? { page: pageOf(path), name: /^[A-Za-z]{1,40}$/.test(name) ? name : "Error", file: at[1]!, line: Number(at[2]), column: Number(at[3]) } : undefined;
+}
+/** Tells the owner of the copy. The server takes it only from somebody who is signed in. */
+export const tellBroken = (error: unknown) => {
+  const body = brokenAt(error, location.pathname);
+  if (body) api("/api/broken", { method: "POST", body }).catch(() => {}); // The person can do nothing about it.
+};
+
+/** Reads one address. The old data stays on screen while it reads again. `every` reads again after so many milliseconds, while the page is in view. */
+export function useData<T>(path: string | null, every?: number) {
+  const [state, setState] = useState<{ path: string | null; data?: T; problem?: Problem }>({ path });
+  const [turn, setTurn] = useState(0);
+  const reading = useRef(false);
+  const held = useRef<string>(null); // The address whose data is on the screen.
+  const waiting = useRef<(() => void)[]>([]);
+  /** Ends when the new answer is there, or when it failed. */
+  const reload = useCallback(
+    () =>
+      new Promise<void>((done) => {
+        waiting.current.push(done);
+        setTurn((n) => n + 1);
+      }),
+    [],
+  );
+  const settle = () => {
+    reading.current = false;
+    for (const done of waiting.current.splice(0)) done();
+  };
+  useEffect(() => {
+    if (!path) return settle(); // There is nothing to read any more, so whoever waits for the last read goes on.
+    const stop = new AbortController();
+    reading.current = true;
+    api<T>(path, { signal: stop.signal })
+      .then(
+        (data) => ((held.current = path), setState({ path, data })),
+        (problem) => {
+          if (stop.signal.aborted) return;
+          // With nothing on the screen nothing can be lost, so the person goes to sign in at once. A press or a background read never takes a form away. /connect has its own way there.
+          if (problem.code === "signed_out" && held.current !== path && !location.pathname.startsWith("/connect")) toSignIn();
+          setState((old) => ({ path, data: old.path === path ? old.data : undefined, problem }));
+        },
+      )
+      .then(() => {
+        if (stop.signal.aborted) return; // A newer read goes on, and ends for both.
+        settle();
+      });
+    return () => stop.abort();
+  }, [path, turn]);
+  useEffect(() => {
+    if (!every) return;
+    // A slow answer is waited for. A new read would stop it, and then none would ever arrive.
+    const timer = setInterval(() => document.visibilityState === "visible" && !reading.current && reload(), every);
+    return () => clearInterval(timer);
+  }, [every, reload]);
+  const now = state.path === path ? state : { path };
+  return { data: now.data as T | undefined, problem: now.problem as Problem | undefined, reload };
+}
+
+/** One action: it runs once at a time, and keeps its problem for the screen. Give `button` to the Button that starts it, and it shows how the try goes and ends. */
+export function useAct<A extends unknown[], T>(run: (...args: A) => Promise<T>) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<Problem>();
+  const going = useRef(false);
+  const act = async (...args: A) => {
+    if (going.current) return;
+    going.current = true;
+    setBusy(true);
+    setProblem(undefined);
+    try {
+      return await run(...args);
+    } catch (error) {
+      setProblem(isProblem(error) ? error : BROKEN);
+    } finally {
+      going.current = false;
+      setBusy(false);
+    }
+  };
+  return { act, busy, problem, button: { busy, failed: !!problem }, clear: () => setProblem(undefined) };
+}
+
+/**
+ * Asks the server what a form would make, without saving, a moment after the person stops typing. So a page and the engine cannot disagree.
+ * An empty `body` is a form that cannot be right yet, and is not asked about. The old answer stays while a new one is on its way.
+ */
+export function useCheck<T>(path: string, body: string) {
+  const asked = useDeferredValue(body);
+  const [said, setSaid] = useState<{ said?: T; wrong?: string; refused?: Problem }>({});
+  useEffect(() => {
+    if (!asked) return;
+    const stop = new AbortController();
+    const timer = setTimeout(() => {
+      api<T>(path, { method: "POST", body: JSON.parse(asked), signal: stop.signal }).then(
+        (said) => setSaid({ said }),
+        (problem) => stop.signal.aborted || setSaid(isProblem(problem) ? { wrong: problem.message, refused: problem } : { wrong: "" }),
+      );
+    }, 250);
+    return () => (clearTimeout(timer), stop.abort());
+  }, [asked, path]);
+  return said;
+}
+
+/** Gives the browser a file to save. Its address is freed late, because some browsers read it after the click. */
+export function saveFile(parts: string[], type: string, name: string) {
+  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob(parts, { type })), download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+}
+/** Saves the answer of a POST as a file. The player's id goes in the body, so that no address holds it. */
+export async function download(path: string, body: unknown, name: string) {
+  saveFile([JSON.stringify(await api<object>(path, { method: "POST", body }), null, 2)], "application/json", name);
+}

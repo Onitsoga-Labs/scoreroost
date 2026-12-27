@@ -1,0 +1,191 @@
+/* The board, or a player's own progress, in somebody else's page. Every color comes from /embed/theme.css. */
+@font-face { font-family: "Atkinson Next"; src: url("/docs/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Atkinson Mono"; src: url("/docs/fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
+/* /embed/theme.css sets others when the frame asks for one of the other three fonts. */
+:root { --face: "Atkinson Next", ui-sans-serif, system-ui, sans-serif; --figures: "Atkinson Mono", ui-monospace, monospace; }
+/* No color-scheme and no color of its own: with them the frame would paint square corners over the page around it. The empty picture keeps the browser from painting the color of the body there. */
+html { background-image: linear-gradient(transparent, transparent); font: 400 0.875rem/1.35 var(--face); -webkit-text-size-adjust: 100%; }
+body { display: flex; flex-direction: column; gap: 0.25rem; min-height: 100vh; min-height: 100dvh; padding: 0.375rem 0.5rem 0.25rem; background: var(--bg); color: var(--ink); border-radius: var(--radius); scrollbar-color: var(--wire) transparent; }
+/* The script asks for a moment how high the content alone is. */
+body.measured { min-height: 0; }
+main { flex: 1; display: flex; flex-direction: column; }
+::selection { background: var(--ink); color: var(--bg); }
+
+/* Each egg has the same light, from above at the right. */
+.paint { position: absolute; width: 0; height: 0; }
+.lit { stop-color: var(--egg-lit); }
+.mid { stop-color: var(--egg); }
+.dim { stop-color: var(--egg-dim); }
+
+/* The logo of the app: the head of a frame that asked for it, and of a board's own page. A drawing of ours takes the accent. */
+header { display: flex; align-items: center; gap: 0.75rem; padding: 0.375rem; }
+header :is(img, svg) { flex: none; width: 2.5rem; height: 2.5rem; border-radius: min(var(--radius), 0.5rem); object-fit: cover; fill: var(--egg); }
+
+/* Cells of their own, so that a line can move as a whole. */
+table { width: 100%; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+caption { padding: 0.375rem; text-align: left; overflow-wrap: anywhere; }
+.title { margin-right: 0.5rem; font-size: 1.25rem; font-weight: 700; line-height: 1.2; letter-spacing: -0.015em; }
+.of { color: var(--quiet); font-size: 0.8125rem; font-weight: 400; white-space: nowrap; }
+/* Only on a board that has them. The picture's own size keeps the place until it is there. */
+.banner { display: block; width: 100%; height: auto; max-height: 7.5rem; margin-bottom: 0.375rem; object-fit: cover; border-radius: min(var(--radius), 0.5rem); }
+.face { width: 2rem; height: 2rem; margin-right: 0.25rem; fill: var(--egg); vertical-align: -0.5rem; }
+img.face { border-radius: 50%; object-fit: cover; }
+th, td { padding: 0 0.375rem; text-align: left; vertical-align: middle; }
+/* No line under a row: its wire divides it from the next one. */
+thead th { border-bottom: 1px solid var(--line); color: var(--quiet); font-size: 0.8125rem; font-weight: 600; line-height: 1.2; padding-bottom: 0.1875rem; white-space: nowrap; }
+tbody th { width: 100%; max-width: 0; font-weight: 500; }
+tbody tr { height: 2.625rem; }
+.place, .score, .value { font-family: var(--figures); }
+.place { text-align: right; }
+tbody .place { color: var(--quiet); }
+.score { text-align: right; white-space: nowrap; }
+tbody .score { font-weight: 600; }
+.name { display: flex; align-items: center; gap: 0.375rem; line-height: 1.25; }
+.who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The number after a name that the developer sent, right behind it. The name gives way, never the number. */
+:is(.name, dialog li button) > bdi + .tag { margin-left: -0.375rem; }
+.tag { flex: none; color: var(--quiet); font: 400 0.8125rem var(--figures); }
+.of:has(bdi) { white-space: normal; }
+/* On a line of its own, under the title and the count. */
+.unchecked { display: block; color: var(--quiet); font-size: 0.8125rem; }
+
+/* The first three have more room, and larger figures where the frame has room. Lines behind a gap are not the first. A rem is 14px here. */
+tbody tr:nth-child(-n + 3):not(.skip, .skip ~ tr) { height: 3.25rem; }
+tbody tr:nth-child(-n + 3):not(.skip ~ tr) .place { color: var(--ink); font-weight: 700; }
+tbody tr:first-child:not(.skip ~ tr) { height: 3.75rem; }
+tbody tr:first-child:not(.skip ~ tr) .name { font-weight: 700; }
+@media (min-width: 22.5rem) {
+  tbody tr:nth-child(-n + 3):not(.skip ~ tr) .name { font-size: 1.125rem; }
+  tbody tr:nth-child(-n + 3):not(.skip ~ tr) .place { font-size: 1.25rem; }
+  tbody tr:first-child:not(.skip ~ tr) .name { font-size: 1.375rem; }
+  tbody tr:first-child:not(.skip ~ tr) .place { font-size: 1.625rem; }
+  /* Long scores, such as with a unit, leave the room to the names. */
+  table:not(.long) tbody tr:nth-child(-n + 3):not(.skip ~ tr) .score { font-size: 1.25rem; }
+  table:not(.long) tbody tr:first-child:not(.skip ~ tr) .score { font-size: 1.625rem; }
+}
+/* In a narrow frame the unit goes under the number. */
+@media (max-width: 26rem) { .long td.score { white-space: normal; font-size: 0.8125rem; line-height: 1.2; } }
+
+/* The wire: an egg on a line shows where a score stands. */
+.wire { display: block; width: 100%; height: 1rem; overflow: visible; }
+line { stroke: var(--wire); stroke-width: 1; }
+ellipse { transform-box: fill-box; transform-origin: 50% 100%; transition: cx 320ms cubic-bezier(0.16, 1, 0.3, 1); }
+circle { fill: none; stroke: var(--quiet); stroke-width: 1.25; }
+
+/* The player's own line: a word, a heavier name, a tint, a larger egg with a rim and a lit wire. Never the color alone. */
+.me > * { background: var(--me); }
+.me > :first-child { border-radius: min(var(--radius), 0.5rem) 0 0 min(var(--radius), 0.5rem); }
+.me > :last-child { border-radius: 0 min(var(--radius), 0.5rem) min(var(--radius), 0.5rem) 0; }
+.me .place { color: var(--ink); }
+.me th, .me .name { font-weight: 700; }
+.me line { stroke: var(--egg); stroke-width: 2; }
+.me ellipse { stroke: var(--ink); stroke-width: 1.25; }
+.you { flex: none; padding: 0 0.3125rem; background: var(--ink); color: var(--bg); border-radius: 3px; font-size: 0.8125rem; line-height: 1.4; }
+/* Where places are left out. A player among the first has the same room at the end, so the page around stays still. */
+tbody tr.skip { height: 1rem; }
+.cut td::before { content: ""; display: block; border-top: 2px dashed var(--wire); }
+
+table:has(.none) thead { display: none; }
+.none { height: 6rem; color: var(--quiet); text-align: center; }
+.none .wire { width: 60%; margin: 0 auto 0.75rem; }
+.refused { margin: auto 0 0; padding: 1rem 0.25rem 0.25rem; text-align: center; text-wrap: balance; }
+.refused:last-child { margin-bottom: auto; }
+.code { margin-bottom: auto; padding: 0.25rem 0.25rem 1rem; color: var(--quiet); text-align: center; font: 0.8125rem var(--figures); }
+
+/* A board on its own page: /b/<app>/<board>. Nothing is around it, so it has the ground and the size of a page. */
+html:has(.alone) { background: var(--bg); color-scheme: dark; font-size: 1rem; }
+.alone { width: 100%; max-width: 42rem; margin-inline: auto; padding: 1rem 0.75rem 0.5rem; gap: 1rem; border-radius: 0; }
+.alone header { padding: 0 0.375rem 1rem; }
+.alone header p { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.alone header span { color: var(--quiet); font-size: 0.875rem; }
+.alone .title { font-size: 1.75rem; }
+.alone .banner { max-height: 12rem; }
+
+footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; margin-top: auto; padding: 0 0.375rem; color: var(--quiet); font-size: 0.8125rem; }
+footer a { display: inline-flex; align-items: center; min-height: 44px; color: inherit; font-weight: 700; letter-spacing: 0.01em; text-underline-offset: 0.22em; }
+footer a:hover { color: var(--ink); }
+footer a:focus-visible { outline: 2px solid var(--egg); outline-offset: 2px; border-radius: 3px; }
+.test { padding: 0 0.3125rem; border: 1px dashed var(--ink); border-radius: 3px; color: var(--ink); font-weight: 700; }
+#note:not(:empty) { flex: 1 1 10rem; text-align: right; color: var(--ink); }
+[hidden] { display: none; }
+
+/* Report a name: a quiet button in the foot, and a dialog with the names that are in view. Neither moves. */
+button { font: inherit; color: inherit; background: none; cursor: pointer; }
+button:hover { color: var(--ink); background: var(--line); }
+button:focus-visible { outline: 2px solid var(--egg); outline-offset: 2px; }
+footer button { min-height: 44px; margin-left: auto; border: 0; border-radius: 3px; text-decoration: underline; text-underline-offset: 0.22em; }
+dialog { width: min(20rem, 100% - 1rem); max-height: calc(100% - 1rem); margin: auto; padding: 0.75rem; overflow-y: auto; background: var(--bg); color: var(--ink); border: 1px solid var(--wire); border-radius: min(var(--radius), 0.75rem); }
+dialog::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
+dialog h2 { font-size: 1.125rem; font-weight: 700; }
+dialog p:not(:empty) { margin-top: 0.375rem; }
+dialog ul { margin-top: 0.5rem; list-style: none; }
+dialog li button { display: flex; align-items: center; gap: 0.375rem; width: 100%; min-height: 44px; padding: 0.25rem 0.5rem; border: 0; border-top: 1px solid var(--line); text-align: left; }
+dialog bdi { min-width: 0; overflow-wrap: anywhere; }
+.close { min-height: 44px; width: 100%; margin-top: 0.5rem; border: 1px solid var(--wire); border-radius: min(var(--radius), 0.5rem); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* What is here is old: the eggs step back, and the note says why. */
+.stale ellipse { opacity: 0.45; }
+
+/* One player's own progress: a line for each streak and level, then the badges. A state is a word, never a color. */
+.head { padding: 0.375rem 0.375rem 0.25rem; font: inherit; overflow-wrap: anywhere; }
+.part { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.75rem; padding: 0.75rem 0.375rem 0.25rem; border-bottom: 1px solid var(--line); color: var(--quiet); font-size: 0.8125rem; }
+h2 { font-size: inherit; font-weight: 600; }
+.mine, .steps { list-style: none; }
+.mine > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: center; align-items: center; gap: 0.375rem 0.75rem; min-height: 2.75rem; padding: 0.625rem 0.375rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.what { font-weight: 600; font-size: 0.9375rem; }
+.value { text-align: right; font-size: 1.25rem; line-height: 1.2; font-weight: 700; font-variant-numeric: tabular-nums; }
+.say, .steps, .about { grid-column: 1 / -1; color: var(--quiet); font-size: 0.8125rem; }
+.about { color: var(--ink); }
+.sign { width: 1.25em; height: 1.25em; margin-right: 0.375rem; fill: currentColor; vertical-align: -0.25em; }
+.value .sign { width: 1rem; height: 1rem; color: var(--quiet); vertical-align: -0.0625rem; }
+.did { color: var(--ink); }
+.say .did::before { content: ""; display: inline-block; width: 0.3125rem; height: 0.5625rem; margin: 0 0.375rem 0.0625rem 0.0625rem; border: solid var(--egg); border-width: 0 2px 2px 0; rotate: 45deg; }
+.days, .way, .bar { grid-column: 1 / -1; display: block; overflow: visible; }
+.days { max-width: 100%; }
+.way { width: 100%; height: 1rem; }
+.way .gone { stroke: var(--egg); stroke-width: 2; }
+.bar { width: 100%; height: 0.375rem; }
+.bar rect { fill: var(--line); }
+.bar rect + rect { fill: var(--egg); transition: width 320ms cubic-bezier(0.16, 1, 0.3, 1); }
+.steps { display: flex; flex-wrap: wrap; gap: 0.125rem 1rem; }
+.steps li { display: flex; align-items: center; gap: 0.375rem; min-width: 0; }
+.count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.quiet { color: var(--quiet); }
+
+/* A badge: a flat token with a ring cut into one arc for each level. What is not reached has no color, a lock and the count. */
+.mine > .badge { grid-template-columns: 3.75rem minmax(0, 1fr); align-items: start; align-content: start; gap: 0.75rem; }
+.badge > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.25rem 0.75rem; }
+.badge .value { font-size: 0.9375rem; }
+.token { position: relative; width: 3.75rem; height: 3.75rem; color: var(--quiet); }
+.token > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.token .disc { fill: var(--bg); stroke: var(--line); stroke-width: 1; }
+.token .arc { stroke: var(--wire); stroke-width: 2; }
+.token .lit { stroke: var(--egg); stroke-width: 5; }
+.token .art { inset: 26%; width: 48%; height: 48%; fill: currentColor; }
+.token img { inset: 13%; width: 74%; height: 74%; border-radius: 50%; object-fit: cover; filter: grayscale(1); opacity: 0.55; }
+.token img:not([hidden]) + .art { display: none; }
+.has .token { color: var(--egg); }
+.has .disc { fill: var(--me); }
+.has img { filter: none; opacity: 1; }
+
+/* What changed lights up once. A new first place also sets its egg swinging. The script adds these. */
+tr.shine > *, li.shine { animation: shine 1.4s ease-in; }
+.won ellipse, .won .token { animation: won 0.8s ease-out; }
+@keyframes shine { 0%, 40% { background: color-mix(in srgb, var(--egg) 26%, var(--bg)); } }
+@keyframes won { 20% { translate: 0 -0.3125rem; } 45% { translate: 0 0.125rem; rotate: -12deg; } 65% { translate: 0 -0.125rem; rotate: 8deg; } 82% { rotate: -4deg; } }
+
+/* A wide frame puts the wire beside the name, and the progress in two columns. */
+@media (min-width: 36rem) {
+  .cell { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); align-items: center; gap: 1.25rem; }
+  .mine { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 1.5rem; }
+}
+/* A narrow frame gives its room to the names. */
+@media (max-width: 20rem) {
+  body { padding-inline: 0.25rem; }
+  th, td { padding-inline: 0.25rem; }
+  .you { padding: 0 0.1875rem; }
+  .title { font-size: 1.125rem; }
+}
+@media (prefers-reduced-motion: reduce) { ellipse, .bar rect + rect { transition: none; } }

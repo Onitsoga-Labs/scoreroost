@@ -1,0 +1,206 @@
+/* The settings of an app, its webhooks and its line in the public list. */
+
+/* Settings: short groups with one job each, a line between them. Where there is room, the name of a group stands beside it. */
+.settings { display: grid; }
+.settings > * { min-width: 0; }
+.settings > .part, .settings > .loading { border-top: 1px solid var(--line); }
+.settings > .part { align-content: start; padding-block: var(--s-6); }
+.settings > :first-child { padding-top: var(--s-5); }
+.settings > :last-child { padding-bottom: 0; }
+/* What is dangerous stands last and apart. */
+.settings-end { margin-top: var(--s-7); }
+@media (min-width: 75rem) {
+  .settings > .part { grid-template-columns: minmax(0, 14rem) minmax(0, 44rem); column-gap: var(--s-7); }
+  .settings > .part > header { grid-column: 1; grid-row: 1; align-self: start; min-height: 0; }
+  .settings > .part > :not(header) { grid-column: 2; }
+}
+
+/* What can be on or off: the name and the switch on one line, which is one target, then what belongs to it. */
+.turns { display: grid; }
+.turn { display: grid; gap: var(--s-3); min-width: 0; padding-block: var(--s-4) var(--s-5); border-top: 1px solid var(--line); scroll-margin-top: var(--s-5); }
+.turn:first-child { padding-top: 0; border-top: 0; }
+.turn:last-child { padding-bottom: 0; }
+.turn > * { min-width: 0; }
+.turn h3 .switch { display: flex; width: 100%; flex-direction: row-reverse; justify-content: space-between; font-weight: inherit; }
+.turn > p { max-width: 68ch; }
+.turn > .used { margin-top: var(--s-2); }
+
+/* The logo: how it looks at the left, and what can be done at the right. A picture can be dropped on all of it. */
+.logo-field { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); align-items: start; gap: var(--s-4) var(--s-5); }
+.logo-field > * { min-width: 0; }
+.faces { display: flex; align-items: flex-end; gap: var(--s-3); }
+.logo-field[data-over] .faces > :first-child { outline: 2px dashed var(--egg); outline-offset: 3px; }
+.drawings[hidden] { display: none; }
+.drawings > div { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.drawings label { position: relative; display: grid; padding: var(--s-1); border: 1px solid transparent; border-radius: var(--r-2); cursor: pointer; transition: background-color var(--touch), border-color var(--touch); }
+.drawings label:hover { background: var(--hover); border-color: var(--edge); }
+.drawings label:active { background: var(--raised); }
+.drawings input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.drawings label:has(:checked) { border-color: var(--egg); background: var(--egg-soft); }
+.drawings label:has(:focus-visible) { outline: 2px solid var(--egg); outline-offset: 2px; animation: close-in var(--turn); }
+.drawings label:has(:disabled) { opacity: 0.5; cursor: default; }
+/* A tick, so that color does not say it alone. */
+.drawings label > .icon { position: absolute; right: 0; bottom: 0; width: 1rem; height: 1rem; padding: 2px; border-radius: var(--r-1); background: var(--egg); color: var(--on-egg); opacity: 0; transition: opacity var(--turn); }
+.drawings label:has(:checked) > .icon { opacity: 1; }
+@media (forced-colors: active) { .drawings label:has(:checked) { outline: 2px solid; } }
+@media (max-width: 40rem) { .logo-field { grid-template-columns: minmax(0, 1fr); } }
+
+/* Those who sign players in, each with its ids. */
+.stack.sign-in-ids { gap: var(--s-7); }
+.sign-in-ids h3 { font-size: var(--t-4); }
+.sign-in-ids .steps { gap: var(--s-3); margin-top: var(--s-3); }
+
+/* The spending limits: one line for each product, and its form opens in the line. */
+.limits { display: grid; border-top: 1px solid var(--line); }
+.limits > li { display: grid; gap: var(--s-2); min-width: 0; padding-block: var(--s-4); border-bottom: 1px solid var(--line); }
+.limits > li > * { min-width: 0; }
+.limits > li > p:empty { display: none; }
+.limits .meter { max-width: 34rem; }
+.limits .state { justify-self: start; white-space: normal; }
+.limit-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); }
+.limit-head:has(.button) { min-height: var(--tap); }
+.limit-edit { margin-top: var(--s-2); }
+.limit-edit:not(:has(.limit-says:not(:empty))) .limit-says { display: none; }
+.limit-edit > .row > .plain:first-child { margin-left: calc(-1 * var(--s-3)); }
+.limits-more > .limits { margin-top: var(--s-2); }
+
+/* Three lines of a board, as they look with the choice above. */
+.names-eg { display: grid; gap: var(--s-2); max-width: 34rem; margin-top: var(--s-2); }
+.names-eg .lines li { grid-template-columns: 1.5rem minmax(0, 1fr); padding-block: var(--s-2); }
+
+/* The wording of an AI check: closed under its switch, and a field that is not ours has ours under it. */
+.wording[open] { padding-bottom: var(--s-4); }
+.wording > summary { flex-wrap: wrap; gap: 0 var(--s-2); text-decoration: none; }
+.wording > summary > span:first-child { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
+.wording > summary > .state { margin-left: 0; font-size: var(--t-1); }
+.wording h4 { margin: 0; font-size: var(--t-3); line-height: 1.2; }
+.wording textarea { field-sizing: content; }
+.wording dl { max-width: 34rem; }
+.wording-field { max-width: 34rem; min-width: 0; }
+.wording-ours { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 var(--s-3); }
+:is(.wording-ours > p, .wording-read p) > .state { margin-right: var(--s-2); }
+.wording-ours > p { padding-top: var(--s-3); overflow-wrap: anywhere; }
+.wording-ours > .button { margin-right: calc(-1 * var(--s-3)); }
+.wording-numbers { display: grid; gap: var(--s-4); max-width: 34rem; }
+.wording .wording-read dd { font-weight: 400; }
+@media (min-width: 40.01rem) { .wording-numbers { grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); align-items: start; } }
+
+/* How much of a room is used. */
+.used { display: grid; gap: var(--s-2); max-width: 34rem; }
+
+/* A webhook: whether it arrives first, then what can be done. */
+.hooks { display: grid; border-top: 1px solid var(--line); }
+.hook { display: grid; gap: var(--s-3); min-width: 0; padding-block: var(--s-5); border-bottom: 1px solid var(--line); }
+.hook > * { min-width: 0; }
+.hook > header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--s-2) var(--s-5); }
+.hook > header > div { display: grid; min-width: 0; flex: 1 1 14rem; }
+.hook > header h3 { font-size: var(--t-4); }
+.hook > header code { font-size: var(--t-1); }
+.hook .health .state { font-size: var(--t-4); font-weight: 600; color: var(--ink); white-space: normal; }
+.hook .health .state.bad { color: var(--bad); }
+.hook .tested { padding: var(--s-3) var(--s-4); margin-top: var(--s-2); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--raised); justify-items: start; }
+.hook-acts { gap: var(--s-2); }
+.hook .button.danger { border-color: var(--line); }
+.hook .button.danger:hover { border-color: var(--bad); }
+
+/* The messages: one line each, which opens to what was sent. */
+.messages { display: grid; border-top: 1px solid var(--line); }
+.messages > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 var(--s-3); border-bottom: 1px solid var(--line); }
+.messages > li > :not(details) { margin-block: var(--s-1); }
+.messages > li > .wrong { grid-column: 1 / -1; }
+.messages details { min-width: 0; grid-column: 1; }
+.messages details[open] { grid-column: 1 / -1; }
+.messages > li:has(details[open]) > .button { grid-column: 1; grid-row: 2; justify-self: start; margin: 0 0 var(--s-3); }
+.messages summary { display: grid; grid-template-columns: auto 8rem minmax(0, 1.4fr) minmax(0, 1fr) 8rem; align-items: center; gap: var(--s-1) var(--s-3); width: 100%; min-height: var(--tap); padding: var(--s-2) var(--s-1); color: var(--ink); text-decoration: none; }
+.messages summary:hover { background: var(--raised); }
+.messages summary > .icon { color: var(--ink-3); transition: rotate var(--turn); }
+.messages details[open] > summary > .icon { rotate: 90deg; }
+.message-what { min-width: 0; overflow-wrap: anywhere; }
+.messages summary code { font-size: var(--t-1); }
+.messages summary > :last-child { justify-self: end; white-space: nowrap; }
+.message-body { min-width: 0; padding: var(--s-2) var(--s-1) var(--s-4); }
+.message-body > * { min-width: 0; }
+.message-body pre, .short pre { max-height: 22rem; overflow-y: auto; }
+
+/* The public list: the form, and beside it the entry as it will stand in the list. */
+.listing { display: grid; grid-template-columns: minmax(0, 34rem) minmax(0, 30rem); grid-template-areas: "form side" "rest side"; grid-template-rows: auto 1fr; justify-content: space-between; align-items: start; gap: var(--s-6) var(--s-7); }
+.listing > form { grid-area: form; gap: var(--s-7); min-width: 0; }
+.listing-side { grid-area: side; display: grid; gap: var(--s-6); min-width: 0; position: sticky; top: var(--s-5); }
+.listing-rest { grid-area: rest; display: grid; gap: var(--s-6); min-width: 0; }
+.listing-rest iframe { display: block; width: 100%; height: 22rem; border: 1px solid var(--line); border-radius: var(--r-2); }
+.listing-state { min-height: var(--tap); }
+.entry { display: grid; gap: var(--s-4); min-width: 0; }
+.entry h3 { font-size: var(--t-4); }
+.entry-board { display: grid; gap: var(--s-2); min-width: 0; font-size: var(--t-1); }
+/* One wire, and each egg on it is a player. */
+.entry-wire { position: relative; height: 1.75rem; margin-inline: var(--s-2); border-bottom: 1.5px solid var(--wire); }
+.entry-wire i { position: absolute; bottom: 0; left: calc(var(--x) * 1%); width: 0.75rem; height: 0.95rem; translate: -50% 0; border-radius: var(--egg-shape); background: var(--shell-round); transition: left var(--move); }
+.entry-wire i:hover { background: var(--egg-round); }
+.entry-lead { display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: var(--s-2); }
+
+/* The screenshots, each beside what it shows. Wide and tall ones take the same room, so that the words stand under each other. */
+.shots { display: grid; gap: var(--s-5); }
+.shots > li { display: grid; grid-template-columns: 10rem minmax(0, 1fr); align-items: start; gap: var(--s-3) var(--s-4); }
+.shot { display: grid; place-items: center; height: 10rem; }
+.shot img { display: block; width: auto; max-width: 100%; height: auto; max-height: 10rem; border: 1px solid var(--line); border-radius: var(--r-2); }
+
+/* What is missing, as a short list that ticks. */
+.ticks { display: grid; gap: var(--s-1); }
+.ticks li { display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); color: var(--ink); }
+.ticks li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.ticks li a { color: inherit; text-decoration-color: var(--edge); }
+.ticks li a:hover { color: var(--egg); }
+.tick { flex: none; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border: 1px solid var(--edge); border-radius: 50%; color: var(--good); transition: border-color var(--turn); }
+.ticks li[data-is="done"] .tick { border-color: var(--good); }
+.tick .icon { width: 0.95rem; height: 0.95rem; stroke-width: 28; }
+
+@media (max-width: 75rem) {
+  .listing { grid-template-columns: minmax(0, 34rem); grid-template-areas: "form" "side" "rest"; grid-template-rows: none; justify-content: start; }
+  .listing-side { position: static; }
+}
+@media (max-width: 40rem) {
+  .shots > li { grid-template-columns: minmax(0, 1fr); }
+  .shot { justify-items: start; height: auto; }
+  .messages summary { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .messages summary > .message-what { grid-column: 2 / -1; grid-row: 2; }
+  .messages summary > code { grid-column: 2 / -1; grid-row: 3; }
+  .messages summary > .message-state { grid-column: 2; grid-row: 1; }
+  .messages summary > :last-child { grid-column: 3; grid-row: 1; }
+}
+
+/* What a feature needs towards players: quiet, and under its switch. */
+.need { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--s-2); max-width: 68ch; }
+.need > .icon { margin-top: 0.15em; color: var(--ink-2); }
+.need details[open] { padding-bottom: var(--s-2); }
+/* What is on now, one line each, which opens to the reason. */
+.uses { display: grid; border-top: 1px solid var(--line); }
+.uses > li { min-width: 0; }
+.uses > li + li { border-top: 1px solid var(--line); }
+.uses summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); width: 100%; padding-block: var(--s-2); color: var(--ink); text-decoration: none; }
+.uses summary:hover { background: var(--raised); }
+.uses summary > .icon:first-child { margin-right: 0; color: var(--ink-2); }
+.uses summary > span { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-4); }
+.uses details > p { max-width: 68ch; padding-left: calc(1.25em + var(--s-3)); }
+.uses details[open] > p:last-child { padding-block: var(--s-2) var(--s-4); }
+.also { display: grid; gap: var(--s-2); }
+.also > .choice + .choice { margin-top: 0; }
+@media (min-width: 48rem) { .also { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The accounts of players: the ways to sign in with their order, and one try for each. */
+.ways-in { display: grid; gap: var(--s-3); }
+.ways-in > li { min-width: 0; }
+.way-in { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); }
+.way-in > .row { flex-wrap: nowrap; gap: var(--s-1); }
+.way-needs { padding: var(--s-4) 0 var(--s-3) var(--s-6); }
+.tries { display: grid; max-width: 34rem; border-top: 1px solid var(--line); }
+.tries li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s-3); min-height: var(--tap); border-bottom: 1px solid var(--line); }
+.tries a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.at-steam li > .long { text-align: right; }
+.at-steam li { padding-block: var(--s-1); }
+.own-words { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 var(--s-2); max-width: 34rem; }
+.own-words > .button { margin-bottom: 0; }
+/* The picture is as wide as a phone, where the part has room for it. */
+.field.look-of { max-width: none; }
+.look-of .share { gap: var(--s-5); }
+@media (min-width: 60.01rem) { .look-of .share { grid-template-columns: minmax(0, 1fr) minmax(0, 17rem); } }
+@media (max-width: 40rem) { .way-needs { padding-left: 0; } }

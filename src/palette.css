@@ -1,0 +1,37 @@
+/* The search over everything (src/palette.tsx). Petrol, like the rail that it belongs to. Moving through the lines has no movement. */
+.palette { --edge: var(--low-line); --ink-2: var(--rail-ink); --ink-3: var(--rail-ink); --hover: var(--rail-hover);
+  width: min(42rem, calc(100vw - 2rem)); max-height: min(36rem, calc(var(--view, 100dvh) - 14dvh)); margin: calc(12dvh + var(--view-top, 0px)) auto auto; padding: 0; overflow: hidden; border-color: var(--low-line); background: var(--rail); }
+.palette[open] { display: flex; flex-direction: column; animation: palette var(--turn); }
+@keyframes palette { from { opacity: 0; translate: 0 calc(-0.5rem * var(--far)); } }
+.palette-ask { flex: none; display: flex; align-items: center; gap: var(--s-3); padding: 0 var(--s-2) 0 var(--s-5); border-bottom: 1px solid var(--low-line); }
+.palette-ask:has(input:focus-visible) { border-color: var(--egg); }
+.palette-ask > .icon { color: var(--egg); }
+.palette-ask input { flex: 1; min-width: 0; height: 3.75rem; padding: 0; border: 0; background: none; font-size: var(--t-4); caret-color: var(--egg); outline: none; text-overflow: ellipsis; }
+.palette-ask input::placeholder { color: var(--rail-ink); opacity: 1; }
+.palette-refused { flex: none; max-width: none; padding: var(--s-3) var(--s-5); border-bottom: 1px solid var(--low-line); font-size: var(--t-2); }
+.palette-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: var(--s-2); scroll-padding-block: 2.5rem var(--s-2); scrollbar-width: thin; scrollbar-color: var(--low-line) transparent; }
+.palette [role="group"] > p { padding: var(--s-3) var(--s-3) var(--s-1); color: var(--rail-ink); font-size: var(--t-1); font-weight: 600; }
+.palette [role="group"]:first-child > p { padding-top: var(--s-1); }
+.palette [role="option"] { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s-3); min-height: var(--tap); padding: var(--s-1) var(--s-3); border-radius: var(--r-2); cursor: pointer; }
+.palette [role="option"] > .icon { justify-self: center; color: var(--rail-ink); }
+.palette [role="option"] > span { overflow-wrap: anywhere; }
+.palette [role="option"][aria-selected="true"] { background: var(--rail-here); }
+.palette [role="option"][aria-selected="true"] > .icon { color: var(--egg); }
+.palette [role="option"] small { max-width: 14rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rail-ink); font-size: var(--t-1); }
+.palette [role="option"] > p { grid-column: 2 / -1; padding-bottom: var(--s-1); color: var(--rail-ink); font-size: var(--t-1); }
+.palette mark { background: none; color: var(--egg); font-weight: 700; }
+.palette-none { padding: var(--s-4) var(--s-3); color: var(--rail-ink); overflow-wrap: anywhere; }
+.palette footer { flex: none; display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); padding: var(--s-2) var(--s-5); border-top: 1px solid var(--low-line); color: var(--rail-ink); font-size: var(--t-1); }
+.palette footer .open-with { margin-left: auto; }
+kbd { display: inline-block; min-width: 1.6em; padding: 0 0.4em; border: 1px solid var(--low-line); border-radius: var(--r-1); color: var(--rail-ink); font: 500 var(--t-1)/1.5 var(--mono); text-align: center; white-space: nowrap; }
+@media (forced-colors: active) { .palette [aria-selected="true"] { outline: 2px solid; } }
+@media (max-width: 40rem), (max-height: 34rem) {
+  /* At the top, so that the keyboard of a phone has its place below. */
+  .palette { width: calc(100vw - 1rem); max-height: calc(var(--view, 100dvh) - 1rem); margin-top: calc(0.5rem + var(--view-top, 0px)); }
+  .palette-ask { padding-left: var(--s-4); }
+  .palette-ask input { font-size: var(--t-3); }
+  .palette [role="option"] small { max-width: 8rem; }
+  .palette footer { padding-inline: var(--s-4); }
+  .palette footer .open-with { display: none; }
+}
+@media (pointer: coarse) and (max-width: 40rem) { .palette footer { display: none; } }

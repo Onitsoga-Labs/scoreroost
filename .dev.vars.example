@@ -1,0 +1,3 @@
+# The form of Cloudflare's deploy button asks for these two. For your own computer, README.md has the whole list.
+OPS_ROOT_EMAIL=
+SETUP_PASSWORD=

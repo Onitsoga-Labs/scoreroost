@@ -1,0 +1,12 @@
+# The pages of the app, as src/main.tsx has them. "/" is one too: index.html. Every other address without a file is a 404.
+# The target "/" is index.html here, because one rule never leads on to another.
+/signin / 200
+/signin/ / 200
+/connect / 200
+/connect/ / 200
+/invite / 200
+/invite/ / 200
+/app / 200
+/ops / 200
+/app/* / 200
+/ops/* / 200

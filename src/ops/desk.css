@@ -1,0 +1,75 @@
+/* The owner's desk. Only the desk's own files import this, so it is part of the desk's own stylesheet. */
+
+/* What needs the owner, each with its fix on the line. */
+.desk-needs { display: grid; }
+.desk-needs li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-4); padding-block: var(--s-3); border-top: 1px solid var(--line); }
+.desk-needs li > .icon { color: var(--warn); }
+.desk-needs li > div { min-width: 0; overflow-wrap: anywhere; }
+.desk-needs li > div a { color: var(--ink); font-size: var(--t-3); font-weight: 600; text-decoration-color: var(--edge); }
+.desk-needs li > div a:hover { color: var(--egg); }
+.desk-needs li > div p { color: var(--ink-2); font-size: var(--t-1); }
+.desk-needs li > :last-child { justify-self: end; }
+.desk-calm { font-size: var(--t-4); font-weight: 600; }
+
+/* Today's numbers, each against a normal day. */
+.desk-today { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--s-5) var(--s-5); }
+.desk-today > div { display: grid; min-width: 0; align-content: start; }
+.desk-today dt { color: var(--ink-2); font-size: var(--t-1); }
+.desk-today dd { font-variant-numeric: tabular-nums; }
+.desk-today dd a { display: inline-block; min-width: var(--tap); min-height: var(--tap); color: var(--ink); font-size: var(--t-5); font-weight: 600; line-height: 1.25; text-decoration-color: var(--edge); text-underline-offset: 0.18em; overflow-wrap: anywhere; }
+.desk-today dd a:hover { color: var(--egg); }
+.desk-today dd.usual { color: var(--ink-3); font-size: var(--t-1); }
+
+.desk-chart .bars { cursor: pointer; }
+.table tbody tr.quiet-days th { font-family: var(--sans); color: var(--ink-3); }
+.table tbody tr.quiet-days th a { color: inherit; }
+
+/* An error: what it means and what to do first, then where to look. */
+.desk-means { display: grid; gap: var(--s-1); max-width: 72ch; }
+.desk-means > div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: baseline; gap: 0 var(--s-3); }
+.desk-means dt { color: var(--ink-2); font-size: var(--t-1); }
+.desk-means dd { min-width: 0; overflow-wrap: anywhere; }
+.holds li:has(.desk-means) { align-items: flex-start; }
+.holds li:has(.desk-means) h3 .quiet { font-weight: 400; }
+.desk-kinds { max-width: 46rem; }
+.desk-kinds + .more { border-top: 0; } /* The table ends in a line of its own. */
+#alerts > h3 { margin-top: var(--s-5); }
+
+/* A meter with its number, in a cell. */
+.desk-used { min-width: 8rem; }
+.desk-used > div { display: grid; grid-template-columns: minmax(3rem, 1fr) 3.5rem; align-items: center; gap: var(--s-3); }
+.desk-used > div > span:last-child { text-align: right; font: 400 var(--t-1)/1.5 var(--mono); font-variant-numeric: tabular-nums; }
+.table.by-day td.desk-day { width: 30%; }
+.desk-minute { display: grid; justify-items: start; gap: var(--s-3); max-width: 34rem; margin-top: var(--s-5); }
+.desk-minute > .field { width: min(100%, 18rem); } /* Or it changes its width with the time in it. */
+.desk-limit { display: grid; gap: var(--s-2); max-width: 34rem; }
+
+@media (max-width: 40rem) {
+  .desk-needs li { grid-template-columns: auto minmax(0, 1fr); }
+  .desk-needs li > :last-child { grid-column: 2; justify-self: start; }
+  .table.by-day td.desk-day { width: auto; }
+}
+
+/* A logo that somebody sent. It has the size that the pages show at most. */
+.desk-logo { flex: none; width: 4rem; height: 4rem; border: 1px solid var(--line); border-radius: var(--r-2); background: var(--nest); object-fit: cover; }
+
+/* A profile that waits, beside the public one. */
+.holds li > .stack > :is(.versions, details) { justify-self: stretch; }
+.versions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: var(--s-5) var(--s-6); }
+/* The answer stays in reach while the owner reads down the profile. */
+.holds li:has(.versions) { align-items: flex-start; }
+.holds li:has(.versions) > .row { position: sticky; top: var(--s-5); }
+.versions > *, .version, .version dd { min-width: 0; }
+.version { display: grid; gap: var(--s-3); }
+.version > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: baseline; gap: var(--s-1) var(--s-4); }
+.version > div:has(.desk-shots, .desk-banner) { grid-template-columns: minmax(0, 1fr); }
+.version dt { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); color: var(--ink-2); font-size: var(--t-1); }
+.version .kept { white-space: pre-line; }
+.desk-banner { display: block; width: 100%; height: auto; border-radius: var(--r-2); }
+.desk-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(10rem, 100%), 1fr)); gap: var(--s-4); padding: 0; list-style: none; }
+.holds .version li { display: block; padding: 0; border: 0; }
+.holds .desk-shots li { display: grid; align-content: start; justify-items: start; gap: var(--s-1); min-width: 0; }
+.desk-shots img { display: block; width: auto; max-width: 100%; height: auto; max-height: 18rem; border: 1px solid var(--line); border-radius: var(--r-2); }
+
+/* A question names a studio or an address, which can be long and without a space. */
+dialog :is(h2, label) { overflow-wrap: anywhere; }

@@ -1,0 +1,12 @@
+/* /privacy: a page to read. The headings stand at the left, as on the other pages, and the text is as wide as one can read well. */
+.open h1 { font-size: clamp(2.6rem, 6vw, 5.5rem); }
+.lead { max-width: 60ch; }
+.part { padding-top: clamp(3.5rem, 9vh, 6rem); }
+.part:last-child { padding-bottom: clamp(5rem, 13vh, 9rem); }
+.says { display: grid; gap: var(--s-4); }
+.says > p { max-width: 65ch; font-size: clamp(1.0625rem, 1.25vw, 1.25rem); line-height: 1.55; }
+.says a { color: var(--egg); text-underline-offset: 0.2em; }
+.says .changed { color: var(--ink-2); font-size: var(--t-2); }
+mark { background: none; color: var(--bad); font-weight: 600; }
+.absent { margin-top: var(--s-6); }
+.absent p { max-width: 65ch; padding: var(--s-4); border: 1px solid var(--bad); border-radius: var(--r-3); background: var(--bad-soft); }

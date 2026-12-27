@@ -1,0 +1,107 @@
+/* /simulator: the darkest hour. A month of three made-up players on three wires. */
+.open { padding-bottom: clamp(3rem, 8svh, 5rem); }
+.open h1 { max-width: none; font-size: clamp(2.7rem, 6.6vw, 7rem); text-wrap: balance; }
+.open .words { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--gap); align-items: end; }
+.open .words h1 { grid-column: 1 / -1; }
+.open .lead { max-width: 54ch; }
+
+.month { --side: 11.5rem; --now: 11rem; margin-top: clamp(2.5rem, 7svh, 4.5rem); }
+.top-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-4) var(--gap); }
+.top-row p { max-width: 62ch; color: var(--rail-ink); }
+.pick { display: flex; padding: 3px; border: 1px solid var(--ink-3); border-radius: var(--r-2); background: var(--well); }
+.pick button { min-height: var(--tap); padding: 0 var(--s-4); border: 0; border-radius: var(--r-1); background: none; color: var(--rail-ink); font: inherit; font-weight: 500; cursor: pointer; transition: background-color var(--turn), color var(--turn); }
+.pick button:hover { color: var(--ink); }
+.pick button[aria-pressed="true"] { background: var(--egg); color: var(--on-egg); font-weight: 650; }
+
+.kinds { position: relative; z-index: 0; margin-top: var(--s-5); }
+.kind { display: grid; grid-template-columns: var(--side) minmax(0, 1fr) var(--now); gap: 0 var(--s-6); align-items: end; }
+.kind + .kind { margin-top: var(--s-4); }
+.kind h2 { font-size: var(--t-5); font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+.who p { color: var(--rail-ink); font-size: var(--t-2); line-height: 1.4; text-wrap: balance; }
+.plot { display: block; width: 100%; height: clamp(8rem, 20svh, 12rem); overflow: visible; }
+.plot svg { overflow: visible; }
+.plot path { fill: none; stroke: var(--wire); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.plot .past path { stroke: var(--wire-lit); stroke-width: 2.5px; }
+.plot .ahead { opacity: 0.45; }
+.works .plot { cursor: ew-resize; }
+.now { display: grid; font-variant-numeric: tabular-nums; line-height: 1.35; }
+.now b { font-size: clamp(1.75rem, 2.7vw, 2.5rem); font-weight: 750; letter-spacing: var(--tight); line-height: 1.1; white-space: nowrap; }
+.now span { font: 400 var(--t-2)/1.5 var(--mono); }
+.now small { font-size: var(--t-1); color: var(--rail-ink); }
+/* One thread through all three wires says that it is one day. It hangs from the handle of the slider. */
+.thread { --x: 100%; position: absolute; z-index: -1; inset: 2rem calc(var(--now) + var(--s-6)) calc(-1 * var(--s-6)) calc(var(--side) + var(--s-6)); pointer-events: none; }
+.thread::before { content: ""; position: absolute; inset-block: 0; left: calc(var(--x) - 0.5px); width: 1px; background: var(--hair); }
+
+.scrub { display: grid; grid-template-columns: var(--side) minmax(0, 1fr) var(--now); gap: var(--s-6); align-items: center; margin-top: var(--s-4); }
+.day { color: var(--rail-ink); white-space: nowrap; }
+.day b { display: inline-block; min-width: 2ch; font: 650 var(--t-4)/1 var(--mono); color: var(--ink); text-align: right; }
+#scrub { appearance: none; grid-column: 2; width: calc(100% + 1.25rem); height: var(--tap); margin: 0 -0.625rem; background: linear-gradient(var(--low-line), var(--low-line)) 50% 50% / calc(100% - 1.25rem) 2px no-repeat; cursor: ew-resize; touch-action: pan-y; }
+#scrub::-webkit-slider-runnable-track { height: 100%; background: none; }
+#scrub::-moz-range-track { height: 100%; background: none; }
+#scrub::-webkit-slider-thumb { appearance: none; width: 1.25rem; height: 2rem; margin-top: calc((var(--tap) - 2rem) / 2); border: 0; border-radius: var(--r-2); background: var(--ink); box-shadow: inset 0 -2px var(--ink-3); }
+#scrub::-moz-range-thumb { width: 1.25rem; height: 2rem; border: 0; border-radius: var(--r-2); background: var(--ink); }
+#again { grid-column: 3; justify-self: start; }
+
+.draft { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-6) var(--gap); margin-top: clamp(2.5rem, 7vh, 4rem); }
+.draft li { padding-block: var(--s-3); border-bottom: 1px solid var(--low-line); font-size: var(--t-3); line-height: 1.45; }
+.draft li:last-child { border-bottom: 0; }
+.draft figure > p { color: var(--rail-ink); max-width: 44ch; }
+.draft pre { font-size: var(--t-3); }
+.draft figure:last-child pre { padding-bottom: var(--s-2); }
+.numbers { margin-top: var(--s-5); }
+.numbers summary { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--rail-ink); cursor: pointer; text-decoration: underline; text-underline-offset: 0.25em; }
+.numbers summary:hover { color: var(--ink); }
+.numbers table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.numbers :is(th, td) { padding: var(--s-2) var(--s-3) var(--s-2) 0; border-bottom: 1px solid var(--low-line); text-align: right; font-size: var(--t-2); font-weight: 400; }
+.numbers :is(th:first-child) { text-align: left; }
+.numbers thead th { color: var(--rail-ink); }
+
+.jump h2 { max-width: 15em; }
+.jumped { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--gap); margin-top: clamp(2.5rem, 7vh, 5rem); }
+.jumped > div > p { max-width: 50ch; color: var(--ink-2); font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+.jumped .sample { margin-block: var(--s-6) var(--s-4); }
+.jumped .sample pre { font-size: clamp(1.25rem, 2.2vw, 2rem); color: var(--ink); }
+/* The week hangs down as one wire, and the long gap in it is five days. */
+.week { border-left: 2px solid var(--wire); }
+.week li { position: relative; padding: 0 0 var(--s-6) var(--s-6); }
+.week li:last-child { padding-bottom: 0; }
+.week li.long { padding-top: clamp(4rem, 13vh, 8rem); }
+.week li::before { content: ""; position: absolute; left: calc(-1px - var(--s-2)); width: var(--s-4); height: 2px; margin-top: 0.65em; background: var(--wire-lit); }
+.week time { display: block; font: 400 var(--t-2)/1.5 var(--mono); color: var(--ink-2); }
+.week b { font-size: var(--t-4); font-weight: 650; }
+.week p { color: var(--ink-2); max-width: 36ch; }
+
+.paid { margin-top: clamp(2rem, 6vh, 4rem); }
+.paid > div + div { margin-top: var(--s-5); }
+.paid dt { color: var(--ink-2); font-size: var(--t-3); }
+.paid dd { display: flex; align-items: center; gap: var(--s-4); font-size: clamp(1.75rem, 3.6vw, 3.5rem); font-weight: 750; letter-spacing: var(--tight); line-height: 1.2; white-space: nowrap; }
+.paid i { width: 68%; height: 0.62em; border-radius: 0 var(--r-1) var(--r-1) 0; background: var(--ink-3); }
+.paid div:last-child i { width: calc(68% * 0.14); background: var(--egg); }
+.after { margin-top: var(--s-4); color: var(--ink-2); }
+.replay .sample { margin-top: var(--s-6); max-width: 60rem; }
+
+.split.trial { grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); }
+.trial blockquote { margin: var(--s-5) 0 0; font-size: clamp(1.25rem, 1.8vw, 1.625rem); line-height: 1.4; letter-spacing: -0.012em; }
+.drafts p { font-size: var(--t-4); line-height: 1.5; }
+.drafts mark { background: none; color: var(--egg); }
+.drafts > div:first-child mark { color: var(--ink); text-decoration: underline; text-decoration-color: var(--ink-3); text-underline-offset: 0.25em; }
+
+@media (max-width: 60rem) {
+  .open .words, .draft, .jumped, .split.trial { grid-template-columns: minmax(0, 1fr); }
+  .open h1 { font-size: clamp(2.6rem, 10.5vw, 5rem); }
+  .kind { grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--s-4); align-items: start; }
+  .kind + .kind { margin-top: var(--s-5); }
+  .plot { grid-column: 1 / -1; grid-row: 2; height: 6.5rem; }
+  .now { justify-items: end; text-align: right; }
+  .now b { font-size: var(--t-5); }
+  .scrub { grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-2) var(--s-4); }
+  .scrub .day { grid-row: 2; }
+  #scrub { grid-column: 1 / -1; }
+  #again { grid-column: 2; }
+  .thread { inset-inline: 0; }
+  .pick { width: 100%; }
+  .pick button { flex: 1; padding-inline: var(--s-2); }
+  .trial > div:has(h2) { order: -1; }
+  .numbers { overflow-x: auto; }
+}
+@media (forced-colors: active) { .plot path { stroke: CanvasText; } .pick button[aria-pressed="true"] { outline: 2px solid; } .paid i { background: CanvasText; } }

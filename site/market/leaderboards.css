@@ -1,0 +1,134 @@
+/* /leaderboards: the dark under a crowd. One wire over the whole width, and the list that belongs to one egg on it. */
+.open { min-height: min(calc(100svh - var(--bar-high)), 60rem); display: flex; flex-direction: column; justify-content: space-between; padding-block: clamp(1.75rem, 6svh, 4.5rem) clamp(1.5rem, 4svh, 3rem); }
+.near { width: 100%; max-width: 38rem; height: 18.25rem; margin-left: auto; border-collapse: collapse; }
+.near caption { padding-bottom: var(--s-4); text-align: left; line-height: 1; }
+.near caption b { font-size: clamp(3.5rem, 6.4vw, 6.5rem); font-weight: 760; letter-spacing: -0.045em; color: var(--egg); font-variant-numeric: tabular-nums; }
+.near caption span { margin-left: 0.15em; font-size: var(--t-5); font-weight: 650; letter-spacing: -0.02em; }
+.near caption small { display: block; margin-top: var(--s-2); font-size: var(--t-3); color: var(--rail-ink); }
+.near :is(th, td) { height: 2.15rem; padding: 0; border-top: 1px solid var(--line); text-align: left; font-size: var(--t-3); font-weight: 400; line-height: 1.2; vertical-align: middle; }
+.near td:first-child { width: 4rem; font-variant-numeric: tabular-nums; color: var(--ink-2); }
+.near td:last-child { width: 4rem; text-align: right; font: 400 var(--t-2)/1.2 var(--mono); }
+.near .me :is(th, td) { font-weight: 700; color: var(--egg); }
+/* Places are left out here. */
+.near .after :is(th, td) { height: 2.9rem; padding-top: 0.75rem; border-top: 3px double var(--wire); }
+/* What is left of its height, so that the lines keep theirs. */
+.near tbody::after { content: ""; display: table-row; }
+
+.roost { position: relative; height: clamp(9rem, 25svh, 15rem); margin-top: var(--s-4); }
+.roost line { stroke: var(--wire); stroke-width: 2; }
+/* It lies over the whole wire. Its handle has no look of its own, because the egg is drawn. */
+.roost input { appearance: none; position: absolute; z-index: 1; left: calc(3% - 22px); bottom: 12%; width: calc(94% + 44px); height: 5.25rem; margin: 0; background: none; cursor: pointer; touch-action: pan-y; }
+.roost input:focus-visible { outline: 0; }
+.roost input::-webkit-slider-runnable-track { height: 100%; background: none; }
+.roost input::-moz-range-track { height: 100%; background: none; }
+.roost input::-webkit-slider-thumb { appearance: none; width: 44px; height: 100%; border: 0; border-radius: var(--r-2); background: none; cursor: grab; }
+.roost input::-moz-range-thumb { width: 44px; height: 100%; border: 0; border-radius: var(--r-2); background: none; cursor: grab; }
+.roost input:active, .roost input:active::-webkit-slider-thumb { cursor: grabbing; }
+.roost input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--egg); }
+.roost input:focus-visible::-moz-range-thumb { outline: 2px solid var(--egg); }
+.flag { position: absolute; left: 0; bottom: 0; padding-top: var(--s-2); font: 500 var(--t-2)/1 var(--mono); color: var(--egg); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.under { margin-top: var(--s-3); }
+.under p { max-width: none; color: var(--rail-ink); font-size: var(--t-3); }
+
+.circles { margin-top: clamp(2.5rem, 8vh, 5rem); }
+.circles li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0 var(--gap); align-items: end; padding-top: clamp(1.75rem, 5vh, 3.25rem); }
+.circles p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-4); }
+.circles b { min-width: 2.1em; font-size: clamp(3rem, 7.4vw, 7.5rem); font-weight: 760; letter-spacing: -0.045em; line-height: 0.86; font-variant-numeric: tabular-nums; }
+.circles li:last-child b { color: var(--egg); }
+.circles span { color: var(--ink-2); font-size: var(--t-4); }
+.circles svg { height: 4.5rem; }
+.circles line { stroke: var(--wire); stroke-width: 2; }
+
+.read { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: var(--gap); align-items: start; }
+.read > div { order: 1; }
+.read h2 { font-size: clamp(2.1rem, 3.4vw, 3.25rem); }
+.read p { margin-top: var(--s-4); color: var(--ink-2); }
+.read pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--t-1); }
+.read .call { word-break: break-all; }
+.read .line { padding-left: 6ch; text-indent: -6ch; }
+
+.ways { width: 100%; margin-top: clamp(2rem, 6vh, 4rem); border-collapse: collapse; text-align: left; }
+.ways thead th { padding: 0 0 var(--s-3); font: 400 var(--t-3)/1.3 var(--mono); color: var(--ink-2); text-align: center; }
+.ways thead th:last-child { font-family: var(--sans); font-size: var(--t-2); text-align: right; }
+.ways tbody :is(th, td) { height: clamp(6rem, 13vh, 8.5rem); padding: 0; vertical-align: bottom; }
+.ways tbody th { width: 34%; padding-bottom: 0; font-weight: 400; line-height: 1.35; }
+.ways tbody b { display: block; font-size: clamp(1.75rem, 3vw, 3rem); font-weight: 720; letter-spacing: var(--tight); line-height: 1.1; }
+.ways tbody span:not(.sr) { color: var(--ink); }
+.ways small { display: block; font-size: var(--t-2); color: var(--ink-3); }
+/* The wire on which the five stand. */
+.ways td:not(:last-child) { border-bottom: 2px solid var(--wire); text-align: center; line-height: 0; }
+.ways .egg { height: 2.25rem; width: auto; opacity: 0.55; }
+.ways .on .egg { height: clamp(3rem, 5vw, 4.5rem); opacity: 1; }
+.ways td:last-child { width: 17%; font-size: clamp(2.25rem, 4.6vw, 4.75rem); font-weight: 760; letter-spacing: -0.045em; line-height: 0.8; text-align: right; color: var(--egg); font-variant-numeric: tabular-nums; }
+.note { max-width: none; margin-top: var(--s-6); color: var(--ink-2); }
+
+.hung { margin-top: clamp(2rem, 6vh, 4rem); overflow: clip; }
+.hung li { position: relative; padding-top: var(--s-5); }
+.hung p { display: grid; grid-template-columns: minmax(6rem, 2fr) minmax(0, 6fr) 6.5rem; gap: 0 var(--s-5); align-items: baseline; max-width: 96rem; }
+.hung b { font-size: var(--t-5); font-weight: 680; letter-spacing: -0.02em; }
+.hung span { color: var(--ink-2); }
+.hung code { font-size: var(--t-2); color: var(--ink); }
+.hung svg { display: block; width: 100%; height: 2.5rem; margin-top: var(--s-2); overflow: visible; }
+.hung path { fill: none; stroke: var(--wire); stroke-width: 1.5; vector-effect: non-scaling-stroke; opacity: 0.6; }
+.hung .here { stroke: var(--shell-lit); stroke-width: 3.5; opacity: 1; }
+.hung .pole { opacity: 0.45; stroke-width: 1; }
+
+.paid { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); margin-top: clamp(3rem, 9vh, 6rem); }
+.paid li { position: relative; display: grid; justify-items: center; line-height: 1.3; }
+.paid li::before { content: ""; position: absolute; inset: 5rem 0 auto; height: 2px; background: var(--wire); }
+.paid .egg { align-self: end; height: 3.25rem; width: auto; margin-top: 1.75rem; }
+.paid .first .egg { height: 5rem; margin-top: 0; }
+.paid b { margin-top: var(--s-3); font-size: clamp(1.25rem, 2.5vw, 2.5rem); font-weight: 730; letter-spacing: var(--tight); line-height: 1.15; }
+.paid li > span { font: 400 var(--t-2)/1.4 var(--mono); color: var(--ink-3); }
+.paid small { margin-top: var(--s-4); font-size: var(--t-2); color: var(--ink-2); }
+.paid .first small { color: var(--ink); font-weight: 700; }
+.breaks { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s-6) var(--gap); align-items: end; margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.breaks > p { max-width: 56ch; color: var(--ink-2); font-size: var(--t-3); }
+.breaks ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.breaks li { display: grid; justify-items: start; }
+.breaks .egg { height: 2.25rem; width: auto; }
+.breaks b { width: 100%; padding-top: var(--s-2); border-top: 2px solid var(--wire); font-size: var(--t-5); font-weight: 700; letter-spacing: -0.02em; }
+.breaks li span { font: 400 var(--t-2)/1.4 var(--mono); color: var(--ink-2); }
+
+.asks { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--gap); margin-top: clamp(2rem, 6vh, 4rem); }
+.asks:has(form[hidden]) { grid-template-columns: minmax(0, 1fr); }
+.asks form { display: grid; gap: var(--s-6); align-content: start; }
+.asks fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.asks legend { padding: 0; margin-bottom: var(--s-3); font-size: var(--t-4); font-weight: 650; letter-spacing: -0.015em; }
+.asks fieldset div { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.asks label { position: relative; }
+.asks input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.asks label span { display: grid; place-items: center; min-height: var(--tap); padding-inline: var(--s-4); border: 1px solid var(--edge); border-radius: var(--r-2); transition: background-color var(--turn), border-color var(--turn), color var(--turn); }
+.asks input:hover + span { background: var(--hover); }
+.asks input:checked + span { border-color: var(--egg); background: var(--egg-soft); color: var(--egg); font-weight: 600; }
+.asks input:focus-visible + span { outline: 2px solid var(--egg); outline-offset: 2px; }
+.spoken pre { padding-bottom: var(--s-4); border-bottom: 1px solid var(--line); color: var(--ink-2); }
+.spoken blockquote { min-height: 8.2em; margin: var(--s-5) 0 0; font-size: clamp(1.3rem, 2.1vw, 2rem); line-height: 1.35; letter-spacing: -0.02em; }
+.spoken blockquote > span { border-radius: var(--r-1); }
+.spoken > p { color: var(--ink-2); }
+
+@media (max-width: 60rem) {
+  .open { min-height: 0; }
+  .near { max-width: none; margin-left: 0; }
+  .circles li, .read, .breaks, .asks { grid-template-columns: minmax(0, 1fr); }
+  .circles li { gap: var(--s-5); }
+  .circles li:first-child svg { margin-top: 3rem; }
+  .under { margin-top: var(--s-4); }
+  .read > div { order: 0; }
+}
+@media (max-width: 45rem) {
+  .roost { height: 11rem; }
+  .ways, .ways tbody { display: block; }
+  .ways thead { display: block; }
+  .ways tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) 1.5fr; align-items: end; }
+  .ways :is(thead, tbody) th:first-child { grid-column: 1 / -1; width: auto; height: auto; }
+  .ways tbody tr { padding-top: var(--s-6); }
+  .ways tbody td { display: grid; align-items: end; justify-items: center; width: auto; height: 4.5rem; }
+  .ways td:last-child { width: auto; justify-items: end; }
+  .hung p { grid-template-columns: minmax(0, 1fr) auto; }
+  .hung p code { grid-column: 2; grid-row: 1; }
+  .hung p span { grid-column: 1 / -1; }
+  .paid { grid-template-columns: repeat(5, minmax(0, 1fr)); row-gap: var(--s-6); }
+  .paid small span { display: block; }
+  .paid small { text-align: center; }
+}

@@ -1,0 +1,27 @@
+/*
+  Content-Security-Policy: default-src 'self'; connect-src 'self' https://scoreroost.com/list/v1/; frame-src 'self' https://scoreroost.com/list/v1/check; img-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+# Our drawings, for a game on any website. They are public, and hold nothing but shapes.
+/icons/*
+  Access-Control-Allow-Origin: *
+  Cross-Origin-Resource-Policy: cross-origin
+  Cache-Control: public, max-age=86400
+
+# The scripts, styles and fonts of the app have a hash in their name, so one name never holds other bytes.
+# A week and not a year: a file that is missing gets this line with its 404 too.
+/assets/*
+  Cache-Control: public, max-age=604800
+
+# The fonts. A page asks for them before anything else, so a browser keeps them for a month.
+/docs/fonts/*
+  Cache-Control: public, max-age=2592000
+
+# Keeps addresses for tests, and our website, out of search.
+https://:worker.:account.workers.dev/*
+  X-Robots-Tag: noindex
+https://scoreroost.com/*
+  X-Robots-Tag: noindex

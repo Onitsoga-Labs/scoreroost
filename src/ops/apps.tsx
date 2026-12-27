@@ -1,0 +1,395 @@
+import { useState } from "react";
+import { Link, useParams } from "react-router";
+import { DAY, HISTORY_DAYS, MINUTE, minuteName } from "../../worker/app-object/day";
+import type { KeyLine, OpsApp, OpsAppInfo, OpsApps } from "../../worker/contract";
+import { api, useData } from "../api";
+import { Button, Empty, Field, Id, Loaded, Meter, Page, Part, Pick, State, When, LastCame, count, useTell } from "../ui";
+import { KeyFor } from "../keys";
+import "./desk.css";
+import { AuditTable, Behind, Risk, Scroll, Status, StudioId, about, bytes, num, useSend } from "./kit";
+import { dayLines, usedOf } from "./normal";
+
+type Sort = "busy" | "near" | "refused" | "cost" | "name";
+const SORTS: Record<Sort, [label: string, order: (a: OpsApp, b: OpsApp) => number]> = {
+  busy: ["Busiest", (a, b) => b.events - a.events],
+  near: ["Nearest a limit", (a, b) => usedOf(b) - usedOf(a)],
+  refused: ["Most refused", (a, b) => b.refused - a.refused],
+  cost: ["Cost", (a, b) => b.cost - a.cost],
+  name: ["Name", (a, b) => a.name.localeCompare(b.name)],
+};
+
+/** How far into what it may write today, as a line and a number. */
+const Used = ({ of }: { of: number }) => (
+  <td className="desk-used" data-name="Used today">
+    <div>
+      <Meter at={of} />
+      <span>{Math.floor(of * 100)}%</span>
+    </div>
+  </td>
+);
+
+/** A moment as a `datetime-local` field writes it, in the time zone of the browser. */
+const local = (time: number) => new Date(time - new Date(time).getTimezoneOffset() * MINUTE).toISOString().slice(0, 16);
+
+/** No copy of ours has a name, so each restore takes them all away. */
+const NoNames = () => <p>Player names are in no backup, so every player loses theirs. Names come back when the game's server sends them, or when players choose them again.</p>;
+
+/** Back to any minute of the last 30 days. The server saves a copy of that minute first, which then stands in the list above. */
+function Minute({ app, path, reload }: { app: OpsAppInfo; path: string; reload: () => void }) {
+  const [typed, setTyped] = useState("");
+  const tell = useTell();
+  const now = Date.now();
+  const from = Math.max(now - HISTORY_DAYS * DAY, app.created) + MINUTE;
+  const time = new Date(typed).getTime();
+  const wrong =
+    !typed || (time >= from - (from % MINUTE) && time <= now - MINUTE) ? undefined
+    : time > now - MINUTE ? "Choose a minute that is over."
+    : app.created > now - HISTORY_DAYS * DAY ? "The app didn't exist yet. Choose a later minute."
+    : `Cloudflare keeps ${HISTORY_DAYS} days. Choose a later minute.`;
+  const utc = Number.isNaN(time) ? "" : `${new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  return (
+    <div className="desk-minute">
+      <Field
+        label="Go back to a minute"
+        hint={utc ? `This is ${utc}.` : `Any minute from the last ${HISTORY_DAYS} days, in your time zone.`}
+        type="datetime-local"
+        min={local(from)}
+        max={local(now - MINUTE)}
+        value={typed}
+        onChange={setTyped}
+        wrong={wrong}
+      />
+      {!utc || wrong ? (
+        <Button disabled>Restore this minute</Button>
+      ) : (
+        <Risk
+          label="Restore this minute"
+          sign="again"
+          title={`Restore ${app.name} to ${utc}?`}
+          yes="Restore it"
+          typed={app.name}
+          run={async () => {
+            await api(`${path}/restore`, { method: "POST", body: { date: minuteName(time) } });
+            tell("The app is restored.");
+            setTyped("");
+            reload();
+          }}
+        >
+          <p>The app goes back to how it was at that minute, and what it received since then is lost. What was closed or deleted since then stays closed or deleted.</p>
+          <p>A copy of the app as it is now is saved first, so you can undo this. The app takes no events while it runs.</p>
+          <NoNames />
+          <p>Keep this page open until it is done. If it stops half way, it goes on by itself within the hour.</p>
+        </Risk>
+      )}
+    </div>
+  );
+}
+
+export function AppList() {
+  const apps = useData<OpsApps>("/api/ops/apps", 60_000);
+  const [find, setFind] = useState("");
+  const [sort, setSort] = useState<Sort>("busy");
+  return (
+    <Page title="Apps">
+      <Loaded from={apps}>
+        {({ apps }) => {
+          const want = find.trim().toLowerCase();
+          const found = apps.filter((app) => app.name.toLowerCase().includes(want) || app.id.toLowerCase().includes(want) || app.workspace.toLowerCase().includes(want)).sort(SORTS[sort][1]);
+          if (!apps.length)
+            return (
+              <Empty sign="app" title="No app yet">
+                <p className="quiet">An app shows here when a developer or their agent creates it.</p>
+              </Empty>
+            );
+          return (
+            <>
+              <Field label="Find an app" hint="A name, an app id or a studio id." type="search" value={find} onChange={setFind} />
+              <Pick label="First in the list" value={sort} onChange={setSort} options={(Object.keys(SORTS) as Sort[]).map((value) => ({ value, label: SORTS[value][0] }))} />
+              <p className="sr" role="status">{want && `${found.length} found`}</p>
+              {found.length ? (
+                <Scroll label="Apps">
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th scope="col">App</th>
+                        <th scope="col">State</th>
+                        <th scope="col" className="n">Events today</th>
+                        <th scope="col">Used today</th>
+                        <th scope="col" className="n">Refused today</th>
+                        <th scope="col" className="n">Cost</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {found.map((app) => (
+                        <tr key={app.id}>
+                          <td data-name="App"><Link className="whole long" to={`/ops/apps/${encodeURIComponent(app.id)}`}>{app.name}</Link></td>
+                          <td data-name="State"><Status is={app.status} /></td>
+                          {num("Events today", app.events)}
+                          <Used of={usedOf(app)} />
+                          {num("Refused today", app.refused)}
+                          <td className="n" data-name="Cost">{about(app.cost)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Scroll>
+              ) : (
+                <p className="quiet">No app matches. Try part of the name or the id.</p>
+              )}
+            </>
+          );
+        }}
+      </Loaded>
+    </Page>
+  );
+}
+
+export function AppPage() {
+  const id = useParams().app!;
+  const path = `/api/ops/apps/${encodeURIComponent(id)}`;
+  const app = useData<OpsAppInfo>(path, 30_000);
+  return (
+    <Page title={app.data?.name ?? "App"}>
+      <Loaded from={app} height="40rem">
+        {(it) => <Info key={it.id} app={it} path={path} reload={app.reload} />}
+      </Loaded>
+    </Page>
+  );
+}
+
+function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: () => void }) {
+  const tell = useTell();
+  const send = useSend();
+  const gone = app.status === "deleting";
+  const days = dayLines(app.days);
+  const most = Math.max(1, ...app.days.map((day) => day.events));
+  const reasons: Record<string, number> = {};
+  for (const day of app.days) for (const [reason, n] of Object.entries(day.reasons)) reasons[reason] = (reasons[reason] ?? 0) + n;
+  const { live } = app;
+  return (
+    <>
+      <dl className="facts small-facts">
+        <div><dt>State</dt><dd><Status is={app.status} /></dd></div>
+        <div><dt>App</dt><dd><Id>{app.id}</Id></dd></div>
+        <div><dt>Studio</dt><dd><StudioId>{app.workspace}</StudioId></dd></div>
+        <div><dt>Owner</dt><dd>{app.user ? <Link to={`/ops/developers/${encodeURIComponent(app.user)}`}>open</Link> : "none"}</dd></div>
+        <div><dt>Created</dt><dd><When time={app.created} /></dd></div>
+      </dl>
+      {app.status === "live" && (
+        <div>
+          <Risk
+            label="Suspend app"
+            sign="stop"
+            title={`Suspend ${app.name}?`}
+            yes="Suspend it"
+            run={async () => {
+              await api(path, { method: "PATCH", body: { status: "suspended" } });
+              tell("The app is suspended.");
+              reload();
+            }}
+          >
+            <p>Its secret keys are refused from the next request, so its game cannot send scores. Nothing is removed, and you can resume it.</p>
+          </Risk>
+        </div>
+      )}
+      {app.status === "suspended" && (
+        <div className="stack">
+          <div>
+            <Button icon="check" {...send.button} onClick={() => send.act(path, { status: "live" }, () => (tell("The app is live again."), reload()), "PATCH")}>Resume app</Button>
+          </div>
+        </div>
+      )}
+      <Part sign="clock" title="Now">
+        {live ? <dl className="facts">
+          <div><dt>Server events, last minute</dt><dd>{count(live.last_minute)}</dd></div>
+          <div><dt>Server events, last hour</dt><dd>{live.last_hour >= 100 ? "100 or more" : count(live.last_hour)}</dd></div>
+          <div><dt>Last event</dt><dd><LastCame time={live.last_event_at} /></dd></div>
+          <div><dt>Next timer</dt><dd><When time={live.next_timer} never="none" /></dd></div>
+        </dl> : <p className="quiet">{gone ? "The app is being deleted." : "The app did not answer. The errors page says why."}</p>}
+      </Part>
+      <Part sign="limit" title="Spending limits">
+        <div className="desk-limit">
+          <p>
+            <b>{Math.floor(usedOf(app) * 100)}%</b> <span className="quiet">of what it may write today is used.</span>
+          </p>
+          <Meter at={usedOf(app)} />
+        </div>
+      </Part>
+      <Part title="Size">
+        <dl className="facts">
+          <div><dt>Players this month</dt><dd>{count(app.month_players)}</dd></div>
+          <div><dt>Rows written today</dt><dd>{count(app.rows)}</dd></div>
+          <div><dt>Storage</dt><dd>{bytes(app.storage)}</dd></div>
+          <div><dt>Cost</dt><dd><Link to="/ops/usage">{about(app.cost)}</Link></dd></div>
+        </dl>
+        <Behind />
+      </Part>
+      <Part sign="dates" title="Last 30 days">
+        {days.length ? (
+          <Scroll label="Numbers of each day">
+            <table className="table by-day">
+              <thead>
+                <tr>
+                  <th scope="col">Day</th>
+                  <th scope="col"><span className="sr">Events, as a bar</span></th>
+                  <th scope="col" className="n">Events</th>
+                  <th scope="col" className="n">Players</th>
+                  <th scope="col" className="n">Refused</th>
+                  <th scope="col" className="n">Rows written</th>
+                  <th scope="col" className="n">Cost</th>
+                </tr>
+              </thead>
+              <tbody>
+                {days.map((line) =>
+                  "day" in line ? (
+                    <tr key={line.day.day}>
+                      <th scope="row"><Link className="whole" to={`/ops/usage/${line.day.day}`}>{line.day.day}</Link></th>
+                      <td className="desk-day"><Meter at={line.day.events / most} /></td>
+                      {num("Events", line.day.events)}
+                      {num("Players", line.day.players)}
+                      {num("Refused", line.day.refused)}
+                      {num("Rows written", line.day.rows)}
+                      <td className="n" data-name="Cost">{about(line.day.cost)}</td>
+                    </tr>
+                  ) : (
+                    <tr key={line.to} className="quiet-days">
+                      <th scope="row" colSpan={7}>{line.from === line.to ? line.to : `${line.from} to ${line.to}`}: no traffic</th>
+                    </tr>
+                  ),
+                )}
+              </tbody>
+            </table>
+          </Scroll>
+        ) : (
+          <p className="quiet">No event in these days.</p>
+        )}
+      </Part>
+      <Part sign="stop" title="Refused, by reason">
+        {Object.keys(reasons).length ? (
+          <table className="table">
+            <thead>
+              <tr>
+                <th scope="col">Reason</th>
+                <th scope="col" className="n">In the last 30 days</th>
+              </tr>
+            </thead>
+            <tbody>
+              {Object.entries(reasons).sort(([, a], [, b]) => b - a).map(([reason, n]) => (
+                <tr key={reason}>
+                  <td data-name="Reason"><code className="long">{reason}</code></td>
+                  {num("Times", n)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="quiet">Nothing was refused.</p>
+        )}
+      </Part>
+      <Part sign="key" title="Secret keys">
+        {app.keys.length ? (
+          <Scroll label="Secret keys">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">For</th>
+                  <th scope="col">Starts with</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Last used</th>
+                  <th scope="col"><span className="sr">Revoke</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {app.keys.map((key) => (
+                  <Key key={`${key.prefix}${key.created}`} line={key} path={path} reload={reload} />
+                ))}
+              </tbody>
+            </table>
+          </Scroll>
+        ) : (
+          <p className="quiet">This app has no key, so its game cannot send scores yet.</p>
+        )}
+      </Part>
+      <Part sign="backup" title="Backups">
+        {app.backups.length ? (
+          <table className="table">
+            <thead>
+              <tr>
+                <th scope="col">Copy of</th>
+                <th scope="col" className="n">Size</th>
+                <th scope="col"><span className="sr">Restore</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {app.backups.map((backup) => (
+                <tr key={backup.date}>
+                  <td data-name="Copy of" className="mono">{backup.date}</td>
+                  <td data-name="Size" className="n">{bytes(backup.bytes)}</td>
+                  <td className="end">
+                    {!gone && (
+                      <Risk
+                        label="Restore"
+                        sign="again"
+                        title={`Restore ${app.name} to ${backup.date}?`}
+                        yes="Restore it"
+                        typed={app.name}
+                        run={async () => {
+                          await api(`${path}/restore`, { method: "POST", body: { date: backup.date } });
+                          tell("The app is restored.");
+                          reload();
+                        }}
+                      >
+                        <p>The app goes back to this copy. What it received after the copy is lost. Players deleted since then are deleted again.</p>
+                        <NoNames />
+                        <p>Keep this page open until it is done. If it stops half way, it goes on by itself within the hour.</p>
+                      </Risk>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="quiet">There is no copy of this app yet. One appears after the backup job runs.</p>
+        )}
+        {!gone && <Minute app={app} path={path} reload={reload} />}
+      </Part>
+      <Part sign="audit" title="Changes" side={<Link to={`/ops/audit?app=${encodeURIComponent(app.id)}`}>Open in the audit</Link>}>
+        {app.trail.length ? <AuditTable lines={app.trail} /> : <p className="quiet">No change is on record.</p>}
+      </Part>
+    </>
+  );
+}
+
+function Key({ line, path, reload }: { line: KeyLine; path: string; reload: () => void }) {
+  const tell = useTell();
+  return (
+    <tr>
+      <td data-name="Name"><b className="long">{line.name}</b></td>
+      <td data-name="For"><KeyFor kind={line.kind} /></td>
+      <td data-name="Starts with"><code>{line.prefix}</code></td>
+      <td data-name="Created"><When time={line.created} /></td>
+      <td data-name="Last used"><When time={line.last_used} /></td>
+      <td className="end">
+        <div className="row">
+          {line.revoked && <State is={line.works ? "warn" : "none"}>{line.works ? "old, stops" : "revoked"} <When time={line.revoked} /></State>}
+          {line.works && (
+            <Risk
+              label="Revoke"
+              title={`Revoke the key ${line.name}, ${line.prefix}?`}
+              yes="Revoke it"
+              run={async () => {
+                await api(`${path}/keys/revoke`, { method: "POST", body: { name: line.name, prefix: line.prefix } });
+                tell("The key is revoked.");
+                reload();
+              }}
+            >
+              <p>A server that sends this key is refused from the next request. The key cannot come back.</p>
+            </Risk>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}

@@ -1,0 +1,34 @@
+/* /showcase: a few names, large, one under the other, and the form. */
+.perched { border-top: 1px solid var(--line); }
+.perched li { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s-4) var(--gap); align-items: end; padding-block: clamp(2rem, 6vh, 4rem); border-bottom: 1px solid var(--line); }
+.perched h3 { font-size: clamp(2.1rem, 5vw, 5rem); font-weight: 750; letter-spacing: var(--tight); line-height: 1; text-wrap: balance; }
+.perched .kind { margin-top: var(--s-3); color: var(--ink-2); font-size: var(--t-3); }
+.perched li > div + div { font-size: clamp(1.0625rem, 1.25vw, 1.25rem); max-width: 48ch; }
+.perched li a { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--egg); text-underline-offset: 0.2em; }
+.perched .now { display: flex; align-items: center; gap: var(--s-2); margin-top: var(--s-3); color: var(--ink-2); font-size: var(--t-2); }
+/* An egg that is not open yet. */
+.perched .now::before { content: ""; width: 0.7rem; height: 0.9rem; border: 1.5px solid var(--egg); border-radius: var(--egg-shape); }
+
+/* As the form of the license page: site/style.css. site/form.ts shows an answer. */
+.tell { display: grid; gap: var(--s-5); max-width: 34rem; }
+.tell label { display: grid; gap: var(--s-2); font-weight: 600; }
+.tell :is(input, select, textarea) { width: 100%; min-height: var(--tap); padding: var(--s-2) var(--s-3); border: 1px solid var(--edge); border-radius: var(--r-2); background: var(--nest); box-shadow: inset 0 1px 3px var(--under); color: var(--ink); font: inherit; font-weight: 400; caret-color: var(--egg); transition: border-color var(--touch); }
+.tell textarea { display: block; resize: vertical; }
+.tell :is(input, select, textarea):hover { border-color: var(--ink-3); }
+.tell :is(input, select, textarea):focus-visible { outline-offset: 0; border-color: var(--egg); }
+.tell :is(input, select, textarea):user-invalid { border-color: var(--bad); }
+.tell .trap { display: none; }
+.tell .hint { margin: 0; color: var(--ink-2); font-size: var(--t-2); }
+.tell .button { justify-self: start; }
+.robot { min-height: 65px; } /* The height of Turnstile. The narrow one is higher. */
+.robot > div { line-height: 0; } /* Else the line around the frame of Turnstile adds a few pixels when it comes. */
+.robot > p { display: grid; align-items: center; min-height: 65px; padding: var(--s-2) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-2); color: var(--ink-2); font-size: var(--t-2); }
+@media (max-width: 21.25rem) { .robot, .robot > p { min-height: 140px; } }
+.tell [role="status"]:empty { position: absolute; } /* No gap for it, and a screen reader still knows it. */
+.answer { display: flex; scroll-margin-top: calc(var(--bar-high) + var(--s-6)); gap: var(--s-3); max-width: 34rem; margin: 0 0 var(--s-5); padding: var(--s-4); border: 1px solid var(--bad); border-radius: var(--r-3); background: var(--bad-soft); }
+.answer.good { border-color: var(--good); background: var(--raised); }
+.answer .icon { flex: none; width: 1.25rem; height: 1.25rem; margin-top: 0.2em; color: var(--bad); }
+.answer a, .tell noscript a { color: var(--egg); }
+.answer.good .icon { color: var(--good); }
+
+@media (max-width: 60rem) { .perched li { grid-template-columns: minmax(0, 1fr); align-items: start; } }

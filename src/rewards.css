@@ -1,0 +1,90 @@
+/* The rewards: a made-up player beside them, and each reward with how that player stands. */
+.playground { display: grid; gap: var(--s-6); align-items: start; }
+.playground > * { min-width: 0; }
+.under-title { margin-top: calc(-1 * var(--s-2)); }
+
+/* The field to play in. */
+.playing .does, .playing .outcome { display: grid; gap: var(--s-4); }
+.playing .button { white-space: normal; }
+.playing .does .input { max-width: 8rem; }
+.playing .does .suggest .input { max-width: none; }
+.playing .seg label, .playing .seg .mark > span { font-family: var(--mono); font-size: 0.95em; overflow-wrap: anywhere; }
+.playing .outcome { min-height: 7rem; align-content: start; gap: var(--s-2); padding-top: var(--s-4); border-top: 1px solid var(--hair); }
+.playing .outcome > ul { display: grid; grid-template-columns: minmax(3rem, auto) minmax(0, 1fr); gap: var(--s-1) var(--s-3); }
+.playing .outcome > ul > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+.playing .outcome > ul b { font: 600 var(--t-4)/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+.playing .outcome a { color: var(--ink); text-decoration-color: var(--edge); }
+.playing .outcome .nothing { font-size: var(--t-3); font-weight: 600; }
+.trail { display: grid; gap: var(--s-2); }
+.trail ol { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); max-height: 6.5rem; overflow-y: auto; color: var(--rail-ink); }
+.trail .waits { opacity: 0.6; }
+
+/* One reward: its name and its switch, what it does, and how the player stands. */
+.rewards { display: grid; border-top: 1px solid var(--line); }
+.reward { display: grid; gap: var(--s-2) var(--s-6); padding: var(--s-4) var(--s-3) var(--s-5); margin-inline: calc(-1 * var(--s-3)); border-bottom: 1px solid var(--line); border-radius: var(--r-1); scroll-margin-top: var(--s-5); }
+.reward > * { min-width: 0; }
+.reward .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s-4); }
+.reward .names { display: flex; flex-wrap: wrap; flex: 1 1 10rem; align-items: baseline; gap: 0 var(--s-3); min-width: 0; }
+.reward .names > * { min-width: 0; }
+.reward .does-what { align-content: start; }
+.reward .names .state { align-self: center; }
+.reward .acts { gap: var(--s-1); }
+.reward .switch { min-width: 5.5rem; }
+.reward.off .names h3, .reward.off .does-what { color: var(--ink-2); }
+.reward .rules { padding-bottom: var(--s-2); }
+.standing { display: grid; align-content: start; gap: var(--s-2); }
+.value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); color: var(--ink-2); }
+.value b { color: var(--ink); font-size: var(--t-5); font-weight: 600; line-height: 1.2; transition: color var(--turn); }
+.value em { margin-left: var(--s-2); color: var(--egg); font-style: normal; }
+/* It stays when the light is gone, and is all there is with less motion. */
+.moved .value b { color: var(--egg); }
+.way > p { display: flex; justify-content: space-between; gap: var(--s-3); max-width: none; margin-top: var(--s-2); }
+.stride .eggs { margin-top: var(--s-2); } /* Room for an egg to fall. */
+.stride + .stride { margin-top: var(--s-2); }
+
+/* Seven days on one wire. */
+.week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); max-width: 22rem; }
+.week li { display: grid; justify-items: center; gap: var(--s-1); color: var(--ink-3); font-size: var(--t-1); line-height: 1.3; }
+.week i { position: relative; width: 100%; height: 1.5rem; border-bottom: 1px solid var(--edge); }
+.week i::before { content: ""; position: absolute; left: 50%; bottom: 0; width: 1px; height: 0.35rem; background: var(--edge); translate: -50% 0; }
+.week [data-is="done"] i::before { width: 0.75rem; height: 0.95rem; border-radius: var(--egg-shape); background: var(--shell-round); transition: translate var(--fall), opacity var(--touch); }
+.week [data-is="done"] i.lit::before { background: var(--egg-round); }
+@starting-style { .week [data-is="done"] i.lit::before { translate: -50% calc(-1rem * var(--far)); opacity: 0; } }
+.week [data-is="missed"] span { color: var(--bad); }
+.week li:last-child span { color: var(--ink); }
+
+/* The kinds, and the ready setups. */
+.kinds { display: grid; border-top: 1px solid var(--line); }
+.kinds > li { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; align-items: start; gap: var(--s-2) var(--s-5); padding: var(--s-5) 0; border-bottom: 1px solid var(--line); }
+.kinds h2 { letter-spacing: normal; }
+.empty .kinds > li:last-child { border-bottom: 0; }
+.templates h2 + p { font-size: var(--t-3); }
+.brings, .brings + details { width: 100%; max-width: 44rem; }
+.holds .brings li { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: baseline; gap: var(--s-3); padding: var(--s-2) 0; border-bottom: 0; }
+.holds .brings li + li { border-top: 1px solid var(--line); }
+.brings p > span { display: block; }
+.table.totals td b { font-weight: 700; color: var(--egg); }
+
+@media (min-width: 40.01rem) {
+  .playground .reward { grid-template-columns: minmax(0, 1fr) minmax(0, 17rem); }
+  .playground .reward > .head { grid-column: 1 / -1; }
+}
+@media (min-width: 72rem), (max-width: 40rem) {
+  .playing .presses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .playing .presses > :first-child { grid-column: 1 / -1; }
+}
+/* Side by side, so that the button and what it moves are in view together. */
+@media (min-width: 72rem) {
+  .playground { grid-template-columns: 21rem minmax(0, 1fr); }
+  .playground .reward { grid-template-columns: minmax(0, 1fr) minmax(0, 15rem); }
+}
+@media (min-width: 72rem) and (min-height: 40rem) {
+  .playground > .stage { position: sticky; top: var(--s-6); max-height: calc(100dvh - 2 * var(--s-6)); overflow-y: auto; scrollbar-width: thin; }
+}
+@media (max-width: 60rem) { .reward { scroll-margin-top: 4.5rem; } }
+@media (max-width: 40rem) {
+  .kinds > li { grid-template-columns: minmax(0, 1fr); }
+  .kinds > li > .button { justify-self: start; }
+  .title > .reward-starts { width: 100%; }
+}
+@media (pointer: coarse) { .outcome a { display: inline-flex; align-items: center; min-height: var(--tap); } }

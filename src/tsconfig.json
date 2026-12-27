@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": { "lib": ["ES2024", "DOM", "DOM.Iterable"], "types": ["vite/client"] },
+  "include": [".", "../site/play.ts", "../site/docs.ts", "../site/missing.ts", "../site/list-form.ts", "../site/form.ts", "../site/check-frame.ts", "../site/visit.ts", "../site/market/scripts"],
+  "exclude": []
+}

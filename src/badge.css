@@ -1,0 +1,43 @@
+/* A badge: src/badge.tsx. A flat token with a cut ring. What is not reached has no color, and says so in words too. */
+.token { position: relative; display: inline-block; flex: none; width: var(--size); height: var(--size); color: var(--ink-3); vertical-align: middle; }
+.token > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.token .disc { fill: var(--raised); stroke: var(--line); stroke-width: 1; }
+.token .arc { fill: none; stroke: var(--edge); stroke-width: 2; }
+.token .arc.lit { stroke: var(--egg); stroke-width: 5; }
+.token > .art { inset: 26%; width: 48%; height: 48%; }
+.token > img { position: absolute; inset: 13%; width: 74%; height: 74%; border-radius: 50%; object-fit: cover; filter: grayscale(1); opacity: 0.55; }
+.token.won { color: var(--egg); }
+.token.won .disc { fill: var(--rail); stroke: var(--low-line); }
+.token.won > img { filter: none; opacity: 1; }
+
+/* The wall. Badges stand on the page itself, without a box around each. */
+.wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: var(--s-6) var(--s-7); align-items: start; }
+.wall > li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.wall > li > div { display: grid; gap: var(--s-1); justify-items: start; min-width: 0; }
+.wall .meter { width: 100%; max-width: 16rem; }
+.wall .far { display: flex; align-items: center; gap: var(--s-2); color: var(--ink-2); }
+.signs { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); }
+.kind { white-space: nowrap; }
+.kind .icon { margin-right: var(--s-1); }
+.kind .icon + .icon { margin-left: 0; }
+.step-list { display: grid; gap: var(--s-1); width: 100%; max-width: 20rem; }
+.step-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-2); }
+details > .wall { margin-top: var(--s-4); }
+
+/* The form: how it looks before and after, and our drawings to pick from. */
+.icon-field { display: grid; gap: var(--s-4); }
+.icon-field .drawings > div { max-height: 15.5rem; overflow-y: auto; scrollbar-width: thin; }
+.icon-field .drawings .token { color: var(--ink); }
+.icon-field .drawings label { padding: 0; width: 3.25rem; height: 3.25rem; place-items: center; }
+.icon-field .drawings svg:not(.icon) { width: 2rem; height: 2rem; }
+
+/* The other things: the icon beside the title, as the lists show it. */
+.beside { flex-wrap: nowrap; }
+.beside > div { min-width: 0; }
+.faced { display: flex; align-items: center; gap: var(--s-2); }
+.faced > a { min-width: 0; }
+.banner-field img { width: 100%; height: auto; border-radius: var(--r-2); }
+
+/* A badge beside a title in a list. */
+.reward .names .token { align-self: center; }
+@media (max-width: 24rem) { .wall > li { gap: var(--s-3); } }
