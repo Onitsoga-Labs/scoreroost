@@ -21,6 +21,7 @@ import { type Group, type Ladder, type Listed, type Parts, type RoomKind, type T
 import { creationsEnd } from "./creations";
 import { platformsShown } from "./platforms";
 import type { Product } from "./purchases";
+import { metNumbers } from "./recent";
 import { NOT_RESERVED, NO_NAME, nameSettings, namesOn } from "./player";
 import type { Refusal } from "./score";
 import { countsVisitors } from "./stats";
@@ -37,7 +38,7 @@ import { teamSize } from "./team";
 import { type Looks, PLAIN, looksInWords, pictureIn, picturesOn } from "../looks";
 import { APP_PARTS, type AppPart, type OwnWords, ownAfter, wordingState, wordsFor } from "../clef-words";
 import type { FeatureNeed, Rewards } from "../contract";
-import { SAVES_OFF_DAYS, TIMES as LONGEST, TIME_NAMES, type Time } from "../end-dates";
+import { REFUSED_NAME_DAYS, SAVES_OFF_DAYS, TIMES as LONGEST, TIME_NAMES, type Time } from "../end-dates";
 import { USUAL } from "../messages";
 import { DAILY_DRAW, ONLINE } from "../numbers";
 import { appsNamed, needsOf, turnsOn } from "../consent";
@@ -72,7 +73,7 @@ const LIVE: Record<HeldList, string[]> = {
   leagues: ["title", "off", ...LOOKS, "tiers", "size", "up", "down", "public"],
   items: ["title", "off", ...LOOKS, "kind", "most", "slot", "price", "starts", "ends", "secret"],
   products: ["title", "off", ...LOOKS, "gives"],
-  groups: ["title", "off", "values", "least", "open"], // Not `from`: what a server set about players would become their own choice, or public.
+  groups: ["title", "off", "values", "least", "open", "forget_days"], // Not `from`: what a server set about players would become their own choice, or public.
   ladders: ["title", "off"],
 };
 /** Where each list is kept: `rule` takes the first three kinds only, and schema.ts says why. */
@@ -139,7 +140,7 @@ export const sentLeague = ({ id: _, ...league }: League) => league;
 export const sentCounter = ({ id: _, refill_from: __, off_at: ___, pauses: ____, ...counter }: Counter) => counter;
 export const sentRule = ({ id: _, ...rule }: Rule) => rule;
 export const sentSegment = ({ id: _, ...segment }: Segment) => segment;
-export const sentListed = <One extends Listed>({ id: _, ...one }: One) => one;
+export const sentListed = <One extends Listed>({ id: _, forget_since: __, ...one }: One & { forget_since?: number }) => one;
 export const sentCurrency = ({ id: _, boost, ...currency }: Currency) => ({
   ...currency,
   boost: boost && { times: boost.times, starts: iso(boost.starts), ends: iso(boost.ends) },
@@ -304,7 +305,7 @@ export function describeRules(store: Store) {
     groups: setup.groups.map(sentListed),
     groups_ending: groupsLeave(store),
     player_cards: setup.parts.player_cards ?? null,
-    recent_players: !!setup.parts.recent_players,
+    recent_players: setup.parts.recent_players ? metNumbers(setup.parts.recent_players) : null,
     // Health.
     crashes: setup.parts.crashes ?? false,
     experiments: setup.experiments.map(({ key }) => ({ key })), // Those that are planned or run. Their counts have a read of their own.
@@ -428,6 +429,9 @@ function circle(goals: Goal[]) {
 /** Whether anybody can read a counter after a save. Left out, `public` stays, unless the counter became secret or one for each player. */
 const isShown = (sent: CounterInput, before?: Counter) => sent.public ?? (!!before?.public && sent.for === "everyone" && !sent.secret);
 
+/** The days of a group after a save. Left out, they stay, or a file from before them would keep the city of each player for good. A kind that had none counts from today for who is in it. */
+const daysOf = (sent: { forget_days?: number | null }, before?: Group) => (sent.forget_days === undefined ? before?.forget_days : (sent.forget_days ?? undefined));
+
 /** The marks of a streak or an achievement after a save. Left out, they stay, unless the achievement cannot have them any more. */
 function marksOf(sent: StreakInput | GoalInput, before?: Partial<Goal>) {
   if (!("steps" in sent)) return { unchecked: sent.unchecked ?? !!before?.unchecked };
@@ -543,11 +547,13 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
       const before = rules[at];
       if (list === "counters") item = { ...item, public: isShown(item as unknown as CounterInput, before as unknown as Counter | undefined) };
       if (list === "streaks" || list === "goals") item = { ...item, ...marksOf(item as unknown as StreakInput | GoalInput, before as unknown as Goal | undefined) };
+      if (list === "groups") item = { ...item, forget_days: daysOf(item as { forget_days?: number | null }, before as unknown as Group | undefined) };
       const fields = before ? Object.keys(item).filter((name) => JSON.stringify(item[name]) !== JSON.stringify(before[name])) : [];
       const fixed = list in HELD ? fields.filter((name) => !LIVE[list as HeldList].includes(name)) : [];
       if (foreign(item as Partial<Looks>, before as Partial<Looks> | undefined, pictures)) return { refused: "unknown_picture", [KIND[list]]: item.key };
       if (before && fixed.length && heldIn(store, list as HeldList, [before.id]).has(before.id)) return { refused: "setup_in_use", [KIND[list]]: item.key, fields: fixed };
       if (list === "counters") item = { ...item, ...clockOf(item as unknown as CounterInput, before as unknown as Counter | undefined, store.now()) };
+      if (list === "groups" && item.forget_days && before) item = { ...item, forget_since: before.forget_days ? before.forget_since : Math.floor(store.now() / DAY) };
       // The game could send its action until now, so players may have made up what they have of it. The mark goes with the last of them.
       const was = before as Partial<Goal> | undefined;
       const faked = (list === "streaks" || list === "goals") && !item.unchecked && !!(was?.unchecked || was?.was_unchecked) && heldIn(store, list, [before!.id]).has(before!.id);
@@ -698,7 +704,7 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
   const checks = { ...old_checks, ...sent.checks };
   const checked = JSON.stringify(checks) !== JSON.stringify(old_checks);
   if (checked) {
-    writes.push(() => store.all("UPDATE meta SET check_names = ?, check_feedback = ?, check_calls = ?, check_country = ?", Number(checks.names), Number(checks.feedback), Number(checks.calls), Number(checks.country)));
+    writes.push(() => store.all("UPDATE meta SET check_names = ?, check_feedback = ?, check_calls = ?, check_country = ?, check_unseen = ?", Number(checks.names), Number(checks.feedback), Number(checks.calls), Number(checks.country), Number(checks.unseen)));
     if (old_checks.names && !checks.names) writes.push(() => endChecks(store)); // After the names went off, if they did in this save.
     if (!checks.names || !checks.country) writes.push(() => forgetCountries(store));
     if (old_checks.feedback && !checks.feedback) writes.push(() => endFeedbackCheck(store));
@@ -983,6 +989,9 @@ const CHECK_WORDS = {
   country: (on: boolean) => on
     ? "The check of names also asks what a name says to people in the player's country. Cloudflare gets the name of the country beside the name, and it's deleted after the check. It works only while the check of names is on. In our own test it caught only a few more local swear words, for about twice the cost. Not for games made for children."
     : "The check of names doesn't use the player's country, and no country is stored beside a name.",
+  unseen: (on: boolean) => on
+    ? "When the model can't answer, a new name shows after the word check alone and is checked later. So a bad name can be public until then. It works only while the check of names is on."
+    : `While the check of names is on, a new name stays hidden until the model has looked at it. If that takes longer than ${REFUSED_NAME_DAYS} days, the name is dropped, and the player can send it again.`,
 };
 /** One sentence or a few for each switch that a save names. */
 export const checksInWords = (sent: NonNullable<s.Setup["checks"]>) => (Object.keys(CHECK_WORDS) as (keyof typeof CHECK_WORDS)[]).flatMap((name) => (sent[name] === undefined ? [] : [CHECK_WORDS[name](sent[name])])).join(" ");

@@ -102,9 +102,9 @@ const WAYS: [title: string, says: string][] = [
 ];
 
 const TO_PLAY: [title: string, says: string][] = [
-  ["How the friend finds out", "Your game reads a list of open invites and shows them. Your server also gets an `invite.sent` webhook, in case you want to tell the friend another way."],
+  ["How the friend finds out", `Your game reads a list of open invites and shows them. For a player's first ${INVITES.sent} new invites a day, your server also gets an \`invite.sent\` webhook, in case you want to tell the friend another way.`],
   ["If the friend says no", "The sender isn't told. It looks like an invite nobody answered."],
-  ["Asking the same friend again", `The next invite can go out ${INVITES.same} minutes after the last one.`],
+  ["Asking the same friend again", `Another room for the same friend within ${INVITES.same} minutes replaces the first one, without a new push.`],
   ["If a player doesn't want invites", "They can turn them off. Blocking someone ends the invites between the two."],
 ];
 
@@ -335,7 +335,7 @@ export const invites: Show = {
         </div>
         <div className="pair">
           <div className="notes">
-            <p>ScoreRoost never works out a city from an IP address. A player can leave a group or say no to all of them.</p>
+            <p>ScoreRoost never works out a city from an IP address. A player can leave a group or say no to all of them, and you can have it forgotten {GROUPS.forget.least} to {GROUPS.forget.most} days after they last chose it.</p>
             <p>The ranking shows where players are now, so when someone changes city, their scores come along. The others in a group see a player's name and score.</p>
           </div>
           <Sample what="In the body of POST /v1/setup">{GROUPED}</Sample>
@@ -350,7 +350,7 @@ export const invites: Show = {
               When a player taps a name, your game can show a small profile with a level, a few achievements and a streak. You choose the fields for the whole game, up to {PLAYER_CARDS.goals} achievements and {PLAYER_CARDS.numbers} numbers. One call returns the <a href="/docs/social#cards">cards</a> for everyone on the screen, up to {PLAYER_CARDS.game} from a game.
             </p>
             <p>
-              Your game can also list the last {RECENT.players} people someone played with, for {RECENT.days} days, so they can send a friend request after a good match. Your server says who played together, and a match in a live room is added by itself when it ends with a result. Friends have to be on, with requests allowed. Players can take themselves off that list. Someone who hides from public leaderboards has no card and isn't on it.
+              Your game can also list the last {RECENT.players.usual} people someone played with, for {RECENT.days.usual} days unless you change that, so they can send a friend request after a good match. Your server says who played together, and a match in a live room is added by itself when it ends with a result. Friends have to be on, with requests allowed. Players can take themselves off that list. Someone who hides from public leaderboards has no card and isn't on it.
             </p>
           </div>
           <div>

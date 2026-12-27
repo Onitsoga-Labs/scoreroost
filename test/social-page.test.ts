@@ -12,11 +12,11 @@ vi.mock("../src/app", () => ({ Words: ({ children }: { children: string }) => ch
 vi.mock("../src/shell", () => ({ useMe: () => ({}), useStudio: () => ({}), useApps: () => ({}) }));
 const social = (await Object.values(import.meta.glob<Record<string, unknown>>("../src/social.tsx"))[0]!());
 
-const OFF = { friends: "codes", invites: null, invite_links: null, groups: [], groups_ending: false, player_cards: null, recent_players: false, privacy_url: null, streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [] };
+const OFF = { friends: "codes", invites: null, invite_links: null, groups: [], groups_ending: false, player_cards: null, recent_players: null, privacy_url: null, streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [] };
 const ON = {
   ...OFF,
   invites: { minutes: 10 },
-  recent_players: true,
+  recent_players: { players: 20, days: 7 },
   invite_links: { days: 14, open: "mygame://join/{code}", referral: { on: "level_done", counts_as: "friend_joined", most: 10 } },
   groups: [{ key: "city", title: "City", from: "player", values: ["lisbon"], least: 10, open: false, off: false }],
   player_cards: { level: null, goals: ["gone"], numbers: ["streak.daily"] },
@@ -40,7 +40,7 @@ it("is off with one switch each, a sentence and what players need", () => {
 it("shows each form once it is on, and what a card can't show any more", () => {
   const html = draw(ON);
   expect(switches(html).map(([on]) => on)).toEqual([true, true, true, true]);
-  expect(html.match(/<form/g)).toHaveLength(3);
+  expect(html.match(/<form/g)).toHaveLength(4);
   expect(html).toMatch(/Nothing counts this action yet/);
   expect(html).toMatch(/gone.*not on cards now/);
   expect(html).toMatch(/Daily/);

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { DAY, dateOf, openBy } from "./app-object/day";
 import type { LimitLine, Stop } from "./contract";
 import type { Place } from "./limit";
+import { GROUPS } from "./numbers";
 import { ALL, COPY, type CopyLimits, FULL, type Month, PRODUCTS, type Per, type Plan, type Product, dayOf, dollars, monthOf, productsOf, usualOf } from "./guard-words";
 
 /**
@@ -9,7 +10,7 @@ import { ALL, COPY, type CopyLimits, FULL, type Month, PRODUCTS, type Per, type 
  *
  * An app's object counts its own use and tells D1 after each `step` (worker/usage.ts). `judge` then adds up the app, its studio and the copy, and writes what is full
  * into a mark on each of the three rows. The query that finds the app of a call reads the marks and the numbers with it, so a call asks D1 nothing more.
- * Between two reports the marks are a little late, so all of them stop at 90% of a day, and all steps together are 5% of it.
+ * Between two reports the marks are a little late, so the last ones stop at 90% of a day, and all steps together are 5% of it.
  */
 
 /** A number, and whether it is for a day, for a month or for what is stored. It keeps that when the plan of the copy changes, or "a day" would become "a month". */
@@ -28,6 +29,8 @@ export type Room = {
   once: number;
   /** The object tells D1 after so many more. */
   step: { rows: number; requests: number; reads: number };
+  /** The rows that rankings of groups may read today: app-object/groups.ts. Of an even day and never the three of a busy one, so it stays the same all month. Infinity when the limit is off. */
+  groups: number;
   /** The app's own number for rows today, less what stays for deletions, or null when it has none. */
   own: number | null;
   /** The plan of the copy at Cloudflare: how many calls to other servers one wake may make. */
@@ -47,6 +50,7 @@ export const copyShape = z.strictObject({
   plan: z.enum(["free", "paid"]).default(COPY.plan),
   renews: percent(1, 31).nullable().default(COPY.renews),
   strangers: percent(10, FULL).default(COPY.strangers),
+  reads: percent(10, FULL).default(COPY.reads),
   studio_share: percent(10, 100).default(COPY.studio_share),
   test_share: percent(1, 100).default(COPY.test_share),
   warn: z.array(percent(1, 100)).max(5).transform((all) => [...new Set(all)].sort((a, b) => a - b)).default(COPY.warn),
@@ -120,8 +124,8 @@ const ofApp = (read: Read, product: Product): Part[] => {
     ...(read.test && PRODUCTS[product].per[read.copy.plan] !== "stored" ? share(ofCopy(read, product), read.copy.test_share) : []),
   ];
 };
-/** Where a part stops everything, and where it stops strangers. */
-const ends = ({ today, base }: Part, strangers: number) => ({ all: (today * FULL) / 100, strangers: (Math.min(today, base) * strangers) / 100 });
+/** Where a part stops everything, where it stops calls that only read, and where it stops strangers. A busy day has more than an even share for the first two, or a server could not read for most of it. */
+const ends = ({ today, base }: Part, { strangers, reads }: CopyLimits) => ({ all: (today * FULL) / 100, reads: (today * reads) / 100, strangers: (Math.min(today, base) * strangers) / 100 });
 
 /** What the large model takes for one name before it runs: MODELS in worker/clef-words.ts. */
 const ONE_LOOK = 12;
@@ -130,6 +134,7 @@ const isFull = (product: Product, n: number, end: number) => (product === "mails
 
 /** What a call may not do when a product is full. With no rows or no space left, reads go on. */
 const STOPS_WRITES: Product[] = ["rows_written", "stored"];
+/** With these full everything stops, and calls that only read a little sooner: a list that is an hour old is better than a result that waits. */
 const STOPS_ALL: Product[] = ["requests", "rows_read", "busy"];
 const GATED = [...STOPS_WRITES, ...STOPS_ALL];
 
@@ -158,7 +163,7 @@ const partsOf = (from: Read, product: Product) => [...ofApp(from, product), ...o
 export const studioGuards = `json_array(${SETTING("limits")}, ${SETTING("guard")}, w.limits_json, w.own_limits, w.guard) AS guards`;
 /** The first of these products that is full for everybody, or for a `stranger`. From the guards of a studio or an app. */
 export function fullOf(text: string | null, products: Product[], stranger = false, now = Date.now()): Omit<Stop, "who"> | null {
-  const stop = stopsOf(readGuards(text, now)).find(({ product, who }) => products.includes(product) && (who === "all" || stranger));
+  const stop = stopsOf(readGuards(text, now)).find(({ product, who }) => products.includes(product) && (who === "all" || (stranger && who === "strangers")));
   return stop ? { product: stop.product, level: stop.level } : null;
 }
 /** The same for the whole copy. */
@@ -173,7 +178,7 @@ export function roomOf(text: string | null, now = Date.now()): Room {
   const { marks, copy, test } = from;
   const stops = stopsOf(from).filter(({ product }) => GATED.includes(product));
   const parts = partsOf(from, "rows_written");
-  const lowest = (of: "all" | "strangers") => Math.min(...parts.map((part) => ends(part, copy.strangers)[of]));
+  const lowest = (of: "all" | "strangers") => Math.min(...parts.map((part) => ends(part, copy)[of]));
   const strangers = lowest("strangers");
   const rows = test ? strangers : lowest("all");
   const least = Math.min(...parts.map(({ today }) => today));
@@ -185,7 +190,8 @@ export function roomOf(text: string | null, now = Date.now()): Room {
     strangers: none(["all", "strangers"]) ? 0 : strangers,
     once: Math.min(50_000, Math.max(5000, least / 20)),
     step: { rows: step("rows_written"), requests: step("requests"), reads: step("rows_read") },
-    own: own ? ends(own, copy.strangers).all : null,
+    groups: Math.floor((Math.min(...partsOf(from, "rows_read").map(({ today, base }) => Math.min(today, base))) * Math.max(GROUPS.reads.least, GROUPS.reads.most / (marks.copy?.apps ?? 1))) / 100),
+    own: own ? ends(own, copy).all : null,
     plan: copy.plan,
     level: parts.reduce<Part | null>((low, part) => (low && low.today <= part.today ? low : part), null)?.level ?? "copy",
     stops,
@@ -196,13 +202,13 @@ export function roomOf(text: string | null, now = Date.now()): Room {
 export const percentOf = ({ rows, own, stops }: Room, written: number) =>
   written >= rows || stops.some(({ who }) => who === "all") ? 100 : own === null ? null : Math.min(100, Math.floor((written / own) * 100));
 
-/** Why a call is refused before its app's object is asked, or null. `stranger`: it came with a public key or a player's secret. In a test app every call counts as one. */
-export function full({ room, test_of }: { room: Room; test_of: string | null }, { writes, stranger }: { writes: boolean; stranger: boolean }): Stop | null {
-  return room.stops.find(({ product, who }) => (who === "all" || stranger || test_of !== null) && (STOPS_ALL.includes(product) || (writes && STOPS_WRITES.includes(product)))) ?? null;
+/** Why a call is refused before its app's object is asked, or null. `stranger`: it came with a public key or a player's secret. In a test app every call counts as one. `reads`: it is one of `READS` in worker/which-key.ts. Our own pages and agents never say that, so that a person can look at an app that is nearly full. */
+export function full({ room, test_of }: { room: Room; test_of: string | null }, { writes, stranger, reads = false }: { writes: boolean; stranger: boolean; reads?: boolean }): Stop | null {
+  return room.stops.find(({ product, who }) => (who === "reads" ? reads : who === "all" || stranger || test_of !== null) && (STOPS_ALL.includes(product) || (writes && STOPS_WRITES.includes(product)))) ?? null;
 }
 
-/** Whether calls of strangers are stopped, reads too. A guest can then still take something of their own away, a few times a day (worker/calls/guests.ts). Those calls are not in the count of the app, or enough of them would shut out the developer's server. */
-export const strangersOut = ({ stops }: Room) => stops.some(({ product }) => STOPS_ALL.includes(product));
+/** Whether calls of strangers are stopped, reads too. Not when only reads are. A guest can then still take something of their own away, a few times a day (worker/calls/guests.ts). Those calls are not in the count of the app, or enough of them would shut out the developer's server. */
+export const strangersOut = ({ stops }: Room) => stops.some(({ product, who }) => who !== "reads" && STOPS_ALL.includes(product));
 
 /* What was used. */
 
@@ -281,7 +287,7 @@ export async function judge(db: D1Database, now = Date.now(), late = false, agai
   const kept = (old: string | null, uses: Uses | undefined) => (before ? Object.fromEntries(ALL.filter((product) => uses?.[product]).map((product) => [product, Math.round(uses![product]!)])) : (markIn(old)?.before ?? {}));
   const mark = (old: string | null, uses: Uses | undefined): Mark => ({ day: month.day, begins: month.begins, before: kept(old, uses), stops: [] });
   // Stored data does not come back at midnight. So the part of a studio holds it only once the copy is so full that strangers stop, or a second studio with nothing in it would stop the first one.
-  const pressed = ofCopy({ copy, month, marks: { copy: null, studio: null, app: null }, own: { most: {}, studio: {}, app: {} }, test: false }, "stored").some((part) => (used.copy.stored ?? 0) >= ends(part, copy.strangers).strangers);
+  const pressed = ofCopy({ copy, month, marks: { copy: null, studio: null, app: null }, own: { most: {}, studio: {}, app: {} }, test: false }, "stored").some((part) => (used.copy.stored ?? 0) >= ends(part, copy).strangers);
   // Strangers have a part of the copy's own mails only: takeMail.
   const ownMails = spent.reduce((sum, row) => sum + (row.workspace ? 0 : (row.mails ?? 0)), 0);
   const judged = (from: Read, partsOf: (read: Read, product: Product) => Part[], uses: Uses = {}) =>
@@ -290,12 +296,14 @@ export async function judge(db: D1Database, now = Date.now(), late = false, agai
       if (n === undefined) return [];
       const hits = partsOf(from, product).flatMap((part): Stop[] => {
         if (product === "stored" && partsOf === ofStudio && part.level === "copy" && !pressed) return [];
-        const end = ends(part, copy.strangers);
-        if (isFull(product, n, end.all)) return [{ product, level: part.level, who: "all" }];
-        return isFull(product, product === "mails" && partsOf === ofCopy ? ownMails : n, end.strangers) ? [{ product, level: part.level, who: "strangers" }] : [];
+        const end = ends(part, copy);
+        const stop = (who: Stop["who"], full: boolean): Stop[] => (full ? [{ product, level: part.level, who }] : []);
+        if (isFull(product, n, end.all)) return stop("all", true);
+        return [...stop("strangers", isFull(product, product === "mails" && partsOf === ofCopy ? ownMails : n, end.strangers)), ...stop("reads", STOPS_ALL.includes(product) && isFull(product, n, end.reads))];
       });
-      const hit = hits.find(({ who }) => who === "all") ?? hits[0];
-      return hit ? [hit] : [];
+      // The two stand side by side: the owner may let strangers go on for longer than reads.
+      const first = (who: Stop["who"]) => hits.filter((hit) => hit.who === who).slice(0, 1);
+      return first("all").length ? first("all") : [...first("strangers"), ...first("reads")];
     });
 
   const from: Read = { copy, month, marks: { copy: { ...mark(guard, before?.copy), apps, studios }, studio: null, app: null }, own: { most: {}, studio: {}, app: {} }, test: false };
@@ -382,7 +390,7 @@ export async function limitsOfLevel(db: D1Database, of: { studio: string } | { a
     const per = limit?.per ?? PRODUCTS[product].per[copy.plan];
     const used = (per === "day" ? day : period)[product];
     const hits = stops.filter((stop) => stop.product === product);
-    const hit = hits.find(({ who }) => who === "all") ?? hits[0];
+    const hit = (["all", "reads", "strangers"] as const).map((who) => hits.find((one) => one.who === who)).find(Boolean); // The one that stops the most.
     const most = level === "copy" ? undefined : above[product];
     return {
       product,
@@ -521,7 +529,7 @@ export type Rank = "usual" | "last";
 /** Takes the place of one mail, or says that there is none. One statement, so that two at once cannot both have the last one. A mail that then fails stays counted. */
 export async function takeMail(db: D1Database, rank: Rank, now = Date.now(), studio = "") {
   const from = readGuards(await db.prepare(`SELECT json_array(${SETTING("limits")}, ${SETTING("guard")}) AS guards`).first<string>("guards"), now);
-  const most = (who: "all" | "strangers") => Math.min(9e15, ...ofCopy(from, "mails").map((part) => ends(part, from.copy.strangers)[who]));
+  const most = (who: "all" | "strangers") => Math.min(9e15, ...ofCopy(from, "mails").map((part) => ends(part, from.copy)[who]));
   const { meta } = await db
     .prepare(
       `INSERT INTO spend_day (day, workspace, mails) SELECT ?1, ?2, 1
@@ -583,7 +591,7 @@ export async function reserveNeurons(db: D1Database, payer: Payer, most: number,
   const row = await (app === null ? db.prepare(`SELECT ${studioGuards} FROM workspace w WHERE id = ? AND frozen IS NULL`).bind((payer as { studio: string }).studio) : db.prepare(`SELECT ${guards()} FROM app WHERE id = ? AND status = 'live'`).bind(app)).first<string>("guards");
   if (!row) return false;
   const from = readGuards(row, now);
-  const least = (parts: Part[]) => Math.min(9e15, ...parts.map((part) => (share === undefined ? ends(part, from.copy.strangers).all : openBy((part.today * share) / 100, now)))); // 9e15 stands for no limit: SQLite takes no endless number.
+  const least = (parts: Part[]) => Math.min(9e15, ...parts.map((part) => (share === undefined ? ends(part, from.copy).all : openBy((part.today * share) / 100, now)))); // 9e15 stands for no limit: SQLite takes no endless number.
   const sum = (where: string) => `(SELECT ifnull(sum(u.neurons), 0) FROM app a CROSS JOIN usage_day u ON u.app = a.id AND u.day = ?2 ${where})`;
   if (app === null) {
     const { meta } = await db

@@ -1,6 +1,7 @@
 import { createECDH } from "node:crypto";
 import { z } from "zod";
 import { googleToken, keyBytes } from "./google-token";
+import { PUSH_AT_ONCE } from "./numbers";
 import { markOutsideKey, useOutsideKeys } from "./outside-keys";
 import { isDown } from "./provider-token";
 import { openOutside, sealOutside } from "./public-keys";
@@ -203,7 +204,6 @@ export function meaningOf(channel: Channel, status: number, body: unknown, retry
 
 /* ---- A round ---- */
 
-const AT_ONCE = 6; // As many as a Worker may wait for.
 const LAST_START = 5000; // So long after the first call no other one starts.
 
 /**
@@ -260,7 +260,7 @@ export async function sendAll(calls: Call[], { db, app, origin, take, gone }: { 
   const heads = calls.map((_, at) => at).filter((at) => calls.findIndex(({ key }) => key.id === calls[at]!.key.id) === at);
   await Promise.all(heads.map(one));
   const rest = calls.map((_, at) => at).filter((at) => !heads.includes(at));
-  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+  await Promise.all(Array.from({ length: PUSH_AT_ONCE }, async () => {
     for (let at; (at = rest.shift()) !== undefined; ) await one(at);
   }));
   return said;

@@ -20,7 +20,6 @@ import { gamePush } from "./calls/push";
 import { gameSaves } from "./calls/saves";
 import { signIn } from "./calls/sign-in";
 import { gameTournaments } from "./calls/tournaments";
-import type { Room } from "./guard";
 import { updateFor } from "./game-version";
 import { visitorOf } from "./limit";
 import { oneMore } from "./meter";
@@ -149,9 +148,9 @@ export class PublicBoards extends WorkerEntrypoint<Env, { app: Place }> {
       return object.publicEmbed(board, part, limit, undefined, { page: what === "page", teams: what === "embed-teams" });
     }
     if (what === GROUP) {
-      const { plan, ...rest } = asked as { plan?: string }; // Ours, from cachedRead.
+      const { rows, ...rest } = asked as { rows?: string }; // Ours, from cachedRead.
       const { board, period, ...part } = gameGroupPart.parse(rest);
-      return object.groupRanking(board, period, { ...part, open: true }, plan === "paid" ? plan : "free");
+      return object.groupRanking(board, period, { ...part, open: true }, Number(rows) || 0);
     }
     const { board: key, ...part } = boardPart.parse(asked);
     if (what === "buckets") return object.publicBuckets(key, part);
@@ -176,11 +175,11 @@ type Start = { values: Record<string, unknown>; game_versions: GameVersions | nu
  * Asks the cached part. The address has the app and the known names in a fixed order, so that the same question is one entry in the cache.
  * Each ask is one more request, also when the cache answers, so one visitor has a count here too. A list can come back longer than asked: the caller cuts it.
  */
-export async function cachedRead(request: Request, { id, jurisdiction }: Place, what: What | "embed" | "embed-teams" | "page" | typeof GROUP, { board, period, segment, creation, language, group, value, plan, ...page }: z.output<typeof boardPart> & Partial<z.output<typeof topPart>> & { language?: string; group?: string; value?: string; plan?: Room["plan"] }, more: Record<string, string | number | undefined> = {}) {
+export async function cachedRead(request: Request, { id, jurisdiction }: Place, what: What | "embed" | "embed-teams" | "page" | typeof GROUP, { board, period, segment, creation, language, group, value, rows, ...page }: z.output<typeof boardPart> & Partial<z.output<typeof topPart>> & { language?: string; group?: string; value?: string; rows?: number }, more: Record<string, string | number | undefined> = {}) {
   const visitor = visitorOf(request);
   if (!(await env.LIMIT_PUBLIC.limit({ key: `door ${id} ${visitor}` })).success) return Response.json({ refused: "slow_down" }, { status: 422 });
   const address = new URL(`https://public.invalid/${id}/${board}/${what}`);
-  const query = { period: period?.join(), segment, creation, limit: page.limit && SIZES.find((size) => size >= page.limit!), from: page.from && cursorText(page.from), language, group, value, plan, ...more };
+  const query = { period: period?.join(), segment, creation, limit: page.limit && SIZES.find((size) => size >= page.limit!), from: page.from && cursorText(page.from), language, group, value, rows, ...more };
   for (const [name, value] of Object.entries(query)) if (value !== undefined) address.searchParams.set(name, String(value));
   oneMore(env);
   return exports.PublicBoards({ props: { app: { id, jurisdiction } } }).fetch(address, { headers: { [VISITOR]: visitor } });
@@ -428,15 +427,15 @@ publicReads.get("/:key/boards/:board/groups/:group", async (c) => {
   if ("no" in asked) return asked.no;
   const { app } = c.var;
   const { board, period, ...part } = asked.ok;
-  const { plan } = app.room;
+  const rows = app.room.groups;
   if (part.value !== undefined && c.req.header("Authorization") === undefined) {
-    const res = await cachedRead(c.req.raw, app, GROUP, { board, period, plan, ...part });
+    const res = await cachedRead(c.req.raw, app, GROUP, { board, period, rows, ...part });
     if (!res.ok) return answer(c, await res.json<object>());
     const said = await res.json<{ list: object[] }>();
     return c.json({ ...said, list: said.list.slice(0, part.limit) }, 200, { "Cache-Control": res.headers.get("Cache-Control")! });
   }
   const who = await mineSlowly(c);
-  return "no" in who ? who.no : answer(c, await object(c).groupRanking(board, period, { ...part, player: who.player, open: true }, plan, who.ended));
+  return "no" in who ? who.no : answer(c, await object(c).groupRanking(board, period, { ...part, player: who.player, open: true }, rows, who.ended));
 });
 
 /** The cards of other players, for the player of a token. */

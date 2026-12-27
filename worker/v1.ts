@@ -40,6 +40,7 @@ import { erasePlayer } from "./players";
 import { sealPlayer } from "./public-keys";
 import { REASONS, type Reason } from "./reasons";
 import { amongPlayers, batchLine, boardKey, boardPart, creationCode, eventLines, importBatch, importProgress, lookChange, moment, oneEvent, period, periodsPart, playerId, playerPass, saveBoards, serverOpen, statsPart } from "./schemas";
+import { READS } from "./which-key";
 import { type Api, answer, callOf, cursorText, issuesOf, json, keyOf, noYes, object, opens, passes, read, refuse, small, topPart, upTo } from "./wire";
 
 /** The API for a developer's server. The app comes from the key and from nothing else. */
@@ -48,7 +49,7 @@ export const v1 = new Hono<Api>();
 /** The limit that keeps this call out before it reaches the app's object, or null: worker/guard.ts. */
 export function stopped(c: Context, app: App, stranger: boolean) {
   const call = callOf(c)!;
-  const stop = call.takes ? null : full(app, { writes: !!call.writes, stranger: stranger && !call.any_version });
+  const stop = call.takes ? null : full(app, { writes: !!call.writes, stranger: stranger && !call.any_version, reads: READS.has(call) });
   return stop && { product: stop.product, level: stop.level };
 }
 /** Why the app takes no such call now, or null. Both gates ask it. */

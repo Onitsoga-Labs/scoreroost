@@ -46,6 +46,8 @@ export function copyOf(store: Store, id: string, byGame = false) {
   const codes = store
     .all<{ kind: string; ends: number }>("SELECT kind, ends FROM move_code WHERE player = ? ORDER BY kind", player.number)
     .map(({ kind, ends }) => ({ kind, expires_at: kind === "recovery" ? null : iso(ends) }));
+  // The hashes say nothing to the player, and the one who is gone was theirs too.
+  const merged = store.all<{ at: number }>("SELECT at FROM merged WHERE player = ? ORDER BY at", player.number).map(({ at }) => ({ merged_at: iso(at) }));
   const passkeys = passkeysOf(store, player.number); // Without the keys.
   const asks = passkeyAsksOf(store, player.number);
   const runs = store
@@ -69,6 +71,7 @@ export function copyOf(store: Store, id: string, byGame = false) {
     ...(friends && { friends }), // Handles only, and never who blocked them.
     ...(ledger.length ? { ledger } : {}),
     ...(codes.length ? { move_codes: codes } : {}),
+    ...(merged.length ? { players_merged: merged } : {}),
     ...(passkeys.length ? { passkeys } : {}),
     ...(asks.length ? { passkey_options: asks } : {}),
     ...(runs.length ? { runs } : {}),

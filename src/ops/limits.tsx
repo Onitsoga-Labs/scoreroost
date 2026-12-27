@@ -37,7 +37,7 @@ export function SpendingLimits() {
               <AccountPlan key={`${data.settings.plan} ${data.settings.renews}`} data={data} save={save} />
               <Limits data={data} save={save} />
               <Backups key={`backups ${data.settings.backups}`} data={data} save={save} />
-              <Shares key={JSON.stringify([data.settings.strangers, data.settings.studio_share, data.settings.test_share, data.settings.warn, data.settings.quiet])} data={data} save={save} />
+              <Shares key={JSON.stringify([data.settings.strangers, data.settings.reads, data.settings.studio_share, data.settings.test_share, data.settings.warn, data.settings.quiet])} data={data} save={save} />
               <Cloudflare />
               <StopAll read={service} />
             </div>
@@ -243,16 +243,17 @@ function Backups({ data: { settings, defaults, backups }, save }: Its) {
 }
 
 /** The numbers that few people change. One save for all of them. */
-function Shares({ data: { settings, defaults }, save }: Its) {
+export function Shares({ data: { settings, defaults }, save }: Its) {
   const [strangers, setStrangers] = useState(String(settings.strangers));
+  const [reads, setReads] = useState(String(settings.reads));
   const [studio, setStudio] = useState(String(settings.studio_share));
   const [test, setTest] = useState(String(settings.test_share));
   const [warn, setWarn] = useState(settings.warn.join(", "));
   const [quiet, setQuiet] = useState(settings.quiet);
   const steps = stepsIn(warn);
-  const wrong = !!(wrongNumber(strangers, 10, FULL) || wrongNumber(studio, 10, 100) || wrongNumber(test, 1, 100) || !steps);
-  const of = ({ strangers, studio_share, test_share, warn, quiet }: CopyLimits) => ({ strangers, studio_share, test_share, warn, quiet: ALL.filter((product) => quiet.includes(product)) });
-  const next = { strangers: Number(strangers), studio_share: Number(studio), test_share: Number(test), warn: steps ?? [], quiet: ALL.filter((product) => quiet.includes(product)) };
+  const wrong = !!(wrongNumber(strangers, 10, FULL) || wrongNumber(reads, 10, FULL) || wrongNumber(studio, 10, 100) || wrongNumber(test, 1, 100) || !steps);
+  const of = ({ strangers, reads, studio_share, test_share, warn, quiet }: CopyLimits) => ({ strangers, reads, studio_share, test_share, warn, quiet: ALL.filter((product) => quiet.includes(product)) });
+  const next = { strangers: Number(strangers), reads: Number(reads), studio_share: Number(studio), test_share: Number(test), warn: steps ?? [], quiet: ALL.filter((product) => quiet.includes(product)) };
   const same = JSON.stringify(next) === JSON.stringify(of(settings));
   const usual = JSON.stringify(of(settings)) === JSON.stringify(of(defaults));
   const act = useAct((to: ReturnType<typeof of>) => save({ ...settings, ...to }, "The shares are saved."));
@@ -265,6 +266,7 @@ function Shares({ data: { settings, defaults }, save }: Its) {
           <Field className="mono" label="Send a warning mail at, in percent" hint={`Up to 5 steps of a limit. Empty sends none, and you still get a mail when a limit is reached. The default is ${defaults.warn.join(", ")}.`} inputMode="text" autoComplete="off" value={warn} onChange={setWarn} wrong={steps ? undefined : "Write up to 5 numbers from 1 to 100, such as 50, 75, 90."} />
           <Picks label="Limits that send you no mail" hint="Nothing goes out when one of these is close or reached. This page still shows it, and studios still get mails about their own." options={ALL.map((product) => ({ value: product, label: WORDS[product].name, says: WORDS[product].name }))} value={quiet} onChange={setQuiet} />
           <Num label="Part of a day for players' devices, in percent" hint={`Calls that do not come from a developer's server stop here, so that nobody can use up the day for your servers. The default is ${defaults.strangers}.`} least={10} most={FULL} value={strangers} onChange={setStrangers} />
+          <Num label="Part of a day for calls that only read, in percent" hint={`From here on nobody can load boards, ranks or progress, not even a developer's server. Scores from servers still count until ${FULL}%, and game saves still load. With ${FULL} reads stop together with everything else. The default is ${defaults.reads}.`} least={10} most={FULL} value={reads} onChange={setReads} />
           <Num label="Most of a day for one studio, in percent" hint={`It counts from the second studio on. For stored data it counts once the part for players' devices is full. The default is ${defaults.studio_share}.`} least={10} most={100} value={studio} onChange={setStudio} />
           <Num label="Most of a day for a test app, in percent" hint={`The default is ${defaults.test_share}.`} least={1} most={100} value={test} onChange={setTest} />
           {act.problem && <Wrong>{act.problem.message}</Wrong>}

@@ -62,6 +62,8 @@ describe("what the form says", () => {
     expect(full("all", "studio").title).toBe("The limit of the studio is reached");
     expect(full("all", "copy").title).toBe("The whole copy has no room left for this app");
     expect(full("strangers", "app").then).toContain("Your own server goes on.");
+    expect(fullWords(line("requests", { full: { who: "reads", level: "copy" } }), "app", "")).toEqual({ title: "The whole copy has little room left for this app", then: "Boards, ranks and progress can't be loaded until midnight UTC, not even by your own server. It can still send scores and load game saves." });
+    expect(ALL.filter((product) => WORDS[product].reads)).toEqual(["requests", "rows_read", "busy"]); // Those that `judge` can stop for reads alone.
     expect(fullWords(line("rows_written"), "app", "")).toBeUndefined();
     expect(fullWords(line("rows_written", { per: "month", used: 9, limit: 5, full: { who: "all", level: "app" } }), "app", "2027-02-01")!.then).toContain("until 2027-02-01");
     expect(fullWords(line("stored", { full: { who: "all", level: "app" } }), "app", "")!.then).toContain("until something is deleted");
@@ -121,7 +123,7 @@ describe("the page of the desk", () => {
   const page = (of: OpsLimits) => html(desk.SpendingLimits, { ...of, intake: "on", alerts: "on" });
   it("is calm for a copy that nobody set up", () => {
     const calm = page(data("free"));
-    for (const text of ["inside what Cloudflare gives for free", "11 more limits", "AI checks", "Databases of the apps, rows written", "Stop all writes", "Spend Management", "Newest backups that always stay"]) expect(calm, text).toContain(text);
+    for (const text of ["inside what Cloudflare gives for free", "11 more limits", "AI checks", "Databases of the apps, rows written", "Stop all writes", "Spend Management", "Newest backups that always stay", "Part of a day for calls that only read", "Scores from servers still count until 90%"]) expect(calm, text).toContain(text);
     for (const text of ["No mail about a limit can reach you", "Day of the month", "limit is off", "details open"]) expect(calm, text).not.toContain(text);
   });
   it("says in red when no mail can arrive, and which apps have fewer backups", () => {

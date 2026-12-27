@@ -11,8 +11,10 @@ import { copyOf } from "../worker/app-object/person";
 import { acceptInvite, invite, listInvites, removeInvite } from "../worker/app-object/play-invites";
 import { joinNoes, savePart } from "../worker/app-object/parts";
 import type { Store } from "../worker/app-object/store";
+import { INVITES } from "../worker/numbers";
 import { playData } from "../worker/schemas";
 import { LOTS, MINUTE, NOW, befriend, handleOf, inGame, inside, numberOf, play, players, refused, rows, save, saved, written } from "./social";
+import { outside, withPush } from "./push-tools";
 import { room } from "./room";
 
 /* Invites of a friend to play: worker/app-object/play-invites.ts. */
@@ -92,20 +94,148 @@ describe("invites to play", () => {
       expect(ask(store, "joe", "ann")).toEqual(refused("player_restricted"));
     }));
 
-  it("count an hour for each friend, twenty in a day, and never the days before", () =>
+  it("change quietly for an hour, whatever became of the first, and are new after it", () =>
+    inside("invites change", (store) => {
+      store.room = LOTS; // As the last call left it.
+      start(store, INBOX);
+      saveEndpoint(store, { url: "https://game.example/hook", events: ["invite.sent"], off: false });
+      const line = () => store.all<any>("SELECT sent, loud, times, changes, state FROM play_invite")[0];
+      const told = () => store.all<{ n: number }>("SELECT count(*) AS n FROM outbox WHERE kind = 'invite.sent'")[0]!.n;
+      const end = () => new Date(store.now() + 10 * MINUTE).toISOString();
+      ask(store, "ann", "bob", { room: 1 });
+      later(3 * MINUTE);
+      expect(ask(store, "ann", "bob", { room: 2 })).toEqual({ invited: true, expires_at: end() });
+      expect(list(store, "bob").to_me).toEqual([expect.objectContaining({ data: { room: 2 }, sent_at: new Date(NOW).toISOString(), expires_at: end() })]);
+      expect([(readInbox(store, { id: "bob" }, null, store.now()) as any).messages.map(({ data }: any) => data), line(), told()]).toEqual([[{ room: 2 }], { sent: NOW, loud: NOW, times: 1, changes: 1, state: "open" }, 1]);
+      // The friend says yes, and the answer to the sender got lost: nothing is written. Another room opens it again.
+      expect(yes(store, "bob", "ann")).toMatchObject({ data: { room: 2 } });
+      const before = written(store);
+      ask(store, "ann", "bob", { room: 2 });
+      expect([written(store), list(store, "ann").from_me[0].accepted]).toEqual([before, true]);
+      ask(store, "ann", "bob", { room: 3 });
+      expect([list(store, "ann").from_me[0].accepted, yes(store, "bob", "ann").data]).toEqual([false, { room: 3 }]);
+      // The same room after it was taken back, and after it ended.
+      away(store, "ann", "bob");
+      expect(list(store, "bob").to_me).toEqual([]);
+      ask(store, "ann", "bob", { room: 3 });
+      expect(yes(store, "bob", "ann")).toMatchObject({ data: { room: 3 } });
+      later(20 * MINUTE);
+      expect(ask(store, "ann", "bob", { room: 3 })).toEqual({ invited: true, expires_at: end() });
+      expect([list(store, "bob").to_me.length, line(), told()]).toEqual([1, { sent: NOW, loud: NOW, times: 1, changes: 4, state: "open" }, 1]);
+      later(37 * MINUTE);
+      ask(store, "ann", "bob", { room: 4 });
+      expect([line(), told()]).toEqual([{ sent: store.now(), loud: store.now(), times: 2, changes: 4, state: "open" }, 2]);
+      unrelate(store, { id: "ann" }, { id: "bob" }, LOTS, store.now());
+      expect([rows(store, "play_invite"), rows(store, "inbox")]).toEqual([0, 0]);
+    }));
+
+  it("stay unseen for the hour after a decline, and the sender can't tell it from a friend who never answered", () =>
+    inside("invites quiet no", (store) => {
+      store.room = LOTS; // As the last call left it.
+      start(store, INBOX);
+      // Bob declines, and cat does nothing. All that ann hears and sees has to be the same for both.
+      const seen: Record<string, unknown[]> = { bob: [], cat: [] };
+      const both = (run: (id: string) => unknown) => {
+        for (const id of ["bob", "cat"]) {
+          const said = run(id);
+          const strip = ({ to, ...rest }: any) => rest;
+          const mine = (all: any[], key: (one: any) => string) => all.filter((one) => key(one) === key({ to: { player: id }, handle: handleOf(store, id) })).map(({ handle, ...one }) => (one.to ? strip(one) : one));
+          const copy = (copyOf(store, "ann") as any).play_invites?.from_me ?? [];
+          seen[id]!.push(said, mine(list(store, "ann").from_me, ({ to }) => to.player), copy.filter(({ handle }: any) => handle === handleOf(store, id)).map(({ handle, ...one }: any) => one));
+        }
+        expect(seen.bob).toEqual(seen.cat);
+        expect([list(store, "bob").to_me, lines(store, "bob"), yes(store, "bob", "ann"), away(store, "bob", "ann")]).toEqual([[], 0, refused("no_play_invite"), { removed: false }]);
+      };
+      const again = (data: object) => both((id) => ask(store, "ann", id, data));
+      for (const id of ["bob", "cat"]) ask(store, "ann", id, { room: 1 });
+      expect(away(store, "bob", "ann")).toEqual({ removed: true });
+      again({ room: 1 });
+      later(MINUTE);
+      again({ room: 2 });
+      again({ room: 2 });
+      // The way around it: take it back, twice, and ask again.
+      both((id) => away(store, "ann", id));
+      both((id) => away(store, "ann", id));
+      again({ room: 2 });
+      expect(list(store, "cat").to_me).toHaveLength(1);
+      later(15 * MINUTE); // It ended.
+      both(() => null);
+      both((id) => away(store, "ann", id));
+      again({ room: 2 });
+      again({ room: 3 });
+      store.all("UPDATE play_invite SET changes = ?", INVITES.most);
+      again({ room: 3 });
+      again({ room: 4 });
+      expect(seen.bob!.at(-3)).toEqual({ refused: "invited_lately", retry_after: 44 * 60 });
+      // Another hour, another invite.
+      vi.setSystemTime(NOW + 60 * MINUTE);
+      ask(store, "ann", "bob", { room: 5 });
+      expect([list(store, "bob").to_me.length, lines(store, "bob"), loud(store)]).toEqual([1, 1, 1]);
+    }));
+
+  it("ring once with the line of the last change while the ring waits, and not again after it rang", () =>
+    withPush(async ({ app, store, score, device, waits }) => {
+      for (const id of ["ann", "bob"]) score(id);
+      befriend(store, "ann", "bob");
+      await device("bob");
+      const asked = outside();
+      const line = () => store.all<{ id: number }>("SELECT id FROM inbox")[0]!.id;
+      ask(store, "ann", "bob", { room: 1 });
+      later(MINUTE);
+      ask(store, "ann", "bob", { room: 2 });
+      expect(waits()).toMatchObject([{ kind: "invite", line: line(), due: NOW + 10 * MINUTE }]);
+      vi.setSystemTime(NOW + 10 * MINUTE);
+      await app.alarm();
+      expect([asked.length, waits()]).toEqual([1, []]);
+      later(MINUTE);
+      ask(store, "ann", "bob", { room: 3 });
+      expect([waits(), list(store, "bob").to_me[0].data]).toEqual([[], { room: 3 }]);
+      // A decline takes the ring along, and a change brings none.
+      ask(store, "bob", "ann");
+      away(store, "bob", "ann");
+      expect(waits()).toEqual([]);
+      vi.restoreAllMocks();
+    }, { push: { quiet: { from: "10:00", to: "12:10" } }, templates: [text("invite", "invite", { to: ["inbox", "push"] })], more: { friends: "codes", invites: { minutes: 30 } } }));
+
+  it("have an end for changes too, also over midnight, and changes use up no ring of others", () =>
+    inside("invites changes", (store) => {
+      vi.setSystemTime(Date.parse("2027-01-01T23:50:00Z"));
+      start(store);
+      befriend(store, "cat", "bob");
+      ask(store, "ann", "bob");
+      for (let i = 0; i < INVITES.most; i++) expect(ask(store, "ann", "bob", { room: i })).toMatchObject({ invited: true });
+      expect(ask(store, "ann", "bob", { room: "A" })).toEqual({ refused: "invited_lately", retry_after: 3600 });
+      later(20 * MINUTE);
+      expect(ask(store, "ann", "bob", { room: "A" })).toEqual({ refused: "invited_lately", retry_after: 2400 });
+      ask(store, "cat", "bob");
+      expect(loud(store)).toBe(1);
+      later(40 * MINUTE);
+      expect(ask(store, "ann", "bob", { room: "A" })).toMatchObject({ invited: true });
+    }));
+
+  it("count changes by the invite that they are of, and not for 24 hours after its last sending", () =>
+    inside("invites changes later", (store) => {
+      start(store);
+      vi.setSystemTime(Date.parse("2027-01-07T00:05:00Z"));
+      for (let i = 0; i <= INVITES.most; i++) expect(ask(store, "ann", "bob", { room: i })).toMatchObject({ invited: true });
+      expect(ask(store, "ann", "bob", { room: 0 })).toMatchObject({ refused: "invited_lately" });
+      later(22 * 60 * MINUTE);
+      expect(ask(store, "ann", "bob", { room: 1 })).toMatchObject({ invited: true });
+      later(23 * 60 * MINUTE);
+      for (const room of [1, 2]) expect(ask(store, "ann", "cat", { room })).toMatchObject({ invited: true });
+    }));
+
+  it("ring for the first twenty of a day, arrive silently up to a hundred, and never count the days before", () =>
     inside("invites count", (store) => {
       start(store);
-      expect(ask(store, "ann", "bob")).toMatchObject({ invited: true });
-      expect(ask(store, "ann", "bob", { room: 1 })).toMatchObject({ refused: "invited_lately", retry_after: 3600 });
-      later(59 * MINUTE);
-      expect(ask(store, "ann", "bob")).toMatchObject({ refused: "invited_lately", retry_after: 60 });
-      later(2 * MINUTE);
-      expect(ask(store, "ann", "bob")).toMatchObject({ invited: true });
-      const many = Array.from({ length: 19 }, (_, i) => `m${i}`);
+      saveEndpoint(store, { url: "https://game.example/hook", events: ["invite.sent"], off: false });
+      const many = Array.from({ length: INVITES.most }, (_, i) => `m${i}`);
       players(store, ...many);
-      befriend(store, "ann", ...many);
-      for (const id of many.slice(0, 18)) expect(ask(store, "ann", id)).toMatchObject({ invited: true });
-      expect(ask(store, "ann", many[18]!)).toMatchObject({ refused: "too_many_play_invites", retry_after: expect.any(Number) });
+      many.forEach((id) => store.all("INSERT INTO bond (player, other, kind) SELECT a.number, b.number, 'friend' FROM player a, player b WHERE (a.external_id = 'ann' AND b.external_id = ?1) OR (a.external_id = ?1 AND b.external_id = 'ann')", id));
+      ask(store, "ann", "bob");
+      for (const id of many.slice(0, -1)) expect(ask(store, "ann", id)).toEqual({ invited: true, expires_at: new Date(NOW + 10 * MINUTE).toISOString() });
+      expect([rows(store, "play_invite"), loud(store), rows(store, "outbox"), list(store, many[50]!).to_me.length]).toEqual([INVITES.most, INVITES.sent, INVITES.sent, 1]);
+      expect(ask(store, "ann", many.at(-1)!)).toEqual({ refused: "too_many_play_invites", retry_after: 12 * 3600 });
       // Twice a day for 11 days.
       for (let day = 1; day <= 11; day++)
         for (const hour of [7, 9]) {

@@ -503,7 +503,7 @@ describe("the copies", () => {
     expect(everywhere).not.toContain("7656119");
   });
 
-  it("keeps who said yes over a restore, takes off who is not in the copy, and brings back no one who said no", async () => {
+  it("keeps who said yes over a restore, also who signed in after the copy, and brings back no one who said no", async () => {
     const game = await made();
     const call = await server(game);
     await call("POST", "/setup", { boards: [{ key: "a", title: "A", mode: "best", steam: 7001 }, { key: "b", title: "B", mode: "best", steam: 7002 }], goals: [{ key: "g", title: "G", steps: [{ on: "tap", count: 5 }], steam: ["ACH_1"] }] });
@@ -522,9 +522,10 @@ describe("the copies", () => {
     await call("POST", "/setup", { boards: [{ key: "b", title: "B", mode: "best", steam: null }], goals: [{ key: "g", title: "G", steps: [{ on: "tap", count: 5 }], steam: null }] });
     await restoreApp(env, game.app, dateOf(Date.now()));
 
-    expect(await linked(game)).toEqual([{ id: player, steam: ONE }]);
-    expect((await rows(game))[0].sent_json).toContain("7001");
-    expect((await gone(game)).sort()).toEqual([[TWO, 7001], ["76561197960287933", 1]].sort());
+    expect(await linked(game)).toEqual([{ id: player, steam: ONE }, { id: expect.any(String), steam: TWO }]);
+    // The second one has no result any more, so the alarm takes their score off Steam.
+    expect((await rows(game)).map(({ sent_json, due }) => [sent_json.includes("7001"), due !== null])).toEqual([[true, true], [true, true]]);
+    expect(await gone(game)).toEqual([["76561197960287933", 1]]);
     expect((await page(game)).body).toMatchObject({ state: "on", app_id: 480 });
     const { boards, goals } = (await call("GET", "/setup")).body;
     expect([boards.map((one: any) => one.steam), goals[0].steam]).toEqual([[7001, null], undefined]);
@@ -989,6 +990,27 @@ describe("the sending", () => {
     await wake(game, MINUTE);
     expect((await page(game)).body).toMatchObject({ state: "on", waiting: 0 });
     expect(calls).toHaveLength(8);
+  });
+
+  it("tells the owners once also when another wake comes while the mail is on its way", async () => {
+    const { game, player } = await linkedUp({ boards: [board("a")] });
+    await score(game, player, 1);
+    let [mails, arrive] = [0, () => {}];
+    const arrived = new Promise<void>((done) => (arrive = done));
+    vi.spyOn(env.EMAIL, "send").mockImplementation((async () => (mails++, await arrived)) as never);
+    writes = () => new Response(null, { status: 403 });
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + MINUTE });
+    await runInDurableObject(appObject(env, game.app), async (object) => {
+      const first = object.alarm();
+      while (!mails) await turns(1);
+      const second = object.alarm();
+      await turns(25);
+      arrive();
+      await Promise.all([first, second]);
+    });
+    expect(mails).toBe(1);
+    await wake(game, HOUR);
+    expect(mails).toBe(1);
   });
 
   it("gives up on one player whom Steam refuses, goes on with the others, and tries again after a change", async () => {

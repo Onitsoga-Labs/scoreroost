@@ -607,7 +607,8 @@ describe("a restore", () => {
     expect(await (await env.BACKUPS.get(`apps/${made.id}/${today}.jsonl`))!.text()).not.toMatch(/feedback_of|door/);
 
     const newer = await send("p1", "d");
-    await send("later", "e"); // Not in the copy.
+    const later = await send("later", "e"); // Not in the copy, but stopped, so they come back.
+    await send("away", "f"); // Not in the copy, and nothing brings them back.
     await ask("DELETE", `/players/p1/feedback/${removed}`, made.secret);
     expect((await ask("DELETE", `/players/gone?occurred_at=${new Date().toISOString()}`, made.secret)).body.deleted).toBe(true);
     for (const player of ["p1", "later"]) await api(ann, "POST", `/${made.id}/players/feedback`, { player, stop: true });
@@ -617,7 +618,7 @@ describe("a restore", () => {
     expect((await ask("POST", "/players/p1/feedback", made.secret, dated(), "d")).body).toEqual({ duplicate: true });
 
     const kept = (await api(ann, "GET", `/${made.id}/feedback?state=all`)).body.list as { id: string }[];
-    expect(kept.map(({ id }) => id).sort()).toEqual([stays, newer].sort());
+    expect(kept.map(({ id }) => id).sort()).toEqual([stays, newer, later].sort());
     expect((await api(ann, "GET", `/${made.id}/setup`)).body.feedback).toBe(false);
     await api(ann, "POST", `/${made.id}/setup`, { feedback: true, check: false });
     for (const player of ["p1", "later"]) expect((await ask("POST", `/players/${player}/feedback`, made.secret, dated(), "f")).body.error).toBe("feedback_stopped");

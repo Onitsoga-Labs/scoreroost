@@ -18,7 +18,7 @@ vi.mock("../src/shell", () => ({ useApps: () => ({}), useStudio: () => ({}), use
 vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
 const social = (await Object.values(import.meta.glob<Record<string, any>>("../src/social.tsx"))[0]!());
 
-const PLAIN = { friends: "codes", invites: null, invite_links: null, groups: [], groups_ending: false, player_cards: null, recent_players: false, privacy_url: null, streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [] };
+const PLAIN = { friends: "codes", invites: null, invite_links: null, groups: [], groups_ending: false, player_cards: null, recent_players: null, privacy_url: null, streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [] };
 const CITY: GroupLine = { key: "city", title: "City", from: "player", values: ["lisbon", "porto"], least: 10, open: false, off: false };
 const LINKS = { days: 14, web: "https://game.example/?invite={code}" };
 
@@ -61,10 +61,10 @@ describe("what the page gets", () => {
   it("has each setting as a save takes it, and nothing while all is off", async () => {
     await inside("page", (store) => {
       const none = describeRules(store);
-      expect(none).toMatchObject({ invites: null, invite_links: null, groups: [], groups_ending: false, player_cards: null, recent_players: false });
+      expect(none).toMatchObject({ invites: null, invite_links: null, groups: [], groups_ending: false, player_cards: null, recent_players: null });
       saved(store, { friends: "codes", invites: { minutes: 5 }, invite_links: LINKS, groups: [CITY], player_cards: {}, recent_players: true });
       const { invites, invite_links, groups, player_cards, recent_players } = describeRules(store);
-      expect({ invites, invite_links, groups, player_cards, recent_players }).toEqual({ invites: { minutes: 5 }, invite_links: LINKS, groups: [CITY], player_cards: { level: null, goals: [], numbers: [] }, recent_players: true });
+      expect({ invites, invite_links, groups, player_cards, recent_players }).toEqual({ invites: { minutes: 5 }, invite_links: LINKS, groups: [CITY], player_cards: { level: null, goals: [], numbers: [] }, recent_players: { players: 20, days: 7 } });
       saved(store, { invites, invite_links, groups, player_cards, recent_players }); // It goes back as it came.
       saved(store, { groups: [{ ...CITY, off: true }] });
       expect(describeRules(store).groups_ending).toBe(true);
@@ -97,7 +97,9 @@ describe("the forms", () => {
 
   it("read groups that the server takes, and know which change lets more people in", () => {
     const draft = groupDraft(CITY);
-    expect(readGroup(draft)).toEqual(CITY);
+    expect(readGroup(draft)).toEqual({ ...CITY, forget_days: null }); // Null and not nothing, or an emptied field would change nothing.
+    expect([" 7 ", "0", "91", "x"].map((forget) => readGroup({ ...draft, forget })?.forget_days)).toEqual([7, undefined, undefined, undefined]);
+    expect(readGroup(groupDraft({ ...CITY, forget_days: 7 }))).toEqual({ ...CITY, forget_days: 7 });
     for (const some of [{}, { from: "server" as const, values: "" }, { from: "server" as const, open: true }, { open: true }, { least: "2" }, { least: "9", open: true }]) expect(group.safeParse(readGroup({ ...draft, ...some })).success).toBe(true);
     expect([{ values: "" }, { values: "São Paulo" }, { least: "1" }, { title: " " }, { key: "a b" }, { values: Array.from({ length: 301 }, (_, i) => `v${i}`).join("\n") }].map((some) => readGroup({ ...draft, ...some }))).toEqual([null, null, null, null, null, null]);
     expect([canOpen(draft), canOpen({ ...draft, least: "9" }), canOpen({ ...draft, from: "server" })]).toEqual([true, false, false]);
@@ -124,7 +126,7 @@ describe("the forms", () => {
 
 describe("the settings", () => {
   it("ask before a feature goes on, with the sentence for the notice, and send only that setting", async () => {
-    for (const [name, title, body] of [["Invites", "Turn on invites to play?", { invites: { minutes: 10 } }], ["Recent", "Turn on recent players?", { recent_players: true }], ["Links", "Turn on invite links?", { invite_links: { days: 14 } }], ["Cards", "Turn on player cards?", { player_cards: { level: null, goals: [], numbers: [] } }]] as const) {
+    for (const [name, title, body] of [["Invites", "Turn on invites to play?", { invites: { minutes: 10 } }], ["Recent", "Turn on recent players?", { recent_players: { players: 20, days: 7 } }], ["Links", "Turn on invite links?", { invite_links: { days: 14 } }], ["Cards", "Turn on player cards?", { player_cards: { level: null, goals: [], numbers: [] } }]] as const) {
       calls = [];
       const view = turn(name, {});
       one(view.out, "Turn").props.onChange(true);
@@ -159,6 +161,26 @@ describe("the settings", () => {
       expect(sent()).toEqual([off]);
       expect(() => one(view.out, "BeforeOff")).toThrow();
     }
+  });
+
+  it("save the size of the list of recent players, and only numbers that the server takes", async () => {
+    calls = [];
+    const view = turn("Recent", { recent_players: { players: 20, days: 7 } });
+    const type = (label: string, to: string) => all(view.out, ({ type }) => type.name === "Num").find(({ props }) => props.label === label)!.props.onChange(to);
+    const button = () => all(view.out, ({ type }) => type.name === "Button").find(({ props }) => words(props.children) === "Save the list")!.props.disabled;
+    const send = () => all(view.out, ({ type }) => type === "form")[0]!.props.onSubmit({ preventDefault() {} });
+    expect(button()).toBe(true);
+    type("Days they stay", "91");
+    await settle();
+    expect(button()).toBe(true);
+    send();
+    type("Days they stay", "30");
+    type("People in the list", "50");
+    await settle();
+    expect(button()).toBe(false);
+    send();
+    await settle();
+    expect(sent()).toEqual([{ recent_players: { players: 50, days: 30 }, check: false }]);
   });
 
   it("count again after a save", async () => {
@@ -269,6 +291,21 @@ describe("the groups", () => {
     expect([bare.hint, bare.options.map(({ disabled }: any) => disabled)]).toEqual([false, [false, false]]);
   });
 
+  it("say what an end does to those who are in one, and warn when it comes sooner", async () => {
+    const says = async (group: GroupLine, days: string) => {
+      const view = turn("Groups", { groups: [group] });
+      button(view.out, "Change").onClick();
+      await settle();
+      const form = inner(view.out, "GroupForm");
+      one(form.out, "Num", (props) => props.optional).props.onChange(days);
+      await settle();
+      return words(form.out);
+    };
+    expect(await says(CITY, "7")).toMatch(/The 4 players who are in one now keep it for 7 days from today/);
+    const less = await says({ ...CITY, forget_days: 30 }, "7");
+    expect([/sooner than before/.test(less), /from today/.test(less), /sooner/.test(await says({ ...CITY, forget_days: 7 }, "30"))]).toEqual([true, false, false]);
+  });
+
   it("ask before a closed one opens to anyone, and a new one asks nothing", async () => {
     const view = turn("Groups", { groups: [CITY] });
     button(view.out, "Change").onClick();
@@ -283,7 +320,7 @@ describe("the groups", () => {
     expect(one(form.out, "Ask").props.title).toBe("Open City to anyone?");
     await one(form.out, "Ask").props.onYes();
     await settle();
-    expect(sent()).toEqual([{ groups: [{ ...CITY, open: true }], check: false }]);
+    expect(sent()).toEqual([{ groups: [{ ...CITY, open: true, forget_days: null }], check: false }]);
     expect(() => one(view.out, "GroupForm")).toThrow();
 
     calls = [];
@@ -298,7 +335,7 @@ describe("the groups", () => {
     await settle();
     submit(made.out);
     await settle();
-    expect(sent()).toEqual([{ groups: [{ key: "my-school", title: "My School", from: "player", values: ["north", "south"], least: 10, open: false, off: false }], check: false }]);
+    expect(sent()).toEqual([{ groups: [{ key: "my-school", title: "My School", from: "player", values: ["north", "south"], least: 10, open: false, forget_days: null, off: false }], check: false }]);
   });
 });
 

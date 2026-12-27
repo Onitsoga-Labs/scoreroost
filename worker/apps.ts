@@ -143,7 +143,7 @@ export const opensUp = (all: Sent, saved: Sent) => {
   if (names !== undefined && !!names !== !!saved.names) return true;
   // Every setting of names: who may set one, and what a board shows of it.
   if (names && typeof names === "object" && Object.entries(names).some(([field, value]) => JSON.stringify(value) !== JSON.stringify((saved.names as Record<string, unknown>)[field]))) return true;
-  if (Object.entries(checks ?? {}).some(([name, is]) => is !== undefined && is !== !!saved.checks?.[name as keyof typeof checks])) return true; // On sends names, countries, messages or what the server has to Cloudflare's model, and off shows the names that wait and that our own list does not stop.
+  if (Object.entries(checks ?? {}).some(([name, is]) => is !== undefined && is !== !!saved.checks?.[name as keyof typeof checks])) return true; // On sends names, countries, messages or what the server has to Cloudflare's model, and off shows the names that wait and that our own list does not stop. With `unseen` a name can show that no model saw.
   if (check_config && JSON.stringify(ownAfter(saved.check_config as OwnWords, check_config)) !== JSON.stringify(ownAfter(saved.check_config as OwnWords))) return true; // With another wording or number a check can let everything through.
   if (show_platforms && !saved.show_platforms) return true; // It shows something to everybody. Turning it off is open to anybody who may change boards.
   if (saves !== undefined && JSON.stringify([saves?.from, saves?.room_mb]) !== JSON.stringify([saved.saves?.from, saved.saves?.room_mb])) return true; // Off ends what players saved.

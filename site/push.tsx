@@ -1,7 +1,8 @@
-import { NEW_SHARES } from "../worker/app-object/made";
+import { NEW_SHARES, USUAL_MESSAGES } from "../worker/app-object/made";
 import { needLine, noticeOf } from "../worker/consent";
 import { CANNOT } from "../worker/guide";
 import { USUAL, USUAL_PUSH } from "../worker/messages";
+import { PUSH_AT_ONCE } from "../worker/numbers";
 import { APP } from "../worker/reference";
 import { Err, ForAdults, Ref, Stores } from "./features";
 import { Code, Json, type Page, T, sample } from "./layout";
@@ -390,8 +391,11 @@ export const push: Page = {
       <Code what="Your server, in JavaScript">{sample("push", 2)}</Code>
       <ul className="points">
         <li>For a text that you write in the call, send <code>"push": true</code> instead of <code>template</code>.</li>
-        <li><code>"awaited": true</code> rings at once. Everything else goes out in steps of 5 minutes. <code>at</code> makes it ring later, up to 30 days from now.</li>
+        <li><code>"awaited": true</code> goes out first and at once, but never in quiet hours. Everything else goes out in steps of 5 minutes. <code>at</code> makes it ring later, up to 30 days from now.</li>
+        <li>With a template, <code>data</code> in the call is for this one message, such as a room code. The push has it in <code>data</code>, together with the template's own. If a push gets too long, all of <code>data</code> is left out before the text is cut, so keep it short.</li>
+        <li>A text with only <code>push</code> in its <code>to</code> isn't shown to a player who has the game open. Add <code>inbox</code> if they should see it.</li>
         <li>A newer message with the same <code>key</code> replaces the older one.</li>
+        <li>If several texts are due for a player at the same time, only one rings: a text that your server wrote in the call, or else the one that comes first in <code>templates</code>. Put the most important ones at the top.</li>
         <li><code>"sound": false</code> in a message or a text rings without a sound. On Android, the notification channel in your game decides that.</li>
         <li>The same text rings again for a player after {USUAL.every_hours} hours at the earliest. What somebody waits for has no such wait, such as a turn or a message with <code>awaited</code>. Change both with <code>every_hours</code>.</li>
         <li><code>come_back</code> rings after a player hasn't played for <code>after_days</code>, {USUAL.after_days} without it. It only goes out as a push.</li>
@@ -408,6 +412,9 @@ export const push: Page = {
       <h3 id="private">Keep private things out</h3>
       <p>
         A push shows on a locked phone, and Apple and Google can read it. In a text with <code>{"{friend}"}</code>, add <code>friend</code> with words such as “A friend”. Apple and Google get those words. A push in a browser is encrypted and shows the name, also on a locked screen.
+      </p>
+      <p>
+        They can read <code>data</code> too. A page, a room code or the number of a match is fine. Never put a name, a player's id or something that a player wrote in it.
       </p>
 
       <h2 id="test">Test it</h2>
@@ -433,8 +440,8 @@ export const push: Page = {
       <h2 id="cost">Limits and cost</h2>
       <ul className="points">
         <li>A player can have 5 devices, and a guest that your game created 2. A new one replaces the one that wasn't seen for the longest time.</li>
-        <li>Your copy writes about 5 rows for each player that it rings. Together with messages, that's up to {NEW_SHARES.messages.server}% of <a href="/docs/cost#a-day">what your app may write in a day</a>.</li>
-        <li>Each device is one call from your copy to Apple, Google or the browser's maker. News for many players goes out over time.</li>
+        <li>Your copy writes about 4 to 6 rows for each player that it rings. Together with messages, that's up to {NEW_SHARES.messages.server}% of <a href="/docs/cost#a-day">what your app may write in a day</a>. Texts that nobody waits for stop ringing after {USUAL_MESSAGES}% of that part, until midnight UTC. The rest is for turns, invites and messages with <code>awaited</code>.</li>
+        <li>Each device is one call from your copy to Apple, Google or the browser's maker. It makes {PUSH_AT_ONCE} at the same time, so a text for many players takes a while. If each answer takes 0.15 seconds, 6,000 devices take about {Math.ceil((6000 * 0.15) / PUSH_AT_ONCE / 60)} minutes on Cloudflare's paid plan, and longer on the free one. Give such a text an <code>ends</code> some hours away.</li>
       </ul>
 
       <h2 id="limits">What's not supported</h2>

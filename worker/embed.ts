@@ -143,7 +143,7 @@ function table({ title, icon, banner, order, shown, unchecked, of, list, near }:
 }
 
 /** A page reads only, so rows written and stored data do not stop it. */
-export const spent = (app: App) => full(app, { writes: false, stranger: true }) && "over_budget";
+export const spent = (app: App, reads = false) => full(app, { writes: false, stranger: true, reads }) && "over_budget";
 
 /** What a visitor reads instead of the board. The code under it is for the developer. */
 const SAID: Partial<Record<Reason, string>> = {
@@ -378,7 +378,7 @@ embed.get("/:key/+me", async (c) => {
   if (!found) return refused(c, "bad_public_key", { kind: MINE, named: await showsNameNow(c.env.DB) });
   const { app, origins, last_day } = found;
   const known = { origins, test: app.test_of !== null, kind: MINE, named: await showsName(found.more) };
-  const closed = isOver(last_day) ? "service_ended" : (shut(app) ?? spent(app));
+  const closed = isOver(last_day) ? "service_ended" : (shut(app) ?? spent(app, true));
   if (closed) return refused(c, closed, known);
   const asked = mine.safeParse(c.req.query());
   if (!asked.success) return refused(c, "bad_request", { ...known, said: wrongIn(asked.error) });
@@ -415,7 +415,7 @@ embed.get("/:key/:board", async (c) => {
   if (!found) return refused(c, "bad_public_key", { named: await showsNameNow(c.env.DB) });
   const { app, origins, last_day } = found;
   const known = { origins, test: app.test_of !== null, named: await showsName(found.more) };
-  const closed = isOver(last_day) ? "service_ended" : (shut(app) ?? spent(app));
+  const closed = isOver(last_day) ? "service_ended" : (shut(app) ?? spent(app, true));
   if (closed) return refused(c, closed, known);
   const asked = query.safeParse(c.req.query());
   const board = boardKey.safeParse(c.req.param("board"));
@@ -466,7 +466,7 @@ boardPage.get("/:app/:board", async (c) => {
   const named = app ? await showsName(app.more) : await showsNameNow(c.env.DB);
   if (!app) return refused(c, "unknown_board", { own, named });
   const known = { own, test: app.test_of !== null, named };
-  const closed = isOver(app.last_day) ? "service_ended" : (shut(app) ?? spent(app));
+  const closed = isOver(app.last_day) ? "service_ended" : (shut(app) ?? spent(app, true));
   if (closed) return refused(c, closed, known);
   const said = await (await cachedRead(c.req.raw, app, "page", { board: board.data, ...asked.data, limit: PAGE_ROWS })).json<Said>();
   if ("list" in said) said.list = said.list.slice(0, PAGE_ROWS); // It can be a longer one.

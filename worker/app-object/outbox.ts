@@ -34,6 +34,7 @@ const PIECE = 500; // Messages in one piece of an export.
  * Call it only inside `store.change`, so that the message and what it tells about are saved together. The object's alarm sends it.
  */
 export function queue(store: Store, kind: WebhookEvent, data: object, now: number) {
+  if (store.quiet) return;
   const body = JSON.stringify({ type: kind, created_at: new Date(now).toISOString(), data });
   const real = Date.now();
   // The number is the message's id at the developer's server. It comes from the clock, so that a line that is gone never gives its number to a new one.

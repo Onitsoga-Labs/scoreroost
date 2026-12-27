@@ -46,8 +46,14 @@ export function mergePlayers(store: Store, id: string, sent: MergeInput, key: st
   return oneCall(store, budget, now, () => decide(store, id, sent, key, now));
 }
 
-/** Call it only inside `store.change`. `here`: the number of the player who takes the guest in, for one who was deleted and came back: an older guest is no reason to keep them away. */
-export function decide(store: Store, id: string, { guest: guestId, add, keep, saves = keep, any }: MergeInput, key: string, now: number, here?: number): Merged {
+/** What `merged` keeps of the choice, so that a restore makes the same one again. `fresh` is what a restore cannot see: whether the player was new then. */
+export type How = Pick<MergeInput, "add" | "keep" | "saves"> & { fresh?: boolean };
+
+/**
+ * Call it only inside `store.change`. `here`: the number of the player who takes the guest in, for one who was deleted and came back: an older guest is no reason to keep them away.
+ * `wasFresh`: only a restore says it, because by then the player is there in any case.
+ */
+export function decide(store: Store, id: string, { guest: guestId, add, keep, saves = keep, any }: MergeInput, key: string, now: number, here?: number, wasFresh?: boolean): Merged {
   if (guestId === id) return { refused: "bad_request", issues: [{ field: "guest", message: "Name the guest, not the player that they go to." }] };
   const hash = store.hash(guestId);
   const old = find(store, id);
@@ -58,6 +64,11 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   }
   const guest = find(store, guestId);
   if (!guest || (!any && !guest.guest)) return { refused: "not_a_guest" };
+  // Later than every merge before it that one of the two was in, so that a restore sees the order of two at one moment.
+  if (!store.quiet) {
+    const before = [["hash", hash], ["hash", store.hash(id)], ["player", guest.number], ["player", old?.number ?? 0]].map(([by, value]) => store.all<{ at: number | null }>(`SELECT max(at) AS at FROM merged WHERE ${by} = ?`, value!)[0]!.at ?? 0);
+    now = Math.max(now, ...before.map((at) => at + 1));
+  }
 
   // What the developer only keeps stays where it is, on either side.
   if (guest.restricted !== null || (old && old.restricted !== null)) return { refused: "player_restricted" };
@@ -98,7 +109,7 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   // As with passkeys. Game Center can't come along, and that stops no merge: moveSignIns.
   if (any && old && signInsApart(store, guestId, id)?.refused === "too_many_sign_ins") return { refused: "too_many_sign_ins" };
   // One who had nothing, or was not there.
-  const fresh = !old || (here !== undefined && !any);
+  const fresh = wasFresh ?? (!old || (here !== undefined && !any));
   const how: Joins = { add, keep, fresh, bought: boughtLeft(store, keep === "guest" && old ? old.number : guest.number) };
   for (const life of lives()) {
     const no = life.clash?.(store, guest.number, old?.number ?? null, how);
@@ -209,7 +220,7 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   if (guest.loaded) store.all("UPDATE player SET loaded = ? WHERE number = ? AND ifnull(loaded, '') < ?", guest.loaded, number, guest.loaded);
   // Their messages to the developer, also over the most of one player. A stop on either side wins here too.
   store.all("UPDATE feedback SET player = ? WHERE player = ?", number, guest.number);
-  moveSaves(store, guest.number, { number, id }, saves ?? "player"); // Without a choice they are the same.
+  moveSaves(store, guest.number, { number, id }, saves ?? "player", now); // Without a choice they are the same.
   if (guest.no_feedback) store.all("UPDATE player SET no_feedback = 1 WHERE number = ?", number);
   joinBonds(store, guest.number, number);
   // A player who was there keeps their own switches. One who is fresh has those of the guest.
@@ -225,6 +236,9 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
 
   if (any) moveSignIns(store, guestId, id, now); // Only then: a guest has none.
 
+  // For a restore of a copy from before this. A restore itself writes none: the lines of then come back by themselves.
+  if (!store.quiet) store.all("INSERT INTO merged (hash, at, player, into_hash, born, how_json) VALUES (?, ?, ?, ?, ?, ?)", hash, now, number, store.hash(id), guest.created, JSON.stringify({ add, keep, saves, fresh } satisfies How));
+  store.all("UPDATE merged SET player = ? WHERE player = ?", number, guest.number); // Whom the guest had taken in is the player's now.
   // What is left of the guest, and their codes for moving: a code of a guest must not open an account.
   remove(store, [{ number: guest.number, id: guestId }], true);
   listDeleted(store, hash, now, now);

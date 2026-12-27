@@ -448,7 +448,7 @@ export function teamHoldings(store: Store, player: number) {
   };
 }
 
-/** No name comes back, as for a player. A stop does. The 30 days of a team without members start again. */
+/** Without a name: that of now follows, as for a player (`putNamesBack`). A stop is in the line. The 30 days of a team without members start again. */
 export function restoreTeam(store: Store, { team: id, handle, no_name, created_at, goals = [] }: z.output<typeof TEAM_LINE>["team"], goalId: (key: string) => number, now: number) {
   store.all("INSERT OR IGNORE INTO team (external_id, handle, no_name, created, empty_since) VALUES (?, ?, ?, ?, ?)", id, handle, Number(!!no_name), created_at, now);
   const team = find(store, id)!;

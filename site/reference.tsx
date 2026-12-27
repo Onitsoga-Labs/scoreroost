@@ -196,7 +196,7 @@ const Intro = () => (
       Any call with a public key can also return <Codes of={always("public")} />.
     </p>
     <p>
-      When a <a href="/docs/limits#day">spending limit</a> is reached, reads can return <Codes of={["over_budget"]} /> too.
+      Near a <a href="/docs/limits#day">spending limit</a>, reads can return <Codes of={["over_budget"]} /> too, sooner than events from your server do.
     </p>
     <p>
       <a href="/docs/your-data#weekly">A copy key</a> only fetches the studio export, and that call can also return <Codes of={always("copy")} />.

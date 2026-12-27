@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { z } from "zod";
 import { type Feature, needLine, noticeOf } from "../worker/consent";
 import { CANNOT } from "../worker/guide";
+import { HISTORY_DAYS } from "../worker/app-object/day";
 import { GROUPS, INVITES, INVITE_LINKS, PLAYER_CARDS, RECENT } from "../worker/numbers";
 import { APP } from "../worker/reference";
 import type { setup } from "../worker/schemas";
@@ -140,7 +141,8 @@ export const social: Page = {
           <><code>data</code> holds codes, numbers, <code>true</code> or <code>false</code>, and never a message. Don't show it as text.</>,
           <>An invite isn't a ticket. It doesn't say whether the room is still there and has a free place. A <a href="/docs/rooms">live room</a> tells the friend when they join. For rooms of your own, check it yourself.</>,
           <>If you get <Err of="cannot_invite" />, show “You can't invite this player right now”. The response doesn't say whether it's a block, a switch, or someone who isn't a friend.</>,
-          <>The player who sent an invite isn't told that it was declined.</>,
+          <>Another room for the same friend within {minutes(INVITES.same)} replaces the first one, without a new push. Send the invite again, and don't take the old one back first. When a push opens your game, read the list, because the room may have changed since.</>,
+          <>The player who sent an invite isn't told that it was declined. The friend sees no change until those {minutes(INVITES.same)} are over.</>,
         ]}
       />
 
@@ -208,6 +210,12 @@ export const social: Page = {
           <dt><code>open</code></dt>
           <dd>Anyone can read every group, including people who don't play. It only works with <code>from: "player"</code> and {GROUPS.open_least} players or more. Tell players before they choose.</dd>
         </div>
+        <div>
+          <dt><code>forget_days</code></dt>
+          <dd>
+            Takes a player out of the group {GROUPS.forget.least} to {GROUPS.forget.most} days after they last chose it, for a game that asks for a city each week. Leave it out and they stay until they leave. With 7, someone who chose on a Monday is out when the next Monday starts, by UTC. Choosing the same group again on a later day starts the days again, and playing doesn't. If your server sends the group, send it only when the player chooses, because sending it at every sign-in would keep it forever.
+          </dd>
+        </div>
       </dl>
       <p>
         If a group is still too small, the list is empty and the response has <code>least</code>. Show “This board opens once {GROUPS.least.usual} players of your city have a score”, with your own number. Your server gets the list anyway, so don't pass it on.
@@ -244,7 +252,10 @@ export const social: Page = {
       </p>
       <Needs of="recent_players" />
       <p>
-        The list keeps the last {RECENT.players} people for {RECENT.days} days, with the day and no time. Put Add friend, Block and Report beside each one. A game can't fill this list itself, because it could name anyone. Without a server, use <a href="/docs/rooms">live rooms</a>: a match that ends with a result adds everyone who stayed until the end.
+        The list keeps the last {RECENT.players.usual} people for {RECENT.days.usual} days, with the day and no time. In the settings, or with <code>{'{ "players": 50, "days": 30 }'}</code> as <code>recent_players</code>, you can set up to {RECENT.players.most} people and {RECENT.days.most} days. More days also count for the people who are in a list now, so change the number in your privacy notice first, and keep it as low as your game needs.
+      </p>
+      <p>
+        Put Add friend, Block and Report beside each one. A game can't fill this list itself, because it could name anyone. Without a server, use <a href="/docs/rooms">live rooms</a>: a match that ends with a result adds everyone who stayed until the end.
       </p>
 
       <h2 id="notice">Say it in your privacy notice</h2>
@@ -261,6 +272,7 @@ export const social: Page = {
           <>A lobby that reads the list of invites every 30 seconds makes 120 calls an hour for each player. Stop when the lobby closes.</>,
           <>A game without a server needs a player token before it reads a group or a card. Keep the token until it ends, and it's one call.</>,
           <>A group's ranking can be a little old, and older in a large group. <code>as_of</code> says when it was worked out. A group of thousands needs Cloudflare's paid plan.</>,
+          <>An app's group rankings can use up to {GROUPS.reads.most}% of the rows the app may read in a day, less when your copy has more apps, but never under {GROUPS.reads.least}%. A second studio, a test app, or a limit of the studio or the app lowers what the app may read. That share opens hour by hour. If they need more, rankings get older, and a group that has none yet gets <Err of="slow_down" /> until the next hour. To give them more, raise the <a href="/docs/cost">limit for rows read</a> of your copy, and of the studio or the app if it has its own.</>,
           <>What games send here has its own part of what the app may write in a day. When it's full you get <Err of="share_used" />, and scores keep counting. Declining, ending a link and the switches still work.</>,
         ]}
       />
@@ -271,7 +283,7 @@ export const social: Page = {
       <h2 id="limits">Limits</h2>
       <Points
         of={[
-          <>{INVITES.sent} invites a day for each player, and one to the same friend in {minutes(INVITES.same)}.</>,
+          <>{INVITES.most} new invites a day for each player. The first {INVITES.sent} can ring and send the webhook <code>invite.sent</code>, and the rest arrive silently. A player can also change invites about {INVITES.most} times a day. A change sends no webhook.</>,
           <>{INVITE_LINKS.open} links that work at the same time and {INVITE_LINKS.made} new ones a day for each player. A link works for {INVITE_LINKS.days.usual} days, or {INVITE_LINKS.days.least} to {INVITE_LINKS.days.most} if you change it.</>,
           <>{INVITE_LINKS.most.usual} new players count for one player, or up to {INVITE_LINKS.most.most}.</>,
           <>{GROUPS.kinds} kinds of groups, and {GROUPS.values} values in a list. One that you turned off still counts.</>,
@@ -284,6 +296,7 @@ export const social: Page = {
         of={[
           <>When a player is deleted, their invites, links, groups and place in other players' lists go too.</>,
           <>Players can stop invites, leave all groups and stay out of recent players at any time. Give each one a switch.</>,
+          <>A group with <code>forget_days</code> ends by itself, and ScoreRoost leaves it out of every backup made after you turn that on. Older backups have it until they're deleted. After a restore, players choose again. Cloudflare's own history of the database can keep it for up to {HISTORY_DAYS} more days, so don't promise that it's gone everywhere sooner.</>,
           <>In your copy, an owner or an admin can end a player's links and take them out of their groups, on the player's page.</>,
         ]}
       />

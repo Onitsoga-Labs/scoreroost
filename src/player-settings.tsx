@@ -25,7 +25,7 @@ export function PlayerSettings({ setup, reload }: { setup: Rewards; reload: () =
       <div className="turns">
         <PlayerNames names={setup.names} checked={setup.checks.names} {...works} />
         <Messages on={setup.feedback} days={setup.feedback_days} {...works} />
-        <Friends now={setup.friends} ending={setup.friends_ending} online={setup.online} social={!!setup.invites || setup.recent_players} {...works} />
+        <Friends now={setup.friends} ending={setup.friends_ending} online={setup.online} social={!!setup.invites || !!setup.recent_players} {...works} />
         <Online on={setup.online} friends={!!setup.friends} {...works} />
         <Saves of={setup.saves} {...works} />
         <Teams size={setup.teams?.size} {...works} />

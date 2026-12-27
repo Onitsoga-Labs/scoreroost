@@ -48,7 +48,7 @@ afterEach(() => {
 const setupWith = (own: OwnWords = {}, country = false, on = true) => ({
   names: {},
   feedback: true,
-  checks: { names: on, feedback: on, calls: on, country },
+  checks: { names: on, feedback: on, calls: on, country, unseen: false },
   check_config: Object.fromEntries((["names", "messages", "texts", "pictures"] as const).map((part) => [part, wordingState(part, own[part], country)])),
 });
 const page = async (setup: object) => {
@@ -161,6 +161,38 @@ describe("the form", () => {
     props.onChange(true);
     await settle();
     expect(calls.map(({ body }) => body)).toEqual([{ checks: { country: true }, check: false }]);
+  });
+});
+
+describe("the switch for names that nobody checked", () => {
+  const unseen = async (on: boolean, names = true) => {
+    const setup = setupWith({}, false, names);
+    const view = await page({ ...setup, checks: { ...setup.checks, unseen: on } });
+    return { view, props: one(view.out, "Turn", ({ id }) => id === "checks-unseen").props };
+  };
+  it("asks before it goes on, and not before it goes off", async () => {
+    const off = await unseen(false);
+    off.props.onChange(true);
+    await settle();
+    expect(calls).toEqual([]);
+    const ask = one(off.view.out, "Ask").props;
+    expect(ask.title).toBe("Show names that no model has looked at?");
+    ask.onYes();
+    await settle();
+    expect(calls.map(({ body }) => body)).toEqual([{ checks: { unseen: true }, check: false }]);
+    calls = [];
+    (await unseen(true)).props.onChange(false);
+    await settle();
+    expect(calls.map(({ body }) => body)).toEqual([{ checks: { unseen: false }, check: false }]);
+  });
+
+  it("needs the check of names, and no model", async () => {
+    expect((await unseen(false, false)).props.disabled).toBe(true);
+    vi.stubGlobal("fetch", async () => Response.json({ on: true, ready: false, running: false, waiting: 3, left: 0 }));
+    const { view } = await unseen(false);
+    await settle();
+    const closed = (id: string) => one(view.out, "Turn", (props: any) => props.id === id).props.disabled;
+    expect([closed("checks-unseen"), closed("checks-country")]).toEqual([false, true]);
   });
 });
 

@@ -1192,10 +1192,15 @@ describe("the refusals of the reference", () => {
           ...Object.fromEntries(Object.entries(both(ask_, game)).map(([reason, run]) => [reason, after(run)])),
           part_off: () => switched({ invites: null }, ask_),
           cannot_invite: go("PUT", `/invites/${game ? "AAAAAAAAAAAA" : "nobody"}`, {}),
-          invited_lately: after(go("PUT", `/invites/${other}`, { data: { room: "B" } }), ask_),
+          invited_lately: async () => {
+            await fresh();
+            await ask_();
+            await inStore(mates, `UPDATE play_invite SET changes = ${INVITES.most}`);
+            return go("PUT", `/invites/${other}`, { data: { room: "B" } })();
+          },
           too_many_play_invites: async () => {
             await fresh();
-            await inStore(mates, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${INVITES.sent}) INSERT INTO play_invite (player, other, sent, ends, state, times, gone) SELECT 900000 + i, (SELECT number FROM player WHERE external_id = '${id}'), ${Date.parse(EXAMPLE_NOW)}, 1, 'open', 1, 9e15 FROM n`);
+            await inStore(mates, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${INVITES.most}) INSERT INTO play_invite (player, other, sent, ends, state, times, gone) SELECT 900000 + i, (SELECT number FROM player WHERE external_id = '${id}'), ${Date.parse(EXAMPLE_NOW)}, 1, 'open', 1, 9e15 FROM n`);
             return ask_();
           },
           player_restricted: mateKept(id, ask_),
@@ -1295,7 +1300,7 @@ describe("the refusals of the reference", () => {
     /** No rows are left today for a new ranking. */
     const unread = async (go: () => ReturnType<typeof ask>) => {
       const set = (rows: number) => runInDurableObject(appObject(env, mates.app), ({ store }) => {
-        store.ranked = undefined;
+        store.ranked = store.groupReads = undefined;
         store.kv.put("group_reads", { day: Math.floor(Date.parse(EXAMPLE_NOW) / 86_400_000), rows });
       });
       await set(1e12);
@@ -2529,6 +2534,11 @@ describe("the refusals of the reference", () => {
         over_budget: () => send(broke, "PUT", "/v1/players/u_1/studio", { on: true }),
         bad_request: () => send(made, "PUT", "/v1/players/u_1/studio", { on: "yes" }),
         no_player: () => send(made, "PUT", "/v1/players/nobody/studio", { on: true }),
+      },
+      "report-player-name": {
+        bad_request: () => send(made, "POST", "/v1/players/u_1/names/report", {}),
+        over_budget: () => send(broke, "POST", "/v1/players/u_1/names/report", { handle: "nobody", name: "Quillon" }),
+        slow_down: () => busy("LIMIT_OPEN", () => send(made, "POST", "/v1/players/u_1/names/report", { handle: "nobody", name: "Quillon" })),
       },
       "restrict-player": {
         // To restrict always gets in. To lift it needs room.

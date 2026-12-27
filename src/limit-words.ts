@@ -1,18 +1,20 @@
 import type { LimitLine, Stop } from "../worker/contract";
 import { ALL, COPY, type CopyLimits, FULL, OF_GAMES, PRODUCTS, type Per, type Plan, type Product, dollars } from "../worker/guard-words";
+import { GROUPS } from "../worker/numbers";
 
 /* What the form of the spending limits says, for somebody who does not know what a row is. No looks here, so that a test reads it too. src/limits.tsx shows it. */
 
-/** `name` as a title, `what` it counts, its `unit`, and what a full limit refuses for everybody (`all`), what goes on (`still`), or what it refuses only to calls that do not come from the developer's server (`some`). */
-type Words = { name: string; what: string; unit: string; all: string; still?: string; some?: string };
+/** `name` as a title, `what` it counts, its `unit`, and what a full limit refuses for everybody (`all`), what goes on (`still`), what it refuses only to calls that do not come from the developer's server (`some`), or only to calls that read (`reads`). */
+type Words = { name: string; what: string; unit: string; all: string; still?: string; some?: string; reads?: string };
 const SOME = "Calls from players' devices are refused"; // And the developer's own server goes on.
+const READS = "Boards, ranks and progress can't be loaded"; // Results of the developer's server go on, and what a player has a right to: `READS` in worker/which-key.ts.
 export const WORDS: Record<Product, Words> = {
   rows_written: { name: "Scores and changes", what: "Every score, new player and changed setting writes a few rows. A better score writes about 7 with one board, and more with several.", unit: "rows", all: "New scores and changes are refused", still: "Boards can still be read.", some: "Scores and changes from players' devices are refused" },
-  requests: { name: "Calls", what: "Each time a game or a server saves or loads something.", unit: "calls", all: "Every call is refused, reads too", some: SOME },
+  requests: { name: "Calls", what: "Each time a game or a server saves or loads something.", unit: "calls", all: "Every call is refused, reads too", some: SOME, reads: READS },
   stored: { name: "Stored data", what: "The players, scores, events and saves of your games.", unit: "GB", all: "Nothing new is saved", still: "Boards can still be read.", some: "Players' devices can save nothing new" },
-  rows_read: { name: "Loading", what: "Each board or player that somebody opens reads some rows.", unit: "rows", all: "Every call is refused, reads too", some: SOME },
-  busy: { name: "Running time", what: "How long your games are awake. One hour of one game is about 460.", unit: "GB-seconds", all: "Every call is refused, and webhooks wait", some: SOME },
-  neurons: { name: "AI checks", what: "What the AI checks use. Cloudflare counts AI work in neurons, and a name takes about 1 to 7.", unit: "neurons", all: "No AI check runs", still: "New names from players wait, and messages arrive without a mark." },
+  rows_read: { name: "Loading", what: `Each board or player that somebody opens reads some rows. Rankings of groups can use up to ${GROUPS.reads.most}% of it.`, unit: "rows", all: "Every call is refused, reads too", some: SOME, reads: READS },
+  busy: { name: "Running time", what: "How long your games are awake. One hour of one game is about 460.", unit: "GB-seconds", all: "Every call is refused, and webhooks wait", some: SOME, reads: READS },
+  neurons: { name: "AI checks", what: "What the AI checks use. Cloudflare counts AI work in neurons, and a name takes about 1 to 7.", unit: "neurons", all: "No AI check runs", still: "New names wait, also from your server unless you let them show, and messages arrive without a mark." },
   r2_b: { name: "Loading of files", what: "Each time a picture or a backup is read.", unit: "reads", all: "Our default pictures show in place of yours", some: "Our default pictures show in place of yours" },
   r2_a: { name: "Saving of files", what: "Each picture and backup that is saved, and each look through the list of them.", unit: "writes", all: "New pictures are refused", still: "Backups go on." },
   r2_stored: { name: "Stored files", what: "Pictures and backups.", unit: "GB", all: "New pictures are refused" },
@@ -82,9 +84,10 @@ export function fullWords({ product, full, per, used, limit }: Pick<LimitLine, "
     : own && per === "month" && used !== null && limit !== null && used >= limit
       ? `until ${ends}, or until the limit is higher`
       : "until midnight UTC";
-  const { all, still, some } = WORDS[product];
+  const { all, still, some, reads } = WORDS[product];
   const title = level === "copy" && !own ? `The whole copy has ${who === "all" ? "no" : "little"} room left for this ${here}` : `${own ? "This limit" : NAMES[level]} is ${who === "all" ? "reached" : "nearly reached"}`;
   if (who === "all") return { title, then: `${all} ${until}.${still ? ` ${still}` : ""}` };
+  if (who === "reads") return { title, then: `${reads} ${until}, not even by your own server. It can still send scores and load game saves.` };
   return { title, then: some ? `${some} ${until}.${PRODUCTS[product].to === "app" ? " Your own server goes on." : ""}` : "Nothing stops yet." };
 }
 

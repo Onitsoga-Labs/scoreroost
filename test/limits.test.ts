@@ -15,7 +15,7 @@ import { DAY, Store } from "../worker/app-object/store";
 import { type Actor, type App, createTestApp } from "../worker/apps";
 import { spentOf } from "../worker/copies";
 import { deleteApp, deleteStudio } from "../worker/deletion";
-import { copyOf, full, judge, limitsOfLevel, near, percentOf, reserveNeurons, settleNeurons } from "../worker/guard";
+import { copyOf, full, judge, limitsOfLevel, near, percentOf, reserveNeurons, settleNeurons, strangersOut } from "../worker/guard";
 import { ALL, FULL, OF_GAMES, PRODUCTS, dayOf, dollarMore, dollars, monthOf, usualOf } from "../worker/guard-words";
 import { guide } from "../worker/guide";
 import { ROWS } from "../worker/numbers";
@@ -291,6 +291,116 @@ describe("a call", () => {
     await uses(made.app.id, { requests: 0 });
     await run("UPDATE app SET limits_json = ? WHERE id = ?", JSON.stringify({ requests: { n: 0, per: "day" } }), made.app.id);
     expect((await call(made, "GET", "/boards/b/top")).body).toMatchObject({ product: "requests", level: "app" });
+  });
+
+  it.each([
+    ["requests", 80_000, 90_000, "requests"],
+    ["rows_read", 4_000_000, 4_500_000, "rows_read"],
+    ["busy", 81_300_000, 91_500_000, "busy_ms"],
+  ] as const)("that only reads stops before results do, by %s", async (product, reads, all, column) => {
+    const made = await newApp();
+    await boards(made);
+    await score(made);
+    await uses(made.app.id, { [column]: reads });
+    const refused = await call(made, "GET", "/boards/b/top");
+    expect([refused.status, refused.body]).toEqual([429, { error: "over_budget", message: expect.stringContaining("keep sending"), product, level: "copy" }]);
+    expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect((await call(made, "POST", "/boards/b/among", { players: ["p"] })).status).toBe(429); // A read by its nature, though it is a POST.
+    expect((await score(made)).body.scores).toMatchObject([{ board: "b" }]);
+    expect((await call(made, "POST", "/player-tokens", { player: "p" })).status).toBe(200);
+    // What a player has a right to is no such read.
+    expect((await call(made, "GET", "/players/p")).status).toBe(200);
+    await uses(made.app.id, { [column]: all });
+    for (const said of [await score(made), await call(made, "GET", "/players/p"), await call(made, "GET", "/boards/b/top")]) expect([said.status, said.body.error]).toEqual([429, "over_budget"]);
+    expect((await call(made, "DELETE", `/players/p?occurred_at=${new Date().toISOString()}`)).body).toMatchObject({ deleted: true });
+  });
+
+  it("that only reads stops at the lowest of the levels, and says which", async () => {
+    const made = await newApp();
+    await boards(made);
+    const level = async () => {
+      const { body } = await call(made, "GET", "/boards/b/top");
+      expect((await score(made)).status).toBe(200);
+      return body.level ?? "open";
+    };
+    await uses(made.app.id, { requests: 8500 });
+    expect(await level()).toBe("open");
+    await run("UPDATE app SET limits_json = ? WHERE id = ?", JSON.stringify({ requests: { n: 10_000, per: "day" } }), made.app.id);
+    await judge(env.DB);
+    expect(await level()).toBe("app");
+    await run("UPDATE app SET limits_json = NULL WHERE id = ?", made.app.id);
+    await studioLimits(made.workspace, { requests: { n: 10_000, per: "day" } });
+    expect(await level()).toBe("studio");
+    await studioLimits(made.workspace, null);
+    await newApp(); // A second studio, so that each has half of the day.
+    await uses(made.app.id, { requests: 41_000 });
+    expect(await level()).toBe("copy");
+  });
+
+  it("that only reads goes on as long as all others with the setting at the end, and opens at midnight", async () => {
+    at("2027-03-10T12:00:00Z");
+    const made = await newApp();
+    await uses(made.app.id, { requests: 85_000 });
+    const isRead = async () => full(await appNow(made.app.id), { writes: false, stranger: false, reads: true })?.who ?? "open";
+    expect(await isRead()).toBe("reads");
+    expect(full(await appNow(made.app.id), { writes: false, stranger: false })).toBe(null); // Our own pages and an agent.
+    await copy({ reads: FULL });
+    expect([await isRead(), (await roomOfApp(made.app)).stops]).toEqual(["open", [{ product: "requests", level: "copy", who: "strangers" }]]);
+    await copy({});
+    expect(await isRead()).toBe("reads");
+    at("2027-03-11T00:00:01Z"); // Nobody judged the new day.
+    expect(await isRead()).toBe("open");
+  });
+
+  it("cannot load a board on another website either once reads have stopped, where games have the longer part", async () => {
+    const made = await newApp();
+    await boards(made);
+    await score(made);
+    await copy({ strangers: 90 });
+    await uses(made.app.id, { requests: 82_000 });
+    for (const path of [`/embed/${made.open}/b`, `/v1/public/${made.open}/boards/b/top`]) expect((await worker(`${SITE}${path}`, {})).status, path).toBe(429);
+  });
+
+  it("of a game still counts when only reads have stopped, where the owner gives games the longer part", async () => {
+    const { app } = await newApp();
+    await copy({ strangers: 90 });
+    await uses(app.id, { requests: 82_000 });
+    const now = await appNow(app.id);
+    expect([strangersOut(now.room), full(now, { writes: true, stranger: true }), full(now, { writes: false, stranger: true, reads: true })?.who]).toEqual([false, null, "reads"]);
+    // One line shows one stop: the one that stops the most.
+    await copy({ strangers: 70 });
+    expect((await limitsOfLevel(env.DB, null)).lines.find(({ product }) => product === "requests")!.full).toEqual({ who: "reads", level: "copy" });
+    await uses(app.id, { requests: 90_000 });
+    expect([strangersOut((await appNow(app.id)).room), (await roomOfApp(app)).stops]).toEqual([true, [{ product: "requests", level: "copy", who: "all" }]]);
+  });
+
+  it("of a server that only reads goes on for most of a busy day of the paid plan, when games have stopped", async () => {
+    at("2027-03-10T12:00:00Z");
+    const { app } = await newApp();
+    await copy({ plan: "paid", copy: { requests: 3_100_000 } }); // An even day is 100,000, and a busy one 300,000.
+    await uses(app.id, { requests: 230_000 });
+    const who = async (stranger: boolean) => full(await appNow(app.id), { writes: false, stranger, reads: true })?.who ?? "open";
+    expect([await who(true), await who(false)]).toEqual(["strangers", "open"]);
+    await uses(app.id, { requests: 241_000 });
+    expect(await who(false)).toBe("reads");
+  });
+
+  it("with a result is never refused on a day that asks for a tenth more than there is, when a quarter are results", async () => {
+    const { app } = await newApp();
+    const lost = async (reads: number) => {
+      await copy({ reads });
+      let [used, refused] = [0, 0];
+      for (let step = 0; step < 110; step++) {
+        await uses(app.id, { requests: used });
+        const now = await appNow(app.id);
+        for (const [n, call] of [[250, { writes: true }], [750, { writes: false, reads: true }]] as const)
+          if (!full(now, { ...call, stranger: false })) used += n;
+          else if (call.writes) refused += n;
+      }
+      return refused;
+    };
+    expect(await lost(80)).toBe(0);
+    expect(await lost(FULL)).toBeGreaterThan(0);
   });
 
   it("asks D1 no more often for a score than for a call without a limit", async () => {
@@ -850,7 +960,7 @@ describe("the routes", () => {
   it("are the owner's alone for the copy, with the old and the new in the audit", async () => {
     for (const method of ["GET", "PUT"]) expect((await open(ann, method, "/api/ops/limits", method === "PUT" ? { plan: "paid" } : undefined)).status).toBe(404);
     const { body } = await open(boss, "GET", "/api/ops/limits");
-    expect(body).toMatchObject({ settings: { plan: "free", copy: {}, warn: [50, 75, 90], backups: 7 }, defaults: { strangers: 70, studio_share: 50, test_share: 20 }, mail: true });
+    expect(body).toMatchObject({ settings: { plan: "free", copy: {}, warn: [50, 75, 90], backups: 7 }, defaults: { strangers: 70, reads: 80, studio_share: 50, test_share: 20 }, mail: true });
     expect(body.lines[0]).toMatchObject({ product: "rows_written", limit: 100_000, usual: 100_000, dollars: 0 });
     // Which apps have fewer backups because the files are at their limit: worker/backup.ts writes it.
     expect(body.backups).toEqual({ fewer: [], none: [] });
@@ -864,7 +974,7 @@ describe("the routes", () => {
     expect(said.body.lines.find(({ product }: { product: string }) => product === "d1_read").limit).toBe(null);
     await open(boss, "PUT", "/api/ops/limits", said.body.settings); // No change, no line.
     expect(await env.DB.prepare("SELECT detail FROM ops_audit WHERE what = 'setting.limits'").all().then(({ results }) => results.length)).toBe(1);
-    for (const bad of [{ plan: "gold" }, { renews: 32 }, { strangers: 95 }, { studio_share: 0 }, { warn: [101] }, { backups: 0 }, { backups: 31 }, { copy: { gold: 1 } }, { more: 1 }]) expect((await open(boss, "PUT", "/api/ops/limits", bad)).status, JSON.stringify(bad)).toBe(400);
+    for (const bad of [{ plan: "gold" }, { renews: 32 }, { strangers: 95 }, { reads: 9 }, { reads: 95 }, { studio_share: 0 }, { warn: [101] }, { backups: 0 }, { backups: 31 }, { copy: { gold: 1 } }, { more: 1 }]) expect((await open(boss, "PUT", "/api/ops/limits", bad)).status, JSON.stringify(bad)).toBe(400);
     // The page of the settings shows neither the numbers nor the mark.
     expect(JSON.stringify((await open(boss, "GET", "/api/ops/settings")).body)).not.toMatch(/"limits"|"guard"/);
   });

@@ -491,7 +491,7 @@ export const LINES = [
   z.strictObject({ studio_from: z.array(text).max(10) }),
   z.strictObject({ names: z.literal(true) }),
   z.strictObject({ name_settings: s.nameSettings.partial() }),
-  z.strictObject({ checks: z.strictObject({ names: z.literal(true).optional(), feedback: z.literal(true).optional(), calls: z.literal(true).optional(), country: z.literal(true).optional() }) }),
+  z.strictObject({ checks: z.strictObject({ names: z.literal(true).optional(), feedback: z.literal(true).optional(), calls: z.literal(true).optional(), country: z.literal(true).optional(), unseen: z.literal(true).optional() }) }),
   // Not by the limits of today, as for `config`. What is no field of ours is left out where it is read: `wordsFor`.
   z.strictObject({ check_config: z.record(z.string(), z.record(z.string(), z.union([z.string(), z.number()]))) }),
   z.strictObject({ show_platforms: z.literal(true) }),
@@ -579,8 +579,8 @@ export function restorer(store: Store, now: number) {
       else if ("names" in value) store.all("UPDATE meta SET names = 1 WHERE names = 0");
       else if ("name_settings" in value) store.all("UPDATE meta SET names_json = ?1 WHERE names_json IS NOT ?1", JSON.stringify((value as { name_settings: object }).name_settings));
       else if ("checks" in value) {
-        const { names, feedback, calls, country } = (value as Extract<Line, { checks: unknown }>).checks;
-        store.all("UPDATE meta SET check_names = max(check_names, ?), check_feedback = max(check_feedback, ?), check_calls = max(check_calls, ?), check_country = max(check_country, ?)", Number(!!names), Number(!!feedback), Number(!!calls), Number(!!country));
+        const { names, feedback, calls, country, unseen } = (value as Extract<Line, { checks: unknown }>).checks;
+        store.all("UPDATE meta SET check_names = max(check_names, ?), check_feedback = max(check_feedback, ?), check_calls = max(check_calls, ?), check_country = max(check_country, ?), check_unseen = max(check_unseen, ?)", Number(!!names), Number(!!feedback), Number(!!calls), Number(!!country), Number(!!unseen));
       }
       else if ("check_config" in value) saveWording(store, ownAfter((value as { check_config: OwnWords }).check_config));
       else if ("show_platforms" in value) store.all("UPDATE meta SET show_platforms = 1 WHERE show_platforms = 0");

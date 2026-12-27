@@ -11,7 +11,7 @@ import { counterValue } from "./counter";
 import { HOUR, hasPeriods, iso } from "./day";
 import { aboutPerson } from "./friends";
 import { type Gave, cannotGive, giveAll } from "./items";
-import { type Holder, callerNumber, hasShare, no, ownCall, partCall } from "./made";
+import { type Holder, USUAL_MESSAGES, callerNumber, hasShare, no, ownCall, partCall } from "./made";
 import { newsBy, newsFor, newsLife, setSoon, soonNews } from "./news";
 import { queue } from "./outbox";
 import { type Listed, type Joins, type PartLife, type Whole, partOf } from "./parts";
@@ -148,9 +148,10 @@ export const tell = (store: Store, line: Tell, now: number): void => send(store,
 export const later = (store: Store, line: Tell, due: number, now: number): void => send(store, line, due, now);
 
 function send(store: Store, { player, kind, of, key, data, ends, about, loud }: Tell, due: number, now: number) {
+  if (store.quiet) return;
   const template = templateFor(store, kind, of);
   if (!template) return;
-  if (!hasShare(store, "messages", now)) return store.refuse("share_used");
+  if (!hasShare(store, "messages", now, isAwaited(kind, of) ? 100 : USUAL_MESSAGES)) return store.refuse("share_used");
   const [who] = store.all<{ restricted: number; off_json: string | null }>("SELECT restricted IS NOT NULL AS restricted, off_json FROM player LEFT JOIN told ON told.player = number WHERE number = ?", player);
   if (!who || who.restricted || offOf(who).includes(template.key)) return;
   const until = Math.min(ends, due + (template.ends_hours ? template.ends_hours * HOUR : inboxDays(store) * DAY));
@@ -208,7 +209,7 @@ function tellPlaces(store: Store, now: number) {
   const { list, next } = board && template ? placed(store, board, { periods: [first.period] }, AT_ONCE, first.from) : { list: [], next: null };
   const top = template?.top ?? USUAL.top;
   for (const [i, { number, place }] of list.entries()) {
-    if (!hasShare(store, "messages", now)) {
+    if (!hasShare(store, "messages", now, USUAL_MESSAGES)) {
       const [last] = i ? store.all<Spot>("SELECT score, tiebreak, player FROM entry WHERE board = ? AND period = ? AND player = ?", board!.id, first.period, list[i - 1]!.number) : [first.from];
       setClosing(store, [{ ...first, from: last }, ...rest]);
       return 1 + i;
@@ -378,7 +379,7 @@ export const lookIn = ({ title, text, picture, icon, group, sound }: PlayerMessa
 export function sendMessages(store: Store, sent: MessageSend, key: string, pictures: string[], budget: Room, now: number): Refused | { duplicate: true } | MessagesSent {
   return oneCall(store, budget, now, (): Refused | { duplicate: true } | MessagesSent & { duplicate: false } => {
     const said = onceOnly(store, `messages ${key}`, now, (): Refused | MessagesSent => {
-      const { message, template: named, values = {}, awaited, at = now } = sent;
+      const { message, template: named, values = {}, data = message?.data, awaited, at = now } = sent;
       if (partOf(store, "messages") === null) return { refused: "part_off", part: "messages" };
       const template = named === undefined ? undefined : templateFor(store, "server", named);
       if (named !== undefined && !template) return { refused: "unknown_name", name: named, message: "This app has no template with this key that your server can send, or it is off. It needs `on: \"server\"` in `messages.templates` of the setup." };
@@ -399,20 +400,20 @@ export function sendMessages(store: Store, sent: MessageSend, key: string, pictu
         else if (template && offOf(who).includes(template.key)) done.off.push(id);
         else {
           const own = sent.key === undefined ? null : `own ${sent.key}`;
-          const line = !inbox ? null : put(store, who.number, template ? { kind: "server", key: own, template: template.key, values, ends } : { kind: "direct", key: own, look: lookIn(message!), data: message!.data, gift: message!.gift as MessageGift[] | null, ends }, now, now);
+          const line = !inbox ? null : put(store, who.number, template ? { kind: "server", key: own, template: template.key, values, data, ends } : { kind: "direct", key: own, look: lookIn(message!), data, gift: message!.gift as MessageGift[] | null, ends }, now, now);
           if (inbox && line === null) {
             done.full.push(id);
             continue;
           }
           done.sent++;
           if (line !== null) sayLine(store, who.number, line, now);
-          if (push) planPush(store, { player: who.number, kind: template ? "server" : "direct", key: own ?? String(line ?? template!.key), template: template?.key ?? null, line, values: template && values, data: message?.data, ends, awaited }, at, now);
+          if (push) planPush(store, { player: who.number, kind: template ? "server" : "direct", key: own ?? String(line ?? template!.key), template: template?.key ?? null, line, values: template && values, data, ends, awaited }, at, now);
         }
       }
       return done;
     });
     return "refused" in said || "duplicate" in said ? said : { ...said, duplicate: false };
-  }, "messages") as Refused | { duplicate: true } | MessagesSent;
+  }, "messages", sent.awaited ? 100 : USUAL_MESSAGES) as Refused | { duplicate: true } | MessagesSent;
 }
 
 const answerKey = (id: string) => `answer ${id}`;
@@ -661,13 +662,13 @@ export const inboxLife: PartLife = {
   due(store, now) {
     if (!closingOf(store).length) return null;
     // Without a room nobody knows, and the alarm brings one.
-    return partOf(store, "messages") === null || !store.room || hasShare(store, "messages", store.now()) ? now : (Math.floor(now / DAY) + 1) * DAY;
+    return partOf(store, "messages") === null || !store.room || hasShare(store, "messages", store.now(), USUAL_MESSAGES) ? now : (Math.floor(now / DAY) + 1) * DAY;
   },
   work(store, _now, room) {
     if (!closingOf(store).length) return 0;
     const now = store.now();
     if (partOf(store, "messages") === null) return store.change(now, () => (setClosing(store, []), 1));
-    return room && hasShare(store, "messages", now) ? store.change(now, () => tellPlaces(store, now)) : 0;
+    return room && hasShare(store, "messages", now, USUAL_MESSAGES) ? store.change(now, () => tellPlaces(store, now)) : 0;
   },
   remove(store, player) {
     store.all("DELETE FROM inbox WHERE player = ?", player);

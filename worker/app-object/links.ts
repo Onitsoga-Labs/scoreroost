@@ -193,7 +193,7 @@ export const linksLife: PartLife = {
     return referred ? [{ referred, player: store.all<{ id: string }>("SELECT external_id AS id FROM player WHERE number = ?", player)[0]!.id }] : [];
   },
   /** First the groups and links of each player, then who came by a link. `after`: which of the two, and our number of the last player. */
-  appLines(store, after) {
+  appLines(store, after, noNames) {
     const [part, from] = after === null ? ["social", 0] : [after.split(" ")[0]!, Number(after.split(" ")[1])];
     if (part === "social") {
       const players = store.all<{ number: number; id: string }>(
@@ -204,7 +204,7 @@ export const linksLife: PartLife = {
         from,
       );
       const lines = players.flatMap(({ number, id }) => {
-        const groups = groupsOf(store, number);
+        const groups = groupsOf(store, number, noNames); // A value that ends is in none of our nightly copies, or it would outlive its end there.
         const links = openLinks(store, number, store.now()).map(({ code, data_json, created, ends, taken }) => ({ code, data: parsed<object>(data_json), created_at: iso(created), expires_at: iso(ends), taken }));
         return Object.keys(groups).length || links.length ? [{ social_of: id, ...(Object.keys(groups).length && { groups }), ...(links.length && { links }) }] : [];
       });

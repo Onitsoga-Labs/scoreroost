@@ -1117,6 +1117,25 @@ export const STEPS = [
     DELETE FROM creation_mark WHERE player = OLD.number;
   END;
   `,
+  /* 3. Where a merged player went, names that wait for the AI check, quiet changes of an invite, and what rings first. */
+  `
+  -- Where a player went who was merged into another one. By hashes, for a restore of a copy from before the merge: restore-rules.ts.
+  CREATE TABLE merged (
+    hash TEXT NOT NULL,      -- Of the id that is gone, as in the table deleted. An id can play again and go once more, so it can have several lines.
+    at INTEGER NOT NULL,     -- The moment. Later than that of every merge before it that one of the two was in, so the order is always clear.
+    player INTEGER NOT NULL, -- Who has it all now.
+    into_hash TEXT NOT NULL, -- Of the id that it was merged into. Not that of player when that one was merged later.
+    born INTEGER NOT NULL,   -- When the one who is gone was first seen: which one of several with the same id it was.
+    how_json TEXT NOT NULL,  -- The choice: { add, keep, saves }.
+    PRIMARY KEY (hash, at)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX merged_player ON merged (player, at);
+  CREATE TRIGGER merged_gone AFTER DELETE ON player BEGIN DELETE FROM merged WHERE player = OLD.number; END;
+  ALTER TABLE meta ADD COLUMN check_unseen INTEGER NOT NULL DEFAULT 0; -- 1: a name shows before the AI check looked at it, when the model cannot answer.
+  ALTER TABLE meta ADD COLUMN check_failed INTEGER NOT NULL DEFAULT 0; -- How many rounds of names in a row got no answer.
+  ALTER TABLE play_invite ADD COLUMN changes INTEGER NOT NULL DEFAULT 0; -- Quiet changes of this invite: play-invites.ts. They ring nothing, and have an end of their own.
+  CREATE INDEX push_awaited ON push (due) WHERE values_json ->> '$.awaited' = 1;
+  `,
 ];
 
 /** Brings an app's tables up to date: all missing steps, or none. A newer app is left alone, because older code can read it. */

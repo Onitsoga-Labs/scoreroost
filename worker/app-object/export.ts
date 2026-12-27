@@ -6,6 +6,7 @@ import { type Board, type Row as BoardRow, boardFor, read as readBoard, saveBoar
 import { dropLostSegments } from "./config";
 import { windowOf } from "./day";
 import { remove } from "./erase";
+import { type How, decide } from "./merge";
 import { feedbackKeys, feedbackLines, restoreFeedback } from "./feedback";
 import { friendLines, friendsMode, hasBlock, restoreFriends } from "./friends";
 import { HIDDEN, levelOf as hiddenLevel, setSelfHidden } from "./hidden";
@@ -234,6 +235,9 @@ export function exportPart(store: Store, from: string | null, most = PIECE, noNa
       .all<{ id: string; domain: string; key: string; created: number; handle: string }>("SELECT id, domain, key, created, handle FROM passkey WHERE player = ? ORDER BY id", row.number)
       .map(({ created, ...passkey }) => ({ ...passkey, created_at: iso(created) }));
     add({ ...playerLine(store, row, noNames), ...(passkeys.length ? { passkeys } : {}), ...(friends && hasBlock(store, row.number) ? { has_block: true } : {}) });
+    // Only for our own copies: it says that somebody was once a guest, and nobody else can do anything with it.
+    const merged = noNames ? store.all<{ hash: string; into: string; how: string; at: number; born: number }>('SELECT hash, into_hash AS "into", how_json AS how, at, born FROM merged WHERE player = ? ORDER BY at, hash', row.number) : [];
+    if (merged.length) add({ merged_of: row.external_id, merged: merged.map(({ how, ...one }) => ({ ...one, how: JSON.parse(how) as object })) });
     for (const warning of warningsOf(store, row.number)) add({ warning: { player: row.external_id, ...warning } });
     for (const save of wholeSaves(store, row.number)) add({ save: { player: row.external_id, ...save } });
     for (const life of lives()) for (const value of life.playerLines?.(store, row.number, noNames) ?? []) add(value);
@@ -317,6 +321,9 @@ function deletedPart(store: Store, after: string, most: number) {
 const text = z.string().min(1).max(128);
 const values = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).nullable();
 const count = z.int().min(0);
+const hash = z.string().regex(/^[0-9a-f]{64}$/);
+const side = z.enum(["player", "guest"]).optional();
+const how = z.strictObject({ add: z.boolean(), keep: side, saves: side, fresh: z.boolean().optional() });
 export const line = z.union([
   z.strictObject({ board: boardInput }),
   z.strictObject({
@@ -335,7 +342,7 @@ export const line = z.union([
     tag: count.optional(),
     reserved_name: z.strictObject({ name: text, tag: count, until: moment }).optional(),
     name_changed_at: moment.optional(),
-    ...HELD_NAMES, // For whoever reads the file. No name comes back.
+    ...HELD_NAMES, // For whoever reads the file. A restore takes no name from it.
     no_name: z.literal(true).optional(),
     no_feedback: z.literal(true).optional(),
     no_segments: z.literal(true).optional(),
@@ -368,7 +375,9 @@ export const line = z.union([
   z.strictObject({ opens: z.strictObject({ day: z.iso.date(), counts: z.array(z.tuple([text, text, count])) }) }),
   z.strictObject({ visits: z.strictObject({ day: z.iso.date(), visitors: count, month_visitors: count }) }),
   z.strictObject({ key_use: z.strictObject({ day: z.iso.date(), key: text, reads: count, lists: count, writes: count, deletions: count, refused: count }) }),
-  z.strictObject({ deleted: z.strictObject({ hash: z.string().regex(/^[0-9a-f]{64}$/), at: z.int(), received: z.int() }) }),
+  z.strictObject({ deleted: z.strictObject({ hash, at: z.int(), received: z.int() }) }),
+  z.strictObject({ merged_of: text, merged: z.array(z.strictObject({ hash, into: hash, how, at: z.int(), born: z.int() })) }), // Who was merged into this player: `merged` in schema.ts.
+  z.strictObject({ join: z.strictObject({ guest: text, player: text, how, at: z.int() }) }), // In no copy. A restore makes it, to run a merge again: restore-rules.ts.
   z.strictObject({ clock: count }),
   z.strictObject({ hold: z.literal(true) }), // A restore begins: no timer runs until `sweep`.
   z.strictObject({ sweep: z.literal(true) }), // It ends: remove everyone who is on the deleted list, and run what is due.
@@ -421,6 +430,28 @@ function sweep(store: Store) {
 }
 
 /**
+ * Runs a merge again that happened after the copy was made, by the same choice and as at its moment, so that a player who signed in since keeps what they did as a guest. It is the merge itself, so nothing here has to follow its rules.
+ * Nobody hears of it: they did when it happened. A total that would be counted against the player's choice is never added. When neither try fits, the guest goes with the sweep.
+ */
+function joinAgain(store: Store, { guest, player, how: { fresh, ...how }, at }: { guest: string; player: string; how: How; at: number }, now: number) {
+  const [who] = store.all<{ number: number; restricted: number | null }>("SELECT number, restricted FROM player WHERE external_id = ?", player);
+  if (!who || !numberOf(store, guest)) return; // Deleted since, or done by an earlier piece.
+  const key = `merge ${store.hash(guest).slice(0, 32)}`;
+  // Restricted since: then it was not when the two became one. The mark comes back in the same change.
+  const restrict = (since: number | null) => store.all("UPDATE player SET restricted = ? WHERE number = ?", since, who.number);
+  if (who.restricted !== null) restrict(null);
+  store.quiet = true;
+  try {
+    const run = (how: How) => decide(store, player, { guest, ...how }, key, Math.min(at, now), who.number, fresh);
+    if ("refused" in run(how)) run({ add: false, keep: "player", saves: "player" });
+  } finally {
+    store.quiet = false;
+  }
+  if (who.restricted !== null) restrict(who.restricted);
+  store.all("DELETE FROM event_key WHERE player = ? AND key = ?", who.number, key); // Nobody sends it.
+}
+
+/**
  * Loads lines of an export into an app without players, in the order of the file. The same piece twice changes nothing.
  * A player on the deleted list stays out, by the same rule as a deletion: they were first seen before the moment of it.
  * `players` says how many of the piece are in the app.
@@ -470,7 +501,7 @@ export function restorePart(store: Store, lines: string[], now: number): { playe
         if (value.joins) store.all("UPDATE player SET joins = ?1 WHERE number = ?2 AND joins < ?1", value.joins, number);
         // Those of now, where the player is there now: worker/restore-rules.ts.
         for (const one of value.sign_ins ?? []) putSignIn(store, number, one.id, one.provider, one.added_at, one.used_at);
-        // No name comes back: the developer's server sends it again. A stop does.
+        // No name comes from a copy: those of now go in at the end of a restore (`putNamesBack`). A stop does.
         if (value.no_name) store.all(`UPDATE player SET no_name = 1, ${NO_NAME} WHERE number = ? AND no_name = 0`, number);
         if (value.no_feedback) store.all("UPDATE player SET no_feedback = 1 WHERE number = ? AND no_feedback = 0", number);
         // Their no to player segments, of the copy or of now: worker/restore-rules.ts.
@@ -544,7 +575,12 @@ export function restorePart(store: Store, lines: string[], now: number): { playe
       } else if ("deleted" in value) {
         const { hash, at, received } = value.deleted;
         store.all("INSERT INTO deleted (hash, at, received) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET at = max(at, excluded.at), received = max(received, excluded.received)", hash, at, received);
-      } else if ("hold" in value) hold(store, now);
+      } else if ("merged_of" in value) {
+        const player = numberOf(store, value.merged_of);
+        // Those of now come last: they say who has it all now.
+        if (player) for (const { hash, into, how, at, born } of value.merged) store.all("INSERT INTO merged (hash, at, player, into_hash, born, how_json) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO UPDATE SET player = excluded.player", hash, at, player, into, born, JSON.stringify(how));
+      } else if ("join" in value) joinAgain(store, value.join, now);
+      else if ("hold" in value) hold(store, now);
       else if ("sweep" in value) {
         sweep(store);
         sweepSaves(store, now);

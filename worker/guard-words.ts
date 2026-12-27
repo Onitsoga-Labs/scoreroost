@@ -72,6 +72,8 @@ export const COPY = {
   renews: null as number | null,
   /** The part of a day for calls that do not come from a developer's server, in percent. */
   strangers: 70,
+  /** Where calls that only read stop, in percent of a day. From there to `FULL` the day is kept for results and other changes. The same number as `FULL` turns this off. */
+  reads: 80,
   /** The most of the copy's day for one studio without a number from the desk, once there are two. For stored data worker/guard.ts says when it counts. */
   studio_share: 50,
   /** The same for a test app, always. */

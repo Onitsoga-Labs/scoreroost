@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { AppLimits, LimitLine, Stop, StudioLimits } from "../worker/contract";
-import { type Plan, type Product, dollarMore } from "../worker/guard-words";
+import { FULL, type Plan, type Product, dollarMore } from "../worker/guard-words";
 import { api, type Problem, useAct, useData } from "./api";
 import { FIRST, NOW, PER, WORDS, amount, costs, fullWords, means, numberIn, share, textOf, wrongLimit } from "./limit-words";
 import "./settings.css";
@@ -139,7 +139,7 @@ function Edit({ line, at, save, off, close }: { line: LimitLine; at: LimitsAt; s
 }
 
 /** Two words that stand beside the numbers, once for all lines. */
-export const HowCounted = () => <p className="quiet small">“About” means that we measure some of the calls and multiply. A day starts at midnight UTC. Everything stops at 90% of a limit, so that a player can still be deleted.</p>;
+export const HowCounted = () => <p className="quiet small">“About” means that we measure some of the calls and multiply. A day starts at midnight UTC. Everything stops at {FULL}% of a limit, so that a player can still be deleted. Calls that only read can stop a little sooner, so that scores still count.</p>;
 
 type Numbers = Partial<Record<Product, number>>;
 const numbersOf = ({ lines }: AppLimits) => Object.fromEntries(lines.flatMap(({ product, limit }) => (limit === null ? [] : [[product, limit]]))) as Numbers;

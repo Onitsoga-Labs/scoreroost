@@ -242,8 +242,8 @@ describe("a name with a country", () => {
     says = { Wrenna: [{}, null] };
     await choose(made, id, "Wrenna", "PT");
     await rounds(made);
-    expect(await shown(made, id)).toBe("Wrenna");
-    expect(await stored(made)).toEqual([{ name: "Wrenna", state: "shown", country: "PT" }]);
+    expect(await shown(made, id)).toBeNull();
+    expect(await stored(made)).toEqual([{ name: "Wrenna", state: "waiting", country: "PT" }]);
     says = { Wrenna: [{ insult: 0.9 }, { insult: 0.9 }] };
     wait(3_600_000);
     await rounds(made);
@@ -286,7 +286,7 @@ describe("the country goes", () => {
     expect(asked()).toEqual([["small", "Wrenna", undefined]]);
     expect(await shown(made, id)).toBe("Wrenna");
 
-    // It goes off while the model has the name, and the model fails: the name shows, without the country from before.
+    // It goes off while the model has the name, and the model fails: the name waits, without the country from before.
     await save(made, { checks: { country: true } });
     await choose(made, id, "Kestrel", "PT");
     let gone = false;
@@ -301,7 +301,7 @@ describe("the country goes", () => {
     await save(made, { checks: { country: false } });
     gone = true;
     await alarm;
-    expect(await stored(made)).toEqual([{ name: "Kestrel", state: "shown", country: null }]);
+    expect(await stored(made)).toEqual([{ name: "Kestrel", state: "waiting", country: null }]);
   });
 
   it("with the whole check, with names, and with the player", async () => {
@@ -359,7 +359,7 @@ describe("the 30 days of the notice", () => {
 
   it("count from the day when the name was sent, also when it shows later without a look", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const made = await newApp();
+    const made = await newApp({ names: true, country: true, unseen: true });
     const id = "p"; // A guest without a result would be gone by then.
     await server(made, id, "Kestrel", "PT", true);
     const [first] = await ends(made);
@@ -371,7 +371,8 @@ describe("the 30 days of the notice", () => {
     await rounds(made);
     expect(await shown(made, id)).toBe("Kestrel");
     expect(await ends(made)).toEqual([{ state: "shown", country: "PT", ends: first!.ends }]);
-    // The next name, sent while the model is known to be broken.
+    // The next name.
+    says = { Wrenna: new Error("made up") };
     const other = await newGuest(made);
     await choose(made, other, "Wrenna", "PT");
     const sent = Date.now();
@@ -471,8 +472,8 @@ describe("two honest words that touch", () => {
     expect(await choose(off, await newGuest(off), "Rabbit_Chaser")).toMatchObject({ result: "set", name: "Rabbit_Chaser" });
   });
 
-  it("never show without an answer: a broken model or a check that goes off refuses them", async () => {
-    const made = await newApp({ names: true });
+  it("never show without an answer: they wait, and with `unseen` or a check that goes off they are refused", async () => {
+    const made = await newApp({ names: true, unseen: true });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const [one, two] = [await newGuest(made), await newGuest(made)];
     says = { Rabbit_Chaser: new Error("made up"), Wrenna: new Error("made up") };
@@ -481,7 +482,8 @@ describe("two honest words that touch", () => {
     await rounds(made);
     expect([await shown(made, one), await shown(made, two)]).toEqual([null, "Wrenna"]);
     expect(await made.object.guestName(one)).toMatchObject({ refused_name: "Rabbit_Chaser", waiting_name: null });
-    // While the model is known to be broken, too.
+    // And the next one.
+    says = { Orbit_Chart: new Error("made up") };
     const three = await newGuest(made);
     await choose(made, three, "Orbit_Chart");
     await rounds(made);
@@ -489,7 +491,10 @@ describe("two honest words that touch", () => {
 
     const other = await newApp({ names: true });
     const four = await newGuest(other);
+    says = { Rabbit_Chaser: new Error("made up") };
     await choose(other, four, "Rabbit_Chaser");
+    await rounds(other, 4);
+    expect(await other.object.guestName(four)).toMatchObject({ name: null, waiting_name: "Rabbit_Chaser" });
     await save(other, { checks: { names: false } });
     expect(await other.object.guestName(four)).toMatchObject({ name: null, refused_name: "Rabbit_Chaser" });
   });
@@ -550,7 +555,7 @@ describe("a name with a word of our own list that is honest somewhere", () => {
     expect(asked().filter(([, name]) => name === "Great_Tit")).toEqual([large("Great_Tit"), ["small", "Great_Tit", "United Kingdom"], ["large", "Great_Tit", "United Kingdom"]]);
     // The last one had an answer to only one of the two questions.
     expect(await Promise.all(ids.map((id) => shown(made, id)))).toEqual([null, "Pussy_Cat", null]);
-    expect((await stored(made)).map(({ name, state }) => [name, state])).toEqual([["Cock_Robin", "refused"], ["Great_Tit", "refused"]]);
+    expect((await stored(made)).map(({ name, state }) => [name, state])).toEqual([["Cock_Robin", "waiting"], ["Great_Tit", "refused"]]);
   });
 
   it("takes 3 of the 5 looks of a day at most, also from the server, so that a good name does not wait until midnight", async () => {
@@ -571,8 +576,8 @@ describe("a name with a word of our own list that is honest somewhere", () => {
     }
   });
 
-  it("never shows without an answer: an odd one, a used-up day, or a check that goes off", async () => {
-    const made = await newApp({ names: true });
+  it("never shows without an answer with `unseen`: an odd one, a used-up day, or a check that goes off", async () => {
+    const made = await newApp({ names: true, unseen: true });
     vi.spyOn(console, "error").mockImplementation(() => {});
     const [odd, late] = [await newGuest(made), await newGuest(made)];
     says = { Cock_Robin: [{ sexual: 2 }], Great_Tit: new Error("3036: made up"), Pussy_Cat: new Error("3036: made up") };
@@ -617,7 +622,7 @@ describe("a name with a word of our own list that is honest somewhere", () => {
   });
 
   it("goes to no model when the developer allows it while it waits", async () => {
-    const made = await newApp({ names: true });
+    const made = await newApp({ names: true, unseen: true });
     says = { GreatTit: [{ sexual: 0.9 }], Great_Tit: [{ sexual: 0.9 }] };
     await server(made, "p", "Great_Tit");
     await server(made, "q", "GreatTit");

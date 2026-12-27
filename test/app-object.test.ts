@@ -77,6 +77,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "key_day (day, key)",
       "ledger (player, rule, number)",
       "mechanic (id) rowid",
+      "merged (hash, at)",
       "met (player) rowid",
       "meta (one) rowid",
       "move_code (player, kind)",
@@ -160,6 +161,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "joined_sign_in (ifnull(used, added))", // The only one on an expression, and only for `email`.
       "joined_sign_in (player, added)",
       "mechanic (kind, key) unique",
+      "merged (player, at)",
       "move_code (hash) unique",
       "name_check (ends)",
       "name_check (name_key)",
@@ -183,6 +185,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "purchase (player)",
       "push (about)",
       "push (due)",
+      "push (due)", // Of what somebody waits for: `awaited`.
       "receiver (id) unique",
       "referral (other)",
       "room (code) unique",
@@ -241,6 +244,16 @@ it("gives an app of the first version the tables of the parts, and keeps its row
     expect(store.all("SELECT external_id, created, no_invites, referred, worn_json, creation_day FROM player")).toEqual([{ external_id: "p", created: 5, no_invites: 0, referred: 0, worn_json: null, creation_day: null }]);
     expect(store.all("SELECT events, messages, creations FROM usage_day")).toEqual([{ events: 3, messages: 0, creations: 0 }]);
     expect(store.all("SELECT groups_left, creation_bytes, creations_off FROM meta")).toEqual([{ groups_left: 0, creation_bytes: 0, creations_off: null }]);
+  }));
+
+it("finds a push that somebody waits for also when it waited before the update", () =>
+  runInDurableObject(open("second version"), async ({ store }, state) => {
+    await state.storage.deleteAll();
+    migrate(state.storage, STEPS.slice(0, 2));
+    state.storage.sql.exec("INSERT INTO player (number, external_id, handle, created) VALUES (1, 'p', 'h', 5)");
+    state.storage.sql.exec(`INSERT INTO push (player, kind, key, due, ends, values_json) VALUES (1, 'server', 'a', 5, 9, '{"awaited":true}'), (1, 'server', 'b', 4, 9, NULL)`);
+    migrate(state.storage);
+    expect(store.all("SELECT key FROM push INDEXED BY push_awaited WHERE values_json ->> '$.awaited' = 1")).toEqual([{ key: "a" }]);
   }));
 
 it("still opens an app that a newer version set up, and leaves what it does not know", () =>

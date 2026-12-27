@@ -597,6 +597,20 @@ describe("a restore", () => {
     expect(await appObject(env, app).setup()).toMatchObject({ check_config: { names: { ok: "Of now" } } });
   });
 
+  it("keeps whether an unchecked name may show as it is now, in both directions", async () => {
+    for (const now of [true, false]) {
+      const app = await newApp(`unseen${now}`);
+      const set = (unseen: boolean) => appObject(env, app).saveSetup(setup.parse({ names: true, checks: { names: true, unseen } }), room(1e9));
+      await small(app, "a");
+      expect(await set(!now)).toMatchObject({ saved: true });
+      await backUp(env, Date.now());
+      await set(now);
+      await runInDurableObject(appObject(env, app), ({ store }) => void store.all("UPDATE meta SET check_failed = 9"));
+      await restoreApp(env, app, today());
+      expect(await rows(app, "SELECT check_names, check_unseen, check_failed FROM meta")).toEqual([{ check_names: 1, check_unseen: Number(now), check_failed: 0 }]);
+    }
+  });
+
   it("brings the webhooks back turned off when nothing is left that says which ones stood", async () => {
     const app = await newApp("hooks");
     await small(app, "u1");
@@ -656,7 +670,7 @@ describe("a restore", () => {
     for (const table of ["usage_day", "deleted_player"]) expect(await env.DB.prepare(`SELECT 1 FROM ${table} WHERE app = 'leaves'`).first()).toBe(null);
   });
 
-  it("has no player name in any copy, and turns names on only when they are on now", async () => {
+  it("has no player name in any copy, and leaves names as they are now", async () => {
     const app = await newApp("names");
     const object = appObject(env, app);
     await object.saveSetup(setup.parse({ names: true, boards: [{ key: "race", title: "Race", mode: "best" }] }), room(1e9));
@@ -672,11 +686,12 @@ describe("a restore", () => {
     expect(text).toContain('"no_name":true'); // The stop is in it.
 
     const after = async () => ({ on: !!(await object.rules()).names, players: await rows(app, "SELECT external_id, name, no_name FROM player ORDER BY number") });
-    const kept = [{ external_id: "named", name: null, no_name: 0 }, { external_id: "stopped", name: null, no_name: 1 }];
+    const kept = [{ external_id: "named", name: "Zorblax", no_name: 0 }, { external_id: "stopped", name: null, no_name: 1 }];
     await restoreApp(env, app, today());
     expect(await after()).toEqual({ on: true, players: kept });
-    // The server sends it again, and it is back.
+    // A new name of now stays too, also when it came after the copy.
     await send("named", "Zorblax2");
+    await restoreApp(env, app, today());
     expect((await object.places("named"))!.name).toBe("Zorblax2");
     // The copy of before the restore has none either.
     const before = (await dates(app)).find((date) => date.startsWith("before"))!;
@@ -685,7 +700,18 @@ describe("a restore", () => {
     // Turned off after the copy: they stay off.
     await object.saveSetup(setup.parse({ names: false }), room(1e9));
     await restoreApp(env, app, today());
-    expect(await after()).toEqual({ on: false, players: kept });
+    expect(await after()).toEqual({ on: false, players: kept.map((one) => ({ ...one, name: null })) });
+
+    // Turned on after the copy: they stay on, with their names.
+    await backUp(env, Date.now());
+    await object.saveSetup(setup.parse({ names: true }), room(1e9));
+    await send("named", "Zorblax3");
+    await restoreApp(env, app, today());
+    expect(await after()).toEqual({ on: true, players: kept.map((one) => ({ ...one, name: one.no_name ? null : "Zorblax3" })) });
+    // An app that lost everything has none, and nobody turns them on by a copy.
+    await object.wipe();
+    await restoreApp(env, app, today());
+    expect(await after()).toEqual({ on: false, players: kept.map((one) => ({ ...one, name: null })) });
   });
 
   it("keeps what the developer stopped after the copy: a name, and a board that the game may not write to", async () => {
@@ -718,7 +744,7 @@ describe("a restore", () => {
       { external_id: "p-stopped", no_name: 1 },
     ]);
     expect(await say("p-stopped", "Quillon")).toMatchObject({ result: "refused", reason: "name_stopped" });
-    expect(await say("p-other", "Ramona")).toEqual({ result: "set" });
+    expect(await say("p-other", "Ramona")).toEqual({ result: "same" });
 
     // With nothing left to say which boards the game may write to, none of them takes its scores.
     await object.wipe();

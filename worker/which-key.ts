@@ -229,7 +229,7 @@ export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; ta
   "GET /v1/public/:key/player/groups": { by: ["guest"], right: true },
   "PUT /v1/public/:key/player/groups": { by: ["guest"], writes: true, takes: true, right: true },
   "GET /v1/public/:key/boards/:board/groups/:group": { by: ["public", "player"] },
-  "POST /v1/public/:key/player-cards": { by: ["public", "player"] },
+  "POST /v1/public/:key/player-cards": { by: ["public", "player"], lists: true },
   // Items: calls/items.ts. No key with fewer rights gives, takes, buys or makes a code. `PUT` takes something off where a limit is full. The rest is refused in its handler.
   "GET /v1/items": { by: ["secret"], kinds: ["read"] },
   "GET /v1/players/:id/items": { by: ["secret"], kinds: ["read"] },
@@ -301,6 +301,7 @@ export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; ta
   "POST /v1/players/:id/creations/:code/hidden": { by: ["secret"], kinds: ["send"], writes: true, takes: true },
   "POST /v1/players/:id/creations/:code/play": { by: ["secret"], kinds: ["send"], writes: true },
   "POST /v1/players/:id/creations/:code/like": { by: ["secret"], kinds: ["send"], writes: true, takes: true },
+  "POST /v1/players/:id/names/report": { by: ["secret"], kinds: ["send"], writes: true },
   "POST /v1/players/:id/creations/:code/report": { by: ["secret"], kinds: ["send"], writes: true },
   "GET /v1/public/:key/creations": { by: ["public"] },
   "GET /v1/public/:key/creations/:code": { by: ["public", "guest"] }, // With the secret of its maker also one that nobody else can open.
@@ -313,6 +314,12 @@ export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; ta
   "POST /v1/public/:key/creations/:code/like": { by: ["guest"], writes: true, takes: true },
   "POST /v1/public/:key/creations/:code/report": { by: ["guest"], writes: true },
 };
+
+/**
+ * Calls that only read, and that no player has a right to. They stop before results do: `reads` in worker/guard.ts. A new GET is one by itself.
+ * What opens a connection is none, so a match goes on. `lists` brings in those that read with a POST.
+ */
+export const READS = new Set(Object.entries(CALLS).flatMap(([name, call]) => (!call.writes && !call.takes && !call.right && !name.endsWith("/connect") && (name.startsWith("GET ") || call.lists) ? [call] : [])));
 
 /** Whether a version of the game that is too old is stopped at this call. Never a read, a right of the player, or what takes something away. */
 export const stopsOld = (call: (typeof CALLS)[string] | undefined) => !!call?.writes && !call.right && !call.takes && !call.any_version;

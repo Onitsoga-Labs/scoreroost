@@ -36,6 +36,9 @@ export function secretOf(env: Env, app: string, webhook: string, version: number
   return `sr_wh_${createHmac("sha256", key).update(`${app}\n${webhook}\n${version}`).digest("base64url")}`;
 }
 
+/** What the deleted list and `merged` keep of a player's id. The app is in it, so the same id in two apps has two. */
+export const playerHash = (env: Env, app: string, id: string) => createHmac("sha256", env.PLAYER_HASH_KEY).update(`${app}\n${id}`).digest("hex");
+
 /** The key that a game signs its scores with, worked out in the same way. From the secret that never changes: a new one would stop every build of a game that is out. */
 export function signingKey(env: Env, app: string, version: number) {
   const key = createHmac("sha256", env.PLAYER_HASH_KEY).update("game signing key 1").digest();

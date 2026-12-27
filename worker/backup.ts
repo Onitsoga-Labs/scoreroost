@@ -12,7 +12,8 @@ import { alert } from "./alerts";
 import { REASONS } from "./reasons";
 import { report } from "./report";
 import { madeForChildren } from "./profile";
-import { WEBHOOK, restoreRules } from "./restore-rules";
+import { MERGED, WEBHOOK, restoreRules } from "./restore-rules";
+import { playerHash } from "./webhooks";
 
 /**
  * Our own copies, in R2 in the EU: apps/<id>/<date>.jsonl for each app, and database/<date>.json for D1. docs/RESTORE.md says how to use them.
@@ -25,6 +26,7 @@ const USED = "(events > 0 OR requests > 0 OR rows_written > 4)";
 const LIST_DAYS = (D1_TABLES.deleted_player as { days: number }).days; // A copy that is older than the deleted list is kept could bring a deleted player back.
 const PART = 5 * 1024 * 1024; // R2 takes no smaller part, and all parts but the last must be of one size.
 const ROWS = 5000; // Of D1 in one read, and lines of a copy in one call to an app.
+const JOINS = 200; // Merges that run again in one call to an app.
 const UNFINISHED = ".unfinished"; // A file beside a `before-restore` copy, while the restore that saved it has emptied the app and is not done. It holds the ids of the webhooks that were removed since.
 
 const TRIED = "tried/"; // tried/<id of an app>, empty: its copy of the night began and did not end. Outside `apps/`, so that no list of copies has it.
@@ -113,7 +115,7 @@ async function write(env: Env, key: string, pieces: AsyncIterable<string>): Prom
 
 /**
  * The pieces of an app's export, one call to its object for each. With `noNames`, for our own copies, no player line has a name and no message of a player is there, so that what was removed is in no copy.
- * The developer's server sends names again after a restore.
+ * A restore leaves the names of now: they wait in the app itself (`namesBack` in app-object.ts).
  */
 export async function* pieces(env: Env, app: Target, noNames = false, from: string | null = null, run?: string) {
   do {
@@ -612,9 +614,13 @@ export async function restoreApp(env: Env, app: Target, date: string): Promise<{
   const open = () => env.DB.prepare("UPDATE app SET status = 'live' WHERE id = ? AND status = 'restoring' AND rewound_json IS NULL").bind(app.id).run();
   const object = appObject(env, app); // Not before: the way to an object breaks when it starts again.
   const run = randomUUID(); // The app takes the pieces of the run that emptied it last, and of no other.
+  const known: string[] = []; // The merges that the copy has.
   // The whole copy is looked at before anything changes: a damaged one, or one of a newer version, must not leave the app half loaded. In the object, where each call has its own share of time.
   try {
-    for await (const lines of await read()) await object.checkPart(lines);
+    for await (const lines of await read()) {
+      await object.checkPart(lines);
+      for (const line of lines) if (line.startsWith(MERGED)) known.push(line);
+    }
   } catch (error) {
     if (closed && !(await unfinished(env, app.id)).length) await open(); // Not when another run has emptied it since.
     throw error;
@@ -639,8 +645,9 @@ export async function restoreApp(env: Env, app: Target, date: string): Promise<{
   if (!(await stillThere(env, app.id))) throw new Error("The app was deleted.");
   const now = await env.BACKUPS.get(saved);
   if (!now) throw new Error("The copy that was saved before the restore is gone.");
-  const rules = restoreRules((await madeForChildren(env.DB, app.id)) === true);
+  const rules = restoreRules((await madeForChildren(env.DB, app.id)) === true, Date.parse(dayOfCopy(name)), (id) => playerHash(env, app.id, id));
   for await (const lines of batches(now.body)) lines.forEach(rules.see);
+  known.forEach(rules.knows);
 
   // What happened since that copy, also between two tries: a deletion counts as an event, and a webhook can be removed at any time.
   // The app says which webhooks are gone only while it has what `standing` brought. Right after it was emptied it has none, so the mark remembers them.
@@ -683,9 +690,10 @@ export async function restoreApp(env: Env, app: Target, date: string): Promise<{
   const load = async (lines: string[]) => {
     for (let at = 0; at < lines.length; at += ROWS) await object.restorePart(lines.slice(at, at + ROWS), run);
   };
-  const deleted = async () => {
-    const { results } = await env.DB.prepare("SELECT hash, at, received FROM deleted_player WHERE app = ?").bind(app.id).all();
-    return results.map((row) => JSON.stringify({ deleted: row }));
+  /** `all`: also the guests whose merge runs again. They have to come in first. */
+  const deleted = async (all: boolean) => {
+    const { results } = await env.DB.prepare("SELECT hash, at, received FROM deleted_player WHERE app = ?").bind(app.id).all<{ hash: string; at: number; received: number }>();
+    return results.filter(({ hash, at }) => !rules.comesBack(hash, at) || all).map((row) => JSON.stringify({ deleted: row }));
   };
 
   const used = async () => {
@@ -726,16 +734,23 @@ export async function restoreApp(env: Env, app: Target, date: string): Promise<{
   // Before the players, so that none of the deleted comes to exist, and before the app's own alarm can copy a lower usage over ours.
   // `hold` stops the timers until the sweep: a period or a warning that is due while we load would go by half of the data.
   // The usage of now also as it stands: D1 does not have what games without a server used and how often a game was opened, and a restore must not give them their share again.
-  await load(['{"hold":true}', ...(await used()), ...standing, ...(await deleted())]);
+  await load(['{"hold":true}', ...(await used()), ...standing, ...(await deleted(false))]);
   let players = 0;
   for await (const lines of await read()) players += (await object.restorePart(lines.flatMap(rules.load), run)).players;
-  await load(written);
-  await load(rules.left()); // After the messages: those of a player who is not in the copy go.
+  // All of the list, now that the guests are in: who came anew is never made older than their own deletion by a merge.
+  await load(await deleted(true));
+  await load(rules.left());
+  // Who signed in after the copy, or joined two sign-ins, has in it what they did before. Before the lines of now, so that a purchase that both have is one.
+  const joins = rules.joins();
+  for (let at = 0; at < joins.length; at += JOINS) await object.restorePart(joins.slice(at, at + JOINS), run);
+  await load(rules.left(true));
   // Friends and blocks of now, from the copy that was saved before the app was emptied. Read again and not kept in memory: there can be a million.
   const before = await env.BACKUPS.get(saved);
   if (!before) throw new Error("The copy that was saved before the restore is gone.");
   for await (const lines of batches(before.body)) await load(lines.flatMap(rules.again));
-  await load([...(await deleted()), '{"sweep":true}']); // Read again: a deletion may have arrived while we worked.
+  await load(written); // After everybody who comes back: the messages of a player who does not go.
+  for (let at = 0; await object.namesBack(run, at); at++);
+  await load([...(await deleted(true)), '{"sweep":true}']); // Read again: a deletion may have arrived while we worked.
 
   if (!(await stillThere(env, app.id))) {
     await object.wipe(true);

@@ -8,6 +8,9 @@ import { mergePlayers } from "../worker/app-object/merge";
 import { copyOf } from "../worker/app-object/person";
 import { playedTogether } from "../worker/app-object/recent";
 import type { Store } from "../worker/app-object/store";
+import { RECENT } from "../worker/numbers";
+import { setup } from "../worker/schemas";
+import { describeRules, readSetup } from "../worker/app-object/setup";
 import { LOTS, MINUTE, NOW, befriend, handleOf, inGame, inside, players, refused, rows, saved, written } from "./social";
 
 /* Whom a player played with lately: worker/app-object/recent.ts. */
@@ -114,6 +117,73 @@ describe("recent players", () => {
       later(3 * DAY);
       while (clean(store, store.now()));
       expect(rows(store, "met")).toBe(0);
+    }));
+
+  it("take 1 to 100 people and 1 to 90 days, and keep them when `true` is sent", () =>
+    inside("recent numbers", (store) => {
+      const now = () => describeRules(store).recent_players;
+      const sent = () => (readSetup(store) as { recent_players?: object }).recent_players;
+      saved(store, { friends: "open", recent_players: true });
+      expect([now(), sent()]).toEqual([{ players: RECENT.players.usual, days: RECENT.days.usual }, true]);
+      saved(store, { recent_players: { players: 100, days: 90 } });
+      saved(store, { recent_players: true });
+      expect([now(), sent()]).toEqual(Array(2).fill({ players: 100, days: 90 }));
+      const since = () => store.all("SELECT settings_json FROM extra WHERE key = 'recent_players'");
+      const before = since();
+      later(MINUTE);
+      saved(store, { recent_players: sent() });
+      expect(since()).toEqual(before);
+      for (const wrong of [{ players: 0 }, { players: 101 }, { days: 0 }, { days: 91 }, { days: 1.5 }, { since: 1 }]) expect(setup.safeParse({ recent_players: wrong }).success, JSON.stringify(wrong)).toBe(false);
+    }));
+
+  it("go by the days of the setting on both sides, also when it changes", () =>
+    inside("recent days", (store) => {
+      const all = () => { while (clean(store, store.now())); };
+      const stored = () => store.all<{ list_json: string }>("SELECT list_json FROM met").flatMap(({ list_json }) => JSON.parse(list_json)).length;
+      start(store, "ann", "bob", "cat");
+      saved(store, { recent_players: { players: 20, days: 90 } });
+      met(store, "ann", "bob");
+      later(89 * DAY);
+      all();
+      expect([ids(store, "ann"), ids(store, "bob")]).toEqual([["bob"], ["ann"]]);
+      met(store, "ann", "cat");
+      later(2 * DAY);
+      expect(ids(store, "ann")).toEqual(["cat"]);
+      all();
+      expect([stored(), rows(store, "met")]).toEqual([2, 2]);
+      // Fewer days: hidden at once, and gone with the next clean-up. Off leaves 7 days.
+      later(6 * DAY);
+      saved(store, { recent_players: { days: 7 } });
+      expect([ids(store, "ann"), stored()]).toEqual([[], 2]);
+      all();
+      expect(rows(store, "met")).toBe(0);
+      saved(store, { recent_players: { days: 90 } });
+      met(store, "ann", "bob");
+      later(8 * DAY);
+      saved(store, { recent_players: null });
+      all();
+      expect(rows(store, "met")).toBe(0);
+    }));
+
+  it("show fewer people at once, keep them in the copy, and write a round that is larger than the list once an hour", () =>
+    inside("recent people", (store) => {
+      const all = Array.from({ length: 6 }, (_, i) => `p${i}`);
+      start(store, "ann", ...all);
+      for (const id of all) (later(MINUTE), met(store, "ann", id));
+      saved(store, { recent_players: { players: 2 } });
+      expect([ids(store, "ann"), (copyOf(store, "ann") as any).recent_players.length]).toEqual([["p5", "p4"], 6]);
+      later(2 * 60 * MINUTE);
+      expect(met(store, ...all)).toEqual({ noted: 6 });
+      expect(met(store, ...all)).toEqual({ noted: 0 });
+      expect(store.all("SELECT dropped, json_array_length(list_json) AS n FROM met JOIN player ON number = player WHERE external_id = 'p0'")).toEqual([{ dropped: 1, n: 2 }]);
+      // A merge cuts at the same number, and a deletion still finds every list.
+      players(store, "guest");
+      met(store, "guest", "ann");
+      const handle = handleOf(store, "ann");
+      mergePlayers(store, "p0", { guest: "guest", any: true, add: false } as never, "m", LOTS, store.now());
+      expect(ids(store, "p0")).toHaveLength(2);
+      erase(store, "ann", store.now(), LOTS, store.now());
+      expect(store.all("SELECT 1 FROM met WHERE instr(list_json, ?)", handle)).toEqual([]);
     }));
 
   it("join the lists of a guest and an account, and a no of either wins", () =>

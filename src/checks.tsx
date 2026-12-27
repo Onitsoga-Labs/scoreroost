@@ -2,6 +2,7 @@ import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { COUNTRIES, countryName, countryOf } from "../worker/countries";
 import type { AppLimits, NameChecks, Rewards, Tried, TryPart, WordingTried } from "../worker/contract";
+import { REFUSED_NAME_DAYS } from "../worker/end-dates";
 import { TRY_LENGTH } from "../worker/numbers";
 import { useApp } from "./app";
 import { api, useAct, useData } from "./api";
@@ -13,7 +14,7 @@ import { KIND, WordingOf } from "./wording";
 /* The AI checks of an app: their switches in the settings, and on the page of the players the look at the names that are here already. */
 
 type Name = keyof Rewards["checks"];
-/** `asks`: the question before it goes off. `off`: what that does. */
+/** `asks`: the question before it goes off. `off`: what that does. `unseen` is the other way round: it asks before it goes on, because names that nobody checked can then be public. */
 const CHECKS = {
   names: {
     name: "Names of players and teams",
@@ -43,6 +44,13 @@ const CHECKS = {
     asks: "Turn off the check of texts and pictures?",
     off: "Every call to /v1/check is refused from now on.",
   },
+  unseen: {
+    name: "Show names when the model can't answer",
+    needs: undefined,
+    on: "New names show when the model can't answer.",
+    asks: "Show names that no model has looked at?",
+    off: "When the model fails, or the day's amount is used up for names from your server, bad names can be public until it answers again.",
+  },
 } as const;
 
 export function AiChecks({ setup: { checks, check_config: config, names, feedback }, reload }: { setup: Rewards; reload: () => Promise<void> }) {
@@ -53,13 +61,13 @@ export function AiChecks({ setup: { checks, check_config: config, names, feedbac
   const ready = here.data?.ready !== false;
   const [asked, setAsked] = useState<Name>();
   const [last, setLast] = useState<Name>(); // The switch that the last try was about.
-  useWayTo("checks", "checks-names", "checks-country");
+  useWayTo("checks", "checks-names", "checks-unseen", "checks-country");
   const save = useAct(async (which: Name, on: boolean) => {
     setLast(which);
     await api(`${at}/setup`, { method: "POST", body: { checks: { [which]: on }, check: false } });
     await reload();
     setAsked(undefined);
-    tell(on ? CHECKS[which].on : which === "country" ? "The player's country isn't used any more." : "The check is off.");
+    tell(on ? CHECKS[which].on : which === "country" ? "The player's country isn't used any more." : which === "unseen" ? "New names wait until the model has looked at them." : "The check is off.");
   });
   const wording = (part: keyof Rewards["check_config"], on: boolean) => (
     <WordingOf
@@ -83,8 +91,8 @@ export function AiChecks({ setup: { checks, check_config: config, names, feedbac
     name: CHECKS[which].name,
     needs: CHECKS[which].needs,
     on: checks[which],
-    disabled: !live || save.busy || (!checks[which] && !(ready && possible)),
-    onChange: (on: boolean) => (on ? void save.act(which, true) : (save.clear(), setAsked(which))),
+    disabled: !live || save.busy || (!checks[which] && !((ready || which === "unseen") && possible)), // `unseen` asks no model.
+    onChange: (on: boolean) => (on !== (which === "unseen") ? void save.act(which, on) : (save.clear(), setAsked(which))),
   });
   const wrong = (which: Name) => save.problem && !asked && last === which && <Wrong>{save.problem.message}</Wrong>;
   return (
@@ -97,9 +105,13 @@ export function AiChecks({ setup: { checks, check_config: config, names, feedbac
         <Turn {...turn("names", !!names)} about={`A new name waits for the check. ${own ? "The wording is your studio's own, and only your studio has tested it, so look at what it refuses." : checks.country ? "" : "It catches most names that are bad everywhere, and misses many local swear words."} If it refuses a good one, you can allow it on the player's page.`}>
           {!names && !checks.names && !app.for_children && <p className="small">Players have no names yet. <Link to="#names">Turn on player names first</Link></p>}
           {checks.names && <p className="small">Names from before are only checked when you ask for it. <Link to={`/app/${app.id}/players`}>Check them on the Players page</Link></p>}
-          <UsedUp>New names from players wait until the next day. Names from your server show and are checked later, except those that the word check stops.</UsedUp>
+          <UsedUp>{checks.unseen ? "New names from players wait until there is room again. Names from your server show and are checked later, except those that the word check stops." : "New names wait until there is room again."}</UsedUp>
           {wrong("names")}
           {wording("names", checks.names)}
+        </Turn>
+        <Turn {...turn("unseen", checks.names)} about={<>Off: a new name stays hidden until the model has looked at it, for up to {REFUSED_NAME_DAYS} days. Only its player sees it. On: the name shows after the word check alone, and the model looks at it later. <a href="/docs/names#unseen">When to turn it on</a></>}>
+          {!checks.names && !app.for_children && <p className="small"><State is="none" icon="lock-simple">{checks.unseen ? "It does nothing while the check of names is off." : "This needs the check of names."}</State>{live && <> <Link to="#checks-names">Turn on that check first</Link></>}</p>}
+          {wrong("unseen")}
         </Turn>
         <Turn {...turn("country", checks.names)} about={<>An ordinary name in one country can sound bad in another. With this on, the model also gets the country's name with each new name, such as Portugal, and judges the name for people there too. In our own test it caught only a few more local swear words, for about twice the cost. <a href="/docs/names#country">How it decides</a></>}>
           {!checks.names && !app.for_children && <p className="small"><State is="none" icon="lock-simple">{checks.country ? "It does nothing while the check of names is off." : "This needs the check of names."}</State>{live && <> <Link to="#checks-names">Turn on that check first</Link></>}</p>}
@@ -119,10 +131,10 @@ export function AiChecks({ setup: { checks, check_config: config, names, feedbac
             {wording("pictures", checks.calls)}
           </div>
         </Turn>
-        <Cost any={Object.values(checks).some(Boolean)} more={checks.country || own} />
+        <Cost any={checks.names || checks.feedback || checks.calls} more={checks.country || own} />
       </div>
       {asked && (
-        <Ask title={CHECKS[asked].asks} yes={asked === "country" ? "Stop using the country" : "Turn off the check"} busy={save.busy} problem={save.problem} onYes={() => save.act(asked, false)} onNo={() => (setAsked(undefined), save.clear())}>
+        <Ask title={CHECKS[asked].asks} yes={asked === "unseen" ? "Show them" : asked === "country" ? "Stop using the country" : "Turn off the check"} busy={save.busy} problem={save.problem} onYes={() => save.act(asked, asked === "unseen")} onNo={() => (setAsked(undefined), save.clear())}>
           <p>{CHECKS[asked].off}</p>
           {asked === "names" && !!here.data?.waiting && <p><b>{count(here.data.waiting)} {here.data.waiting === 1 ? "name waits" : "names wait"}</b> for the check now.</p>}
         </Ask>

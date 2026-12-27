@@ -37,7 +37,7 @@ serverGroups.get("/boards/:board/groups/:group", async (c) => {
   const asked = read(c, serverGroupPart, { ...c.req.query(), ...c.req.param() });
   if ("no" in asked) return asked.no;
   const { board, period, ...part } = asked.ok;
-  return answer(c, await object(c).groupRanking(board, period, { ...part, open: false }, c.var.app.room.plan));
+  return answer(c, await object(c).groupRanking(board, period, { ...part, open: false }, c.var.app.room.groups));
 });
 
 // 50 ids of 128 letters.

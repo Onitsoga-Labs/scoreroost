@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { AlertRules, OpsAlerts, OpsError, OpsErrors, OpsMail } from "../worker/contract";
+import { COPY } from "../worker/guard-words";
 import { all, mount, one, settle, words } from "./hooks";
 
 /* The pages about alerts and errors on the desk, the number on the menu, and what a page that broke tells. */
@@ -19,6 +20,7 @@ vi.mock("react", async (original) => {
 vi.mock("../src/api", async (original) => ({ ...(await original<object>()), api, useData: (path: string) => ({ data: answers[path], reload: async () => {} }) }));
 const from = async (files: Record<string, () => Promise<unknown>>) => (await Object.values(files)[0]!()) as Record<string, any>;
 const { Kinds } = await from(import.meta.glob("../src/ops/alerts.tsx"));
+const { Shares } = await from(import.meta.glob("../src/ops/limits.tsx"));
 const { Errors } = await from(import.meta.glob("../src/ops/system.tsx"));
 const { Setup } = await from(import.meta.glob("../src/ops/setup.tsx"));
 const { OpenErrors } = await from(import.meta.glob("../src/shell.tsx"));
@@ -34,6 +36,25 @@ beforeEach(() => {
   pressed = false;
   answers = {};
   api.mockReset().mockResolvedValue({});
+});
+
+it("saves where calls that only read stop, and brings the default back", async () => {
+  pressed = true;
+  const save = vi.fn(async () => {});
+  const settings = { ...COPY, reads: 70, copy: { requests: 5 } };
+  const view = mount(() => Shares({ data: { settings, defaults: { ...COPY, copy: {} } }, save }));
+  const type = async (text: string) => {
+    one(view.out, "Num", ({ label }) => label.includes("only read")).props.onChange(text);
+    await settle();
+    one(view.out, "form").props.onSubmit({ preventDefault() {} });
+    await settle();
+  };
+  await type("91"); // Never past the part that is kept for deletions.
+  expect(save).not.toHaveBeenCalled();
+  await type("60");
+  expect(save).toHaveBeenLastCalledWith({ ...settings, reads: 60 }, expect.any(String));
+  await one(view.out, "Button", ({ children }) => children === "Back to the defaults").props.onClick();
+  expect(save).toHaveBeenLastCalledWith({ ...settings, reads: 80 }, expect.any(String));
 });
 
 it("saves a way for each kind, and brings the defaults back with an empty body", async () => {

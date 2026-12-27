@@ -6,7 +6,8 @@ import { dropUnused, rowsOf } from "./sign-ins";
 import { dropOldPeriods } from "./old-periods";
 import { lives } from "./parts";
 import { NOT_RESERVED } from "./player";
-import { endMarksNow, guestDays, timesOf } from "./setup";
+import { endMarksNow, guestDays, rulesOf, timesOf } from "./setup";
+import { overAt } from "./groups";
 import { DAY, type Store, dateOf } from "./store";
 import { emptyTeams, removeTeams } from "./team";
 
@@ -16,6 +17,7 @@ const PLAYERS = 25;
 const LOOK = 50_000;
 /** An entry with its two indexes, its counts and what it gave to a team writes no more than this. */
 const ROWS_OF_ENTRY = 10;
+const ROWS_OF_GROUP = 2; // The line and its index.
 /** The last sign of a player: an event, an import, a new look, a name that the developer's server sent, a message to the developer that is still here, something that they built or reported, a match, an item that they bought, used or wore, a purchase, or a game save. A save is no event, so it leaves `last_day` alone.
  * `save_day` is also there after the save was deleted, and is by our clock. */
 const LAST_SIGN = "max(ifnull(last_day, date(created / 1000, 'unixepoch')), ifnull(loaded, ''), ifnull(date(look_at / 1000, 'unixepoch'), ''), ifnull(date(name_at / 1000, 'unixepoch'), ''), ifnull((SELECT date(max(sent) / 1000, 'unixepoch') FROM feedback WHERE feedback.player = player.number), ''), ifnull(save_day, ''), ifnull(creation_day, ''), ifnull(played_day, ''), ifnull((SELECT date(max(bought) / 1000, 'unixepoch') FROM purchase WHERE purchase.player = player.number), ''), ifnull((SELECT date(max(saved) / 1000, 'unixepoch') FROM save WHERE save.player = player.number), ''))";
@@ -100,6 +102,17 @@ export function clean(store: Store, now: number, end: number | null = null, rows
       const signIns = quiet.map(({ number }) => rowsOf(store, number).map(({ id }) => id)); // Before they go.
       remove(store, quiet);
       quiet.forEach(({ id, studio }, i) => tellDeleted(store, id, "inactive", studio === 1, now, signIns[i]));
+      return next;
+    });
+    // Groups that nobody chose again: `forget_days`. It has no index on the day, which would cost a row for each choice, so it looks at every line. With at most half of the day's rows, as old periods.
+    let left = Math.floor((rows / 2 - store.today(now).rows_written) / ROWS_OF_GROUP);
+    steps.push((after) => {
+      const ends = rulesOf(store).groups.flatMap((one) => (one.off || overAt(one, now) < 0 ? [] : [one.id, overAt(one, now)]));
+      if (!ends.length || left <= 0) return null;
+      const { found, next } = look(store, "grouped", ["player", "kind"], `value IS NOT NULL AND (${Array(ends.length / 2).fill("(kind = ? AND day <= ?)").join(" OR ")})`, ends, after, Math.min(ROWS, left));
+      left -= found.length;
+      full += found.length / ROWS;
+      if (found.length) store.all("DELETE FROM grouped WHERE (player, kind) IN (SELECT value ->> 0, value ->> 1 FROM json_each(?))", JSON.stringify(found));
       return next;
     });
     steps.push(() => (dropUnused(store, last, PLAYERS) === PLAYERS ? again() : null));

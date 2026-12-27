@@ -26,7 +26,7 @@ export const REASONS = {
   too_old: "The score is older than 7 days. Use the import to load old scores.",
   in_the_future: "`occurred_at` is more than 5 minutes in the future. Check your server's clock.",
   deleted: "The player was deleted after this time, so nothing was saved. Do not send it again.",
-  over_budget: "A spending limit is reached. Send the same request again after midnight UTC, with the same key. When `product` is `stored`, `r2_stored` or `d1_stored`, only less data or a higher limit helps. `level` says whose limit it is: the app, the studio or the whole copy.",
+  over_budget: "A spending limit is reached. Send the same request again after midnight UTC, with the same key. Reads can stop sooner than events from your server, so keep sending those. When `product` is `stored`, `r2_stored` or `d1_stored`, only less data or a higher limit helps. `level` says whose limit it is: the app, the studio or the whole copy.",
   limit_too_high: "This number is above what the level above allows. `most` is the highest one that fits.",
   half_used: "Half of what this app may write today is used, and the rest is kept for real events. Try again after midnight UTC.",
   newer_player: "This player's first event is newer than the deletion, so nobody was deleted. To delete them anyway, send the deletion again with the current time.",
@@ -373,7 +373,7 @@ export const REASONS = {
   news_going_out: "This news is going out by push, so its text cannot change. End it, or wait.",
   // Social.
   cannot_invite: "This player cannot be invited right now. The answer is the same for every reason, so tell the player only that. Only friends can be invited.",
-  invited_lately: "You invited this friend within the last hour. Send it again after the time in `Retry-After`.",
+  invited_lately: "This player changed their invites too many times. Send this friend a new one after the time in `Retry-After`.",
   too_many_play_invites: "This player has sent as many invites as one player can in a day. A new day starts at midnight UTC.",
   no_play_invite: "There is no open invite from this player. It ended, or was taken back. Read the list of invites again.",
   group_changed_twice: "This player already chose this group twice today. Try again after the time in `Retry-After`. Taking it out always works.",

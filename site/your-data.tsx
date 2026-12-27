@@ -40,7 +40,7 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
       ["config", "One value of live config: its key, the value, your note, the values for player segments in `for`, and when it last changed."],
       ["names", "Player names are on."],
       ["name_settings", "How player names work: who chooses them in `from`, the wait in `change_days`, when a number shows in `number`, the length, spaces, which `characters` a name can have, and your lists of refused and allowed words."],
-      ["checks", "The AI checks that are on: `names`, `feedback` for messages, `calls` for what your server sends, and `country` if names are also judged by the player's country."],
+      ["checks", "The AI checks that are on: `names`, `feedback` for messages, `calls` for what your server sends, `country` if names are also judged by the player's country, and `unseen` if a name can show when the model can't answer."],
       ["check_config", "Your own wording of the AI checks, if you changed it. It has only the fields that differ from the standard wording."],
       ["show_platforms", "Players can see which platforms others play on."],
       ["privacy_url", "The address of your privacy notice, if you set one."],

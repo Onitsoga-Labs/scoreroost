@@ -1,3 +1,4 @@
+import type { How } from "./app-object/merge";
 import { NEW_NOES } from "./app-object/parts";
 
 /**
@@ -38,11 +39,18 @@ const USED = '{"codes_used_of":';
 const INBOX = '{"inbox_of":';
 /** What a player built. Its code follows. */
 const CREATION = '{"creation":{"code":"';
+/** Who was merged into a player. */
+export const MERGED = '{"merged_of":';
+/** Of a player who has a sign-in at Google, Apple and the like. */
+const SIGNED_IN = '"signed_in":true';
 /** A message for a webhook. */
 const MESSAGE = '{"message":';
 
-/** `children`: the profile says now that the app is made for children. No copy has that. */
-export function restoreRules(children = false) {
+/**
+ * `children`: the profile says now that the app is made for children. No copy has that.
+ * `since`: the start of the day of the copy. A merge from then on may not be in it. `hash`: what `merged` has of a player's id.
+ */
+export function restoreRules(children = false, since = 0, hash: (id: string) => string = () => "") {
   /** Lines of now that are loaded as they are, before the copy: what the app used, and where its data is sent. */
   const standing: string[] = [];
   const keep = (line: string) => void standing.push(line);
@@ -145,20 +153,98 @@ export function restoreRules(children = false) {
     const { player, handle, first_event_at, last_day, imported_on, guest, made_by_game, signed_in, no_name, no_feedback, no_segments, no_invites, no_recent, no_groups, no_creations, hidden, hidden_by_player, restricted_since, secrets_ended, signed_in_with, sign_ins, joins, passkeys } = JSON.parse(line) as Closed;
     return { player, handle, first_event_at, last_day, imported_on, guest, made_by_game, signed_in, no_name, no_feedback, no_segments, no_invites, no_recent, no_groups, no_creations, hidden, hidden_by_player, restricted_since, secrets_ended, signed_in_with, sign_ins, joins, passkeys };
   };
+  // A guest who signed in after the copy is on the deleted list, and the copy has what they did then. So the guest comes back, and the merge runs again once all players are in: `joins`.
+  // `into`: the hash of the id that they went into. `born`: when the one who went was first seen. `said`: whose results they are now.
+  type Merge = { into: string; how: How; at: number; born: number; said: string };
+  /** By the hash of the one who went, in the order of then. An id can play again and go once more: a sign-in that left an account does. */
+  const merges = new Map<string, Merge[]>();
+  /** The hashes of those that were deleted by themselves after their last merge. They stay away. */
+  const gone = new Set<string>();
+  /** Those of them whom the copy has, by the hash: the id, and the merge in which that one went. */
+  const back = new Map<string, { id: string; merge: Merge }>();
+  /** Who took them in, as they are now. They have to be there, also when the copy does not have them. */
+  const takers = new Map<string, Closed>();
+  /** Their passkeys. */
+  const held = new Set<string>();
+  type MergedOf = { merged_of: string; merged: ({ hash: string } & Omit<Merge, "said">)[] };
+  const without = (hash: string, at: number) => (merges.get(hash) ?? []).filter((one) => one.at !== at);
+  /** The line of a player that `see` had last. Who was merged into them follows. */
+  let last = "";
+  const merged: Rule = {
+    starts: MERGED,
+    see: (line) => {
+      const { merged_of, merged } = JSON.parse(line) as MergedOf;
+      for (const { hash, ...one } of merged) {
+        if (one.at < since) continue;
+        merges.set(hash, [...without(hash, one.at), { ...one, said: merged_of }].sort((a, b) => a.at - b.at));
+        takers.set(merged_of, pick(last));
+        takers.get(merged_of)!.passkeys?.forEach(({ id }) => held.add(id));
+      }
+    },
+    load: same,
+  };
+  /** The merges that the copy has itself. What the guest did is with the player already, and would count twice. Ask after `see` and before `load`. */
+  const knows = (line: string) => {
+    if (!merges.size || !line.startsWith(MERGED)) return;
+    for (const { hash, at } of (JSON.parse(line) as MergedOf).merged) {
+      const left = without(hash, at);
+      if (left.length) merges.set(hash, left);
+      else merges.delete(hash);
+    }
+  };
+  /** Whether a line of the deleted list is only from merges that are not in the copy. A later one is a real deletion, and that one counts. */
+  const comesBack = (hash: string, at: number) => {
+    const all = merges.get(hash);
+    if (all && all.at(-1)!.at < at) gone.add(hash);
+    return !!all && !gone.has(hash);
+  };
+  /** The merge in which the one went who took these in. None when they are there now. */
+  const nextOf = (one: Merge) => merges.get(one.into)?.find(({ at }) => at > one.at);
+  /** Where a merge that runs again goes. The way goes through everybody who is in the copy, each with the choice of then. Who is not in it is left out, and the choice after them counts. */
+  const wayOf = (one: Merge) => {
+    let next = nextOf(one);
+    for (; next && back.get(one.into)?.merge !== next; next = nextOf(one)) one = next;
+    return { to: next ? back.get(one.into)!.id : one.said, how: one.how };
+  };
+  /** The merges to run again, in the order in which they happened. Ask after the whole copy was loaded. */
+  const joins = () =>
+    [...back.values()]
+      .sort((a, b) => a.merge.at - b.merge.at)
+      .flatMap(({ id, merge }) => {
+        const { to, how } = wayOf(merge);
+        const first = back.get(hash(to))?.merge;
+        // Who takes them in went away in an earlier merge themself, and came anew. So the one of now has to be there first.
+        const anew = first && first.at < merge.at && takers.get(to);
+        return [...(anew ? [alone(anew)] : []), JSON.stringify({ join: { guest: id, player: to, how, at: merge.at } })];
+      });
+
   const player: Rule = {
     starts: PLAYER,
     see: (line) => {
+      last = line;
       if (![NO_NAME, NO_FEEDBACK, NO_SEGMENTS, ...NOES, HIDDEN, HID_SELF, RESTRICTED, ENDED, BLOCK, SIGN_INS].some((mark) => line.includes(mark))) return;
       const now = pick(line);
       const { no_name, no_feedback, no_segments, no_invites, no_recent, no_groups, no_creations, hidden, hidden_by_player, restricted_since, secrets_ended, has_block, sign_ins } = JSON.parse(line) as Closed;
       if (no_name || no_feedback || no_segments || no_invites || no_recent || no_groups || no_creations || hidden || hidden_by_player || restricted_since || secrets_ended || has_block || sign_ins) closed.set(now.player, now);
     },
     load: (line) => {
-      if (!closed.size) return [line];
+      if (!closed.size && !merges.size) return [line];
       const { sign_ins: _, ...player } = JSON.parse(line) as Closed;
-      const now = closed.get(player.player);
+      const id = merges.size ? hash(player.player) : "";
+      const merge = gone.has(id) ? undefined : merges.get(id)?.[0];
+      if (merge) {
+        // An older one by the same id, who was deleted before that. What they did must not go to somebody now.
+        if (Date.parse(player.first_event_at) < merge.born) return [];
+        back.set(id, { id: player.player, merge });
+        // As a guest with nothing but what they did. The sign-ins and the marks of now are those of the player who took them in. A passkey goes along when somebody of them has it now.
+        const { signed_in: _in, signed_in_with: _with, made_by_game: _game, joins: _joins, secrets_ended: _ended, restricted_since: _since, ...guest } = player;
+        if (guest.passkeys) guest.passkeys = guest.passkeys.filter(({ id }) => held.has(id));
+        return [JSON.stringify({ ...guest, guest: true })];
+      }
+      const now = closed.get(player.player) ?? takers.get(player.player);
       if (!now) return [line];
       closed.delete(player.player);
+      takers.delete(player.player);
       // They were deleted and came back since, so the line of the copy stays out, and `left` brings them with these marks. If it does come in, the marks only add to it.
       if (now.first_event_at > player.first_event_at) closed.set(player.player, now);
       const { no_name, no_feedback, no_segments, hidden_by_player, restricted_since } = now;
@@ -239,6 +325,7 @@ export function restoreRules(children = false) {
   const config: Rule = { starts: '{"config":', see: keep, load: (line) => (isSetUp ? [] : [line]) };
 
   // The settings of the newer parts and the kinds of groups stay as they are now. A match, a ladder, a tournament and a template come from the copy, as they name boards and goals of it, but each is on only when it is on now.
+  // A kind of group with `forget_days` gets no values from any copy: restoreGroups in app-object/groups.ts.
   // Items and products come from the copy as they are, because players have them. An app that was lost gets all of it, but nothing that is on when it is made for children.
   const listedOn = new Set<string>();
   type OfList = { listed: { list: string; one: { key: string; off: boolean } } };
@@ -303,7 +390,7 @@ export function restoreRules(children = false) {
   /** The last line of a player that went through `again`. Their purchases stand after it. */
   let buyer = "";
   /**
-   * What a line of friends, gift codes or purchases becomes once all players are there. A request does not come back: it can be asked again.
+   * What a line of friends, gift codes or purchases becomes once all players are there. Everybody who signed in and is there now comes too, also without a result of the copy: their secret opens the player it was made for, and their results can be sent again. A request does not come back: it can be asked again.
    * The news of a deletion that still waits comes back too: the developer's server has to hear of it, and the older copy does not have it. Nothing for every other line.
    */
   const again = (line: string) => {
@@ -312,7 +399,12 @@ export function restoreRules(children = false) {
       return kind === "player.deleted" && state === "waiting" ? [line] : [];
     }
     if (line.startsWith(CODES) || line.startsWith(USED)) return [line];
-    if (line.startsWith(PLAYER)) return ((buyer = line), []);
+    if (line.startsWith(PLAYER)) {
+      buyer = line;
+      const one = line.includes(SIGNED_IN) ? pick(line) : null; // The text is looked for first, and a `look` can hold it too.
+      return one?.signed_in ? [alone(one)] : [];
+    }
+    if (line.startsWith(MERGED)) return [line];
     // A purchase from after the copy counts again, and one that was refunded since goes. Its player comes too, or they would lose what they paid for.
     if (line.startsWith(PURCHASE)) {
       const { purchase } = JSON.parse(line) as { purchase: { player: string | null } };
@@ -382,7 +474,7 @@ export function restoreRules(children = false) {
     saves,
     times,
     signing,
-    onlyWhenOn('{"names":true}'), // The app shows player names.
+    { starts: '{"names":', see: keep, load: () => [] }, // Names are on or off as now, because each one stays as it is now: `keepNames` in app-object/player.ts. In an app that was lost they are off.
     { starts: '{"name_settings":', see: keep, load: (line) => (isSetUp ? [] : [line]) }, // How names work stays as it is now: who may set one, and which words are refused.
     { starts: '{"checks":', see: keep, load: () => [] }, // An AI check stays on or off as it is now. In a new copy somebody turns it on again, because it sends names to a model.
     { starts: '{"check_config":', see: keep, load: (line) => (isSetUp ? [] : [line]) }, // The wording of the checks is that of now, and also ours when it is ours now. It turns nothing on, so an app that was lost gets that of the copy.
@@ -398,6 +490,7 @@ export function restoreRules(children = false) {
     studioFrom,
     sender,
     player,
+    merged,
     team,
     webhook,
     config,
@@ -412,7 +505,13 @@ export function restoreRules(children = false) {
     isSetUp ||= SETS_UP.test(line);
     ruleOf(line)?.see(line);
   };
-  /** The players with something closed whom the copy did not have. Ask after every line of the copy went through `load`. */
-  const left = () => [...closed.values()].map(alone);
-  return { standing, see, load: (line: string) => ruleOf(line)?.load(line) ?? [line], left, again };
+  /**
+   * The players whom the copy did not have and who come back: with something closed, or because `joins` needs them. Ask after every line of the copy went through `load`, and load it before `joins`.
+   * `after`: those whose id was a guest's who was merged, and who came anew since. They come after `joins`, or the two would be one.
+   */
+  const left = (after = false) => {
+    const [olds, needed] = [new Set([...back.values()].map(({ id }) => id)), new Set([...back.values()].map(({ merge }) => wayOf(merge).to))];
+    return [...closed.values(), ...[...takers.values()].filter(({ player }) => needed.has(player) && !closed.has(player))].filter(({ player }) => olds.has(player) === after).map(alone);
+  };
+  return { standing, see, load: (line: string) => ruleOf(line)?.load(line) ?? [line], left, again, knows, comesBack, joins };
 }

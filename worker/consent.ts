@@ -1,6 +1,6 @@
 import type { FeatureNeed } from "./contract";
-import { FEEDBACK_DAYS } from "./end-dates";
-import { CRASH_DAYS, PROOFS } from "./numbers";
+import { FEEDBACK_DAYS, REFUSED_NAME_DAYS } from "./end-dates";
+import { CRASH_DAYS, PROOFS, RECENT } from "./numbers";
 import { SIGNED_IN_DAYS } from "./sign-in-words";
 
 /**
@@ -21,7 +21,7 @@ export type Read = {
   rules?: { key: string; off?: boolean; do: { app?: string }[] }[];
   studio_from?: string[];
   names?: boolean | object | null;
-  checks?: { names?: boolean; feedback?: boolean; calls?: boolean; country?: boolean };
+  checks?: { names?: boolean; feedback?: boolean; calls?: boolean; country?: boolean; unseen?: boolean };
   feedback?: boolean;
   friends?: "codes" | "open" | null;
   online?: boolean;
@@ -37,7 +37,7 @@ export type Read = {
   invite_links?: object | null;
   groups?: { key: string; open?: boolean; off?: boolean }[];
   player_cards?: { numbers?: string[] } | null;
-  recent_players?: boolean | null;
+  recent_players?: boolean | { days?: number } | null;
   crashes?: boolean;
   experiments?: { key: string; off?: boolean }[];
   game_versions?: object | null;
@@ -193,7 +193,7 @@ export const NEEDS = {
     children: "public names of players or teams",
     // Who chooses it is a new thing to tell about.
     on: ({ names }) => (names ? ["on", ...(typeof names === "object" && "from" in names && names.from !== "server" ? [`from ${names.from}`] : [])] : []),
-    calls: ["PUT /v1/public/:key/player/name", "POST /v1/public/:key/names/report"],
+    calls: ["PUT /v1/public/:key/player/name", "POST /v1/public/:key/names/report", "POST /v1/players/:id/names/report"],
   },
   name_checks: {
     name: "The AI check of names",
@@ -201,7 +201,7 @@ export const NEEDS = {
     who: "Every player who gets a new name.",
     why: "Cloudflare reads the text of the name with an AI model, without the player ID. It can do that outside the EU.",
     todo: "Say it in your notice, and beside the field where a player types the name. Read the names that it refuses, because it makes mistakes.",
-    notice: "Cloudflare checks the text of a new name with an AI model, without your ID. It can do that outside the EU. A name that was refused is kept for up to 30 days, so that it doesn't come back and we can correct a mistake.",
+    notice: `Cloudflare checks the text of a new name with an AI model, without your ID. It can do that outside the EU. A name that was refused is kept for up to ${REFUSED_NAME_DAYS} days, so that it doesn't come back and we can correct a mistake. A name that still waits for the check is deleted after ${REFUSED_NAME_DAYS} days.`,
     open: "How a transfer outside the EU has to be covered.",
     docs: "/docs/names",
     told: "setup",
@@ -584,8 +584,8 @@ export const NEEDS = {
     needs: "object",
     who: "Every player who is in a group, such as a city, a school or a club.",
     why: "A group says something about a person, such as where they live. The others in it see their name and scores, and a player can choose another group and read that one too.",
-    todo: "Let the player choose or leave it out, and give them a switch that sends `on` as `false`. Set the group of a school or a class from your server. Never make groups of something sensitive, such as a religion or health, and never take a city from GPS without a yes.",
-    notice: "You can compare yourself with players in the same [city, school or club]. We keep which one you chose. Other players can see that you are in it. You can leave at any time.",
+    todo: "Let the player choose or leave it out, and give them a switch that sends `on` as `false`. Set the group of a school or a class from your server. Never make groups of something sensitive, such as a religion or health, and never take a city from GPS without a yes. Set `forget_days` when you don't need it for longer.",
+    notice: "You can compare yourself with players in the same [city, school or club]. We keep which one you chose [and forget it 7 days after you last chose it]. Other players can see that you are in it. You can leave at any time.",
     docs: "/docs/social#groups",
     told: "setup",
     children: "groups",
@@ -631,13 +631,14 @@ export const NEEDS = {
     name: "Recent players",
     needs: "object",
     who: "Every player who plays with others.",
-    why: "People who played together see each other's name for 7 days, so that they can become friends.",
-    todo: "Put a switch where the player sees the list, and send `in_recent` as `false` when they turn it off.",
-    notice: "For 7 days, people you played with can see your name and ask to be friends. You can turn that off.",
+    why: `People who played together see each other's name for the days that you set, ${RECENT.days.usual} unless you change it, so that they can become friends.`,
+    todo: "Put a switch where the player sees the list, and send `in_recent` as `false` when they turn it off. Write your number of days into the notice, and keep it as low as your game needs.",
+    notice: `For [${RECENT.days.usual} days], people you played with can see your name and ask to be friends. You can turn that off.`,
     docs: "/docs/social#recent",
     told: "setup",
     children: "recent players",
-    on: ({ friends, recent_players }) => on(friends && recent_players),
+    // More days are a new thing to tell about.
+    on: ({ friends, recent_players: now }) => (friends && now ? ["on", ...(typeof now === "object" && (now.days ?? 0) > RECENT.days.usual ? [`${now.days} days`] : [])] : []),
     calls: ["POST /v1/played-together"],
   },
   // Items.
@@ -878,7 +879,7 @@ export const noticeText = (names: Feature[]) =>
     "[Company, address, email] runs this game and decides how your data is used.",
     `${noticeOf(FEATURES.filter((name) => LINES[name].told === "always")).join(" ")} Our servers run at Cloudflare, which handles the data for us. Databases and backups are stored in the EU. Requests, short caches, logs and email can be handled elsewhere.`,
     ...noticeOf(names.filter((name) => !["always", "team"].includes(LINES[name].told))),
-    "How long: If you don't play for [24] months, we delete your data. Guests are deleted after [guest_days] days. Backups can hold older data for up to 30 days more. It can be longer if a new backup can't be made or a restore hasn't finished. If you ask us to delete your data, we keep a code made from your player ID for 60 days, so that it stays deleted. [If you use the webhook player.deleted: A message with your player ID tells our server about the deletion. It's deleted 30 days after the last try to send it at the latest.]",
+    "How long: If you don't play for [24] months, we delete your data. Guests are deleted after [guest_days] days. Backups can hold older data for up to 30 days more. It can be longer if a new backup can't be made or a restore hasn't finished. If you ask us to delete your data, we keep a code made from your player ID for 60 days, so that it stays deleted. [If guests can sign in or you merge players: When what you did as a guest moves to your account, we keep a code made from both IDs for 60 days. With it, we can move it again after we restore a backup.] [If you use the webhook player.deleted: A message with your player ID tells our server about the deletion. It's deleted 30 days after the last try to send it at the latest.]",
     "Your rights: You can ask for a copy, a correction or deletion, and say no to [public leaderboards, player segments and A/B tests]. You can take back a yes at any time. Write to [email], or use [place in the game]. You can also complain to your data protection authority.",
     "Legal grounds: [Your choice. Ask a lawyer.]",
   ].join("\n\n");

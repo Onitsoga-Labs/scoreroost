@@ -1,7 +1,7 @@
 import { COPY, FULL, OF_GAMES, ON_BILL, PRODUCTS, type Plan, type Product, dayOf, dollars, usualOf } from "../worker/guard-words";
 import { TIMES } from "../worker/end-dates";
 import { MESSAGE_LIMITS } from "../worker/messages";
-import { CRASHES, CREATIONS, ROOMS, ROWS, SAVES_ROOM } from "../worker/numbers";
+import { CRASHES, CREATIONS, GROUPS, ROOMS, ROWS, SAVES_ROOM } from "../worker/numbers";
 import * as s from "../worker/schemas";
 import { count, inside } from "./features";
 import type { Page } from "./layout";
@@ -129,6 +129,9 @@ export const cost: Page = {
       <p>
         <b>A very large board shouldn't use a Unix time as its score,</b> or as its tie-break. Send the seconds since the period started instead. Unix times all begin with the same digits, so one rank can read half of the board, and those rows count toward your limit for rows read.
       </p>
+      <p>
+        <b>Rankings inside a <a href="/docs/social#groups">group</a> read two rows for each player in it, or three when it has <code>forget_days</code>.</b> For one app they can use up to {GROUPS.reads.most}% of the rows your copy may read in a day, so raise that limit if your groups are large and busy.
+      </p>
 
       <h2 id="a-day">What a day allows</h2>
       <p>This is what a new copy with one studio takes. Each line is for a day with only that kind of traffic, and the lines for your server count the extra row from a week later.</p>
@@ -200,7 +203,7 @@ export const cost: Page = {
       </p>
 
       <h2 id="stops">What stops at a limit</h2>
-      <p>Every limit but the one for Worker requests stops a little early. Calls from games and visitors stop before those from your own server.</p>
+      <p>Every limit but the one for Worker requests stops a little early. Calls from games and visitors stop before those from your own server, and its reads can stop before its scores.</p>
       <ul className="points">
         <li>
           <b>Stored files in R2:</b> new pictures are refused first. If the storage still fills up, the games with the largest backups lose their oldest ones. The newest 7 of each game stay, and you can choose another number or turn this off. If that isn't enough, the largest games get no new backup and you get an email.
@@ -215,13 +218,13 @@ export const cost: Page = {
           <b>The main database (D1):</b> without writes or room, your team and its agents can't change settings. Scores still count. Without reads, only the export of a whole studio is refused.
         </li>
         <li>
-          <b>Workers AI:</b> only the <a href="/docs/checks">AI checks</a> use it, and only the ones you turned on. New names from players then wait until the next day. Names from your server appear and are checked later, except those that the word check stops. Messages arrive without a mark, uploads go through unchecked, and <code>POST /v1/check</code> is refused.
+          <b>Workers AI:</b> only the <a href="/docs/checks">AI checks</a> use it, and only the ones you turned on. New names then wait until there's room again, or until midnight UTC. If you turned on <a href="/docs/names#unseen"><code>unseen</code></a>, names from your server appear and are checked later. Messages arrive without a mark, uploads go through unchecked, and <code>POST /v1/check</code> is refused.
         </li>
         <li>
           <b>Emails:</b> codes for new people and invites stop first. After that, people who have an account can still get one code an hour, and emails to you keep going out. Neither counts toward the limit. If your games send <a href="/docs/player-accounts#email">sign-in codes to players</a>, those can use up to half of the month's emails and never the rest. Strangers can use up the part for new players.
         </li>
         <li>
-          <b>Running time:</b> calls are refused, and webhooks wait until midnight UTC.
+          <b>Requests, rows read and running time of the apps' databases:</b> reads stop first, so boards, ranks and progress can't be loaded while scores from your server still count. After that, scores are refused too. Without running time, webhooks also wait until midnight UTC. You can change where reads stop, or let them go on for as long as scores.
         </li>
       </ul>
 
@@ -237,7 +240,7 @@ export const cost: Page = {
       <h2 id="not">What your copy can't stop</h2>
       <ul className="points">
         <li>
-          <b>A refused request still costs a request.</b> Your copy has to run to say no, so a flood of requests adds to the bill even when all of them are refused. That is why the limit for Worker requests only sends a warning.
+          <b>A refused request still costs a request.</b> Your copy has to run to say no, so a flood of requests adds to the bill even when all of them are refused. That is why the limit for Worker requests only sends a warning. On the Free plan, a game that keeps asking for a refused board can use up all {count(PRODUCTS.worker_requests.free)} Worker requests of the day, and then no score gets through either. Let it wait as long as <code>Retry-After</code> says.
         </li>
         <li>
           <b>Reads of the main database go on.</b> Your copy looks up the key of each call there, and a wrong key costs a read too. At the limit for these reads it refuses only the export of a whole studio.

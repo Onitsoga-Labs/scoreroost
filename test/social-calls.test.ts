@@ -1,9 +1,12 @@
+import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
+import { appObject } from "../worker/app-object";
+import type { Store } from "../worker/app-object/store";
 import type { Actor } from "../worker/apps";
 import { ALL_CALLS } from "../worker/reference";
 import { CALLS } from "../worker/which-key";
-import { Agent, Person, api, liveApp, madeStudio, secretFor, studioOf, worker } from "./agent";
+import { Agent, Person, api, countingLimit, liveApp, madeStudio, secretFor, studioOf, worker } from "./agent";
 
 /*
  * The calls of invites, links, groups, cards and recent players: who may make them, and that nobody reaches another app or another player with them.
@@ -34,7 +37,10 @@ const game = (app: Made, method: string, path: string, secret: string, body?: ob
 const guest = async (app: Made) => (await game(app, "POST", "/players", "", {})).body as Guest;
 const handleOf = async (app: Made, id: string) => (await server(app, "POST", "/player-cards", { players: [id] })).body.cards[0].handle as string;
 
+const inside = <T>({ app }: Made, run: (store: Store) => T) => runInDurableObject(appObject(env, app), (object) => run(object.store));
+
 let one: Made, two: Made;
+let sends: string, reads: string; // An app has room for few keys.
 let ann: Guest, ben: Guest, far: Guest;
 let actor: Actor;
 const owner = new Person("mia@example.com");
@@ -55,6 +61,7 @@ beforeAll(async () => {
   await madeStudio("elsewhere");
   one = await madeApp(actor);
   two = await madeApp({ user: "owner of elsewhere", workspace: "elsewhere", role: "owner" });
+  [sends, reads] = [await secretFor(actor, one.app, "send"), await secretFor(actor, one.app, "read")];
   [ann, ben, far] = [await guest(one), await guest(one), await guest(two)];
   expect((await server(one, "PUT", `/players/${ann.player}/friends/${ben.player}`, { as: "friend", agreed: true })).status).toBe(200);
 });
@@ -71,7 +78,6 @@ describe("the calls of invites, links, groups and cards", () => {
   });
 
   it("open for no key that is wrong, for games only, or of too few rights", async () => {
-    const [sends, reads] = [await secretFor(actor, one.app, "send"), await secretFor(actor, one.app, "read")];
     for (const call of MINE) {
       const [method, path] = call.split(" ") as [string, string];
       const at = path.replace(":key", one.key).replace(/:\w+/g, "nothing");
@@ -89,6 +95,30 @@ describe("the calls of invites, links, groups and cards", () => {
         for (const wrong of ["sr_pt_nothing", token, ann.secret]) expect([call, (await ask(method, at.replace("boards/nothing/groups/nothing", "boards/best/groups/city"), wrong, body)).body.error]).toEqual([call, "bad_player_token"]);
       }
     }
+  });
+
+  it("mark a name that a player reports through the server, by the player and never by the address", async () => {
+    const names = { names: { from: "server" } };
+    for (const app of [one, two]) {
+      expect((await server(app, "POST", "/setup", names)).body).toMatchObject({ saved: true });
+      expect((await server(app, "POST", "/events", { player: "u_1", name: "Quillon", occurred_at: new Date().toISOString(), actions: [{ name: "seen" }] })).status).toBe(200);
+    }
+    const body = { handle: await handleOf(one, "u_1"), name: "Quillon" };
+    const report = async (by: string, bearer = one.secret, sent: object = body) => (await worker(`${env.AUTH_ORIGIN}/v1/players/${by}/names/report`, { method: "POST", headers: { Authorization: `Bearer ${bearer}` }, body: JSON.stringify(sent) })).status;
+    const marks = (app: Made) => inside(app, (store) => store.all("SELECT external_id FROM player WHERE name_reported = 1").length);
+    expect([await report("u_2", two.secret), await report("u_2", reads), await report("u_2", one.key), await report("u_2", one.secret, { ...body, reason: "rude" })]).toEqual([204, 403, 401, 400]);
+    expect([await marks(one), await marks(two)]).toEqual([0, 0]); // The key names the app, so the name of another one is not found.
+    // What strangers used up doesn't stop the developer's server, and its report uses nothing of theirs.
+    const social = () => inside(one, (store) => store.all<{ n: number }>("SELECT open_social AS n FROM usage_day")[0]!.n);
+    await inside(one, (store) => store.change(store.now(), () => store.all("UPDATE usage_day SET open_social = 1e12")));
+    const before = await social();
+    const limit = countingLimit("LIMIT_OPEN", 2);
+    // Nobody checks who reports, and the answer says nothing.
+    expect([await report("nobody", sends), await marks(one), await report("nobody"), await report("nobody"), await report("u_2")]).toEqual([204, 1, 204, 429, 204]);
+    limit.mockRestore();
+    expect(await social()).toBe(before);
+    await inside(one, (store) => store.change(store.now(), () => store.all("UPDATE usage_day SET open_social = 0")));
+    expect(await inside(one, (store) => store.all("SELECT 1 FROM player WHERE external_id = 'nobody'"))).toEqual([]);
   });
 
   it("reach no player, invite or link of another app", async () => {
@@ -142,7 +172,7 @@ describe("the calls of invites, links, groups and cards", () => {
     const whole = (await server(one, "GET", "/players/u_1")).body;
     const names = ["friends", "play_invites", "recent_players", "invite_links", "inbox", "message_choices", "news_gifts"];
     for (const name of names) expect(whole).toHaveProperty(name);
-    const less = (await server(one, "GET", "/players/u_1", undefined, await secretFor(actor, one.app, "read"))).body;
+    const less = (await server(one, "GET", "/players/u_1", undefined, reads)).body;
     for (const name of names) expect(less).not.toHaveProperty(name);
     expect(less.groups).toEqual({ city: "porto" });
     expect(JSON.stringify(less)).not.toContain(whole.invite_links[0].code);

@@ -136,17 +136,17 @@ describe("the switches", () => {
   it("are off, stand apart from each other, and stay when they are left out", async () => {
     const made = await newApp({});
     const now = async () => ((await made.object.rules()) as any).checks;
-    expect(await now()).toEqual({ names: false, feedback: false, calls: false, country: false });
+    expect(await now()).toEqual({ names: false, feedback: false, calls: false, country: false, unseen: false });
     expect(await made.object.setup()).not.toHaveProperty("checks");
     const on = await save(made, { checks: { calls: true } });
     expect(on.checks).toMatchObject({ result: "changed", reads: expect.stringContaining("POST /v1/check") });
     expect(on.checks.reads).not.toContain("message");
     expect(await save(made, { checks: { feedback: true } })).toMatchObject({ checks: { result: "changed" } });
     expect(await save(made, { checks: { feedback: true } })).toMatchObject({ checks: { result: "same" } });
-    expect(await now()).toEqual({ names: false, feedback: true, calls: true, country: false });
+    expect(await now()).toEqual({ names: false, feedback: true, calls: true, country: false, unseen: false });
     expect(await made.object.setup()).toMatchObject({ checks: { feedback: true, calls: true } });
     await save(made, { complete: true, boards: [] });
-    expect(await now()).toEqual({ names: false, feedback: true, calls: true, country: false });
+    expect(await now()).toEqual({ names: false, feedback: true, calls: true, country: false, unseen: false });
     expect(setup.safeParse({ checks: { chat: true } }).success).toBe(false);
   });
 

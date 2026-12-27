@@ -2,7 +2,7 @@
  * When each kind of data goes. This is the only list: the cleanups follow it, and the privacy page must say the same.
  * Every table is here, with its days or with the reason why it has none. A test fails for a table that is missing.
  */
-import { CRASH_DAYS } from "./numbers";
+import { CRASH_DAYS, RECENT } from "./numbers";
 
 type End = { column: string; days: number; iso?: true; time?: Time } | string;
 
@@ -57,6 +57,7 @@ export const APP_TABLES: Record<string, End> = {
   event_key: { column: "received", days: LATE_DAYS },
   event_log: { column: "time", days: TIMES.log_days.most, time: "log_days" },
   deleted: { column: "received", days: DELETED_DAYS }, // Longer than any backup, so that a restore cannot bring a player back.
+  merged: { column: "at", days: DELETED_DAYS }, // Into whom a player went, by hashes, so that a restore of an older copy can do it again. It goes with that player too.
   usage_day: { column: "day", days: 760 }, // With how often each action was done. It names nobody.
   key_day: { column: "day", days: 90 }, // How much each secret key read, listed, wrote and deleted, so that a developer can say what a stolen one did. It names nobody.
   open_day: { column: "day", days: 760 }, // How often the game was opened, by day, country and platform. It names nobody.
@@ -120,8 +121,8 @@ export const APP_TABLES: Record<string, End> = {
   play_invite: { column: "gone", days: 0 }, // 24 hours after it was sent, or with either of the two players.
   invite_link: { column: "ends", days: 0 }, // Sooner with its player.
   referral: { column: "ends", days: 0 }, // Sooner with either of the two players.
-  met: "each line goes 7 days after the two last met, or with either of them", // app-object/recent.ts.
-  grouped: "goes with its player, or when the group is turned off. One that was taken out goes the next day", // app-object/groups.ts
+  met: `each line goes after the days in the setup, ${RECENT.days.usual} unless changed and ${RECENT.days.most} at most, or with either of the two players`, // app-object/recent.ts.
+  grouped: "goes with its player, when the group is turned off, or `forget_days` after it was last set. One that was taken out goes the next day", // app-object/groups.ts
   owned: "goes with its player, or at its own end when it came from a subscription", // app-object/items.ts
   owned_log: { column: "at", days: TIMES.ledger_days.most, time: "ledger_days" }, // As the lines of `ledger`.
   code_batch: "CODES_DAYS after its end", // app-object/gift-codes.ts

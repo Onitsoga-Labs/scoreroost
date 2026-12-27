@@ -315,7 +315,7 @@ function stepRound(store: Store, cup: Cup, set: OfMatches, now: number, room: Ro
     let open = roundOf(store, cup).filter(({ won }) => won === null);
     if (waits(store, cup.id, open.length + 3, room, now)) return;
     // The day stops games sooner than the server. Then nobody can say that they are there, so nobody loses for it.
-    const shut = !!room && (room.stops.length > 0 || store.today(now).rows_written >= room.strangers);
+    const shut = !!room && (room.stops.some(({ who }) => who !== "reads") || store.today(now).rows_written >= room.strangers);
     const missing = !shut && set.ready_minutes && now >= readyBy(cup, set) ? open.filter(({ here }) => here !== 3) : [];
     const over = now >= roundEnd(cup, set);
     // A day that was full refused what would have counted, so the round has its time once more.

@@ -35,8 +35,9 @@ const metaOf = (store: Store) => store.all<Meta>("SELECT saves, saves_off, saves
 const told = ({ version, saved, bytes }: Omit<Row, "slot">) => ({ version, saved_at: iso(saved), bytes });
 /** What the deleted list keeps of a slot. No id of a player has a space, so it never meets the line of a player. */
 const slotHash = (store: Store, id: string, slot: string) => store.hash(`save ${id} ${slot}`);
-/** No save of this slot from up to this moment may come back: the slot was deleted, or all saves were. */
-const goneAt = (store: Store, id: string, slot: string) => Math.max(metaOf(store).saves_cleared, store.all<{ at: number }>("SELECT at FROM deleted WHERE hash = ?", slotHash(store, id, slot))[0]?.at ?? 0);
+/** No save of this slot from up to this moment may come back: the slot was deleted, or all saves were. `by`: only a deletion that arrived up to then. */
+const goneAt = (store: Store, id: string, slot: string, by = Number.MAX_SAFE_INTEGER) =>
+  Math.max(metaOf(store).saves_cleared, store.all<{ at: number }>("SELECT at FROM deleted WHERE hash = ? AND received <= ?", slotHash(store, id, slot), by)[0]?.at ?? 0);
 const playerOf = (store: Store, who: SaveOf) => ("holder" in who ? guestNumber(store, who.holder) : numberOf(store, who.id));
 
 /** How saves are set up. `ends`: when those that are left go, after saves were turned off. */
@@ -190,7 +191,7 @@ export const saveClashes = (store: Store, one: number, other: number) =>
   isEnded(store, store.now()) ? [] : store.all<{ slot: string }>("SELECT a.slot FROM save a JOIN save b ON b.player = ? AND b.slot = a.slot AND b.data <> a.data WHERE a.player = ? ORDER BY a.slot", other, one).map(({ slot }) => slot);
 
 /** The saves of a guest go to the player who stays. A version stays too, unless the slot had a higher one: it never goes down in a slot. `keep`: whose save stands where both have one. More than the usual number of slots stay. */
-export function moveSaves(store: Store, from: number, to: { number: number; id: string }, keep: "player" | "guest") {
+export function moveSaves(store: Store, from: number, to: { number: number; id: string }, keep: "player" | "guest", now: number) {
   for (const { slot, version, bytes } of saveList(store, from)) {
     const [own] = store.all<{ version: number; bytes: number }>("SELECT version, bytes FROM save WHERE player = ? AND slot = ?", to.number, slot);
     if (own && keep === "player") continue; // Theirs goes with the guest.
@@ -198,8 +199,8 @@ export function moveSaves(store: Store, from: number, to: { number: number; id: 
       store.all("DELETE FROM save WHERE player = ? AND slot = ?", to.number, slot);
       resize(store, deviceOf(store, to.number), -own.bytes);
     }
-    // The player may have deleted this slot after the guest saved. The line about that must not take this save at a restore.
-    store.all("UPDATE save SET player = ?, version = ? WHERE player = ? AND slot = ?", to.number, Math.max(version, (own?.version ?? 0) + 1, goneAt(store, to.id, slot) + 1), from, slot);
+    // The player may have deleted this slot after the guest saved. The line about that must not take this save at a restore. One from after the merge does: a restore runs the merge of then with `now` of then.
+    store.all("UPDATE save SET player = ?, version = ? WHERE player = ? AND slot = ?", to.number, Math.max(version, (own?.version ?? 0) + 1, goneAt(store, to.id, slot, now) + 1), from, slot);
     resize(store, deviceOf(store, from), -bytes);
     resize(store, deviceOf(store, to.number), bytes);
   }

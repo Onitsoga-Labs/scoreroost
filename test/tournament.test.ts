@@ -352,6 +352,19 @@ describe("a match", () => {
     });
   });
 
+  it("is lost as always while only reads have stopped, because players can still say that they are there", async () => {
+    const { game, id } = await filled(BRACKET, 8);
+    await inApp(game, async (store, object) => {
+      to(store, START);
+      const few = { ...LOTS, stops: [{ product: "requests", level: "copy", who: "reads" }] } as typeof LOTS;
+      const [one] = openMatches(store) as [any];
+      expect(await object.readyCup(by(one.a).holder, id, one.match, few)).toEqual({ here: true, opponent_here: false });
+      setClock(store, START + 5 * MIN);
+      runAll(store, few);
+      expect(matches(store).find(({ round, a }) => round === 1 && a === one.a)).toMatchObject({ won: 1 });
+    });
+  });
+
   it("is lost by nobody for that while the day stops games", async () => {
     const { game, id } = await filled(BRACKET, 8);
     await inApp(game, async (store, object) => {

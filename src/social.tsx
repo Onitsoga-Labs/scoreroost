@@ -13,7 +13,7 @@ import { Turn } from "./player-settings";
 import { CheckFirst, Need } from "./privacy";
 import { actionsOf } from "./setup-form";
 import { usePost } from "./shared";
-import { type GroupDraft, type LinksDraft, canOpen, cardChoices, groupDraft, linksDraft, opensMore, readGroup, readLinks, valuesOf, wrongAction, wrongPlace, wrongValues } from "./social-form";
+import { type GroupDraft, type LinksDraft, canOpen, cardChoices, endsSooner, groupDraft, linksDraft, opensMore, readGroup, readLinks, valuesOf, wrongAction, wrongPlace, wrongValues } from "./social-form";
 import { Ask, Button, Check, type Choice, Field, Loaded, Logo, Named, Num, Part, Pick, State, Suggest, Trouble, Wrong, count, takeOut, useTell, useWayTo, wrongNumber } from "./ui";
 import "./settings.css";
 
@@ -72,7 +72,7 @@ function Seen({ setup }: { setup: Rewards }) {
       {some && (
         <ul className="dots">
           {invites && <li>A player can invite a friend to play. An invite ends after {many(invites.minutes, "minute")}.</li>}
-          {recent_players && <li>Players see the last {RECENT.players} people they played with, for {RECENT.days} days.</li>}
+          {recent_players && <li>Players see {listWords(recent_players)}.</li>}
           {invite_links && <li>Players can share invite links that work for {many(invite_links.days, "day")}.{invite_links.referral && ` Up to ${many(invite_links.referral.most, "new player")} count for who shared one.`}</li>}
           {groups.map((group) => <li key={group.key}><b>{group.title}:</b> {groupWords(group)}</li>)}
           {player_cards && <li>A player can open the card of another one.</li>}
@@ -175,23 +175,40 @@ function Invites({ setup: { invites, friends }, numbers, reload, live }: Works) 
   );
 }
 
-function Recent({ setup: { recent_players: on, friends }, reload, live }: Works) {
+const listWords = ({ players, days }: { players: number; days: number }) => `the last ${many(players, "person", "people")} they played with, for ${many(days, "day")}`;
+function Recent({ setup: { recent_players: now, friends }, reload, live }: Works) {
   const setting = useSetting(reload);
   const { save, asked, setAsked } = setting;
+  const is = now ?? { players: RECENT.players.usual, days: RECENT.days.usual };
+  const [players, setPlayers] = useState(String(is.players));
+  const [days, setDays] = useState(String(is.days));
+  useEffect(() => (setPlayers(String(is.players)), setDays(String(is.days))), [is.players, is.days]);
+  const fits = !wrongNumber(players, RECENT.players.least, RECENT.players.most) && !wrongNumber(days, RECENT.days.least, RECENT.days.most);
+  const can = live && fits && (Number(players) !== is.players || Number(days) !== is.days);
   return (
     <Turn
       id="recent"
       needs="recent_players"
       name="Recent players"
-      on={on}
-      disabled={!live || save.busy || (!friends && !on)}
-      onChange={(on) => (on ? setAsked(true) : void save.act({ recent_players: false }, "Recent players are off. If you turn them on again, every list starts empty."))}
-      about={<>A player sees the last {RECENT.players} people they played with, for {RECENT.days} days, and can ask them to be friends. Live rooms note who played together, and a live room does when its match ends with a result, and for other rounds your server says it. <a href="/docs/social#recent">How to build it</a></>}
+      on={!!now}
+      disabled={!live || save.busy || (!friends && !now)}
+      onChange={(on) => (on ? setAsked(true) : void save.act({ recent_players: null }, "Recent players are off. If you turn them on again, every list starts empty."))}
+      about={<>A player sees {listWords(is)}, and can ask them to be friends. A live room notes who played together when its match ends with a result. For other rounds your server says it. <a href="/docs/social#recent">How to build it</a></>}
     >
       {!friends && <NeedsFriends what="Recent players" />}
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
+      {now && (
+        <form className="stack" onSubmit={(e) => (e.preventDefault(), can && save.act({ recent_players: { players: Number(players), days: Number(days) } }, "The list is saved."))}>
+          <div className="pair">
+            <Num label="People in the list" least={RECENT.players.least} most={RECENT.players.most} value={players} onChange={(to) => (save.clear(), setPlayers(to))} disabled={!live} />
+            <Num label="Days they stay" least={RECENT.days.least} most={RECENT.days.most} value={days} onChange={(to) => (save.clear(), setDays(to))} disabled={!live} />
+          </div>
+          <p className="hint">Say the same number of days in your privacy notice. A longer time also counts for the people who are in a list now.</p>
+          <div className="row"><Button type="submit" {...save.button} disabled={!can}>Save the list</Button></div>
+        </form>
+      )}
       {asked && (
-        <BeforeOn of="recent_players" title="Turn on recent players?" yes="Turn on recent players" setting={setting} onYes={() => save.act({ recent_players: true }, "Recent players are on. Your server can send who played together now, and live rooms add their players.")}>
+        <BeforeOn of="recent_players" title="Turn on recent players?" yes="Turn on recent players" setting={setting} onYes={() => save.act({ recent_players: { players: RECENT.players.usual, days: RECENT.days.usual } }, "Recent players are on. Your server can send who played together now, and live rooms add their players.")}>
           Put a switch beside the list, so that a player can leave the lists of others.
         </BeforeOn>
       )}
@@ -352,8 +369,8 @@ function Behind({ draft, notice }: { draft: LinksDraft; notice: string | null })
 
 /* ---- Groups ---- */
 
-const groupWords = ({ from, values, least, open }: GroupLine) =>
-  `${from === "player" ? `Players choose from a list of ${values?.length ?? 0}.` : "Your server puts players in."} A ranking shows from ${least} players on. ${open ? "Anyone can read all of them." : from === "player" ? "A player reads the one they chose." : "A player reads only their own."}`;
+const groupWords = ({ from, values, least, open, forget_days }: GroupLine) =>
+  `${from === "player" ? `Players choose from a list of ${values?.length ?? 0}.` : "Your server puts players in."} A ranking shows from ${least} players on. ${open ? "Anyone can read all of them." : from === "player" ? "A player reads the one they chose." : "A player reads only their own."}${forget_days ? ` It's forgotten ${many(forget_days, "day")} after ${from === "player" ? "the last choice" : "your server last sent it"}.` : ""}`;
 
 function Groups({ setup: { groups, groups_ending: ending }, numbers, reload, live }: Works) {
   const { app } = useApp();
@@ -468,11 +485,17 @@ function GroupForm({ old, members = 0, groups, setting: { save }, live, onDone }
         <div className="stack tight">
           <Field label={draft.from === "player" ? "Groups to choose from" : "Groups that are allowed"} hint={`${draft.from === "player" ? "" : "Optional. Without a list, your server can send any. "}One on each line, up to ${GROUPS.values}, such as lisbon. Your game shows its own names for them.`} rows={6} className="mono" value={draft.values} onChange={(values) => set({ values })} wrong={wrongValues(draft.values)} disabled={!live} />
           <p className="quiet small">{many(valuesOf(draft.values).length, "group")}. Never use something sensitive, such as a religion or health.</p>
-          {fewer && <p className="small"><State is="warn">You took one off the list.</State> Players who are in it keep it until they choose again.</p>}
+          {fewer && <p className="small"><State is="warn">You took one off the list.</State> Players who are in it keep it until they choose again{to?.forget_days ? " or it ends" : ""}.</p>}
         </div>
         <div className="stack tight">
           <Num label="Players with a score before a ranking shows" hint="In a small group, everyone can tell who is who." least={GROUPS.least.least} most={GROUPS.least.most} value={draft.least} onChange={(least) => set({ least })} disabled={!live} />
           {known && <p className="small"><State is="warn">That is a small group.</State> With two players in it, each one knows the score of the other.</p>}
+        </div>
+        <div className="stack tight">
+          <Num label="Days until it's forgotten" hint={`Optional, ${GROUPS.forget.least} to ${GROUPS.forget.most}. Counted from the day the player last chose it or your server last sent it. Playing doesn't extend it.`} optional least={GROUPS.forget.least} most={GROUPS.forget.most} value={draft.forget} onChange={(forget) => set({ forget })} disabled={!live} />
+          {!!to?.forget_days && <p className="quiet small">Players who don't choose again are taken out of the group. It isn't in new backups, and after a restore they choose again.</p>}
+          {!!to?.forget_days && !old?.forget_days && members > 0 && <p className="small">{members === 1 ? "The player who is in one now keeps" : `The ${many(members, "player")} who are in one now keep`} it for {many(to.forget_days, "day")} from today.</p>}
+          {endsSooner(old, to) && <p className="small"><State is="warn">That is sooner than before.</State> Players who chose longer ago are taken out at once. You can't undo it.</p>}
         </div>
         <div className="stack tight">
           <div className="field"><Check label="Anyone can read every group" about={canOpen(draft) || !live ? "Even people who don't play. Say so before a player chooses." : `Only where players choose, with ${GROUPS.open_least} players or more.`} checked={draft.open && canOpen(draft)} onChange={(open) => set({ open })} disabled={!live || !canOpen(draft)} /></div>

@@ -20,6 +20,8 @@ export const MB = 1_000_000;
 export const SETUP_BYTES = 128 * 1024;
 /** `values` and `bytes`: what a player sends along for others. `server`: bytes of what a server sends along. `playData` and `serverData` in worker/schemas.ts. */
 export const PLAY_DATA = { values: 8, bytes: 512, server: 1024 };
+/** Calls to Apple, Google and the makers of browsers at the same time: as many as a Worker may wait for. */
+export const PUSH_AT_ONCE = 6;
 /** Of one player. `asked`: requests that wait for an answer. `page`: people in one answer. */
 export const FRIENDS = { friends: 200, following: 200, followers: 5000, blocked: 1000, asked: 20, asked_days: 30, code_hours: 24, page: 50 };
 /**
@@ -79,19 +81,26 @@ export const ALERTS = { quiet_hours: [1, 6, 24], error_mails: { least: 1, most: 
 /** Months without a sign-in. test/logins.test.ts holds MONTHS of worker/quiet-logins.ts against it. */
 export const QUIET_MONTHS = { least: 6, most: 120, usual: 24 };
 /* Social. */
-/** Invites to play. `same`: minutes until the same friend can be invited again. `push`: minutes between two that ring for one player. `sent`, `got`: of one player in a UTC day. Past `got` they stay silent. */
-export const INVITES = { minutes: { least: 1, most: 30, usual: 10 }, same: 60, push: 15, sent: 20, got: 8, shown: 20 };
+/**
+ * Invites to play. `same`: minutes in which another invite to the same friend only changes the first one, without a ring. `push`: minutes between two that ring for one player.
+ * `sent`, `got`: of one player in a UTC day. Past either they stay silent. `most`: the end for new ones in a UTC day, and for changes of the invites made in this UTC day or in the last hour.
+ */
+export const INVITES = { minutes: { least: 1, most: 30, usual: 10 }, same: 60, push: 15, sent: 20, most: 100, got: 8, shown: 20 };
 /** Invite links of one player: `open` at the same time, `made` in 24 hours. `new_hours`: who came longer ago is no new player. `wait_days`: for the confirmation. `waiting`: of one inviter. */
 export const INVITE_LINKS = { days: { least: 1, most: 90, usual: 14 }, open: 3, made: 10, new_hours: 24, wait_days: 30, waiting: 50, most: { least: 1, most: 100, usual: 10 } };
 /**
  * `open_least`: the smallest `least` of an open group. `changes`: of one kind by a player in a UTC day. `members`: a larger group has no ranking.
- * `fresh`: seconds that a ranking stands for each 1,000 members, `soonest` at least. `ranked`: players in memory, of all groups together. `reads`: rows for rankings in a day of an app.
+ * `fresh`: seconds that a ranking stands for each 1,000 members, `soonest` at least. `ranked`: players in memory, of all groups together.
+ * `reads`: percent of the rows that a copy may read on an even day, for the rankings of one app. The apps of a copy share `most`, and each has `least`. `forget`: days until a value ends that nobody chose again.
  */
-export const GROUPS = { kinds: 3, values: 300, least: { least: 2, most: 100, usual: 10 }, open_least: 10, changes: 2, members: 20_000, fresh: 60, soonest: 10, ranked: 200_000, page: 100, reads: { free: 250_000, paid: 5_000_000 } };
+export const GROUPS = { kinds: 3, values: 300, least: { least: 2, most: 100, usual: 10 }, open_least: 10, changes: 2, members: 20_000, fresh: 60, soonest: 10, ranked: 200_000, page: 100, reads: { most: 25, least: 5 }, forget: { least: 1, most: 90 } };
 /** Player cards in one call, and what one card has at most. */
 export const PLAYER_CARDS = { game: 20, server: 50, goals: 6, numbers: 4 };
-/** Who somebody played with. `together`: the most players of one round. `again_minutes`: the same people are noted once in that time. */
-export const RECENT = { players: 20, days: 7, together: 16, again_minutes: 60 };
+/**
+ * Who somebody played with. `players` and `days`: of one list. `together`: the most players of one round. `again_minutes`: the same people are noted once in that time.
+ * A deletion can have to read every list of the app, so a longer one needs a table of pairs first.
+ */
+export const RECENT = { players: { least: 1, most: 100, usual: 20 }, days: { least: 1, most: 90, usual: 7 }, together: 16, again_minutes: 60 };
 /**
  * Crash reports: worker/app-object/crash.ts. `bytes`: of one report. `message`, `stack` and `lines`: what is kept of one. `groups`: crashes that are not the same, and `fresh` new ones in an hour.
  * `hour`: reports of one app in an hour. `visitor`: reports of one address in an hour, never more than one `part` of those of the app, and `fresh` new crashes a day. `kinds`: pairs of version and platform on one day. `samples`: whole reports of one crash, each of another version.

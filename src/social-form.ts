@@ -57,7 +57,7 @@ export function readLinks({ days, open, web, counts, by, on, counts_as, most }: 
 
 /* ---- Groups ---- */
 
-export type GroupDraft = { key: string; title: string; from: GroupLine["from"]; values: string; least: string; open: boolean };
+export type GroupDraft = { key: string; title: string; from: GroupLine["from"]; values: string; least: string; open: boolean; forget: string };
 export const groupDraft = (group?: GroupLine): GroupDraft => ({
   key: group?.key ?? "",
   title: group?.title ?? "",
@@ -65,6 +65,7 @@ export const groupDraft = (group?: GroupLine): GroupDraft => ({
   values: group?.values?.join("\n") ?? "",
   least: String(group?.least ?? GROUPS.least.usual),
   open: group?.open ?? false,
+  forget: String(group?.forget_days ?? ""),
 });
 export const valuesOf = (text: string) => [...new Set(text.split("\n").map((line) => line.trim()).filter(Boolean))];
 export function wrongValues(text: string) {
@@ -77,9 +78,11 @@ export function wrongValues(text: string) {
 export const canOpen = ({ from, least }: Pick<GroupDraft, "from" | "least">) => from === "player" && whole(least, { ...GROUPS.least, least: GROUPS.open_least });
 export function readGroup(draft: GroupDraft): GroupLine | null {
   const [key, title, values] = [draft.key.trim(), draft.title.trim(), valuesOf(draft.values)];
-  if (!NAME.test(key) || !title || wrongValues(draft.values) || !whole(draft.least, GROUPS.least) || (draft.from === "player" && !values.length)) return null;
-  return { key, title, from: draft.from, ...(values.length && { values }), least: Number(draft.least), open: draft.open && canOpen(draft), off: false };
+  if (!NAME.test(key) || !title || wrongValues(draft.values) || !whole(draft.least, GROUPS.least) || (draft.forget.trim() && !whole(draft.forget, GROUPS.forget)) || (draft.from === "player" && !values.length)) return null;
+  return { key, title, from: draft.from, ...(values.length && { values }), least: Number(draft.least), open: draft.open && canOpen(draft), forget_days: draft.forget.trim() ? Number(draft.forget) : null, off: false }; // Null and not left out, or it would stay as it was.
 }
+/** Whether players who chose longer ago are taken out once this is saved. Turned on, their days begin that day. */
+export const endsSooner = (old: GroupLine | undefined, to: GroupLine | null) => !!old?.forget_days && !!to?.forget_days && to.forget_days < old.forget_days;
 /** Whether more people can read the group than those who are in it were told. Who chooses can only change while nobody is in it. */
 export const opensMore = (old: GroupLine | undefined, to: GroupLine) => !!old && !old.off && to.open && !old.open;
 

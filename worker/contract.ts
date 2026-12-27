@@ -25,8 +25,8 @@ export type BrokenPage = { page: string; name: string; file: string; line: numbe
 
 /* ---- Spending limits: worker/guard.ts. The words and the prices are in worker/guard-words.ts, which a page may import. ---- */
 
-/** What is full. `who`: strangers are calls that do not come from the developer's server, and they stop first. `level` is whose limit it is. For a studio or an app, "copy" also stands for its part of the copy's day. */
-export type Stop = { product: Product; level: "copy" | "studio" | "app"; who: "all" | "strangers" };
+/** What is full. `who`: strangers are calls that do not come from the developer's server, and they stop first. `reads`: calls of the API that only read, also from that server. They stop before its results do. `level` is whose limit it is. For a studio or an app, "copy" also stands for its part of the copy's day. */
+export type Stop = { product: Product; level: "copy" | "studio" | "app"; who: "all" | "strangers" | "reads" };
 /** One product at one level. Object time is in GB-seconds, and stored data in bytes. */
 export type LimitLine = {
   product: Product;
@@ -366,6 +366,7 @@ export type RemovedMade = { count: number } | { removed: number; more: boolean }
  * 409 names_off, name_check_off. Pressed again it starts over. In PlayerInfo and TeamInfo, `waiting_name` is a name that waits. A refused one is in `refused_names`, and `allow` of NameDecided puts it in place.
  * One that the check is not sure about shows, and is in ReportedNames like one that a visitor reported. With `at_home` there, say: "It may be an ordinary word where the player lives." No page hears which country that is.
  * The switch `checks: { country }` in the setup works only while `checks.names` is on. Say so beside it, and that nobody has measured it yet.
+ * `checks: { unseen }`, off by default, also works only while `checks.names` is on: a name shows when the model can't answer, and is looked at later. Without it the name waits, for up to REFUSED_NAME_DAYS days. Ask before it goes on. A copy without a model can still save it.
  */
 export type NameChecks = { on: boolean; ready: boolean; running: boolean; waiting: number; left: number };
 
@@ -432,7 +433,7 @@ export type Segments = { segments: { segment: string; title: string; reads: stri
  * `online` in the setup: whether friends see who of them is online. Any change needs the right to manage. The answer of a check and of a save has `online: { reads, result }`.
  * It needs `friends`, now or in the same save: else 409 friends_off. `friends: null` turns it off too, and the answer then has a line for both. Off ends what each player chose, so ask before that.
  */
-export type Rewards = { segments: SegmentLine[]; streaks: StreakLine[]; currencies: CurrencyLine[]; goals: GoalLine[]; counters: CounterLine[]; rules: RuleLine[]; leagues: LeagueLine[]; guest_days: number; daily_draw_size: number; quiet_days: number; feedback_days: number; ledger_days: number; log_days: number; names: NameSettings | null; checks: { names: boolean; feedback: boolean; calls: boolean; country: boolean }; check_config: CheckConfig; show_platforms: boolean; feedback: boolean; friends: "codes" | "open" | null; friends_ending: boolean; online: boolean; privacy_url: string | null; unique_visitors: boolean; sign_in: SignInNow; saves: SavesSetup | null; teams: { size: number } | null; studio_from: string[]; creations: CreationsSetup | null; creations_end_at: string | null; config: ConfigLine[]; flow: FlowLine[]; crashes: boolean; experiments: { key: string }[]; game_versions: GameVersions | null; products: ProductInput[]; purchases: z.output<typeof purchaseSettings> | null; messages: { inbox_days: number; push: PushSetting | null } | null; templates: TemplateLine[]; languages: string[]; rooms: RoomKindLine[]; ladders: LadderLine[]; items: ItemLine[]; tournaments: TournamentLine[] } & SocialSetup;
+export type Rewards = { segments: SegmentLine[]; streaks: StreakLine[]; currencies: CurrencyLine[]; goals: GoalLine[]; counters: CounterLine[]; rules: RuleLine[]; leagues: LeagueLine[]; guest_days: number; daily_draw_size: number; quiet_days: number; feedback_days: number; ledger_days: number; log_days: number; names: NameSettings | null; checks: { names: boolean; feedback: boolean; calls: boolean; country: boolean; unseen: boolean }; check_config: CheckConfig; show_platforms: boolean; feedback: boolean; friends: "codes" | "open" | null; friends_ending: boolean; online: boolean; privacy_url: string | null; unique_visitors: boolean; sign_in: SignInNow; saves: SavesSetup | null; teams: { size: number } | null; studio_from: string[]; creations: CreationsSetup | null; creations_end_at: string | null; config: ConfigLine[]; flow: FlowLine[]; crashes: boolean; experiments: { key: string }[]; game_versions: GameVersions | null; products: ProductInput[]; purchases: z.output<typeof purchaseSettings> | null; messages: { inbox_days: number; push: PushSetting | null } | null; templates: TemplateLine[]; languages: string[]; rooms: RoomKindLine[]; ladders: LadderLine[]; items: ItemLine[]; tournaments: TournamentLine[] } & SocialSetup;
 /**
  * Game saves, or null when they are off and none is left. `from`: who may save, or null while they are off. The setup takes `saves: { from, room_mb }` or null, and any change needs the right to manage.
  * `bytes`: of all saves. `guest_bytes`: of them, those of players that games made, which can have half of the room. 1 MB is 1,000,000 bytes.
@@ -606,10 +607,11 @@ export type SocialSetup = {
   groups: GroupLine[];
   groups_ending: boolean;
   player_cards: { level: string | null; goals: string[]; numbers: string[] } | null;
-  recent_players: boolean;
+  /** `true` in a save keeps the numbers that are there. */
+  recent_players: { players: number; days: number } | null;
 };
-/** `off` deletes who is in it. `open`: anybody can read the ranking of each value. */
-export type GroupLine = { key: string; title: string; off: boolean; from: "server" | "player"; values?: string[]; least: number; open: boolean };
+/** `off` deletes who is in it. `open`: anybody can read the ranking of each value. `forget_days`: a value goes so many days after it was last chosen or sent. Missing when values stay. A save that leaves it out changes nothing, and null turns it off. */
+export type GroupLine = { key: string; title: string; off: boolean; from: "server" | "player"; values?: string[]; least: number; open: boolean; forget_days?: number | null };
 export type SocialCounts = { invites_today?: number; open_links?: number; referrals?: number; groups?: Record<string, number> };
 export type PlayerSocial = { groups: Record<string, string>; open_links: number; referred: number; no_invites: boolean; no_groups: boolean; no_recent: boolean };
 /* Items. */

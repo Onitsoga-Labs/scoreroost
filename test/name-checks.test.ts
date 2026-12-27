@@ -7,7 +7,7 @@ import { erase } from "../worker/app-object/erase";
 import { exportPart, restorePart } from "../worker/app-object/export";
 import { guestName, setGuestName, startGuest } from "../worker/app-object/made";
 import { mergePlayers } from "../worker/app-object/merge";
-import { SHARES } from "../worker/app-object/name-check";
+import { AT_ONCE, FAILS, type Pauses, SHARES, letPass, noPauses, pausesAfter, takeLooks } from "../worker/app-object/name-check";
 import { copyOf, placesOf } from "../worker/app-object/person";
 import { reportedNames } from "../worker/app-object/player";
 import { countEvent, countLook } from "../worker/app-object/score";
@@ -74,7 +74,7 @@ let apps = 0;
 type Made = { app: App; actor: Actor; object: ReturnType<typeof appObject> };
 const inside = <T>({ object }: Made, work: (store: Store, app: AppObject) => T) => runInDurableObject(object, (app) => work(app.store, app));
 const save = ({ object }: Made, sent: object) => object.saveSetup(setup.parse(sent) as never, LOTS) as Promise<any>;
-async function newApp(names: object = { from: "everyone" }, checks = true): Promise<Made> {
+async function newApp(names: object = { from: "everyone" }, checks = true, unseen = false): Promise<Made> {
   // A studio of its own for each, because an owner makes only so many apps in a day.
   const studio = `checks${++apps}`;
   await madeStudio(studio);
@@ -82,7 +82,7 @@ async function newApp(names: object = { from: "everyone" }, checks = true): Prom
   const app = (await createApp(env.DB, actor, "Checked"))!;
   const made = { app, actor, object: appObject(env, app) };
   const OPEN = { key: "arcade", title: "Arcade", mode: "best", public: true, most: 1000, run_code: true, least_seconds: 5, unchecked: true };
-  expect(await save(made, { names, checks: { names: checks }, teams: { size: 5 }, boards: [{ key: "b", title: "B", mode: "best", public: true }, OPEN] })).toMatchObject({ saved: true });
+  expect(await save(made, { names, checks: { names: checks, unseen }, teams: { size: 5 }, boards: [{ key: "b", title: "B", mode: "best", public: true }, OPEN] })).toMatchObject({ saved: true });
   return made;
 }
 /** The alarm goes off, so many times and two seconds apart. */
@@ -329,7 +329,7 @@ describe("a limit", () => {
       run.mockClear();
       await env.DB.prepare("DELETE FROM usage_day").run();
       vi.setSystemTime(NOON);
-      const made = await newApp({ from: "everyone" });
+      const made = await newApp({ from: "everyone" }, true, true);
       if (why === "ours") await limit(made, 1);
       else says = { "*": new Error(why) };
       const id = await newGuest(made);
@@ -395,8 +395,8 @@ describe("a limit", () => {
 });
 
 describe("a model that does not answer", () => {
-  it("costs no player a name: it shows, and is looked at again", async () => {
-    const made = await newApp();
+  it("costs no player a name with `unseen`: it shows, and is looked at again after a minute", async () => {
+    const made = await newApp({ from: "everyone" }, true, true);
     const id = await newGuest(made);
     says = { "*": new Error("5007: No such model") };
     await choose(made, id, "Badling");
@@ -404,7 +404,7 @@ describe("a model that does not answer", () => {
     expect(await shown(made, id)).toBe("Badling");
     expect(await rows(made)).toMatchObject([{ state: "shown", name: "Badling" }]);
     says = { Badling: [0.9, 0.9] };
-    wait(HOUR);
+    wait(60_000);
     await rounds(made);
     // It goes as when the developer refuses it: the player chooses another one without a wait.
     expect(await hears(made, id)).toMatchObject({ name: null, refused_name: "Badling", can_change: true });
@@ -412,8 +412,8 @@ describe("a model that does not answer", () => {
     expect(await choose(made, id, "Badling")).toMatchObject({ refused: "bad_name", why: "word" });
   });
 
-  it("is tried once an hour, and 20 names give one copy of the usage", async () => {
-    const made = await newApp({ from: "server" });
+  it("is tried less and less with `unseen`, and 20 names give one copy of the usage", async () => {
+    const made = await newApp({ from: "server" }, true, true);
     says = { "*": new Error("the model is down") };
     await rounds(made);
     const told = vi.spyOn(env.DB, "prepare");
@@ -425,17 +425,15 @@ describe("a model that does not answer", () => {
       vi.setSystemTime(Math.max(Date.now(), next));
       wakes.push(Date.now());
       await runDurableObjectAlarm(made.object);
-      expect(wakes.length).toBeLessThan(12);
+      expect(wakes.length).toBeLessThan(40);
     }
     expect(await inside(made, (store) => store.all("SELECT 1 FROM player WHERE name IS NOT NULL").length)).toBe(20);
-    expect(run.mock.calls.length).toBeLessThanOrEqual(6 * 4);
-    const hours = wakes.map((time) => Math.floor((time - wakes[0]!) / HOUR));
-    for (const hour of new Set(hours)) expect(hours.filter((one) => one === hour).length, `hour ${hour}`).toBeLessThanOrEqual(2);
+    expect(run.mock.calls.length).toBeLessThanOrEqual(3 * AT_ONCE + 9); // Three rounds, and then one name after 1, 2, 4 ... 60 minutes.
     expect(told.mock.calls.filter(([sql]) => /INSERT INTO usage_day/.test(sql) && /refused_json = /.test(sql)).length).toBeLessThanOrEqual(4);
   });
 
   it("stops nobody else when only one name has no answer", async () => {
-    const made = await newApp();
+    const made = await newApp({ from: "everyone" }, true, true);
     const [one, two] = [await newGuest(made), await newGuest(made)];
     says = { Wrenna: "nothing" };
     await choose(made, one, "Wrenna");
@@ -457,7 +455,7 @@ describe("a model that does not answer", () => {
   });
 
   it("keeps a name that shows while the player already sent the next one, and looks at both", async () => {
-    const made = await newApp({ from: "everyone", change_days: 0 });
+    const made = await newApp({ from: "everyone", change_days: 0 }, true, true);
     const id = await newGuest(made);
     says = { "*": new Error("down") };
     await choose(made, id, "Wrenna");
@@ -472,9 +470,192 @@ describe("a model that does not answer", () => {
   });
 });
 
+describe("a model that fails while names have to wait", () => {
+  const failed = (made: Made) => inside(made, (store) => store.all<{ n: number }>("SELECT check_failed AS n FROM meta")[0]!.n);
+  /** The alarms go off when they are due, as on Cloudflare, until that time. */
+  async function until(made: Made, end: number) {
+    let wakes = 0;
+    for (let next = await nextAlarm(made); next !== null && next <= end; next = await nextAlarm(made)) {
+      vi.setSystemTime(Math.max(Date.now(), next));
+      await runDurableObjectAlarm(made.object);
+      expect(++wakes).toBeLessThan(200);
+    }
+    vi.setSystemTime(end);
+    return wakes;
+  }
+  const letters = (i: number) => String.fromCharCode(97 + Math.floor(i / 26)) + String.fromCharCode(97 + (i % 26));
+
+  it("holds back no other name for one that never gets an answer, once only one is asked at a time", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const made = await newApp({ from: "everyone" });
+    const id = await newGuest(made);
+    // The small model works. The large one is down, and only the name of the server needs it.
+    const usual = run.getMockImplementation()!;
+    run.mockImplementation(async (...all) => { if (all[0] !== FLASH) throw new Error("5007: No such model"); return usual(...all); });
+    says = { Doubtful: [0.5] };
+    await server(made, "p", "Doubtful");
+    await until(made, NOON + 5 * HOUR);
+    expect(await failed(made)).toBeGreaterThanOrEqual(FAILS);
+    await choose(made, id, "Wrenna");
+    await until(made, NOON + 8 * HOUR);
+    expect([await shown(made, id), await shown(made, "p")]).toEqual(["Wrenna", null]);
+    run.mockImplementation(usual);
+  });
+
+  for (const [why, how] of [["throws", new Error("5007: No such model")], ["is slow", new DOMException("made up", "TimeoutError")], ["answers nonsense", "nothing"], ["is used up", new Error("3036: made up")], ["is not there", null]] as const)
+    it(`never shows ten bad words when it ${why}, and refuses them when it is back`, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const made = await newApp();
+      const bad = Array.from({ length: 10 }, (_, i) => `Vex${letters(i)}`);
+      if (how === null) model(false);
+      else says = { "*": how as Said };
+      // From the server, from players and for a team.
+      for (const [i, name] of bad.entries()) i === 9 ? await made.object.saveTeam("t", name, LOTS) : await server(made, `p${i}`, name, i % 2 === 0);
+      await server(made, "good", "Wrenna");
+      const publicNames = () => inside(made, (store) => store.all("SELECT name FROM player WHERE name IS NOT NULL UNION ALL SELECT name FROM team WHERE name IS NOT NULL"));
+      for (let hour = 1; hour <= 9; hour++) {
+        await until(made, NOON + hour * HOUR);
+        expect(await publicNames(), `hour ${hour}`).toEqual([]);
+      }
+      expect(await made.object.nameChecks()).toMatchObject({ waiting: 11 });
+      expect(await inside(made, (store) => copyOf(store, "p0"))).toMatchObject({ waiting_name: bad[0] });
+      model();
+      says = Object.fromEntries(bad.map((name) => [name, [0.9, 0.9]]));
+      await until(made, MIDNIGHT + 3 * HOUR);
+      expect(await publicNames()).toEqual([{ name: "Wrenna" }]);
+      expect((await rows(made)).map(({ state }) => state)).toEqual(Array(10).fill("refused"));
+      expect(await failed(made)).toBe(0);
+    });
+
+  for (const unseen of [false, true])
+    it(`goes on with the next name after one timeout, ${unseen ? "with" : "without"} \`unseen\``, async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const made = await newApp({ from: "server" }, true, unseen);
+      says = { Wrenna: new DOMException("made up", "TimeoutError"), Badling: [0.9, 0.9] };
+      await server(made, "p", "Wrenna");
+      await rounds(made);
+      expect([await shown(made, "p"), await failed(made)]).toEqual([unseen ? "Wrenna" : null, 1]);
+      await server(made, "q", "Badling");
+      await rounds(made);
+      expect(asked()).toEqual(["small Wrenna", "small Badling", "large Badling"]);
+      expect(await shown(made, "q")).toBe(null);
+      expect([(await hears(made, "q")).refused_name ?? (await rows(made)).find(({ name }) => name === "Badling")?.state, await failed(made)]).toEqual(["refused", 0]);
+      // And the one without an answer has its turn after a minute.
+      says = { Wrenna: [0.9, 0.9] };
+      wait(60_000);
+      await rounds(made);
+      expect([await shown(made, "p"), (await rows(made)).map(({ state }) => state)]).toEqual([null, ["refused", "refused"]]);
+    });
+
+  it("is asked few times in a day, however many names wait", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const told = vi.spyOn(console, "log").mockImplementation(() => {});
+    for (const unseen of [false, true]) {
+      vi.setSystemTime(NOON);
+      run.mockClear();
+      const made = await newApp({ from: "server" }, true, unseen);
+      says = { "*": new Error("5007: No such model") };
+      for (let i = 0; i < 200; i++) await server(made, `p${i}`, `Wren${letters(i)}`);
+      const wakes = await until(made, NOON + 24 * HOUR);
+      expect(run.mock.calls.length).toBeGreaterThan(3 * AT_ONCE);
+      expect(run.mock.calls.length).toBeLessThan(50);
+      expect(wakes).toBeLessThan(80);
+      expect(await inside(made, (store) => store.all("SELECT 1 FROM player WHERE name IS NOT NULL").length)).toBe(unseen ? 200 : 0);
+      expect(JSON.stringify([told.mock.calls, vi.mocked(console.error).mock.calls])).not.toContain("alarm_stuck");
+      if (unseen) continue;
+      // It is back: the first answer ends the pauses, and the rest follows.
+      says = {};
+      await until(made, Date.now() + 2 * HOUR);
+      expect(await made.object.nameChecks()).toMatchObject({ waiting: 0 });
+    }
+  });
+
+  it("gets one name at a time after three rounds, also from an object that slept", async () => {
+    const made = await newApp({ from: "server" });
+    for (let i = 0; i < 9; i++) await server(made, `p${i}`, `Wren${letters(i)}`);
+    await inside(made, (store) => {
+      const take = (n: number) => store.change(Date.now(), () => takeLooks(store, { ...noPauses(), failed: n }, Date.now()).looks.length);
+      expect([take(3), take(2)]).toEqual([1, AT_ONCE]);
+      store.all("UPDATE meta SET check_failed = 7");
+    });
+    wait(2 * HOUR);
+    says = { "*": new Error("5007: No such model") };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await runDurableObjectAlarm(made.object); // It knows nothing of a pause, and the count is in the store.
+    expect([run.mock.calls.length, await failed(made)]).toEqual([1, 8]);
+  });
+
+  it("counts rounds and not names, and only what says something about the model", () => {
+    const after = (pauses: Pauses, ...said: string[]) => pausesAfter(pauses, said.map((one) => ({ who: 0, said: one as never })), NOON, true);
+    let now = noPauses();
+    const pauses: number[] = [];
+    for (let i = 0; i < 10; i++) {
+      now = after(now, "broken", "broken", "busy");
+      pauses.push(now.broken && (now.broken - NOON) / 60_000);
+    }
+    expect(pauses).toEqual([0, 0, 1, 2, 4, 8, 16, 32, 60, 60]);
+    for (const nothing of [[], ["busy"], ["full"], ["spent"]]) expect(after(now, ...nothing)).toMatchObject({ failed: 10, broken: now.broken });
+    for (const answer of ["ok", "unsure", "refuse", "odd"]) expect(after(now, "broken", answer)).toMatchObject({ failed: 0, broken: 0 });
+    // Messages and titles: as they were.
+    expect(pausesAfter(noPauses(), [{ who: 2, said: "broken" }], NOON)).toMatchObject({ broken: NOON + HOUR, failed: 0 });
+  });
+
+  it("tries one name less and less often, and forgets it with its country after 30 days, which is no refusal", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const made = await newApp({ from: "server" });
+    await save(made, { checks: { country: true } });
+    await server(made, "p", "Kestrel");
+    await rounds(made);
+    says = { "*": new Error("5007: No such model") };
+    await server(made, "p", "Wrenna", true);
+    const read = () => inside(made, (store) => store.all<{ due: number; ends: number }>("SELECT due, ends FROM name_check WHERE state = 'waiting'")[0]);
+    const { ends } = (await read())!;
+    const gaps: number[] = [];
+    for (let i = 0; i < 9; i++) {
+      await inside(made, (store) => store.all("UPDATE meta SET check_failed = 0")); // Other names had an answer.
+      const { due } = (await read())!;
+      vi.setSystemTime(Math.max(Date.now(), due));
+      await runDurableObjectAlarm(made.object);
+      const next = (await read())!;
+      gaps.push(Math.round((next.due - Date.now()) / 60_000));
+      expect(next.ends).toBe(ends);
+    }
+    expect(gaps).toEqual([1, 1, 2, 4, 8, 16, 32, 60, 60]);
+    vi.setSystemTime(ends + DAY);
+    await inside(made, (store) => store.change(Date.now(), () => store.all("SELECT 1")));
+    await rounds(made, 3);
+    expect([await rows(made), await shown(made, "p")]).toEqual([[], "Kestrel"]);
+    says = {};
+    expect(await server(made, "p", "Wrenna", true)).toMatchObject({ name: { result: "set", check: "waiting" } });
+    wait(2 * HOUR);
+    await rounds(made, 2);
+    expect(await shown(made, "p")).toBe("Wrenna");
+  });
+
+  it("lets nothing pass until somebody turns `unseen` on, or the check off", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const made = await newApp({ from: "server" });
+    says = { "*": new Error("5007: No such model") };
+    for (let i = 0; i < 8; i++) await server(made, `p${i}`, `Wren${letters(i)}`);
+    await until(made, NOON + 2 * HOUR);
+    expect(await inside(made, (store) => store.change(Date.now(), () => letPass(store, { ...noPauses(), broken: Date.now() + HOUR }, Date.now())))).toBe(0);
+    expect(await made.object.nameChecks()).toMatchObject({ waiting: 8 });
+    await save(made, { checks: { unseen: true } });
+    await until(made, NOON + 3.1 * HOUR);
+    expect(await made.object.nameChecks()).toMatchObject({ waiting: 0, left: 8 });
+    // Off again: what shows stays, and a new name waits.
+    await save(made, { checks: { unseen: false } });
+    await server(made, "late", "Kestrel");
+    await until(made, NOON + 5 * HOUR);
+    expect([await shown(made, "p0"), await shown(made, "late")]).toEqual(["Wrenaa", null]);
+    await save(made, { checks: { names: false } });
+    expect(await shown(made, "late")).toBe("Kestrel");
+  });
+});
+
 describe("another spelling of the name that shows", () => {
   it("takes the public name along when it is refused, whichever is looked at first", async () => {
-    const made = await newApp();
+    const made = await newApp({ from: "everyone" }, true, true);
     const guest = await newGuest(made);
     says = { "*": new Error("no model") };
     await choose(made, guest, "Wrenna");
@@ -506,7 +687,7 @@ describe("another spelling of the name that shows", () => {
 describe("a player whom the developer only keeps", () => {
   const keepOnly = (made: Made, on: boolean) => made.object.restrict("own", on, LOTS);
   it("has no name looked at, and none that changes, until that ends", async () => {
-    const made = await newApp({ from: "server" });
+    const made = await newApp({ from: "server" }, true, true);
     await server(made, "own", "Wrenna");
     await keepOnly(made, true);
     await server(made, "other", "Kestrel");
@@ -717,12 +898,31 @@ describe("the switch", () => {
     expect(await used(test) ?? 0).toBe(0);
   });
 
-  it("without a model that was there shows the names, as with a broken one", async () => {
+  it("without a model that was there lets the names wait, and `unseen` can still go on and lets them out", async () => {
     const made = await newApp({ from: "server" });
     model(false);
     await server(made, "p", "Wrenna");
-    await rounds(made);
+    await rounds(made, 5);
+    expect(await shown(made, "p")).toBe(null);
+    expect(await save(made, { checks: { country: true } })).toEqual({ refused: "no_ai_checks" });
+    expect(await save(made, { checks: { unseen: true } })).toMatchObject({ saved: true, checks: { result: "changed" } });
+    wait(HOUR);
+    await rounds(made, 2);
     expect(await shown(made, "p")).toBe("Wrenna");
+  });
+
+  it("`unseen` comes back as it was sent, needs the right to manage, and a restore keeps that of now", async () => {
+    const made = await newApp({ from: "server" });
+    expect((await made.object.setup()) as object).toMatchObject({ checks: { names: true } });
+    expect(JSON.stringify(await made.object.setup())).not.toContain("unseen");
+    await save(made, { checks: { unseen: true } });
+    const sent = ((await made.object.setup()) as any).checks;
+    expect(sent).toEqual({ names: true, unseen: true });
+    expect(await save(made, { checks: sent })).toMatchObject({ checks: { result: "same" } });
+    expect([opensUp({ checks: { unseen: true } }, {}), opensUp({ checks: { unseen: false } }, { checks: { unseen: true } }), opensUp({ checks: { unseen: false } }, {})]).toEqual([true, true, false]);
+    const line = '{"checks":{"names":true,"unseen":true}}';
+    expect(await inside(made, (store) => exportPart(store, null, undefined, true).lines)).toContain(line);
+    expect(restoreRules().load(line)).toEqual([]);
   });
 
   it("spends nothing for a suspended app or a frozen studio", async () => {
@@ -886,7 +1086,7 @@ describe("over HTTP", () => {
     const at = `/api/apps/${id}`;
     expect((await open(ann, "POST", `${at}/names/check`, {})).body.error).toBe("names_off");
     expect((await open(ann, "POST", `${at}/setup`, { names: true, checks: { names: true } })).body).toMatchObject({ saved: true, checks: { result: "changed" } });
-    expect((await open(ann, "GET", `${at}/setup`)).body.checks).toEqual({ names: true, feedback: false, calls: false, country: false });
+    expect((await open(ann, "GET", `${at}/setup`)).body.checks).toEqual({ names: true, feedback: false, calls: false, country: false, unseen: false });
     expect((await open(ann, "GET", `${at}/names/check`)).body).toEqual({ on: true, ready: true, running: false, waiting: 0, left: 0 });
     expect(await open(ann, "POST", `${at}/names/check`, {})).toMatchObject({ status: 200, body: { running: true } });
     expect((await open(ann, "POST", `${at}/names/check`, { all: true })).status).toBe(400);

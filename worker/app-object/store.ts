@@ -1,7 +1,7 @@
 import { DAY, MOST, dateOf, iso } from "./day";
 import { migrate } from "./schema";
 import type { Room } from "../guard";
-import type { Ranked } from "./groups";
+import type { Ranked, Reads } from "./groups";
 import type { PartLife } from "./parts";
 import type { Rules } from "./setup";
 import type { CupPages, OpenCup } from "./tournament";
@@ -150,6 +150,9 @@ export class Store {
     return this.#trial;
   }
 
+  /** While a restore runs an old merge again: `queue` in outbox.ts and `send` in inbox.ts write nothing, because everybody heard of it then. */
+  quiet = false;
+
   /** Whether a change wrote a word for a room: rooms.ts. The object sends it beside the answer. */
   words = false;
 
@@ -196,6 +199,8 @@ export class Store {
 
   /** The rankings of groups on boards that were worked out last: groups.ts. */
   ranked?: Map<string, Ranked>;
+  /** What they read today, with what is not written down yet. It is no copy of a table, so `forget` leaves it. */
+  groupReads?: Reads & { unsaved: number };
 
   /** Forgets what was read from the tables, because something was undone or everything was emptied. */
   forget() {

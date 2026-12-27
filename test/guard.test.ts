@@ -318,7 +318,7 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
  * `setDevice` needs a key in D1 before it writes, and `removeDevice` a device: test/push.test.ts.
  * `setMailCode` writes one row for each mail, and the number of mails is the limit: test/player-mail.test.ts.
  */
-const BY_THEMSELVES = ["setMailCode", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "forward", "resetClock", "connectSteam", "newSteamKey", "addCrash", "roomFromLine", "roomStarts", "roomReport", "roomOver", "unseat", "roomTurn", "setDevice", "removeDevice"];
+const BY_THEMSELVES = ["setMailCode", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "namesBack", "forward", "resetClock", "connectSteam", "newSteamKey", "addCrash", "roomFromLine", "roomStarts", "roomReport", "roomOver", "unseat", "roomTurn", "setDevice", "removeDevice"];
 
 const callOf = (made: Fixture, method: string, args: unknown[]) => runInDurableObject(made.app, (app) => (app as unknown as Record<string, (...args: unknown[]) => Promise<any>>)[method]!(...args));
 

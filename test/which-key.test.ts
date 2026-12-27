@@ -9,7 +9,7 @@ import { GUIDE, guide } from "../worker/guide";
 import { addPublicKey, sealGuest, sealPlayer } from "../worker/public-keys";
 import { REASONS } from "../worker/reasons";
 import { ALL_CALLS, alwaysOf, keyOfCall } from "../worker/reference";
-import { CALLS, SECRET_KINDS, callsFor, callsOf, needsKey } from "../worker/which-key";
+import { CALLS, READS, SECRET_KINDS, callsFor, callsOf, needsKey } from "../worker/which-key";
 import { PAGES } from "../scripts/site";
 import { SITE, Person, liveApp, madeStudio, secretFor, studioOf, worker } from "./agent";
 import { limitRows } from "./room";
@@ -17,7 +17,7 @@ import { limitRows } from "./room";
 /* What a secret key may do: full, only send, or only read. The list is CALLS in worker/which-key.ts, and the gate is in worker/v1.ts. */
 
 /** Every call for a secret key, by the keys with fewer rights that open it. Written out by hand: a new call fails here until somebody decided. */
-const SEND = ["POST /v1/events", "POST /v1/events/batch", "POST /v1/players/:id/feedback", "POST /v1/player-tokens", "POST /v1/runs", "POST /v1/opens", "POST /v1/cards", "POST /v1/check", "POST /v1/players/:id/referral", "POST /v1/played-together",
+const SEND = ["POST /v1/events", "POST /v1/events/batch", "POST /v1/players/:id/feedback", "POST /v1/player-tokens", "POST /v1/runs", "POST /v1/opens", "POST /v1/cards", "POST /v1/check", "POST /v1/players/:id/referral", "POST /v1/played-together", "POST /v1/players/:id/names/report",
   "POST /v1/players/:id/creations", "PUT /v1/players/:id/creations/:code", ...["hidden", "play", "like", "report"].map((what) => `POST /v1/players/:id/creations/:code/${what}`),
   "POST /v1/rooms", "POST /v1/rooms/:room/private", "DELETE /v1/rooms/:room",
 ];
@@ -228,4 +228,15 @@ describe("the docs", () => {
     expect(of("player_cards")).toEqual([["POST /v1/player-cards", "POST /v1/played-together"]]);
     expect(needsKey('fetch("https://a.example/v1/boards")')).toBeNull();
   });
+});
+
+it("knows the calls that only read, which stop before results do", () => {
+  const [reads, others] = [true, false].map((is) => Object.keys(CALLS).filter((name) => READS.has(CALLS[name]!) === is));
+  for (const name of reads!) expect(CALLS[name], name).not.toMatchObject({ writes: true });
+  expect(reads!.filter((name) => CALLS[name]!.takes || CALLS[name]!.right || name.endsWith("/connect"))).toEqual([]);
+  expect(reads!.filter((name) => !name.startsWith("GET "))).toEqual(["POST /v1/boards/:board/among", "POST /v1/player-cards", "POST /v1/public/:key/player-cards"]);
+  // A GET that goes on is a right of a player or an open connection.
+  expect(others!.filter((name) => name.startsWith("GET ") && !CALLS[name]!.right && !name.endsWith("/connect"))).toEqual([]);
+  for (const name of ["GET /v1/boards/:board/top", "GET /v1/players/:id/places", "GET /v1/setup", "GET /v1/public/:key/boards/:board/top"]) expect(reads, name).toContain(name);
+  for (const name of ["POST /v1/events", "POST /v1/player-tokens", "POST /v1/check", "GET /v1/players/:id/saves"]) expect(others, name).toContain(name);
 });

@@ -6,18 +6,20 @@ import { hasTemplate, parsed, tell, untell } from "./inbox";
 import { type By, no, partCall } from "./made";
 import { queue } from "./outbox";
 import { type PartLife, partOf, savePart } from "./parts";
+import { isWaiting } from "./push";
 import type { Refusal } from "./score";
 import { DAY, type Store, iso } from "./store";
 
 /**
  * Invites of a friend to play now. One line for two players in one direction, by the app's clock. It ends after some minutes, and stays for a day because the limits are counted from it.
- * Who sends one never learns that it was declined, and hears the same answer whatever the reason is that somebody cannot be invited.
+ * Within an hour another one to the same friend changes the first, and rings nothing.
+ * Who sends one never learns that it was declined, and hears the same answer whatever the reason is that somebody cannot be invited. So a declined line changes as an open one does, and only the friend doesn't see it. That holds for the hour, also when it was taken back in between.
  */
 
 type State = "open" | "accepted" | "declined" | "withdrawn";
-type Line = { sent: number; ends: number; state: State; data_json: string | null; times: number };
+type Line = { sent: number; ends: number; state: State; data_json: string | null; times: number; changes: number };
 /** `player` is who is invited, and `other` who invites. */
-const lineOf = (store: Store, player: number, other: number) => store.all<Line>("SELECT sent, ends, state, data_json, times FROM play_invite WHERE player = ? AND other = ?", player, other)[0];
+const lineOf = (store: Store, player: number, other: number) => store.all<Line>("SELECT sent, ends, state, data_json, times, changes FROM play_invite WHERE player = ? AND other = ?", player, other)[0];
 const inboxKey = (inviter: number) => `invite ${inviter}`;
 export const secondsUntil = (then: number, now: number) => Math.max(1, Math.ceil((then - now) / 1000));
 
@@ -27,7 +29,7 @@ export const callerOf = (who: FriendsOf, me: Side): By => (!isGame(who) ? "serve
 export const freely = <Said>(store: Store, who: FriendsOf, now: number, run: () => Said): Said => store.change(now, run as () => never, isGame(who) ? "open_taken" : "invites") as Said;
 export const isBlocked = (store: Store, one: number, other: number, now: number) => [bondOf(store, one, other, now), bondOf(store, other, one, now)].includes("block");
 
-/** Invites a friend, or says the same again while the invite is open. */
+/** Invites a friend, or changes the invite of this hour. */
 export function invite(store: Store, who: FriendsOf, other: Other, data: object | null, budget: Room, now: number): Refusal | { invited: true; expires_at: string } {
   const me = mine(store, who);
   if ("refused" in me) return me;
@@ -42,27 +44,41 @@ export function invite(store: Store, who: FriendsOf, other: Other, data: object 
   if (!them || own !== "friend" || theirs === "block" || them.restricted || them.hidden > 1 || them.no_invites) return no(store, { refused: "cannot_invite" });
 
   const data_json = data && JSON.stringify(data);
-  // A declined one looks like one that nobody answered.
-  if (line && line.ends > now && (line.state === "open" || line.state === "declined") && line.data_json === data_json) return { invited: true, expires_at: iso(line.ends)! };
-  const again = line ? line.sent + INVITES.same * MINUTE : 0;
-  if (again > now) return no(store, { refused: "invited_lately", retry_after: secondsUntil(again, now) });
+  // The same answer whatever became of it: a declined one looks like one that nobody answered, and an answer can get lost.
+  if (line && line.ends > now && line.state !== "withdrawn" && line.data_json === data_json) return { invited: true, expires_at: iso(line.ends)! };
   const today = now - (now % DAY);
-  const sum = (whose: "player" | "other", player: number) => store.all<{ n: number; loud: number | null }>(`SELECT ifnull(sum(iif(sent >= ?, times, 0)), 0) AS n, max(loud) AS loud FROM play_invite WHERE ${whose} = ?`, today, player)[0]!;
-  if (sum("other", me.number).n >= INVITES.sent) return no(store, { refused: "too_many_play_invites", retry_after: secondsUntil(today + DAY, now) });
-  const got = sum("player", number);
-  const loud = got.n < INVITES.got && now - (got.loud ?? -Infinity) > INVITES.push * MINUTE; // The sender is not told.
-
-  return partCall(store, budget, "invites", callerOf(who, me), now, () => {
-    const ends = now + settings.minutes * MINUTE;
-    store.all(
-      `INSERT INTO play_invite (player, other, sent, ends, state, data_json, loud, times, gone) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?)
-       ON CONFLICT DO UPDATE SET sent = excluded.sent, ends = excluded.ends, state = 'open', data_json = excluded.data_json, loud = excluded.loud, times = excluded.times, gone = excluded.gone`,
-      number, me.number, now, ends, data_json, loud ? now : null, line && line.sent >= today ? line.times + 1 : 1, now + DAY,
-    );
-    // Who is hidden from everyone hears nothing of it, but the friend's list doesn't show the invite, so nothing may ring for it.
-    if (me.hidden < 2) queue(store, "invite.sent", { player: them.id }, now);
+  const ends = now + settings.minutes * MINUTE;
+  const [used] = store.all<{ sent: number; changes: number }>("SELECT ifnull(sum(iif(sent >= ?1, times, 0)), 0) AS sent, ifnull(sum(iif(sent >= ?1 OR sent > ?2, changes, 0)), 0) AS changes FROM play_invite WHERE other = ?3", today, now - INVITES.same * MINUTE, me.number) as [{ sent: number; changes: number }];
+  const say = (loud: boolean) => {
+    // Who is hidden from everyone is not in the friend's list, so nothing may tell of the invite.
     if (me.hidden < 2 && hasTemplate(store, "invite")) tell(store, { player: number, kind: "invite", key: inboxKey(me.number), data, ends, loud, about: me.number }, now);
     return { invited: true as const, expires_at: iso(ends)! };
+  };
+
+  const again = line ? line.sent + INVITES.same * MINUTE : 0;
+  if (line && again > now) {
+    if (used.changes >= INVITES.most) return no(store, { refused: "invited_lately", retry_after: secondsUntil(again, now) });
+    return partCall(store, budget, "invites", callerOf(who, me), now, () => {
+      store.all("UPDATE play_invite SET ends = ?, data_json = ?, state = iif(state = 'declined', state, 'open'), changes = changes + 1 WHERE player = ? AND other = ?", ends, data_json, number, me.number);
+      if (line.state === "declined") return { invited: true as const, expires_at: iso(ends)! };
+      // A ring that still waits is for the line that goes now, so it is planned again. It is the same one.
+      return say(isWaiting(store, number, "invite", inboxKey(me.number)));
+    });
+  }
+  if (used.sent >= INVITES.most) return no(store, { refused: "too_many_play_invites", retry_after: secondsUntil(today + DAY, now) });
+  const [got] = store.all<{ n: number; loud: number | null }>("SELECT ifnull(sum(iif(sent >= ?, times, 0)), 0) AS n, max(loud) AS loud FROM play_invite WHERE player = ?", today, number) as [{ n: number; loud: number | null }];
+  const rings = used.sent < INVITES.sent;
+  const loud = rings && got.n < INVITES.got && now - (got.loud ?? -Infinity) > INVITES.push * MINUTE; // The sender is not told.
+
+  return partCall(store, budget, "invites", callerOf(who, me), now, () => {
+    const same = !!line && line.sent >= today;
+    store.all(
+      `INSERT INTO play_invite (player, other, sent, ends, state, data_json, loud, times, gone, changes) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)
+       ON CONFLICT DO UPDATE SET sent = excluded.sent, ends = excluded.ends, state = 'open', data_json = excluded.data_json, loud = excluded.loud, times = excluded.times, gone = excluded.gone, changes = excluded.changes`,
+      number, me.number, now, ends, data_json, loud ? now : null, same ? line.times + 1 : 1, now + DAY, same ? line.changes : 0,
+    );
+    if (rings && me.hidden < 2) queue(store, "invite.sent", { player: them.id }, now);
+    return say(loud);
   });
 }
 
@@ -95,7 +111,8 @@ export function removeInvite(store: Store, who: FriendsOf, other: Other, now: nu
   if (!declines && !withdraws) return { removed: false };
   return freely(store, who, now, () => {
     if (declines) store.all("UPDATE play_invite SET state = 'declined' WHERE player = ? AND other = ?", me.number, them.number);
-    if (withdraws) store.all("UPDATE play_invite SET state = 'withdrawn', data_json = NULL WHERE player = ? AND other = ?", them.number, me.number);
+    // One that was declined stays that, or the next invite would come through. It ends, so it is in no list, as any other that was taken back.
+    if (withdraws) store.all("UPDATE play_invite SET data_json = NULL, ends = iif(state = 'declined', 0, ends), state = iif(state = 'declined', state, 'withdrawn') WHERE player = ? AND other = ?", them.number, me.number);
     if (declines) quiet(store, me.number, them.number);
     if (withdraws) quiet(store, them.number, me.number);
     return { removed: them.hidden < 2 }; // As in `unrelate`: whoever is hidden from everyone is in no list.
@@ -107,7 +124,7 @@ const TO_ME = "play_invite.player = ?1 AND number = other AND restricted IS NULL
 const FROM_ME = "play_invite.other = ?1 AND number = play_invite.player AND state <> 'withdrawn'";
 /** Only between friends: when the developer turns friends off, the invites go piece by piece. */
 const linesOf = (store: Store, player: number, where: string, now: number) =>
-  store.all<Listed>(`SELECT ${SHOWN}, no_invites, sent, ends, state, data_json, times FROM play_invite CROSS JOIN player WHERE ${where} AND ends > ?2 AND hidden < 2 AND EXISTS (SELECT 1 FROM bond WHERE bond.player = ?1 AND bond.other = number AND kind = 'friend') ORDER BY sent DESC, number LIMIT ${INVITES.shown}`, player, now);
+  store.all<Listed>(`SELECT ${SHOWN}, no_invites, sent, ends, state, data_json, times, changes FROM play_invite CROSS JOIN player WHERE ${where} AND ends > ?2 AND hidden < 2 AND EXISTS (SELECT 1 FROM bond WHERE bond.player = ?1 AND bond.other = number AND kind = 'friend') ORDER BY sent DESC, number LIMIT ${INVITES.shown}`, player, now);
 const timesOf = (line: Line) => ({ sent_at: iso(line.sent)!, expires_at: iso(line.ends)!, accepted: line.state === "accepted" });
 
 export function listInvites(store: Store, who: FriendsOf, now: number) {

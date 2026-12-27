@@ -2,17 +2,18 @@ import { RECENT } from "../numbers";
 import type { Room } from "../guard";
 import { SHOWN, type Shown, type Side } from "./friends";
 import { no, partCall } from "./made";
-import { type PartLife, partOf } from "./parts";
+import { type PartLife, type Parts, partOf } from "./parts";
 import type { Refusal } from "./score";
 import { dateOf } from "./day";
 import { DAY, type Store } from "./store";
 
 /** With whom a player played lately. */
 
-/** Players in one list. */
-export const MOST_MET = RECENT.players;
-/** A line shows and stays for so long. */
-const MET_DAYS = RECENT.days;
+/** The players in one list, and the days that a line shows and stays. What is left after it was turned off goes by our own numbers. */
+export const metNumbers = (setting: Parts["recent_players"] | null | undefined) => ({ players: setting?.players ?? RECENT.players.usual, days: setting?.days ?? RECENT.days.usual });
+const numbersNow = (store: Store) => metNumbers(partOf(store, "recent_players"));
+/** `ends` is the time of the oldest line and this, whatever the setting is, so another number of days holds for every list at once. Never change it. */
+const MARK = RECENT.days.usual * DAY;
 const PIECE = 500; // Lists of one step of the clean-up.
 
 type Met = { player: number; list_json: string; dropped: number; ends: number };
@@ -21,8 +22,8 @@ const linesOf = (one: Met | undefined) => (one ? (JSON.parse(one.list_json) as L
 const metOf = (store: Store, player: number) => store.all<Met>("SELECT player, list_json, dropped, ends FROM met WHERE player = ?", player)[0];
 const handleOf = (store: Store, player: number) => store.all<{ handle: string }>("SELECT handle FROM player WHERE number = ?", player)[0]!.handle;
 const saysNo = (store: Store, player: number) => store.all("SELECT 1 FROM player WHERE number = ? AND no_recent <> 0", player).length > 0;
-/** When a list is looked at again: its oldest line ends then. So a line is never in one of two lists only because the other list ended first. */
-export const endOf = (list: Line[]) => Math.min(...list.map(([, at]) => at)) + MET_DAYS * DAY;
+/** What `ends` is for a list. It goes by the oldest line, so a line is never in one of two lists only because the other list ended first. */
+export const endOf = (list: Line[]) => Math.min(...list.map(([, at]) => at)) + MARK;
 /** The newest line of each player, the newest first. */
 const newest = (lines: Line[]) => [...new Map(lines.toSorted(([, a], [, b]) => a - b))].sort(([, a], [, b]) => b - a);
 
@@ -32,6 +33,7 @@ function planMet(store: Store, players: number[], now: number): Written[] {
   const settings = partOf(store, "recent_players");
   const all = [...new Set(players)];
   if (!settings || all.length < 2 || all.length > RECENT.together) return [];
+  const { players: most } = metNumbers(settings);
   const ids = JSON.stringify(all);
   const people = store.all<{ number: number; handle: string }>("SELECT number, handle FROM json_each(?) AS one CROSS JOIN player ON number = one.value WHERE no_recent = 0 AND hidden = 0 AND restricted IS NULL", ids);
   const blocks = new Set(
@@ -45,14 +47,14 @@ function planMet(store: Store, players: number[], now: number): Written[] {
   const lately = Math.max(settings.since, now - RECENT.again_minutes * 60_000);
   const isKnown = ({ others, old }: (typeof lists)[number]) => {
     const known = new Set(linesOf(old).flatMap(([handle, at]) => (at >= lately ? [handle] : [])));
-    return others.every((handle) => known.has(handle));
+    return others.filter((handle) => known.has(handle)).length >= Math.min(others.length, most); // A short list can't have them all.
   };
   if (lists.every(isKnown)) return [];
   // Everybody in the round, also who has the others already: both sides of two players keep the same time.
   return lists.map(({ number: player, others, old }) => {
     const whole = newest([...linesOf(old), ...others.map((handle): Line => [handle, now])]);
-    const list = whole.slice(0, MOST_MET);
-    return { player, list, list_json: JSON.stringify(list), dropped: Number(!!old?.dropped || whole.length > MOST_MET), ends: endOf(list) };
+    const list = whole.slice(0, most);
+    return { player, list, list_json: JSON.stringify(list), dropped: Number(!!old?.dropped || whole.length > most), ends: endOf(list) };
   });
 }
 const putMet = (store: Store, { player, list_json, dropped, ends }: Met) =>
@@ -78,7 +80,8 @@ export function recentOf(store: Store, me: Pick<Side, "number" | "no_recent">, n
   const settings = partOf(store, "recent_players");
   if (!settings) return no(store, { refused: "part_off", part: "recent_players" });
   if (me.no_recent) return [];
-  return metSince(store, me.number, Math.max(settings.since, now - MET_DAYS * DAY));
+  const { players, days } = metNumbers(settings);
+  return metSince(store, me.number, Math.max(settings.since, now - days * DAY)).slice(0, players);
 }
 const metSince = (store: Store, player: number, from: number): Recent[] =>
   store
@@ -116,14 +119,18 @@ export const recentLife: PartLife = {
   settings: {
     recent_players: {
       // Off and on again starts empty: what is older than this never shows.
-      stored: (_, old, now) => old ?? { since: now },
-      sent: () => true,
-      words: (value) => (value ? `A player sees the last ${MOST_MET} people they played with, for ${MET_DAYS} days, and can ask them to be friends. Each player can say no to being seen there.` : "Players don't see whom they played with."),
+      // `true` keeps the numbers that are there.
+      stored: (asked, old, now) => (typeof asked === "object" ? { since: old?.since ?? now, ...asked } : (old ?? { since: now })),
+      sent: ({ players, days }) => (players === undefined ? true : { players, days }),
+      words(value) {
+        const { players, days } = metNumbers(value);
+        return value ? `A player sees the last ${players === 1 ? "person" : `${players} people`} they played with, for ${days === 1 ? "1 day" : `${days} days`}, and can ask them to be friends. Each player can say no to being seen there.` : "Players don't see whom they played with.";
+      },
     },
   },
-  // Also what is left after the developer turned it off.
+  // Also what is left after the developer turned it off, and what a shorter list doesn't show: it is stored.
   copy(store, player) {
-    const met = metSince(store, player, store.now() - MET_DAYS * DAY);
+    const met = metSince(store, player, store.now() - numbersNow(store).days * DAY);
     return !met.length ? {} : { recent_players: met.map(({ handle, met_on }) => ({ handle, met_on })) };
   },
   remove: leaveMet,
@@ -140,16 +147,18 @@ export const recentLife: PartLife = {
       store.all("UPDATE met SET list_json = ? WHERE player = ?", JSON.stringify(newest(linesOf(other).map(([handle, at]) => [handle === gone ? me : handle, at]))), other.player);
     }
     const list = newest([...linesOf(from).filter(([handle]) => !no.has(handle)), ...linesOf(own)].filter(([handle]) => handle !== gone && handle !== me));
-    const kept = list.slice(0, MOST_MET);
-    const dropped = Number(from.dropped || own?.dropped || list.length > MOST_MET);
+    const { players: most } = numbersNow(store);
+    const kept = list.slice(0, most);
+    const dropped = Number(from.dropped || own?.dropped || list.length > most);
     if (!kept.length && !dropped) return;
     putMet(store, { player: stays, list_json: JSON.stringify(kept), dropped, ends: kept.length ? endOf(kept) : Math.max(from.ends, own?.ends ?? 0) });
   },
   // The lines that are over go, and the list with the last of them.
   clean(store, now) {
-    const due = store.all<Met>(`SELECT player, list_json, dropped, ends FROM met WHERE ends < ? LIMIT ${PIECE}`, now);
+    const { days } = numbersNow(store);
+    const due = store.all<Met>(`SELECT player, list_json, dropped, ends FROM met WHERE ends < ? LIMIT ${PIECE}`, now + MARK - days * DAY);
     for (const one of due) {
-      const list = linesOf(one).filter(([, at]) => at + MET_DAYS * DAY >= now);
+      const list = linesOf(one).filter(([, at]) => at + days * DAY >= now);
       if (list.length) store.all("UPDATE met SET list_json = ?, ends = ? WHERE player = ?", JSON.stringify(list), endOf(list), one.player);
       else store.all("DELETE FROM met WHERE player = ?", one.player);
     }

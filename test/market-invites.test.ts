@@ -130,7 +130,7 @@ it("ranks the cities as the table says", () =>
         play(store, id, { scores: [{ board: "weekly", score: 100 - i }] });
         setGroups(store, inGame(store, id), { groups: { city: value } }, LOTS, NOW);
       }
-    const read = (more: object) => object.groupRanking("weekly", undefined, { group: "city", limit: 10, open: true, ...more }, "free") as any;
+    const read = (more: object) => object.groupRanking("weekly", undefined, { group: "city", limit: 10, open: true, ...more }, 1_250_000) as any;
     for (const { value, players, place } of CITIES) {
       const said = read({ value, player: "you" });
       const shows = players >= GROUPED.groups[0]!.least;

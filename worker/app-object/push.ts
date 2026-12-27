@@ -11,7 +11,7 @@ import { fullAgain } from "./counter";
 import { HOUR, MINUTE, dateOf, iso } from "./day";
 import { aboutPerson } from "./friends";
 import { type InboxOf, type Look, type Template, bad, friendKey, lookOf, offOf, playerOf, playerWrites, rankOf, shownLook, tell, toldOf, unreadOf } from "./inbox";
-import { type Holder, hasShare, isMade, no, ownCall } from "./made";
+import { type Holder, USUAL_MESSAGES, hasShare, isMade, no, ownCall } from "./made";
 import { isFor } from "./news";
 import { type PartLife, partOf } from "./parts";
 import type { Refusal } from "./score";
@@ -266,7 +266,7 @@ export const newsReach = (store: Store) =>
 /* ---- Planning: what waits for one player. ---- */
 
 export type Plan = { player: number; kind: On | "direct"; of?: string; key: string; template: string | null; line: number | null; values?: Record<string, string | number>; data?: object | null; about?: number; ends: number; awaited?: boolean };
-/** What a line has beside its columns. `awaited` and `news`: which limit and which yes it goes by. */
+/** What a line has beside its columns. `awaited` and `news`: which limit and which yes it goes by. The index push_awaited reads `awaited`. */
 type More = { values?: Record<string, string | number>; data?: object; awaited?: true; news?: true };
 type Waiting = { player: number; kind: string; key: string; template: string | null; line: number | null; values_json: string | null; about: number | null; due: number; ends: number; tries: number };
 const WAITING = "player, kind, key, template, line, values_json, about, due, ends, tries";
@@ -276,6 +276,8 @@ const restOf = (template: Template | undefined, awaited: boolean) => (template ?
 const saidLately = (said_json: string | null, template: Template | undefined, awaited: boolean, due: number) =>
   !!template && due < ((parsed<Record<string, number>>(said_json) ?? {})[template.key] ?? -Infinity) + restOf(template, awaited);
 
+/** Whether something of this key still waits to ring for the player. */
+export const isWaiting = (store: Store, player: number, kind: Plan["kind"], key: string) => store.all("SELECT 1 FROM push WHERE player = ? AND kind = ? AND key = ?", player, kind, key).length > 0;
 /** Notes that something may ring at `due`, by the app's clock. Whoever is in the game sees it there. It writes nothing for a player who did not say yes, or has no device. Call it only inside `store.under`. */
 export function planPush(store: Store, plan: Plan, due: number, now: number) {
   const setting = pushOf(store);
@@ -294,8 +296,7 @@ export function planPush(store: Store, plan: Plan, due: number, now: number) {
   const next = awaited || step >= ends ? ours : step; // A step never takes it past its end.
   const at = quietEnd(setting.quiet, who.zone, next) ?? next;
   if (at >= ends) return; // Worth nothing any more by then.
-  const waits = store.all("SELECT 1 FROM push WHERE player = ? AND kind = ? AND key = ?", player, kind, key).length > 0;
-  if (!waits && saidLately(who.said_json, templatesOf(store).find((one) => one.key === template), awaited, at)) return;
+  if (!isWaiting(store, player, kind, key) && saidLately(who.said_json, templatesOf(store).find((one) => one.key === template), awaited, at)) return;
   // What the server sends rings when it says, also when a newer one with the key rings later. A trigger that comes again never puts it off.
   const moves = kind === "direct" || kind === "server";
   const more: More = { ...(values && Object.keys(values).length && { values }), ...(data && { data }), ...(awaited && { awaited }), ...(news && { news }) };
@@ -347,13 +348,18 @@ export function isGoingOut(store: Store, id: number) {
 /** When something may ring next, or null. What is due and may not go now has the moment at which it may, so that the alarm never comes for nothing. While it is due, webhooks leave half of the calls of a wake to it. */
 export function pushDue(store: Store, now: number): number | null {
   if (!pushOf(store) || heldSince(store) !== undefined) return null;
-  const [{ line, news }] = store.all<{ line: number | null; news: number | null }>("SELECT (SELECT min(due) FROM push) AS line, (SELECT min(due) FROM news WHERE due IS NOT NULL) AS news") as [{ line: number | null; news: number | null }];
+  type First = { line: number | null; awaited: number | null; news: number | null };
+  const [{ line, awaited, news }] = store.all<First>(
+    "SELECT (SELECT min(due) FROM push) AS line, (SELECT min(due) FROM push INDEXED BY push_awaited WHERE values_json ->> '$.awaited' = 1) AS awaited, (SELECT min(due) FROM news WHERE due IS NOT NULL) AS news",
+  ) as [First];
   const first = Math.min(line ?? Infinity, news ?? Infinity);
   if (first > now) return first === Infinity ? null : first;
   const rests = restsOf(store);
   // Without a room nobody knows, and the alarm brings one.
-  const all = Math.max(rests.all ?? 0, store.room && !hasShare(store, "messages", store.now()) ? midnightAfter(now) : 0);
-  return Math.min(Math.max(line ?? Infinity, all), Math.max(news ?? Infinity, all, rests.news ?? 0));
+  const used = (of?: number) => (store.room && !hasShare(store, "messages", store.now(), of) ? midnightAfter(now) : 0);
+  const all = Math.max(rests.all ?? 0, used());
+  const usual = Math.max(all, used(USUAL_MESSAGES)); // To ring writes as much as to send. So without this, news would use up what is kept for a challenge.
+  return Math.min(Math.max(awaited ?? Infinity, all), Math.max(line ?? Infinity, usual), Math.max(news ?? Infinity, usual, rests.news ?? 0));
 }
 
 /** One text for one player, on all their devices. A line leaves its table before the first call, so that nothing rings twice. `news`: the one that it belongs to. */
@@ -407,10 +413,10 @@ const newsContent = (row: NewsRow) => ({ look: JSON.parse(row.texts_json) as Loo
 const NEWS = "SELECT id, template, segment, texts_json, data_json, ends FROM news WHERE state = 'live'";
 
 /** Everything that waits for one player: the best of it goes out, and the rest is dropped, because it stands in the inbox. False when the calls of this round are not enough. */
-function planPlayer(round: Round, player: number): boolean {
+function planPlayer(round: Round, player: number, usual: boolean): boolean {
   const { store, now, tally } = round;
   const setting = pushOf(store)!;
-  const rows = store.all<Waiting>(`SELECT ${WAITING} FROM push WHERE player = ? AND due <= ?`, player, now);
+  const rows = store.all<Waiting>(`SELECT ${WAITING} FROM push WHERE player = ? AND due <= ?${usual ? "" : " AND values_json ->> '$.awaited' = 1"}`, player, now); // Else a usual one could ring in the place of a challenge.
   const drop = (row: Waiting) => {
     store.all("DELETE FROM push WHERE player = ? AND kind = ? AND key = ?", player, row.kind, row.key);
     tally.add(row.kind, "dropped");
@@ -549,12 +555,15 @@ function planNews(round: Round) {
 export function planRound(store: Store, keys: PushKey[], most: number, now: number) {
   const round: Round = { store, keys, rests: restsOf(store), now, most, taken: 0, google: new Set(), jobs: [], tally: new Tally() };
   let moved = 0;
-  const players = new Set(store.all<{ player: number }>("SELECT player FROM push WHERE due <= ? ORDER BY due LIMIT ?", now, LOOKED).map(({ player }) => player));
+  // What somebody waits for goes first. The index serves this order.
+  const due = (which: string) => store.all<{ player: number }>(`SELECT player FROM push ${which} due <= ? ORDER BY due LIMIT ?`, now, LOOKED).map(({ player }) => player);
+  const usual = hasShare(store, "messages", store.now(), USUAL_MESSAGES); // The rest of the part of the day is for what somebody waits for: pushDue.
+  const players = new Set([...due("INDEXED BY push_awaited WHERE values_json ->> '$.awaited' = 1 AND"), ...(usual ? due("WHERE") : [])]);
   for (const player of players) {
-    if (round.taken >= most || !planPlayer(round, player)) break;
+    if (round.taken >= most || !planPlayer(round, player, usual)) break;
     moved++;
   }
-  if (round.taken < most && (round.rests.news ?? 0) <= now) moved += planNews(round);
+  if (usual && round.taken < most && (round.rests.news ?? 0) <= now) moved += planNews(round);
   round.tally.write(store);
   return { jobs: round.jobs, moved };
 }

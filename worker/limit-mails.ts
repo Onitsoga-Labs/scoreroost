@@ -37,15 +37,15 @@ const figure = (product: Product, n: number) => (product === "stored" || product
 
 const GAMES = "Calls straight from your games are refused";
 const SAVES = { strangers: `${GAMES} {until} when they save something. Boards still show, and your own server still gets through.`, all: "Nothing new is saved {until}: no scores, no players and no changes. Boards still show, and players can still be deleted." };
-const CALLS = { strangers: `${GAMES} {until}, and so are visitors who only look. Your own server still gets through.`, all: "All calls are refused {until}, also those that only read. Players can still be deleted." };
-/** What stops at each limit: for strangers first, and then for all. One that is missing stops nothing. */
+const CALLS = { strangers: `${GAMES} {until}, and so are visitors who only look. Your own server still gets through.`, reads: "Boards, ranks and progress cannot be loaded {until}, not even by your own server. It can still send scores, and load game saves and the data of a player.", all: "All calls are refused {until}, also those that only read. Players can still be deleted." };
+/** What stops at each limit: for strangers first, then for calls that only read, and then for all. One that is missing stops nothing. */
 const STOPS: Record<Product, Partial<Record<Stop["who"], string>>> = {
   rows_written: SAVES,
   stored: SAVES,
   requests: CALLS,
   rows_read: CALLS,
   busy: CALLS,
-  neurons: { all: "The AI checks that are on stop {until}. New names from players wait, and messages and uploads go through unchecked." },
+  neurons: { all: "The AI checks that are on stop {until}. New names wait, also from your server unless you let them show, and messages and uploads go through unchecked." },
   r2_b: { strangers: "Games and pages show the default pictures {until}. Everything else goes on." },
   r2_a: { all: "New pictures are refused {until}. Backups go on." },
   r2_stored: { all: "New pictures are refused {until}. {backups}" },
@@ -80,12 +80,13 @@ const untilWords = (until: number | null, month: Month) => (until === null ? "un
 const nearNames = ({ level, id, product, per, limit }: Pick<Near, "level" | "id" | "product" | "per" | "limit">, month: Month, step: number) => `limit ${level} ${id} ${product} ${per === "day" ? month.day : month.begins} ${limit} ${step}`;
 /** What will stop, and at how much. Strangers stop first. A studio does not hear at how many percent, because that is a setting of the copy. */
 function willStop({ product, per, level }: Near, set: CopyLimits) {
-  const { strangers, all } = STOPS[product];
+  const { strangers, reads, all } = STOPS[product];
   if (!strangers && !all) return "This one only warns, because Cloudflare counts a call before we can refuse it.";
   const day = per === "stored" ? "of it" : "of what one day may use";
-  const first = strangers && (set.strangers < FULL || !all) && `${level === "copy" ? `At ${set.strangers}% ${per === "month" ? "of an even day" : day}` : "Some time before the limit"}, this stops first: ${inWords(strangers, "then", set)}`;
+  const first = strangers && (set.strangers < FULL || !all) && `${level === "copy" ? `At ${set.strangers}% ${per === "month" ? "of an even day" : day}` : "Some time before the limit"}, this stops${reads && set.reads < set.strangers ? "" : " first"}: ${inWords(strangers, "then", set)}`;
+  const next = reads && set.reads < FULL && `${level === "copy" ? `At ${set.reads}% ${day}` : "Also before the limit"}, reads stop so that scores can go on: ${inWords(reads, "then", set)}`;
   const then = all && `At ${FULL}% ${day} it counts as full. ${inWords(all, "then", set)}`;
-  return [first, then].filter(Boolean).join(" ");
+  return [first, next, then].filter(Boolean).join(" ");
 }
 const nearNews = (one: Near, month: Month, set: CopyLimits): News => ({
   what: nearNames(one, month, one.step),
@@ -111,16 +112,16 @@ function stopNews(level: Stop["level"], id: string, name: string, { product, per
   const until = untilOf({ per, limit, used: used ?? 0 }, month);
   const nameOf = (who: Stop["who"]) => `limit reached ${level} ${id} ${product} ${who} ${limit} ${until === null ? "stored" : until === Date.parse(month.day) + DAY ? month.day : month.begins}`;
   const calls = stopsCalls(product);
-  const reached = full.who === "all" ? `The limit for ${NAMES[product]} is reached` : calls ? `Games and visitors have used their part of the limit for ${NAMES[product]}` : `What strangers may use of the limit for ${NAMES[product]} is used up`;
+  const reached = full.who === "all" ? `The limit for ${NAMES[product]} is reached` : full.who === "reads" ? `Calls that only read have used their part of the limit for ${NAMES[product]}` : calls ? `Games and visitors have used their part of the limit for ${NAMES[product]}` : `What strangers may use of the limit for ${NAMES[product]} is used up`;
   const inWhat = { day: " today", month: " this month. One day may use only a part of that", stored: "" }[per];
   return {
     who: full.who,
     what: nameOf(full.who),
-    // Use that goes down again from "everything" to "strangers" is no news.
-    also: [...(full.who === "all" ? [nameOf("strangers")] : []), ...(own !== null && !byDesk && numbers ? set.warn.filter((step) => (used ?? 0) * 100 >= limit * step).map((step) => nearNames({ level, id, product, per, limit }, month, step)) : [])],
+    // Use that goes down again from "everything" to "reads" or "strangers" is no news.
+    also: [...(full.who === "all" && calls ? [nameOf("reads")] : []), ...(full.who === "all" || (full.who === "reads" && set.strangers <= set.reads) ? [nameOf("strangers")] : []), ...(own !== null && !byDesk && numbers ? set.warn.filter((step) => (used ?? 0) * 100 >= limit * step).map((step) => nearNames({ level, id, product, per, limit }, month, step)) : [])],
     until: until ?? Date.now() + DAY,
     stored: until === null,
-    subject: full.who === "all" ? `the limit for ${NAMES[product]} is reached` : calls ? `calls from games and visitors stopped, by the limit for ${NAMES[product]}` : `a part of the limit for ${NAMES[product]} is used up`,
+    subject: full.who === "all" ? `the limit for ${NAMES[product]} is reached` : full.who === "reads" ? `boards cannot be loaded, by the limit for ${NAMES[product]}` : calls ? `calls from games and visitors stopped, by the limit for ${NAMES[product]}` : `a part of the limit for ${NAMES[product]} is used up`,
     line: `${reached}${numbers && used !== null ? `: ${figure(product, used)} of ${figure(product, limit)}${inWhat}` : ""}.`,
     then: inWords(stops, untilWords(until, month), set),
     level,
@@ -271,25 +272,30 @@ function studioMail(due: News[]): { subject: string; text: string; rank: Rank } 
       ? `You set ${theirs.length > 1 ? "these limits" : "this limit"} yourself, and an owner or an admin can change ${theirs.length > 1 ? "them" : "it"}. Sign in the way you always do and open the settings of the ${theirs[0]!.level}.\n`
       : "Only the person who runs ScoreRoost for you can change this limit.\n",
   ].join("\n\n");
-  const subject = due.length > 1 ? `${due.length} limits in your studio are ${due.some(({ who }) => who) ? "near or reached" : "nearly used"}` : one.level === "copy" ? "A limit of your studio is reached" : one.who ? (one.who === "strangers" ? `A limit stops games and visitors in your ${one.level}` : `A limit of your ${one.level} is reached`) : `A limit of your ${one.level} is ${one.what.split(" ").at(-1)}% used`;
+  const subject = due.length > 1 ? `${due.length} limits in your studio are ${due.some(({ who }) => who) ? "near or reached" : "nearly used"}` : one.level === "copy" ? "A limit of your studio is reached" : one.who ? (one.who === "strangers" ? `A limit stops games and visitors in your ${one.level}` : one.who === "reads" ? `A limit stops boards and other reads in your ${one.level}` : `A limit of your ${one.level} is reached`) : `A limit of your ${one.level} is ${one.what.split(" ").at(-1)}% used`;
   return { subject, text, rank: theirs.length ? "usual" : "last" };
 }
 
 /** Looks at the marks that `judge` saved, and at the numbers of each level that has a stop. */
 async function stopsNow(db: D1Database, now: number) {
   const [setting, studios, apps] = await db.batch([
-    db.prepare("SELECT (SELECT value FROM ops_setting WHERE name = 'limits') AS limits"),
+    db.prepare("SELECT (SELECT value FROM ops_setting WHERE name = 'limits') AS limits, (SELECT value FROM ops_setting WHERE name = 'guard') AS guard"),
     db.prepare("SELECT id, id AS workspace, name, guard FROM workspace WHERE frozen IS NULL AND state <> 'deleting' AND EXISTS (SELECT 1 FROM app WHERE workspace = workspace.id AND status <> 'deleting')"),
     db.prepare("SELECT id, workspace, name, guard FROM app WHERE status <> 'deleting' AND guard IS NOT NULL"),
   ]);
-  const set = copyOf((setting!.results as { limits: string | null }[])[0]!.limits);
+  const { limits, guard: ofCopy } = (setting!.results as { limits: string | null; guard: string | null }[])[0]!;
+  const set = copyOf(limits);
   const month = monthOf(now, set.renews);
   const said = <T>(all: (T | undefined)[]) => all.filter((one) => one !== undefined);
   const { lines } = await limitsOfLevel(db, null, now);
+  // A line shows one stop. Where games go on for longer than reads, that they stopped too is a second thing to tell.
+  const gamesLast = set.reads < set.strangers;
+  const marked = ofCopy ? (JSON.parse(ofCopy) as { stops: Stop[] }).stops : [];
+  const both = (line: LimitLine) => (gamesLast && line.full?.who === "reads" && marked.some(({ product, who }) => product === line.product && who === "strangers") ? [line, { ...line, full: { ...line.full, who: "strangers" as const } }] : [line]);
   const heard = lines.filter(({ product }) => !set.quiet.includes(product));
-  const copy = said(heard.map((line) => stopNews("copy", "", "", line, month, set)));
+  const copy = said(heard.flatMap(both).map((line) => stopNews("copy", "", "", line, month, set)));
   // Without the numbers of the copy: a studio learns only that it is full.
-  const bare = said(lines.filter(({ product }) => productsOf("studio").includes(product)).map((line) => stopNews("copy", "", "", line, month, set, false))).map((one) => ({ ...one, line: `The whole ScoreRoost that your studio is in has reached a limit. ${one.line}` }));
+  const bare = said(lines.filter(({ product }) => productsOf("studio").includes(product)).flatMap(both).map((line) => stopNews("copy", "", "", line, month, set, false))).map((one) => ({ ...one, line: `The whole ScoreRoost that your studio is in has reached a limit. ${one.line}` }));
   const own = new Map<string, News[]>();
   type Row = { id: string; workspace: string; name: string; guard: string | null };
   const all = studios!.results as Row[];
@@ -299,8 +305,10 @@ async function stopsNow(db: D1Database, now: number) {
       // A part of the copy's day stands as "copy". For a test app that is its share, which nobody has to hear.
       const stopped = mark?.day === month.day ? mark.stops.filter((stop) => stop.level === level || (level === "studio" && !lines.some(({ product, full }) => full && product === stop.product))) : [];
       if (!stopped.length) continue;
+      // Reads that stopped cover the strangers when those stop before: one line for each product.
+      const newest = stopped.filter(({ product, who }) => who !== "strangers" || gamesLast || !stopped.some((one) => one.who === "reads" && one.product === product));
       const { lines: theirs } = await limitsOfLevel(db, level === "app" ? { app: id } : { studio: id }, now);
-      const news = stopped.flatMap(({ product, level: whose, who }) => {
+      const news = newest.flatMap(({ product, level: whose, who }) => {
         const line = theirs.find((one) => one.product === product);
         if (!line) return [];
         if (whose !== "copy") return said([stopNews(level, id, name, { ...line, full: { who, level: whose } }, month, set)]);

@@ -1,12 +1,16 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { pushDue, pushLife, pushStats, readPush } from "../worker/app-object/push";
+import { planRound, pushDue, pushLife, pushStats, readPush } from "../worker/app-object/push";
+import { NEW_SHARES, USUAL_MESSAGES } from "../worker/app-object/made";
 import { exportPart } from "../worker/app-object/export";
 import { mergePlayers } from "../worker/app-object/merge";
-import { DAY } from "../worker/app-object/store";
+import { DAY, type Store } from "../worker/app-object/store";
 import { pushOfApp } from "../worker/calls/push";
+import { pushKeys } from "../worker/push";
+import { messageSend } from "../worker/schemas";
 import { localOf, momentOf, quietEnd, zoneOf } from "../worker/zones";
-import { LOTS, browserAt, iso, outside, withPush } from "./push-tools";
+import { type Inside, LOTS, browserAt, iso, outside, withPush } from "./push-tools";
+import { room } from "./room";
 
 /* Who hears what on a device, and when. */
 
@@ -157,6 +161,93 @@ const TEN = { templates: [{ key: "ten", on: "goal.done", title: "Done", text: "{
 const CUP_STARTS = NOW + 4 * HOUR - MINUTE; // 16:00.
 const cupWith = (of: string, cup: object, push = {}) => ({ push, templates: [{ key: "cup", on: "tournament", of, title: "Cup", text: "{title}", to: ["push"] }], more: { tournaments: [{ key: "cup", title: "Cup", kind: "knockout", starts: iso(CUP_STARTS), sign_up_minutes: 600, from: "server", ...cup }] } });
 const done = { actions: [{ name: "tap", amount: 10 }] };
+
+describe("what somebody waits for", () => {
+  /** Lines written past the call, all due already. `more` is their values_json. */
+  const line = (store: Store, player: number, key: string, due: number, more: object | null) =>
+    store.change(NOW, () => store.all("INSERT INTO push (player, kind, key, template, due, ends, tries, values_json) VALUES (?, 'server', ?, 'dare', ?, ?, 0, ?)", player, key, due, NOW + DAY, more && JSON.stringify(more)));
+  const DARE = { templates: [{ key: "dare", on: "server", to: ["push"], every_hours: 0, title: "A dare", text: "Play now." }] };
+  /** So many players with a browser each. */
+  const crowd = async ({ score, device, number }: Inside, n: number) => {
+    const names = Array.from({ length: n }, (_, i) => `p${i}`);
+    for (const name of names) { score(name); await device(name); }
+    return names.map(number);
+  };
+  const whoRang = (asked: { url: string }[]) => asked.map(({ url }) => url.split("/").at(-1)!);
+
+  it("rings before 45 texts that are due longer, and a value with the name `awaited` gives no place", () =>
+    withPush(async (at) => {
+      const players = await crowd(at, 47);
+      for (const [i, player] of players.entries()) line(at.store, player, "a", NOW - HOUR + i, i === 46 ? { awaited: true } : i === 45 ? { values: { awaited: 1 } } : null);
+      const asked = outside();
+      await at.app.alarm(); // The free plan: one round of 40.
+      expect(whoRang(asked).slice().sort()).toEqual(["p46", ...Array.from({ length: 39 }, (_, i) => `p${i}`)].sort());
+      expect(whoRang(asked)[0]).toBe("p46");
+      vi.setSystemTime(NOW + 1000);
+      await at.app.alarm();
+      expect(at.waits()).toEqual([]); // The others were only later.
+      expect(new Set(whoRang(asked)).size).toBe(47);
+    }, DARE));
+
+  it("is found by its index, also after a line changed under its key", () =>
+    withPush(async ({ store, score, device, send, waits }) => {
+      score("ann");
+      await device("ann");
+      const first = "SELECT player FROM push INDEXED BY push_awaited WHERE values_json ->> '$.awaited' = 1 AND due <= ? ORDER BY due LIMIT ?";
+      const plan = store.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${first}`, NOW, 5).map(({ detail }) => detail).join();
+      expect(plan).toContain("push_awaited");
+      expect(plan).not.toContain("TEMP B-TREE");
+      const found = () => store.all(first, NOW + HOUR, 5).length;
+      const seen: number[] = [];
+      for (const awaited of [undefined, true, undefined]) { await send({ key: "game", awaited }); seen.push(found()); }
+      expect([seen, waits().length]).toEqual([[0, 1, 0], 1]);
+    }));
+
+  it("still rings when a text to many used up its part of the day, and so does nothing else until midnight", () =>
+    withPush(async (at) => {
+      const { app, store, news, choose, waits } = at;
+      await crowd(at, 3);
+      await choose("p2", { news: true });
+      const small = room(400); // 12,000 rows a day, of which messages have 3,000.
+      const asked = outside();
+      const used = (n: number) => store.all("UPDATE usage_day SET messages = ?", n);
+      const say = (more: object, key: string) => app.sendMessages(messageSend.parse({ template: "dare", ...more }), key, small);
+      const usual = (small.rows * NEW_SHARES.messages.server * USUAL_MESSAGES) / 10_000;
+      used(usual - 1);
+      expect(await say({ players: ["p0"] }, "one")).toMatchObject({ sent: 1 });
+      expect(await news({ ends: NOW + 5 * DAY })).toMatchObject({ id: 1 });
+      used(usual);
+      expect(await say({ players: ["p0"] }, "two")).toEqual({ refused: "share_used", part: "messages" });
+      expect(await say({ players: ["p1"], awaited: true }, "three")).toMatchObject({ sent: 1 });
+      vi.setSystemTime(NOW + 5 * MINUTE);
+      store.room = small;
+      expect(pushDue(store, Date.now())).toBe(NOW); // Of the one who is waited for.
+      const keys = await pushKeys(env.DB, at.id);
+      const { jobs } = store.change(store.now(), () => planRound(store, keys, 40, Date.now()), "messages");
+      expect(jobs.map(({ row }) => row.player)).toEqual([at.number("p1")]);
+      expect(pushDue(store, Date.now())).toBe(Date.parse("2027-01-07T00:00:00Z"));
+      expect(waits()).toMatchObject([{ player: at.number("p0") }]); // It keeps its place.
+      used((small.rows * NEW_SHARES.messages.server) / 100);
+      expect(await say({ players: ["p1"], awaited: true }, "four")).toEqual({ refused: "share_used", part: "messages" });
+      expect(asked).toEqual([]);
+    }, DARE));
+
+  it("rings what somebody waits for, and keeps the usual text of the same player for later", () =>
+    withPush(async (at) => {
+      const { app, store, waits } = at;
+      await crowd(at, 1);
+      const small = room(400);
+      const say = (more: object, key: string) => app.sendMessages(messageSend.parse({ players: ["p0"], ...more }), key, small);
+      expect(await say({ template: "ahead" }, "one")).toMatchObject({ sent: 1 });
+      store.all("UPDATE usage_day SET messages = ?", (small.rows * NEW_SHARES.messages.server * USUAL_MESSAGES) / 10_000);
+      vi.setSystemTime(NOW + 5 * MINUTE);
+      store.room = small;
+      expect(await say({ template: "dare", awaited: true }, "two")).toMatchObject({ sent: 1 });
+      const keys = await pushKeys(env.DB, at.id);
+      const { jobs } = store.change(store.now(), () => planRound(store, keys, 40, Date.now()), "messages");
+      expect([jobs, waits()].map((all) => all.map((one: any) => (one.row ?? one).template))).toEqual([["dare"], ["ahead"]]);
+    }, { templates: [{ ...DARE.templates[0]!, key: "ahead" }, DARE.templates[0]!] }));
+});
 
 describe("what waits", () => {
   it("goes out at the next full 5 minutes, and at once when somebody waits", () =>

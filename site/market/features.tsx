@@ -102,7 +102,7 @@ const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]
       ["Invite links", "Each player has a link and a code. An invite counts when a new player does what you picked, such as finishing the tutorial.", "/invites"],
       ["Groups", "Players join a city, a school or a club, and your leaderboards can rank them inside it.", "/invites"],
       ["Player cards", "A small profile with a level, badges and what the player wears.", "/docs/social#cards"],
-      ["Recent players", `The last ${RECENT.players} people someone played with, for ${RECENT.days} days, so they can add them as friends.`, "/docs/social#recent"],
+      ["Recent players", `The last ${RECENT.players.usual} people someone played with, for ${RECENT.days.usual} days unless you change that, so they can add them as friends.`, "/docs/social#recent"],
       ["Player-made levels", "Players publish levels and open them with a code. By default a level shows after you approve it.", "/player-levels"],
       ["Player names", "Until you turn them on, players show up as something like Wise Hoopoe 79. Then your server sends nicknames or players pick their own, and a second Ann shows as Ann#7310.", "/docs/names"],
       ["One player in several games", "Use the same player ID everywhere. If the player agrees, what they do in one game can count in another.", "/docs/studio"],

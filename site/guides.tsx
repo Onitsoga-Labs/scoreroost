@@ -2,7 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import type { z } from "zod";
 import { inWords } from "../worker/app-object/board";
 import { MOST_WEBHOOKS } from "../worker/app-object/outbox";
-import { CARD_DAYS, CREATIONS_OFF_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, FEEDBACK_DAYS, INBOX_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, SAVES_OFF_DAYS } from "../worker/end-dates";
+import { CARD_DAYS, CREATIONS_OFF_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, FEEDBACK_DAYS, INBOX_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, REFUSED_NAME_DAYS, SAVES_OFF_DAYS } from "../worker/end-dates";
 import { CANNOT, FEEDBACK_NOTICE, OWN_LOGIN, SIGNED_EXAMPLES } from "../worker/guide";
 import { MESSAGE_LIMITS, USUAL } from "../worker/messages";
 import { REASONS, type Reason, statusOf } from "../worker/reasons";
@@ -638,7 +638,7 @@ const results: Page = {
           <b>Send batches.</b> A batch of {inside(s.eventBatch, "events").maxItems} events is one request to your app's database and one look-up of your key, and it writes the same rows as single events.
         </li>
         <li>
-          <b>Wait as long as <code>Retry-After</code> says.</b> You get it with <Err of="busy" /> and with <Err of="over_budget" />.
+          <b>Wait as long as <code>Retry-After</code> says.</b> You get it with <Err of="busy" /> and with <Err of="over_budget" />. If only a read got <Err of="over_budget" />, keep sending events: <a href="/docs/limits#day">reads can stop first</a>.
         </li>
         <li>
           <b>Send the same keys again.</b> After a timeout or a 503, send the whole batch again. An event that already counted comes back as a duplicate.
@@ -1592,19 +1592,29 @@ const names: Page = {
         <li>
           A few of the words that the word check stops can also be harmless, and sometimes two harmless words make a bad one where they meet. If the word check stops a player's name only for that, the model looks at it again, and the name appears only if the model is sure that it's fine. This only works while few of the player's names were checked that day. After that, such a name is refused until midnight UTC. All other names that the word check stops are refused at once, and so are names of teams.
         </li>
-        <li>If the model doesn't respond, the name appears and is checked later. It can still be refused then. A name that the word check stopped is refused instead.</li>
+        <li>If the model doesn't respond, the name keeps waiting. ScoreRoost asks again after a minute, then less often, up to once an hour. Meanwhile the player can choose another name. If there's no answer for {REFUSED_NAME_DAYS} days, the name is dropped, and the player can send it again.</li>
         <li>Names that players had before are only checked when you press “Check the names that are here”. A name on your list that may be ordinary where the player lives isn't checked again.</li>
         <li>
           In a <a href="/docs/test-app">test app</a>, nothing goes to a model. A name with <code>test_refuse</code> in it is refused, one with <code>test_unsure</code> goes on your list, and all others pass. A name that would get a second look needs <code>test_ok</code> in it to pass.
         </li>
       </ul>
       <p>
-        The check uses Workers AI in the Cloudflare account that runs ScoreRoost, up to the daily amount that Cloudflare gives for free. When that's used up, new names from players wait until the next day. Names from your server appear and are checked later, except those that the word check stops: they are refused. <a href="/docs/cost">Your spending limits</a> can lower that amount.
+        The check uses Workers AI in the Cloudflare account that runs ScoreRoost, up to the daily amount that Cloudflare gives for free. When that's used up, new names wait until there's room again, even those from your server. At the latest, that's at midnight UTC. <a href="/docs/cost">Your spending limits</a> can lower that amount.
       </p>
       <p>
         Cloudflare gets the text of the name, without the player's id or your app's name. It can process it outside the EU. Say so in your privacy notice:
       </p>
       <Code what="Your privacy notice" prose>{lineOf("name_checks").notice!}</Code>
+
+      <h2 id="unseen">Show names when the model can't answer</h2>
+      <p>
+        If a hidden name is worse for your game than a bad one, turn on <code>unseen</code>. A new name then appears after the word check alone when the model doesn't respond, and is checked later. A name from your server also appears when the daily amount is used up. Any of them can still be refused, but a bad name can be public until the model answers again. A name that the word check stopped is refused instead. It's off by default, and it only works while the check of names is on.
+      </p>
+      <p>
+        Up to version 0.3.0, a name appeared when the model didn't respond, and a name from your server also when the daily amount was used up. After an update these names wait. To keep the old way, turn on <code>unseen</code>.
+      </p>
+      <Json what="In the body of POST /v1/setup">{{ checks: { names: true, unseen: true } }}</Json>
+      <p>Turn it off again, and names that are already public stay public. They're still checked later.</p>
 
       <h2 id="country">Judge a name by the player's country too</h2>
       <ForAdults of="name_country" />
@@ -1641,7 +1651,7 @@ const names: Page = {
 
       <h2 id="clean">Remove a bad name</h2>
       <ul className="points">
-        <li>Visitors can report a name in an embed. If your game draws its own board, give it a report button that <Ref id="report-name">sends the name to you</Ref>. A report doesn't hide the name. Reported names wait for you on the Players page of your app.</li>
+        <li>Visitors can report a name in an embed. If your game draws its own board, give it a report button that <Ref id="report-name">sends the name to you</Ref>, or <Ref id="report-player-name">through your server</Ref>. A report doesn't hide the name. Reported names wait for you on the Players page of your app.</li>
         <li>There, or on the player's page, “Refuse this name” removes the name, and the player can choose another one. “Keep” closes the report and leaves the name. On the player's page, “Stop names for this player” also blocks every other name until you allow one. All of them need an owner or an admin.</li>
         <li>
           From your server, <Ref id="set-look">change the player</Ref> with <code>"name": null</code>. If your server sends the names, remove it from your own game first, or the next event with it sets it again.
@@ -2101,7 +2111,7 @@ const signIn: Page = {
       <ol className="steps">
         <li>
           <p>
-            <Ref id="start-sign-in">Request a nonce</Ref>, a one-time code that ties this sign-in to your game. It works once, for 10 minutes.
+            <Ref id="start-sign-in">Request a nonce</Ref>, a one-time code that ties this sign-in to your game. It works once, for 10 minutes. Request it from the player's device, never from your server. The call allows 300 a minute for each address, and all your players would share them. If your server signs players in, pass it the nonce.
           </p>
         </li>
         <li>
@@ -2600,7 +2610,7 @@ const LIMIT_LINES: [string, [string, string][]][] = [
       ["Friend code", `Works once, for ${FRIENDS.code_hours} hours`],
       ["Messages in a player's inbox", `100, for ${USUAL.inbox_days} days unless you say otherwise, and up to ${INBOX_DAYS}`],
       ["Players in one message, and texts that the app sends by itself", `${MESSAGE_LIMITS.players} and ${MESSAGE_LIMITS.templates}`],
-      ["Invite to play", `Ends after ${INVITES.minutes.usual} minutes, or up to ${INVITES.minutes.most}. ${INVITES.sent} a day for each player, and one to the same friend in ${INVITES.same} minutes`],
+      ["Invite to play", `Ends after ${INVITES.minutes.usual} minutes, or up to ${INVITES.minutes.most}. ${INVITES.most} new ones a day for each player, and the first ${INVITES.sent} can ring. Another one to the same friend within ${INVITES.same} minutes changes the first`],
       ["Invite link", `Works for ${INVITE_LINKS.days.usual} days, or up to ${INVITE_LINKS.days.most}. ${INVITE_LINKS.open} at the same time and ${INVITE_LINKS.made} new ones a day for each player`],
       ["Groups on boards", `${GROUPS.kinds} kinds, with a list of up to ${GROUPS.values} values. A group of more than ${count(GROUPS.members)} players has no ranking`],
       ["Room for all game saves", "200 MB per app by default, and up to 1,000 MB. Guests created by games can use half of it."],
@@ -2640,7 +2650,9 @@ const limits: Page = {
       <ul>
         <li><b>Rows written</b> are what each score, reward or setting writes to an app's database. An event that changes many boards writes more rows, so it uses more of the limit.</li>
         <li><b>When no more rows can be written or stored,</b> events and new settings get <Err of="over_budget" />. Leaderboards can still be read.</li>
-        <li><b>When the limit for calls, rows read or running time is reached,</b> reads are refused too. Without running time, webhooks also wait until midnight UTC.</li>
+        <li><b>Near the limit for calls, rows read or running time, your server's reads stop before its events.</b> Boards, ranks, progress and live config get <Err of="over_budget" />. Its events still count, and it can still load game saves and a player's own data.</li>
+        <li><b>A refused read is no reason for your server to hold back events.</b> Pause its reads until <code>Retry-After</code> is over, show the last list you loaded, and keep sending scores. With <a href="/docs/results#place-after"><code>"places": true</code></a> in an event, its response also has the player's new ranks.</li>
+        <li><b>When that limit is reached,</b> events are refused too. Without running time, webhooks also wait until midnight UTC.</li>
         <li><b>Calls from games and visitors stop first.</b> The rest of the day is kept for your own server. Scores that games without a server send have a smaller part again, and so do the new players that those games add.</li>
         <li><b>When the main database of the copy is full,</b> people and agents can't change settings. Scores still count.</li>
         <li><b>When the file storage is full,</b> new pictures are refused. If it still fills up, the largest games keep fewer backups: the newest 7, unless the owner of the copy chose another number.</li>
@@ -2935,6 +2947,9 @@ const mcp: Page = {
         </li>
         <li>
           <code>keep_periods</code> on a board deletes the results of older periods for good.
+        </li>
+        <li>
+          <code>forget_days</code> on a group takes out players who chose longer ago. A lower number takes them out sooner.
         </li>
         <li>
           <code>purchases: null</code> stops counting new purchases, even of players who already paid. What was bought stays, and refunds are still taken back.

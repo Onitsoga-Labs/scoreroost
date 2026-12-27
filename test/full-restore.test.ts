@@ -69,7 +69,7 @@ const NUMBERS: Record<string, Record<string, "player" | "board" | "rule" | "mech
   counter: { player: "player", counter: "mechanic" }, ran: { player: "player", rule: "mechanic" }, trial: { rule: "mechanic" }, seat: { player: "player", league: "mechanic" }, rank: { player: "player", league: "mechanic" },
   segment_size: { segment: "extra" }, save: { player: "player" }, run: { player: "player", board: "board" }, move_code: { player: "player" }, player_code: { player: "player" }, bond: { player: "player", other: "player" }, joined_sign_in: { player: "player" },
   creation: { player: "player" }, creation_mark: { player: "player" }, cup: { tournament: "extra" }, cup_player: { player: "player" }, cup_match: { a: "player", b: "player" },
-  purchase: { player: "player", product: "extra" }, inbox: { player: "player" }, told: { player: "player" }, news_taken: { player: "player" }, passkey: { player: "player" }, passkey_ask: { player: "player" }, steam_player: { player: "player" }, feedback: { player: "player" }, name_check: { number: "player" },
+  purchase: { player: "player", product: "extra" }, inbox: { player: "player" }, told: { player: "player" }, news_taken: { player: "player" }, passkey: { player: "player" }, passkey_ask: { player: "player" }, merged: { player: "player" }, steam_player: { player: "player" }, feedback: { player: "player" }, name_check: { number: "player" },
   owned: { player: "player", item: "extra" }, owned_log: { player: "player", item: "extra" }, code_once: { batch: "batch" }, code_used: { player: "player", batch: "batch" },
   play_invite: { player: "player", other: "player" }, invite_link: { player: "player" }, referral: { player: "player", other: "player" }, grouped: { player: "player", kind: "extra" }, rating: { player: "player", ladder: "extra" }, met: { player: "player" },
   team: { number: "team" }, team_member: { player: "player", team: "team" }, team_part: { player: "player", team: "team", board: "board" }, team_score: { team: "team", board: "board" }, team_goal: { team: "team", rule: "rule" },
@@ -93,7 +93,7 @@ const tablesOf = (app: App): Promise<Tables> =>
         store.all(`SELECT * FROM ${table}${table === "timer" ? " WHERE kind <> 'room'" : ""}`).map((row) => {
           const said: Row = {};
           for (const [column, value] of Object.entries(row)) {
-            const kind = NUMBERS[table]?.[column];
+            const kind = table === "name_check" && row.team && column === "number" ? "team" : NUMBERS[table]?.[column];
             if ((column === "id" && typeof value === "number") || (table === "creation" && column === "number")) continue; // Our own number of a thing that has a key.
             said[column] = kind && value !== null ? nameOf(kind, value as number) : column.endsWith("_json") && value !== null ? JSON.parse(value as string) : value;
           }
@@ -357,6 +357,9 @@ async function fill({ app, secret, actor }: Everything) {
     rowIn(store, "experiment", number, { id: 1, key: "speed", title: "Speed", starts: "2026-01-01", until: "2026-01-15", ended: Date.parse("2026-01-15"), settings_json: JSON.stringify({ variants: [{ speed: 2 }], goal: { action: "win" }, share: 100 }), result_json: JSON.stringify(result) });
     rowIn(store, "experiment_day", number, { experiment: 1, day: "2026-01-02", variant: 0, seen: 2, did: 1 });
   }));
+  // One guest is a player's since before the copy, and the results count once.
+  await plays(app, "wes", 2, { guest: true });
+  await well(object.merge("quin", { guest: "wes", add: true }, "wes to quin", LOTS));
   const open = await inside(app, (store) => store.all<{ id: string }>("SELECT id FROM cup WHERE state = 'open'")[0]!.id);
   for (const id of ["ann", "bob", "joe"]) await well(object.joinCup({ id }, open, LOTS));
   return guest.player;
@@ -455,10 +458,12 @@ const steps = (after: Tables, ties: boolean) =>
     ["board", "period", "segment", ...(ties ? ["score"] : []), "step"],
   );
 
-const NO_NAME = { name: null, name_at: null, name_reported: 0, name_key: null, name_tag: null, name_late: 0, name_changed: null, name_free: 0, name_was: null, name_was_tag: null, name_was_late: null, name_was_until: null, name_day: null, name_tries: 0, name_looks: 0 };
+const TEAM_NAME = ["name", "name_reported", "name_key", "name_tag", "name_late"];
+const NAMES = [...TEAM_NAME, "name_at", "name_changed", "name_free", "name_was", "name_was_tag", "name_was_late", "name_was_until", "name_day", "name_tries", "name_looks"];
+const NO_NAME = { ...Object.fromEntries(NAMES.map((name) => [name, null])), name_reported: 0, name_late: 0, name_free: 0, name_tries: 0, name_looks: 0 };
 /** What a player or the developer said of a player, and may have said after the copy. */
 const MARKS = ["hidden_dev", "hidden_self", "hidden", "no_name", "no_feedback", "no_segments", "no_invites", "no_recent", "no_groups", "no_creations", "restricted", "secrets_ended", "takes_requests", "takes_followers"];
-const LOST = { ...NO_NAME, save_pace: 0, save_day: null, save_units: 0, studio: 0, show_online: 0, creation_day: null, creation_writes: 0, creation_reports: 0 };
+const LOST = { save_pace: 0, save_day: null, save_units: 0, studio: 0, show_online: 0, creation_day: null, creation_writes: 0, creation_reports: 0 };
 /** The counts of the app that go with what players built. */
 const builtOf = ({ creation, creation_mark, entry }: Tables) => {
   const room = (rows: Row[]) => rows.reduce((n, { bytes }) => n + Math.max(5000, bytes as number), 0);
@@ -485,7 +490,7 @@ const ANSWERS: Record<string, Answer> = {
   invite_link: ["the links that are open now, so one that was taken back stays away", (_, now) => now.filter(({ ends, player }) => (ends as number) > Date.now() && player !== "yan")],
   referral: COPY,
   rating: COPY,
-  grouped: ["the groups that players are in now, but not of who said no to them", (_, now, { player }) => now.filter((row) => !player!.find(({ number }) => number === row.player)!.no_groups)],
+  grouped: ["the groups that players are in now, but not of who said no to them. No copy says on which day, which counts only for a kind with an end", (_, now, { player }) => now.filter((row) => !player!.find(({ number }) => number === row.player)!.no_groups).map((row) => ({ ...row, day: 0 }))],
   met: away("it fills again when they play"),
   config: TODAY,
   inbox: ["is that of now. The coins of a gift that was taken since the copy are gone, so it can be taken again", (copy, now) => now.filter(({ player }) => player !== "yan").map((row) => ({ ...row, taken: copy.some(({ player, key, taken }) => player === row.player && key === row.key && taken !== null) ? row.taken : null }))],
@@ -495,8 +500,8 @@ const ANSWERS: Record<string, Answer> = {
   experiment: ["one that has ended comes back with its result. test/experiments.test.ts has one that ran", (copy) => copy],
   experiment_day: COPY,
   endpoint: TODAY,
-  player: ["marks and switches are those of now, no name comes back, and who closed something and is not in the copy comes back with that only", (copy, now, { creation }) => [
-    ...copy.map((row) => ({ ...row, ...LOST, creation_day: creation!.some(({ player }) => player === row.number) ? dateOf(NOW) : null, ...pick(now.find(({ number }) => number === row.number), ...MARKS) })),
+  player: ["marks, switches and names are those of now, and who closed something and is not in the copy comes back with that only", (copy, now, { creation }) => [
+    ...copy.map((row) => ({ ...row, ...LOST, creation_day: creation!.some(({ player }) => player === row.number) ? dateOf(NOW) : null, ...pick(now.find(({ number }) => number === row.number), ...MARKS, ...NAMES) })),
     ...now.filter(({ number }) => number === "zoe").map((row) => ({ ...row, ...LOST, look_json: null, look_at: null })),
   ]],
   entry: ["goes to the hidden pool with a player who is hidden from everyone now", (copy, _, after) => [...copy.filter((row) => !ofWindow(row)).map((row) => ({ ...row, board: pool(row.board as string, after.player!, row.player) })), ...workedOut(after)]],
@@ -552,7 +557,7 @@ const ANSWERS: Record<string, Answer> = {
   steam_count: away("a count of one day"),
   steam_state: TODAY,
   feedback: ["the messages that are there now, and none of them waits for the AI check again", (_, now) => now.map((row) => ({ ...row, look: null, looks: 0 }))],
-  team: changed("comes back, also one that was deleted, and without its name", (row) => ({ ...row, name: null, name_reported: 0, name_key: null, name_tag: null, name_late: 0 })),
+  team: changed("comes back with the name of now, also one that was deleted, which has none", (row, now) => ({ ...row, ...pick(now ?? NO_NAME, ...TEAM_NAME) }), ["number"]),
   team_member: COPY,
   team_part: ["goes to the hidden pool as an entry does", (copy, _, { player }) => copy.map((row) => ({ ...row, board: pool(row.board as string, player!, row.player) }))],
   team_score: counted(({ team_part }) => sum(team_part!.filter(({ board }) => !(board as string).startsWith("hidden ")), ["team", "board", "period"], "score")),
@@ -570,7 +575,8 @@ const ANSWERS: Record<string, Answer> = {
     const marks = new Set(creation_mark!.map(({ code }) => code as string));
     return [...[...lists].filter((period) => !is(period.split(".")[0], Number(period.split(".")[1]))).map((period) => ({ period, marks: 0 })), ...[...marks].filter((code) => !is(code)).map((code) => ({ period: `${code}.0`, marks: 1 }))];
   }],
-  name_check: away("it holds names, and no copy has one"),
+  name_check: ["every name that waits, is still to be looked at or was refused stays as it is now", (_, now, { player, team }) => now.filter(({ team: ofTeam, number }) => (ofTeam ? team! : player!).some((row) => row.number === number))],
+  merged: TODAY,
   owned: COPY,
   owned_log: COPY,
   code_batch: ["one that was deleted stays away, and the higher counts stand", (copy, now) => copy.flatMap((row) => now.filter(({ key }) => key === row.key).map((one) => ({ ...row, ...pick(one, "used", "made") })))],
@@ -668,6 +674,69 @@ it("brings a board for the last hours or days back as of now, also from an old c
   expect(await back()).toEqual([0, 0]);
 });
 
+/** What a merge that ran again does not bring back, beside what no copy has. */
+const AGAIN: Record<string, Answer> = {
+  ...ANSWERS,
+  event_key: ["the key of the merge itself is gone, so the same merge again finds no guest", (copy) => copy.filter(({ player, key }) => player !== "everyone" && !/^merge /.test(key as string) && !(player === proofOf("vera").id && /^sign-in /.test(key as string)))],
+  outbox: ["what the merges said since the copy is not said twice", (copy) => copy.filter(({ number }) => (number as number) < NOW + HOUR)],
+};
+/** Players become one since the copy: who have everything, by each choice, over two steps, and a guest who signed in. */
+async function mergeAll(app: App, guest: string) {
+  const object = appObject(env, app);
+  later(HOUR);
+  const merge = (stays: string, goes: string, choice: object) => inside(app, (store) => expect(mergePlayers(store, stays, { guest: goes, any: true, ...choice } as never, `merge ${goes}`, LOTS, store.now()), goes).not.toHaveProperty("refused"));
+  await merge("bob", "ann", { add: true });
+  await merge("eve", "nan", { add: true }); // Who came by a link, but eve did not.
+  await merge("moe", "pam", { add: false, keep: "guest" });
+  await merge("lea", "rex", { add: false, keep: "player" });
+  await merge("gus", "fay", { add: true }); // At the same moment, so only the way says which was first.
+  await merge("hal", "gus", { add: false, keep: "player", saves: "guest" });
+  expect(await well(object.signIn({ ...proofOf("vera"), guest: { id: guest, ended: 0 }, server: false } as never, LOTS))).toHaveProperty("gone");
+}
+
+it("makes players one again who became one after the copy, just as they did then", async () => {
+  const all = await everything();
+  const { app } = all;
+  const guest = await fill(all);
+  await plays(app, guest, 4);
+  const { code } = await well(appObject(env, app).makeInviteLink({ id: "cat" }, null, LOTS));
+  await well(appObject(env, app).useInviteLink({ id: guest }, code, LOTS)); // Whose new account did.
+  for (const id of ["hers", "refunded later"]) await buys(app, "ann", id);
+  await inside(app, (store) => store.change(store.now(), () => store.all("UPDATE player SET hidden_dev = 0, hidden_self = 0 WHERE external_id = 'lea'")));
+  expect(await runJob(env, "backup", Date.now())).toBe(true);
+  await mergeAll(app, guest);
+  later(60_000);
+  await buys(app, "cat", "since then");
+  await refunds(app, "refunded later");
+  const live = await tablesOf(app);
+  expect(live.merged).toHaveLength(8);
+  expect(live.referral!.map(({ player }) => player)).toContain(proofOf("vera").id);
+  // Two tries stop, after half of the merges and before the names. The third one goes by the same copy of now.
+  const load = AppObject.prototype.restorePart;
+  for (const stop of ['{"join":', '{"sweep":true}']) {
+    const spy = vi.spyOn(AppObject.prototype, "restorePart").mockImplementation(async function (this: AppObject, lines, run) {
+      if (!lines.some((line) => line.startsWith(stop))) return load.call(this, lines, run);
+      if (lines.length > 3) await load.call(this, lines.slice(0, 3), run);
+      throw new Error("made up");
+    });
+    expect((await restore(all, app)).status, stop).toBe(500);
+    spy.mockRestore();
+  }
+  expect((await restore(all, app)).status).toBe(200);
+  // A top that is the amount says nothing, and a merge writes it down.
+  const read = async () => {
+    const all = await tablesOf(app);
+    return { ...all, balance: all.balance!.map((row) => ({ ...row, top: row.top === row.amount ? null : row.top })) };
+  };
+  // As if the copy had been made after the merges.
+  check(live, live, await read(), [], AGAIN);
+  // And as the copy of right before the restore says, which was made after them. It knows them, so nothing runs twice.
+  later(60_000);
+  const [undo] = (await env.BACKUPS.list({ prefix: `apps/${app.id}/before-restore-` })).objects.map(({ key }) => key.split("/").at(-1)!.replace(".jsonl", ""));
+  expect((await page(all.owner, "POST", `/ops/apps/${app.id}/restore`, { date: undo })).status).toBe(200);
+  check(live, live, await read(), []);
+});
+
 it("goes on by itself after a stop, with what happened in between", async () => {
   // Right after the app was emptied, with some of it loaded, and at the last piece.
   for (const stop of [1, 3, -1]) {
@@ -758,7 +827,7 @@ const ELSEWHERE: Record<string, Answer> = {
   mechanic: off("is read by nobody, and sends to no other app", (row) => ({ ..."public" in settingsOf(row) && { public: false }, ...row.key === "send" && { off: true } })),
   extra: off("sorts nobody. The texts for players and the settings of the newer parts are those of the copy", ({ kind }) => (kind === "segment" ? { off: true } : {})),
   invite_link: COPY,
-  grouped: COPY,
+  grouped: changed("without the day of the choice", (row) => ({ ...row, day: 0 }), ["player", "kind"]),
   endpoint: changed("sends nothing", (row) => ({ ...row, off: Date.now() })),
   outbox: changed("what waited for a webhook does not go", (row) => (row.kind === "studio" ? row : { ...row, state: "failed", due: null })),
   inbox: COPY,
@@ -767,6 +836,10 @@ const ELSEWHERE: Record<string, Answer> = {
   usage_day: COPY,
   deleted: away("the list belongs to the copy that made it"),
   steam_player: away("no file has a SteamID"),
+  merged: away("the file is no copy of ours, and has no deleted list either"),
+  player: ["comes without a name", (...all) => ANSWERS.player![1](...all).map((row) => ({ ...row, ...NO_NAME }))],
+  team: changed("comes without a name", (row) => ({ ...row, ...pick(NO_NAME, ...TEAM_NAME) }), ["number"]),
+  name_check: away("no name comes from a file"),
   steam_state: away("the new copy has no Steam app"),
 };
 
@@ -837,7 +910,7 @@ const IN_THE_COPY: Record<string, string> = {
   player: "player", entry: "entries", recent: "recent", event_key: "event_keys", event_log: "events", streak: "streaks", balance: "balances", ledger: "ledger", progress: "goals", counter: "counters", ran: "ran", seat: "seats", rank: "ranks", save: "saves", feedback: "feedback",
   unusual: "unusual_scores", waiting_score: "waiting_scores", run: "runs", bond: "friends", player_code: "friends", joined_sign_in: "sign_ins", passkey: "passkeys", passkey_ask: "passkey_options", move_code: "move_codes", steam_player: "steam_sync", team_member: "team", team_part: "team_parts",
   inbox: "inbox", told: "message_choices", news_taken: "news_gifts", play_invite: "play_invites", invite_link: "invite_links", referral: "came_by_link", grouped: "groups", met: "recent_players", owned: "items", owned_log: "items_log", code_used: "gift_codes", purchase: "purchases",
-  room_seat: "rooms", rating: "ratings", experiment_done: "experiments", creation: "creations", creation_mark: "creation_marks",
+  merged: "players_merged", room_seat: "rooms", rating: "ratings", experiment_done: "experiments", creation: "creations", creation_mark: "creation_marks",
   timer: "- when a streak ends, which the streak says", outbox: "- what waits for the developer's server: the goals and the rest say it", name_check: "- the name that waits, which stands beside the name",
   receiver: "push_devices", push: "- what waits to ring, which the inbox and the rest say", cup_player: "tournaments", cup_match: "- the matches of a player stand in `tournaments`",
 };

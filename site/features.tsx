@@ -7,7 +7,7 @@ import { ABOUT, type Feature } from "../worker/consent";
 import { ICONS } from "../worker/icons";
 import { MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, SHOTS, STATUSES } from "../worker/listing-words";
 import { DEFAULT_ICONS, MOST_PICTURES } from "../worker/looks";
-import { CARD_DAYS } from "../worker/end-dates";
+import { CARD_DAYS, DELETED_DAYS } from "../worker/end-dates";
 import { FRAME_SETTINGS, type GUIDE, WEBHOOK_KINDS } from "../worker/guide";
 import type { Reason } from "../worker/reasons";
 import { STORES_CHANGE, STORE_RULES, type StoreRule } from "../worker/store-rules";
@@ -974,6 +974,7 @@ const guests: Page = {
           "Passkeys only work on web pages. ScoreRoost doesn't accept passkeys from a native phone app yet.",
           "If you restore a backup, passkeys that you removed after that backup work again.",
           "You can't undo a merge.",
+          `Your copy keeps a code made from both IDs for ${DELETED_DAYS} days. If you restore a backup from before a merge in that time, the merge runs again. This works for merges made since version 0.4.0. If the app lost all its data, send the merge again.`,
           "Someone can start over as a new guest as often as they like. If new players get free points, only merge a guest into a player who's new to your game, or those points add up with every merge.",
           "An app export doesn't include codes. After you restore one, create new codes.",
         ]}

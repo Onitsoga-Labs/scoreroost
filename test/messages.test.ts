@@ -7,7 +7,7 @@ import { type Tell, inboxLife, later, readInbox, tell, tellSoon, untell } from "
 import { newsLife } from "../worker/app-object/news";
 import { setHidden } from "../worker/app-object/hidden";
 import { mergePlayers } from "../worker/app-object/merge";
-import { startGuest } from "../worker/app-object/made";
+import { NEW_SHARES, USUAL_MESSAGES, startGuest } from "../worker/app-object/made";
 import { boardFor } from "../worker/app-object/board";
 import { clean } from "../worker/app-object/clean";
 import { countEvent, enter } from "../worker/app-object/score";
@@ -129,6 +129,9 @@ describe("a message", () => {
     no({ message: HELLO, players: Array.from({ length: 101 }, (_, i) => `p${i}`) });
     no({ message: HELLO, players: ["a", "a"] });
     no({ template: "x", values: { a: "ann@example.test" } });
+    no({ message: HELLO, data: { code: "BCDFG" } });
+    for (const code of ["ann@example.test", "192.0.2.7", "fe80::1", "x".repeat(1024), `sr_sk_${"x".repeat(32)}`]) no({ template: "x", data: { deep: { code } } });
+    expect(messageSend.safeParse({ players: ["a"], template: "x", data: { code: "BCDFG", at: "2027-01-06T12:00:00Z", n: [1, { a: 2 }] } }).success).toBe(true);
     expect(newsInput.safeParse({ message: gift(), segment: "new", ends: iso(NOW) }).success).toBe(false);
   });
 
@@ -410,6 +413,19 @@ describe("a text that the app sends", () => {
       expect(inbox("ann").messages).toMatchObject([{ kind: "server", text: "Hello {title}" }]); // A value is never read as a name again.
     }, all.messages));
 
+  it("takes data with it, over that of the text, also to who is in the game", () =>
+    inside("data", async ({ save, store, score, inbox, send }) => {
+      score("ann", 1);
+      await save({ messages: { templates: [text("server", { key: "dare", data: { page: "room", code: "none" } })] } });
+      const heard = vi.spyOn(store, "note").mockImplementation(() => {});
+      vi.spyOn(store, "isHere").mockReturnValue(true);
+      expect(await send({ template: "dare", values: { title: "x" }, data: { code: "BCDFG" } }, "dare 1")).toMatchObject({ sent: 1 });
+      expect(await send({ template: "dare", values: { title: "x" }, data: { code: "OTHER" } }, "dare 1")).toMatchObject({ duplicate: true });
+      await send({ template: "dare", values: { title: "x" } });
+      expect(inbox("ann").messages.map(({ data }) => data)).toEqual([{ page: "room", code: "none" }, { page: "room", code: "BCDFG" }]);
+      expect(heard.mock.calls[0]).toEqual([expect.any(String), expect.objectContaining({ data: { page: "room", code: "BCDFG" } })]);
+    }, { templates: [] }));
+
   it("comes from a rule, which must name one for rules", () =>
     inside("rule", async ({ save, score, inbox }) => {
       const rule = (message: string) => ({ rules: [{ key: "r", title: "Bonus", on: "tap", do: [{ message }] }] });
@@ -448,6 +464,23 @@ describe("a text that the app sends", () => {
       await app.erase("bob", NOW, LOTS);
       expect(store.all("SELECT 1 FROM inbox")).toEqual([]);
     }, all.messages));
+
+  it("leaves the last part of the day's share to what somebody waits for", () =>
+    inside("share", ({ store, score }) => {
+      score("ann", 1);
+      const small = (store.room = room(400)); // 12,000 rows a day, of which messages have 3,000.
+      const kinds = () => store.all<{ kind: string }>("SELECT kind FROM inbox ORDER BY id").map(({ kind }) => kind);
+      const say = (percent: number) => {
+        store.all("UPDATE usage_day SET messages = ?", (small.rows * NEW_SHARES.messages.server * percent) / 10_000);
+        store.change(NOW, () => (tell(store, line(store, { key: `goal ${percent}` }), NOW), tell(store, line(store, { kind: "invite", of: undefined, key: `invite ${percent}`, data: null }), NOW)));
+      };
+      say(USUAL_MESSAGES - 1);
+      expect(kinds()).toEqual(["goal.done", "invite"]);
+      say(USUAL_MESSAGES);
+      expect(kinds()).toEqual(["goal.done", "invite", "invite"]);
+      say(100);
+      expect(kinds()).toHaveLength(3);
+    }, { templates: [text("goal.done", { title: "Done" }), text("invite", { title: "A game" })] }));
 
   it("is heard at once by who is in the game", () =>
     inside("live", ({ store, score }) => {

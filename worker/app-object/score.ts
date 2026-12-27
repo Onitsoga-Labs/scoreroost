@@ -78,8 +78,8 @@ export function brake(store: Store, now: number, reason: Reason, refused: string
 type Called = Refusal | { duplicate: boolean } | Outcome;
 /** Every new part that a server can use. */
 type ServerPart = Exclude<NewPart, "crashes">;
-/** A change by one call of the developer's server. It counts as one event, also when it is refused. One that was counted before counts nothing. With `part` it stops at the share of that part too, and its rows are in that count. */
-export function oneCall<Said extends Called>(store: Store, budget: Room, now: number, decide: () => Said, part?: ServerPart): Said | Refusal {
+/** A change by one call of the developer's server. It counts as one event, also when it is refused. One that was counted before counts nothing. With `part` it stops at the share of that part too, or at `of` percent of it, and its rows are in that count. */
+export function oneCall<Said extends Called>(store: Store, budget: Room, now: number, decide: () => Said, part?: ServerPart, of?: number): Said | Refusal {
   const run = (): Called => {
     const answer = decide();
     if ("duplicate" in answer && answer.duplicate) return answer;
@@ -87,7 +87,7 @@ export function oneCall<Said extends Called>(store: Store, budget: Room, now: nu
     store.use("events");
     return answer;
   };
-  return overBudget(store, budget, now) ?? (part ? overShare(store, budget, part, "server", now) : null) ?? (store.change(now, run, part) as Said);
+  return overBudget(store, budget, now) ?? (part ? overShare(store, budget, part, "server", now, of) : null) ?? (store.change(now, run, part) as Said);
 }
 
 /** The same for a change of one player, who must be there. The key is kept with the keys of events, so the same call counts once. A refused one keeps no key. */

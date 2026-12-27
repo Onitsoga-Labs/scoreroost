@@ -121,6 +121,46 @@ describe("a limit that stops something", () => {
     expect(heard()).toEqual([]);
   });
 
+  it("is mailed for games, for reads and for all, each once, and a jump over two of them is one line", async () => {
+    await copy({ requests: 1000 });
+    for (const [requests, subject] of [[710, "calls from games and visitors stopped, by the limit for calls"], [810, "boards cannot be loaded, by the limit for calls"], [910, "the limit for calls is reached"]] as const) {
+      await uses(app, { requests });
+      expect(toOwner().map((mail) => mail.subject), String(requests)).toEqual([`ScoreRoost: ${subject}`]);
+      if (requests === 810) expect(toOwner()[0]!.text).toContain("Calls that only read have used their part of the limit for calls: 810 of 1,000 today.\nBoards, ranks and progress cannot be loaded until midnight UTC, not even by your own server. It can still send scores");
+      heard();
+    }
+    for (const requests of [850, 750, 950]) await uses(app, { requests });
+    await hourly(1);
+    expect(heard()).toEqual([]);
+
+    // A studio with a number of its own, which goes from under the first point to over the second.
+    await run("DELETE FROM verification"); // Its owner had three mails today, about the whole copy.
+    await copy({ requests: 100_000 });
+    await run("UPDATE workspace SET own_limits = ? WHERE id = ?", JSON.stringify({ requests: { n: 1000, per: "day" } }), studio);
+    await uses(app, { requests: 850 });
+    const [mail, ...more] = heard();
+    expect([more, mail!.to, mail!.subject]).toEqual([[], ann.email, "A limit stops boards and other reads in your studio"]);
+    expect(mail!.text).not.toContain("Games and visitors");
+  });
+
+  it("is mailed for games too when reads stopped before them, by the copy's number and by a studio's own", async () => {
+    const all: string[][] = [];
+    await copy({ requests: 1000 }, { reads: 50, strangers: 70 });
+    for (const requests of [510, 710, 890]) { await uses(app, { requests }); all.push(news()); }
+    await copy({ requests: 100_000 }, { reads: 50, strangers: 70 });
+    await run("DELETE FROM verification");
+    await run("UPDATE workspace SET own_limits = ? WHERE id = ?", JSON.stringify({ requests: { n: 1000, per: "day" } }), studio);
+    for (const requests of [510, 710, 890]) { await uses(app, { requests }); all.push(news()); }
+    expect(all).toEqual([
+      ["ann: A limit of your studio is reached", "owner: boards cannot be loaded, by the limit for calls"],
+      ["ann: A limit of your studio is reached", "owner: calls from games and visitors stopped, by the limit for calls"],
+      [],
+      ["ann: A limit stops boards and other reads in your studio"],
+      ["ann: A limit stops games and visitors in your studio"],
+      [],
+    ]);
+  });
+
   it("is one mail with two judges and the hourly job at once", async () => {
     await copy({ rows_written: 1000 });
     await run("INSERT INTO usage_day (app, day, events, requests, players, month_players, refused_json, rows_written, storage) VALUES (?, ?, 0, 0, 0, 0, '{}', 950, 0)", app, dateOf(now));
@@ -338,7 +378,20 @@ describe("what a mail about a limit says", () => {
     expect(text).toContain("At 90% of what one day may use it counts as full. Nothing new is saved then");
     expect(text).toContain("All calls are refused then, also those that only read.");
     expect(text).toContain("At 60% of it, this stops first");
+    expect(text.match(/At 80% of what one day may use, reads stop so that scores can go on: Boards, ranks and progress cannot be loaded then/g)).toHaveLength(1); // For calls, and not for rows or data.
     expect(text).not.toMatch(/new calls are refused|\{/);
+  });
+
+  it("leaves reads out when they stop with everything else, and calls nothing the first that is not", async () => {
+    const said = async (more: object) => {
+      await run("DELETE FROM ops_alert");
+      await copy({ requests: 1000 }, { warn: [50], ...more });
+      await run("INSERT OR REPLACE INTO usage_day (app, day, events, requests, players, month_players, refused_json, rows_written, storage) VALUES (?, ?, 0, 550, 0, 0, '{}', 0, 0)", own, dateOf(now));
+      await hourly();
+      return toOwner().at(-1)!.text;
+    };
+    expect(await said({ reads: 90 })).not.toContain("reads stop");
+    expect(await said({ reads: 65, strangers: 75 })).toMatch(/At 75% of what one day may use, this stops: .*At 65% of what one day may use, reads stop/);
   });
 
   it("says for reads of files the one point that there is", async () => {

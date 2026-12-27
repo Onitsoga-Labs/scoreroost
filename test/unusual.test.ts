@@ -315,7 +315,7 @@ describe("a mark", () => {
     inside("merge", (store) => {
       save(store, { unusual: 4 });
       fill(store);
-      const merge = (player: string, guest: string) => expect(mergePlayers(store, player, { guest, add: false }, `m${keys++}`, LOTS, NOW)).toEqual({ duplicate: false, hash: expect.any(String), at: NOW });
+      const merge = (player: string, guest: string) => expect(mergePlayers(store, player, { guest, add: false }, `m${keys++}`, LOTS, NOW)).toEqual({ duplicate: false, hash: expect.any(String), at: expect.any(Number) }); // Each a little later than the one before.
       score(store, "g1", 5000, { guest: true });
       merge("new", "g1");
       expect(list(store)).toMatchObject([{ player: "new", score: 5000 }]);

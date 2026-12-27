@@ -78,6 +78,10 @@ describe("the list", () => {
     expect(turnsOn({ boards: [{ key: "a", public: false }], names: false }, saved)).toEqual([]);
     expect(after({ complete: true, boards: [{ key: "b" }] }, saved).boards).toEqual([{ key: "b", public: undefined, unchecked: undefined, archived: false }, { key: "a", public: true, archived: true }]);
     expect(turnsOn({ rules: [{ key: "x", do: [{ app: "other" }] }] }, {})).toEqual(["studio"]);
+    // More days of recent players are a new thing to say in the notice.
+    const met = { friends: "codes", recent_players: true } as const;
+    expect([turnsOn({ recent_players: { days: 90 } }, met), turnsOn({ recent_players: { days: 7 } }, met), turnsOn({ recent_players: true }, { ...met, recent_players: { days: 90 } })]).toEqual([["recent_players"], [], []]);
+    expect(lineOf("recent_players").notice).toContain("[7 days]");
     expect(turnsOn({ rules: [{ key: "x", off: true, do: [{ app: "other" }] }] }, {})).toEqual([]);
   });
 

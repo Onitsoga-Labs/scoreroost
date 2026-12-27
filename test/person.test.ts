@@ -78,6 +78,7 @@ const SAYS_NOTHING = {
   team_member: "the developer's server puts players into teams",
   team_part: "what an entry gave to a team",
   run: "a run that began, for a day",
+  merged: "that somebody was merged into them, and what that brought is in the others",
   move_code: "a code, for some minutes",
   player_code: "a code for a new friend, for a day",
   passkey: "a way in, and nothing that was earned",

@@ -772,6 +772,7 @@ export const group = z
     values: z.array(segment).min(1).max(GROUPS.values).refine((values) => unique(values, (one) => one), "Name each value once.").optional(),
     least: z.int().min(GROUPS.least.least).max(GROUPS.least.most).default(GROUPS.least.usual),
     open: z.boolean().default(false),
+    forget_days: z.int().min(GROUPS.forget.least).max(GROUPS.forget.most).nullable().optional(),
   })
   .refine(({ from, values }) => from === "server" || values, { path: ["values"], message: "A group that players choose needs `values`, the list that they choose from." })
   .refine(({ from, open, least }) => !open || (from === "player" && least >= GROUPS.open_least), { path: ["open"], message: `Only a group with \`from: "player"\` and \`least\` of ${GROUPS.open_least} or more can be open.` });
@@ -982,7 +983,10 @@ export const partFields = {
     })
     .nullable()
     .optional(),
-  recent_players: z.boolean().nullable().optional(),
+  recent_players: z
+    .union([z.boolean(), z.strictObject({ players: z.int().min(RECENT.players.least).max(RECENT.players.most).default(RECENT.players.usual), days: z.int().min(RECENT.days.least).max(RECENT.days.most).default(RECENT.days.usual) })])
+    .nullable()
+    .optional(),
   // Health.
   crashes: z.boolean().optional(),
   // Sent with `complete`, the tests that it leaves out are stopped.
@@ -1025,7 +1029,7 @@ export const setup = z.strictObject({
   // Player names: off until turned on, and off deletes them and keeps these settings. True is on, with the settings that are there. Left out, it stays, also with `complete`.
   names: z.union([z.boolean(), nameSettings.partial()]).nullable().optional(),
   // The AI checks, each with its own switch: worker/clef.ts. Off until turned on. Left out, one stays, also with `complete`.
-  checks: z.strictObject({ names: z.boolean().optional(), feedback: z.boolean().optional(), calls: z.boolean().optional(), country: z.boolean().optional() }).optional(), // `country`: names are also looked at from the player's country. It works only while `names` is on.
+  checks: z.strictObject({ names: z.boolean().optional(), feedback: z.boolean().optional(), calls: z.boolean().optional(), country: z.boolean().optional(), unseen: z.boolean().optional() }).optional(), // `country`: names are also looked at from the player's country. `unseen`: a name may show before the model looked at it, when the model can't answer. Both work only while `names` is on.
   // The wording of the AI checks: worker/clef-words.ts has ours. A part that is sent replaces that part whole, and null brings back ours. Left out, a part stays, also with `complete`.
   check_config: checkConfig.optional(),
   // Whether players may see the shares of the platforms: worker/app-object/platforms.ts. Off until turned on. Left out, it stays, also with `complete`.
@@ -1513,7 +1517,7 @@ export const playerMessage = z
   .refine(({ title, text }) => bytesOf([title, text]) <= TEXT_BYTES, "The texts of one message can take up 8 KB as JSON at most, in all languages.")
   .refine(({ title, text }) => ![...written(title), ...written(text)].some(hasContact), NO_CONTACT);
 export type PlayerMessage = z.output<typeof playerMessage>;
-/** POST /v1/messages. `key`: a newer message with it takes the place of the older one. `push`: the message also rings on the player's devices, and a template says that itself. `awaited`: somebody waits for this player. `at`: when it rings, and it stands in the inbox at once. */
+/** POST /v1/messages. `key`: a newer message with it takes the place of the older one. `push`: the message also rings on the player's devices, and a template says that itself. `data`: for this one message, over the data of its template. `awaited`: somebody waits for this player. `at`: when it rings, and it stands in the inbox at once. */
 export const messageSend = z
   .strictObject({
     players: z.array(playerId).min(1).max(100).refine((all) => unique(all, (one) => one), "Name each player once."),
@@ -1523,6 +1527,7 @@ export const messageSend = z
       .record(z.string().regex(/^\w{1,32}$/, "Use the name as it stands in the text, without the brackets."), z.union([z.number(), z.string().trim().min(1).max(80).refine((text) => !hasContact(text), NO_CONTACT)]))
       .refine((values) => Object.keys(values).length <= MOST_NAMES, `Use ${MOST_NAMES} values at most.`)
       .optional(),
+    data: serverData.refine((data) => !hasContact(JSON.stringify(data).replaceAll("\"", " ")), NO_CONTACT).optional(),
     key: z.string().min(1).max(64).refine((text) => !hasContact(text), NO_CONTACT).optional(),
     ends: moment.optional(),
     push: z.boolean().optional(),
@@ -1531,7 +1536,8 @@ export const messageSend = z
   })
   .refine(({ message, push }) => message !== undefined || push === undefined, { path: ["push"], message: "A template says itself with `to` whether it rings. Leave `push` out." })
   .refine(({ message, template }) => (message === undefined) !== (template === undefined), "Send `message` or `template`, and only one of them.")
-  .refine(({ template, values }) => template !== undefined || values === undefined, { path: ["values"], message: "Only a template takes `values`." });
+  .refine(({ template, values }) => template !== undefined || values === undefined, { path: ["values"], message: "Only a template takes `values`." })
+  .refine(({ template, data }) => template !== undefined || data === undefined, { path: ["data"], message: "With `message`, send `data` inside it." });
 export type MessageSend = z.output<typeof messageSend>;
 const newsPush = z
   .strictObject({ at: moment.optional(), local: z.string().regex(/^20\d\d-\d\d-\d\dT([01]\d|2[0-3]):[0-5]\d$/, "Write it as 2027-01-10T18:00.").refine((text) => isDay(text.slice(0, 10)), "There is no such day.").optional() })

@@ -31,8 +31,12 @@ const Used = ({ of }: { of: number }) => (
 /** A moment as a `datetime-local` field writes it, in the time zone of the browser. */
 const local = (time: number) => new Date(time - new Date(time).getTimezoneOffset() * MINUTE).toISOString().slice(0, 16);
 
-/** No copy of ours has a name, so each restore takes them all away. */
-const NoNames = () => <p>Player names are in no backup, so every player loses theirs. Names come back when the game's server sends them, or when players choose them again.</p>;
+/** No copy of ours has a name: they wait inside the app. A merge since the copy runs again. */
+const People = () => (
+  <p>
+    Names of players and teams stay as they are now. If the app has lost its data, they are gone, because no backup has them. Players who signed in since then can still play, and what they did as a guest in this backup goes to their account.
+  </p>
+);
 
 /** Back to any minute of the last 30 days. The server saves a copy of that minute first, which then stands in the list above. */
 function Minute({ app, path, reload }: { app: OpsAppInfo; path: string; reload: () => void }) {
@@ -77,7 +81,7 @@ function Minute({ app, path, reload }: { app: OpsAppInfo; path: string; reload: 
         >
           <p>The app goes back to how it was at that minute, and what it received since then is lost. What was closed or deleted since then stays closed or deleted.</p>
           <p>A copy of the app as it is now is saved first, so you can undo this. The app takes no events while it runs.</p>
-          <NoNames />
+          <People />
           <p>Keep this page open until it is done. If it stops half way, it goes on by itself within the hour.</p>
         </Risk>
       )}
@@ -355,7 +359,7 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
                         }}
                       >
                         <p>The app goes back to this copy. What it received after the copy is lost. Players deleted since then are deleted again.</p>
-                        <NoNames />
+                        <People />
                         <p>Keep this page open until it is done. If it stops half way, it goes on by itself within the hour.</p>
                       </Risk>
                     )}

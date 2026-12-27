@@ -303,7 +303,7 @@ describe("a sign-in in a game", () => {
     const nonce = await nonceOf(game);
     const body = { provider: "google", nonce, token: await token("google", nonce) };
     expect(why(await said(await worker(`${SITE}/v1/sign-in`, { method: "POST", body: JSON.stringify(body) })))).toEqual([401, "bad_key"]);
-    const { body: got, status } = await server(game, "POST", "/v1/sign-in", body);
+    const { body: got, status } = await server(game, "POST", "/v1/sign-in", body); // From no address of the device that started it.
     expect(status).toBe(200);
     expect((await enter(game)).body.player).toBe(got.player);
     expect((await round(game, got.secret, 5)).status).toBe(200);

@@ -57,6 +57,8 @@ export const NEW_SHARES = {
   creations: { guest: 10, player: 20, server: 20 },
   crashes: { guest: 5 },
 };
+/** Of the part for messages, in percent: so far goes everything that nobody waits for, from the server, from an event and as push. The rest is for turns, invites and `awaited`, so that a text to many players never keeps out a challenge. */
+export const USUAL_MESSAGES = 80;
 export type NewPart = keyof typeof NEW_SHARES;
 /** `guest`: one that the game made, or nobody. */
 export type By = "guest" | "player" | "server";
@@ -150,9 +152,9 @@ export function scoreLine(store: Store, room: Room, now = store.now(), by: By = 
 }
 
 const countOf = (part: NewPart, by: By) => (by === "server" ? part : `open_${part}`) as Count;
-/** Whether this part has used what it may write now. Who has no part of the day has used it. */
-export function isUsed(store: Store, room: Room, part: NewPart, by: By, now: number) {
-  const share = (NEW_SHARES[part] as Partial<Record<By, number>>)[by];
+/** Whether this part has used what it may write now, or `of` percent of it. Who has no part of the day has used it. */
+export function isUsed(store: Store, room: Room, part: NewPart, by: By, now: number, of = 100) {
+  const share = (((NEW_SHARES[part] as Partial<Record<By, number>>)[by] ?? 0) * of) / 100;
   if (!share) return true;
   const today = store.today(now);
   // By our clock, as in `gameCall`.
@@ -160,13 +162,13 @@ export function isUsed(store: Store, room: Room, part: NewPart, by: By, now: num
   return today[countOf(part, by)] >= most || today.rows_written >= scoreLine(store, room, now, by, today);
 }
 /** Why a call of a new part has to wait, or null. */
-export const overShare = (store: Store, budget: Room, part: NewPart, by: By, now: number): Refusal | null =>
-  isUsed(store, budget, part, by, now) ? { ...brake(store, now, "share_used", store.today(now).refused_json), part } : null;
+export const overShare = (store: Store, budget: Room, part: NewPart, by: By, now: number, of?: number): Refusal | null =>
+  isUsed(store, budget, part, by, now, of) ? { ...brake(store, now, "share_used", store.today(now).refused_json), part } : null;
 /** A write call of a new part. What it writes is in the count of that part. */
 export const partCall = <Said>(store: Store, budget: Room, part: NewPart, by: By, now: number, run: () => Said): Said | Refusal =>
   overBudget(store, budget, now, by !== "server") ?? overShare(store, budget, part, by, now) ?? (store.change(now, run as () => never, countOf(part, by)) as Said);
 /** The same for what an event sets off, which only asks and never refuses the event. The caller writes in `store.under`. */
-export const hasShare = (store: Store, part: NewPart, now: number) => !!store.room && !isUsed(store, store.room, part, "server", now);
+export const hasShare = (store: Store, part: NewPart, now: number, of?: number) => !!store.room && !isUsed(store, store.room, part, "server", now, of);
 
 /** Why whoever holds this secret may not do something in the game, by the field `from` of its part. */
 export const mayGame = (store: Store, from: z.output<typeof sentBy>, who: Holder): Refusal | null =>

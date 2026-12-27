@@ -30,7 +30,8 @@ export type Parts = {
   /** `open` and `web`: addresses with `{code}` in them. */
   invite_links: { days: number; open?: string; web?: string; referral?: { on: string | null; counts_as: string; most: number } };
   player_cards: { level: string | null; goals: string[]; numbers: string[] };
-  recent_players: { since: number };
+  /** Without the numbers: ours. */
+  recent_players: { since: number; players?: number; days?: number };
   item_use: { from: z.output<typeof sentBy>; show?: boolean };
   purchases: PurchaseSettings;
   crashes: true;
@@ -53,7 +54,7 @@ export function savePart<Name extends keyof Parts>(store: Store, name: Name, val
 /** One thing in a list of a new part. */
 export type Listed = { id: number; key: string; title: string; off: boolean };
 export type Ladder = Listed & LadderInput;
-export type Group = Listed & { from: "server" | "player"; values?: string[]; least: number; open: boolean };
+export type Group = Listed & { from: "server" | "player"; values?: string[]; least: number; open: boolean; /** `forget_since`: the UTC day when it was turned on for values that were there already. */ forget_days?: number; forget_since?: number };
 export type RoomKind = Listed & RoomKindInput;
 export type Tournament = Listed & TournamentInput;
 /** The setup as it will be after a save, boards included. */
@@ -163,6 +164,6 @@ export function joinNoes(store: Store, from: number, to: number) {
   if (store.all("SELECT 1 FROM player WHERE number = ? AND no_invites = 1", to).length) quietInvites(store, to);
   // The line of somebody who chose today stays without a value until the clean-up, or a no and a yes would give new choices.
   const refuses = "(SELECT no_groups FROM player WHERE number = ?1) <> 0";
-  store.all(`UPDATE grouped SET value = NULL WHERE player = ?1 AND day = ?2 AND value IS NOT NULL AND ${refuses}`, to, Math.floor(store.now() / DAY));
+  store.all(`UPDATE grouped SET value = NULL WHERE player = ?1 AND day = ?2 AND changes > 0 AND value IS NOT NULL AND ${refuses}`, to, Math.floor(store.now() / DAY));
   store.all(`DELETE FROM grouped WHERE player = ?1 AND value IS NOT NULL AND ${refuses}`, to);
 }

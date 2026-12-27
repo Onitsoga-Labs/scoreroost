@@ -1,7 +1,8 @@
-import { APP_TABLES, CARD_DAYS, CODES_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, EMPTY_TEAM_DAYS, FEEDBACK_DAYS, INBOX_DAYS, LATE_DAYS, NEWS_DAYS, ONLY_SAVES_DAYS, TIMES, CREATIONS_OFF_DAYS, SAVES_OFF_DAYS } from "./end-dates";
+import { APP_TABLES, CARD_DAYS, CODES_DAYS, DELETED_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, EMPTY_TEAM_DAYS, FEEDBACK_DAYS, INBOX_DAYS, LATE_DAYS, NEWS_DAYS, ONLY_SAVES_DAYS, REFUSED_NAME_DAYS, TIMES, CREATIONS_OFF_DAYS, SAVES_OFF_DAYS } from "./end-dates";
 import { childrenInWords, forAdults } from "./children";
 import { listed } from "./app-object/format";
 import { ABOUT, FEATURES, REFUSED_ONCE, lineOf, needLine, noticeText } from "./consent";
+import { PRODUCTS } from "./guard-words";
 import { REASONS } from "./reasons";
 import { ICON_WORDS } from "./icons";
 import { CATEGORIES, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES } from "./listing-words";
@@ -53,7 +54,7 @@ export const WEBHOOK_KINDS: Record<(typeof WEBHOOK_EVENTS)[number], { when: stri
   "purchase.counted": { when: "A purchase at Apple or Google counted for a player", data: "`player`, `product` (its key), `store`, `quantity`, `gave` (what came), `test` and `ends_at` for a subscription. The same purchase again sends nothing" },
   "purchase.refunded": { when: "Apple or Google took a purchase back, and so did your copy", data: "`player`, `product`, `store`, `gave`, `short` (what was used up and could not be taken) and `test`. With `reversed: true`, the store gave it back and the player has it again. A refund for a deleted player sends nothing" },
   "message.gift_taken": { when: "A player took the gift of a message or of news", data: "`player`, `message` or `news` (its id), and `gift`: what they really got" },
-  "invite.sent": { when: "A player invited a friend to play. Push can tell the friend: guide `push`. Use this webhook for a push service of your own", data: "`player`, who is invited. Your server reads the invite itself from the app" },
+  "invite.sent": { when: `A player invited a friend to play. It comes for a player's first ${INVITES.sent} new invites a day, and not when an invite changes. Push can tell the friend: guide \`push\`. Use this webhook for a push service of your own`, data: "`player`, who is invited. Your server reads the invite itself from the app" },
   "referral.done": { when: "A new player who came by an invite link was confirmed", data: "`player`, who shared the link, and `times`: how many new players have counted for them so far" },
   "room.finished": { when: "A match in a live room ended or was closed, nobody came to a room that your server made, or with `referee: \"server\"` it waits for your result", data: "`room`, `kind`, `ref` (what your server called it, or `null`), `why`, `ranked`, `players` (your ids, in the order of their seats, without anyone who was deleted), `result` (`null` when there is none) and `referee`. It never has the moves" },
   "feedback.sent": { when: "A player sent you a message", data: "`id`, `player`, `kind` and `occurred_at`. It never has the text: your server reads that with `GET /v1/players/{id}/feedback`" },
@@ -160,7 +161,7 @@ export const CANNOT = {
     "A replay uses the newest events that counted in one app: up to 100, and up to 7 days old. It counts streaks in UTC.",
   ],
   setup_file: [
-    "It never deletes a board or a rule. But `names: false` or `null` deletes every stored name, `friends: null` every friend, follower, request and block, and `friends: \"codes\"` requests and followers. `online: false` ends what players chose, `saves: null` deletes the saves " + SAVES_OFF_DAYS + " days later, `creations: null` what players built " + CREATIONS_OFF_DAYS + " days later, and lower numbers in `guest_days`, `quiet_days`, `feedback_days`, `ledger_days` or `log_days` delete older data sooner. So does a lower `keep_periods` of a board. With `complete`, anything the file leaves out is turned off, even if you made it on the pages of your copy.",
+    "It never deletes a board or a rule. But `names: false` or `null` deletes every stored name, `friends: null` every friend, follower, request and block, and `friends: \"codes\"` requests and followers. `online: false` ends what players chose, `saves: null` deletes the saves " + SAVES_OFF_DAYS + " days later, `creations: null` what players built " + CREATIONS_OFF_DAYS + " days later, and lower numbers in `guest_days`, `quiet_days`, `feedback_days`, `ledger_days` or `log_days` delete older data sooner. So does a lower `keep_periods` of a board. `forget_days` of a group takes players out of it, and a lower one takes them out sooner. With `complete`, anything the file leaves out is turned off, even if you made it on the pages of your copy.",
     "A change you make on the pages of your copy doesn't reach the file. The next save from `main` overwrites it with the file's version.",
     "The file doesn't include keys or webhooks.",
     "A board with entries keeps its rules. A file that changes them fails with `board_in_use`.",
@@ -202,7 +203,7 @@ export const CANNOT = {
     "A guest whose name you stop can start again as a new player. To make that harder, let only players who signed in choose names.",
     "A name belongs to one app. The other apps in your studio never get it.",
     "Score cards, webhooks and your agent's tools don't show names.",
-    "The nightly backups don't include names. After a restore, your server sends them again, or players choose them again. Refused names aren't remembered either.",
+    "The nightly backups don't include names. After a restore, players keep the names that the app had right before it. If the app lost all its data, your server sends them again, or players choose them again.",
     "It can't clear the database's history right away: a removed name can stay there for up to 30 days.",
     "Not for games made for children.",
   ],
@@ -798,6 +799,7 @@ At a peak
 
 - Put results in a queue and send batches. A batch of up to 50 events is one request toward the limit for database requests, where single events are one each. The rows are the same.
 - After 429 or 503, wait as long as \`Retry-After\` says, then send the same events with the same keys. Nothing counts twice.
+- A refused read is no reason to hold back events. Near a limit for calls, rows read or running time, reads such as boards, ranks, progress and live config get \`over_budget\` first, and events from the server still count. Keep one pause for reads and another one for events, and show the last list that you loaded. Don't repeat a refused read before \`Retry-After\` is over: each try still costs a Worker request, and Cloudflare's Free plan has ${PRODUCTS.worker_requests.free.toLocaleString("en")} of those a day for everything.
 - On a board that keeps the best score, a result writes ${ROWS.kept} rows when it isn't a new best, ${ROWS.best} when it is and ${ROWS.first} for a new player. A new best on 3 boards with an action for a streak, points and an achievement writes ${ROWS.three}. {api}/docs/cost.md says what a day allows on each plan.
 - A limit that is reached can be raised. Tell the person which one (\`get_limits\`). ${either("If you may manage everything, `save_studio` and `save_app` change the limits of the studio and the app, after a yes from the person.", "The person changes it in the settings of the app or the studio.")} On Cloudflare's Free plan they need the paid plan for more.
 - An app takes one call at a time, and a busy one returns 503 \`busy\`. If batches aren't enough, an app for each mode helps, but streaks, points, achievements, friends, saves and names don't carry over, and the daily limits stay the same. Ask the person first.
@@ -1392,6 +1394,7 @@ What it does not do
 
 - It keeps no session for your players. Your game signs them in.
 - A merge cannot be undone.
+- Your copy keeps a code made from both ids for ${DELETED_DAYS} days. If you restore a backup from before a merge in that time, the merge runs again. This works for merges made since version 0.4.0. If the app lost all its data, send the merge again.
 - A player can start as a new guest again and again. If you give points to new players, only merge into a player who is new in your game. Otherwise that gift adds up with each merge.
 - An export of the app does not include codes. After a restore from one, make new codes.
 `;
@@ -2335,9 +2338,10 @@ ${"```"}
 - When the model isn't sure, the name shows and is on the list of reported names on the Players page. A name that the word check stopped is refused instead.
 - The developer decides: the Players page lists the refused names, and “Allow” there puts one in place. Names in \`allow\` are never sent to the model.
 - The check looks at 5 names a day for each player. A later one waits until midnight UTC.
-- It uses Workers AI in the Cloudflare account that runs the copy, up to the part that Cloudflare gives for free. The spending limits can lower that for a studio or an app. When it is used up, new names of players wait, and names from the server show and are checked later, except those that the word check stops: they are refused.
+- It uses Workers AI in the Cloudflare account that runs the copy, up to the part that Cloudflare gives for free. The spending limits can lower that for a studio or an app. When it is used up, new names wait until there is room again, also those from the server.
 - A few of the words that the word check stops can also be harmless, and sometimes two harmless words make a bad one where they meet. When the word check stops a player's name only for that, the model looks at it again. The name shows only when the model is sure that it is fine, and never without an answer. Another wording or the country can only refuse more of these. It works only while few names of that player were checked on that day. After that, such a name gets \`bad_name\` until midnight UTC. Every other name that the word check stops gets \`bad_name\` at once, and so does the name of a team.
-- When the model doesn't answer, every other name shows and is checked later. Then it can still be refused.
+- When the model doesn't answer, a new name waits, and ScoreRoost asks again after a minute, then less often, up to once an hour. The player can choose another name meanwhile. If no answer comes for ${REFUSED_NAME_DAYS} days, the name is dropped and the player can send it again.
+- With \`"checks": { "names": true, "unseen": true }\` a new name shows when the model can't answer, and is checked later. A name from the server also shows when the day's amount is used up. Up to version 0.3.0 that was the only way, so after an update these names wait until you turn it on. Then a bad name can be public for a while, so ask the person before you turn it on. A name that the word check stopped is refused instead.
 - The names from before are only checked when a person presses “Check the names that are here” on the Players page. A name that is on the list as ordinary where the player lives stays there, and is not checked again.
 - In a test app nothing goes to a model: a name with \`test_refuse\` is refused, one with \`test_unsure\` goes on the list, and all others pass. A name that would get a second look needs \`test_ok\` in it to pass.
 - \`no_ai_checks\` means that this copy has no Workers AI. An update of the copy adds it.
@@ -2395,7 +2399,7 @@ With \`country\` on:
 
 ## Clean up a wrong name
 
-- A visitor of an embed can report a name. If your game draws its own board, give it a report button that sends \`POST {api}/v1/public/PUBLIC_KEY/names/report\` with the \`handle\` and the \`name\` of the line. The response is always 204, so say “Thank you” and nothing more. A report hides nothing by itself. The reported names wait on the Players page of the app.
+- A visitor of an embed can report a name. If your game draws its own board, give it a report button that sends \`POST {api}/v1/public/PUBLIC_KEY/names/report\` with the \`handle\` and the \`name\` of the line. If your server makes the calls, send \`POST {api}/v1/players/{id}/names/report\` with the same body, and the id of the player who reports. It allows 30 a minute for each player, and we don't store who reported. The response is always 204, so say “Thank you” and nothing more. A report hides nothing by itself. The reported names wait on the Players page of the app.
 - There, or on the player's page, “Refuse this name” removes it, and the player can have another one. “Keep” closes a report and keeps the name. On the player's page, “Stop names for this player” blocks every name until you allow one. All need an owner or an admin.
 - If a player asks to be left out of public boards, use the call to hide a player with \`by_player: true\` (guide \`fair_play\`).
 - From the server, send \`PUT {api}/v1/players/:id\` with \`"name": null\`. Where your server sends the names, the next event with that name sets it again, so take it out of your game first.
@@ -3660,7 +3664,7 @@ Then make a public key, as in the guide \`no_server\`.
 2. Give the nonce to Google or Apple when you open their sign-in. They put it in the ID token. Game Center and Play Games take no nonce: keep it for the next step. Steam takes the \`identity\` in its place.
 3. \`POST {api}/v1/public/PUBLIC_KEY/sign-in\` with \`{ provider, nonce, token }\` returns \`{ player, secret, expires_at }\`. Add \`guest\`, the player secret of a guest on this device, and their scores move into the account.
 
-A game's own server can do step 3 with its secret key: \`POST {api}/v1/sign-in\`, with the same body. The player's device still does step 1, because that call is limited for each visitor.
+A game's own server can do step 3 with its secret key: \`POST {api}/v1/sign-in\`, with the same body. The player's device still does step 1, and passes the nonce to your server with the token. Never start it from your server: the call allows 300 a minute for each address, and all your players would share them.
 
 This code does it in a web game. Put your public key in the address:
 
@@ -4589,7 +4593,7 @@ const sent = await fetch("{api}/v1/messages", {
 // sent.sent is how many got it. sent.unknown, full, restricted and off have the ids of the others.
 \`\`\`
 
-- For a template send \`template: "welcome-gift"\` and \`values: { city: "Porto" }\` in place of \`message\`.
+- For a template send \`template: "welcome-gift"\` and \`values: { city: "Porto" }\` in place of \`message\`. \`data\` beside them is for your game, such as \`{ page: "shop" }\`, and is added to the template's own \`data\`.
 - With a \`key\`, such as \`"order-17"\`, a newer message replaces the older one with the same key.
 - Never put an email address, a real name or an order's details in a text. An email or IP address is refused.
 
@@ -4682,7 +4686,7 @@ Send \`"languages": ["en", "de"]\` in the setup. Each \`title\` and \`text\` can
 - A player keeps ${MESSAGE_LIMITS.inbox} messages. A new one replaces the oldest without an open gift. When all have one, nothing more fits, and the player is in \`full\`.
 - An app can have 50 news that are drafts or live, and 30 templates. News that the app writes from a template has 50 places of its own.
 - A gift is a currency or an item, 1 to 5 of them. It is never an achievement.
-- Messages have a share of what the app may write in a day. After it you get \`share_used\`, and a game \`games_share_used\`. Scores still count.
+- Messages have a share of what the app may write in a day. After it you get \`share_used\`, and a game \`games_share_used\`. Scores still count. The last part of the share is only for turns, invites and messages with \`awaited: true\`, so others get \`share_used\` earlier.
 
 ## When a message ends
 
@@ -4835,15 +4839,18 @@ const removeDevice = (id) => send("DELETE", "/devices/" + id);
 const sent = await fetch("{api}/v1/messages", {
   method: "POST",
   headers: { Authorization: \`Bearer \${process.env.SCOREROOST_KEY}\`, "Content-Type": "application/json", "Idempotency-Key": "game-41-move-7" },
-  body: JSON.stringify({ players: ["u_1001"], template: "your-turn", values: { rival: "Your rival" }, key: "game-41", awaited: true }),
+  body: JSON.stringify({ players: ["u_1001"], template: "your-turn", values: { rival: "Your rival" }, data: { game: 41 }, key: "game-41", awaited: true }),
 }).then((r) => r.json());
 \`\`\`
 
-- A text of your own takes \`push: true\` in place of a template. \`awaited: true\` rings at once. Everything else goes out in steps of 5 minutes.
+- A text of your own takes \`push: true\` in place of a template. \`awaited: true\` goes out first and at once, but never in quiet hours. Everything else goes out in steps of 5 minutes. Use it only when somebody waits.
+- If several texts are due for a player at the same time, only one rings: a text that your server wrote in the call, or else the one that comes first in \`templates\`. So put turns and challenges at the top.
+- With a template, \`data\` in the call is for this one message, such as the code of a room. The push has it in \`data\`, together with the template's own. If a push gets too long, all of \`data\` is left out before the text is cut, so keep it short, and let the game open without it.
+- Apple and Google can read \`data\`. Never put a name, a player's id or a player's words in it.
 - For a text that only rings, \`sent\` in the answer also counts players without a device or a yes to push. \`GET {api}/v1/players/:id/push\` says who has them.
 - \`at\` makes it ring later, up to 30 days from now. The message is in the inbox at once.
 - News takes \`push: {}\`, \`{ "at": ... }\` or \`{ "local": "2027-01-10T18:00" }\` for each player's own clock. With \`shown: false\` it only rings.
-- Whoever has the game open with a connection of the guide \`online\` gets a message for one player there, and it doesn't ring. News rings also while the game is open.
+- Whoever has the game open with a connection of the guide \`online\` gets a message for one player there, and it doesn't ring. So a text with only \`push\` in \`to\` isn't shown to them: add \`inbox\` if they should see it. News rings also while the game is open.
 - Never put anything private in a text: it shows on a locked phone, and Apple and Google get it. For a text with \`{friend}\`, set \`friend\` to words such as "A friend". Apple and Google get those words. A push in a browser is encrypted and shows the name, also on a locked screen.
 
 ## Test it
@@ -4910,7 +4917,10 @@ Only a friend can invite, and only with codes: \`data\` has up to 8 values, each
 - An invite is no ticket. ScoreRoost doesn't check that the room is still there and has a place. A live room says so when the friend joins it with the code: guide \`rooms\`. If the rooms are your own, check it yourself.
 - After \`cannot_invite\`, say "You can't invite this player right now". Don't guess why: the response is the same for a block, a switch that is off, and somebody who isn't a friend.
 - Who invites isn't told that a friend declined. It looks like an invite that nobody answered.
-- The same friend can be invited once in ${INVITES.same} minutes, and a player can send ${INVITES.sent} invites a day.
+- For another room, send the invite again. Within ${INVITES.same} minutes it changes the one that is there: the friend gets the new \`data\` and the new end, and nothing rings again. Don't take the old one back first. One call is enough, and that other call also declines the friend's own invite to this player. Send the changes for one friend one after another, because the last one wins.
+- Show one badge for each friend, and replace it when their invite changes. When a push opens the game, read the list of invites. The push can be from before the change.
+- A friend who declined sees no change until the ${INVITES.same} minutes are over. After that a new invite can reach them.
+- A player's first ${INVITES.sent} new invites a day can ring and send the webhook \`invite.sent\`. After that they arrive silently, up to ${INVITES.most} a day. After \`too_many_play_invites\` or \`invited_lately\`, wait for the time in \`Retry-After\`.
 
 A game with a server:
 
@@ -5024,10 +5034,21 @@ A player is in a group, such as a city, a school or a club, and any board can be
 - \`from: "server"\`: only your server puts players into a group. Use it for a school, a class or a company.
 - \`least\`: how many players of a group need a result before its ranking shows. In a small group everybody can tell who is who.
 - \`open: true\`: everybody can read each group. Say so before a player chooses, and tell those who chose earlier.
+- \`forget_days\`: a player is taken out so many days after they last chose the group, or after your server last sent it, ${GROUPS.forget.least} to ${GROUPS.forget.most}. The days are UTC, and that day counts. Without it, they stay in it until they leave. If you leave it out of a save, it doesn't change, and \`null\` turns it off. Ask the person before you set or lower it.
 
 Never make groups of something sensitive, such as a religion or health. Never take a city from GPS without a yes.
 
 This is not the \`segment\` of a score. A \`segment\` is sent with each score, stays with it and is made for large groups such as countries. A group belongs to the player, so all their results move with them, also those from before.
+
+## A group that ends
+
+Use \`forget_days: 7\` when a player chooses a city for a week.
+
+- The same group sent again on a later day starts the days anew. It isn't one of the ${GROUPS.changes} changes a day. Scores and visits don't do that.
+- So your server must not send the group at every sign-in, or it never ends. Send it when the player chooses.
+- Who is in a group when you turn it on keeps it for the full days from then.
+- It isn't in backups made after you turn it on. Older ones have it until they are deleted. Nobody has a group of that kind after a restore, so show the choice again.
+- Cloudflare's own history of the database can keep it for up to 30 days more. Say so if your notice promises that it is gone.
 
 ## A game with a server
 
@@ -5069,9 +5090,9 @@ async function cityBoard() {
 
 ## Limits
 
-- A ranking can be a little old, and older in a large group. \`as_of\` says when it was worked out. The player's own line is always new.
+- A ranking can be a little old, and older in a large group. \`as_of\` says when it was worked out. The player's own line is always new, and so is \`better\`: the percent of the group's players on this board that they beat.
 - A group of more than ${GROUPS.members.toLocaleString("en")} players has no ranking: \`group_too_large\`.
-- Rankings have their own part of what an app may read in a day: ${GROUPS.reads.free.toLocaleString("en")} rows on Cloudflare's free plan, and ${GROUPS.reads.paid.toLocaleString("en")} on the paid one. Games get a part of it, and strangers a smaller one, so your server always has some left. When it is used up, the last ranking stays. A group of thousands of players needs the paid plan.
+- Rankings have their own part of the rows that the app may read in a day: ${GROUPS.reads.most}% for one app, less with more apps, and never under ${GROUPS.reads.least}%. It opens by the hour. Games get a part of it, and strangers a smaller one, so your server always has some left. When most of it is used, a ranking stays for up to an hour. When all of it is used, the last ranking stays, and a group without one gets \`slow_down\` until the next hour. To get more, raise the copy's limit for rows read, which the pages call "Loading", and that of the studio or the app if it has its own. A group of thousands of players needs the paid plan.
 - Read it when the player opens the screen, and not in a loop.
 
 ## Your privacy notice
@@ -5132,7 +5153,7 @@ const showMeInRecent = (on) => call("PUT", "/friends", { in_recent: on }, state.
 - Your server says who played together, because a game could name anybody. A live room that ended with a result does it by itself, for everybody who stayed until the end: guide \`rooms\`.
 - The switch that hides a player from public boards takes the card away too: guide \`fair_play\`.
 
-The list keeps the last ${RECENT.players} people for ${RECENT.days} days, with the day and no time.
+The list keeps the last ${RECENT.players.usual} people for ${RECENT.days.usual} days, with the day and no time. To change that, send \`"recent_players": { "players": 50, "days": 30 }\`, up to ${RECENT.players.most} people and ${RECENT.days.most} days. Fewer days count at once. More days also count for the people who are in a list now, so change the number in your privacy notice first. Keep both as low as your game needs.
 
 ## Your privacy notice
 

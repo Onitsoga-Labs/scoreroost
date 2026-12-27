@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { recordDeletion } from "../players";
-import { hiddenBy, mergeGuest, moveCode, newPasskey, nothingSent, passkeyAnswer, passkeyId, passkeySite, playerId, restriction, startRun, typedCode } from "../schemas";
-import { type Api, answer, closedBy, json, keyOf, noYes, object, read, refuse, small, upTo } from "../wire";
+import { hiddenBy, mergeGuest, moveCode, nameReport, newPasskey, nothingSent, passkeyAnswer, passkeyId, passkeySite, playerId, restriction, startRun, typedCode } from "../schemas";
+import { type Api, answer, closedBy, json, keyOf, noYes, object, read, refuse, small, under, upTo } from "../wire";
 
-/* Guests, moving to a new device, passkeys, run codes and hiding. worker/v1.ts mounts this behind its gate. */
+/* Guests, moving to a new device, passkeys, run codes, hiding and reports of names. worker/v1.ts mounts this behind its gate. */
 export const players = new Hono<Api>();
 
 players.post("/players/:id/merge", small, async (c) => {
@@ -101,6 +101,17 @@ players.put("/players/:id/restricted", small, async (c) => {
   const body = read(c, restriction, await json(c));
   if ("no" in body) return body.no;
   return (!body.ok.on && noYes(c)) || answer(c, await object(c).restrict(id.ok, body.ok.on, c.var.app.room));
+});
+
+// From a player whose game asks the developer's server. Counted by that player, because all calls of a server come from one address. Who reported what is stored nowhere, and the answer is always the same: `reportName`.
+players.post("/players/:id/names/report", small, async (c) => {
+  const id = read(c, playerId, c.req.param("id"));
+  if ("no" in id) return id.no;
+  if (!(await under(c.env.LIMIT_OPEN, `name report ${c.var.app.id} ${id.ok}`))) return refuse(c, "slow_down");
+  const body = read(c, nameReport, await json(c));
+  if ("no" in body) return body.no;
+  await object(c).reportName(body.ok.handle, body.ok.name, c.var.app.room, true);
+  return c.body(null, 204);
 });
 
 // The body is empty, and it only takes away: whoever sends it again ends the secrets that came in between too.

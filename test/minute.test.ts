@@ -12,7 +12,7 @@ import { cleanUnused } from "../worker/pictures";
 
 import { REASONS } from "../worker/reasons";
 import { Store } from "../worker/app-object/store";
-import { board as boardInput } from "../worker/schemas";
+import { board as boardInput, setup } from "../worker/schemas";
 import { history } from "./history";
 import { room } from "./room";
 import { turns } from "./wait";
@@ -112,6 +112,19 @@ describe("a restore to a chosen minute", () => {
     // The copy is there, so this one goes nowhere.
     expect((await restoreApp(env, app, name)).players).toBe(2);
     expect(story!.starts).toHaveLength(2);
+  });
+
+  it("keeps the names of now, and who became one since then", async () => {
+    const { app, name } = await played("stays", async (app) => {
+      const object = appObject(env, app);
+      await object.saveSetup(setup.parse({ names: true }), LOTS);
+      await one(app, "bob", "bob:2", 9);
+    });
+    const object = appObject(env, app);
+    await object.look("bob", undefined, Date.now(), LOTS, "Quillon");
+    await object.merge("ann", { guest: "bob", any: true, add: true }, "bob to ann", LOTS);
+    expect(await restoreApp(env, app, name)).toEqual({ players: 2 });
+    expect(await rows(app, "SELECT external_id, name, score FROM entry JOIN player ON player = number")).toEqual([{ external_id: "ann", name: "Quillon", score: 9 }]);
   });
 
   it("keeps what was closed since: a deleted player, a no and a closed board", async () => {

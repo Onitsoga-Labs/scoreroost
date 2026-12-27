@@ -2,7 +2,6 @@
 import type { CreationReason } from "./numbers";
 import type { KeyUses, Platforms, ProfilePage, ProfileWords } from "./contract";
 import type { KeyKind } from "./key-use";
-import { createHmac } from "node:crypto";
 import { DurableObject } from "cloudflare:workers";
 import type { z } from "zod";
 import { type Board, boardFor, listBoards, saveBoards } from "./app-object/board";
@@ -46,8 +45,8 @@ import { type AwayLine, type Endpoint, type Line, MORE_ROUNDS, awayNow, dueAway,
 import { type NewsHow, endNews, listNews, publicNews, saveNews, setSoon, takeNews } from "./app-object/news";
 import { type Connect, closeAll, closePlayers, connect, countOnline, isConnected, isOnline, keyTag, say } from "./app-object/online";
 import { periodOf } from "./app-object/period";
-import { AT_ONCE, SHARES, checkState, checksNames, checksOf, firstName, letPass, noPauses, ownWording, pausesAfter, settleLook, startSweep, takeLooks } from "./app-object/name-check";
-import { decideName, allRefused, namesOn, playerNamed, reportName, reportedNames } from "./app-object/player";
+import { AT_ONCE, SHARES, checkState, checksNames, checksOf, failedOf, firstName, letPass, noPauses, ownWording, pausesAfter, saveFailed, settleLook, startSweep, takeLooks } from "./app-object/name-check";
+import { decideName, allRefused, keepNames, namesOn, playerNamed, putNamesBack, reportName, reportedNames } from "./app-object/player";
 import { countUnusual, listUnusual, markFine } from "./app-object/unusual";
 import { addSigningKey, answerProof, countProofs, endSigningKey, listProofs, proofsOn, readProof, signingKeyOf, signingKeys } from "./app-object/waiting";
 import { copyOf, eventsForFile, lastEvent, lastEvents, placesOf, removeEntry, withPlaces } from "./app-object/person";
@@ -97,7 +96,7 @@ import { countReport } from "./meter";
 import { copyUsage } from "./usage";
 import { APP_TABLES } from "./end-dates";
 import { endOf } from "./last-day";
-import { allowed, deliverAll, secretOf, signingKey, tellFull, tellNotRemoved, tellOff, tellSteamRefused } from "./webhooks";
+import { allowed, deliverAll, playerHash, secretOf, signingKey, tellFull, tellNotRemoved, tellOff, tellSteamRefused } from "./webhooks";
 import { type Room, guards, percentOf, roomOf, strangersOut } from "./guard";
 import { addOutsideKey, useOutsideKeys } from "./outside-keys";
 import type { Reason } from "./reasons";
@@ -119,6 +118,11 @@ const STEAM_AT_ONCE = 6; // Calls to Steam that wait for an answer, each for ano
 const STEAM_STARTS = 10 * SECOND - STEAM_WAIT; // No call starts later than this after the first, so that Steam holds up a webhook for 10 seconds at most.
 /** Where the SteamIDs wait during a restore. It starts as everything of a restore does, so its end takes them away. */
 const STEAM_WAITS = "restore:steam:";
+/** And the names of players and teams, which are in no copy either. */
+const NAMES_WAIT = "restore:names:";
+
+/** So that the pieces of a restore stand in the order of their numbers. */
+const pieceNumber = (at: number) => String(at).padStart(5, "0");
 
 export type { FileSpot };
 export type Asked = { period?: string[]; segment?: string; creation?: string };
@@ -151,6 +155,7 @@ export class AppObject extends DurableObject<Env> {
   #titles = noPauses(); // The same for the titles of creations.
   #online: { at: number; count: number | null } | null = null; // How many players were online a moment ago.
   #toSteam = { busy: false, rest: { all: 0, scores: 0 } }; // Whether a wake sends now, and until when none does: Steam or D1 does not answer, or the app may not send.
+  #mailing = new Set<string>(); // What a wake mails to the owners now. It is not written down yet, so another wake would send it again.
   #rests = new Map<PartLife, number>(); // Until when a part whose `work` failed is left alone, by our clock. The others go on.
   #wipes = 0; // Work that waited for something looks here: after a wipe there is nothing to go on with.
   /** The run for which the app stands at an earlier minute: worker/backup.ts. Whatever is written then is lost, so nothing is. Read once for each start. */
@@ -159,7 +164,7 @@ export class AppObject extends DurableObject<Env> {
   #sure = false; // Whether this start knows from D1 that it is the app of now: `#isPast`.
 
   #open() {
-    const store = new Store(this.ctx.storage, (id) => createHmac("sha256", this.env.PLAYER_HASH_KEY).update(`${this.ctx.id.name}\n${id}`).digest("hex"), this.env.AUTH_ORIGIN, (version) => signingKey(this.env, this.ctx.id.name!, version));
+    const store = new Store(this.ctx.storage, (id) => playerHash(this.env, this.ctx.id.name!, id), this.env.AUTH_ORIGIN, (version) => signingKey(this.env, this.ctx.id.name!, version));
     store.sampled = () => this.ctx.waitUntil(this.#keep());
     store.left = (who) => closePlayers(this.ctx, who);
     store.isHere = (handle) => isConnected(this.ctx, handle);
@@ -238,9 +243,9 @@ export class AppObject extends DurableObject<Env> {
     return { texts: wordsFor("texts", own.texts), pictures: wordsFor("pictures", own.pictures) };
   }
 
-  /** From the frame of a public board, or from a game that draws its own. It says nothing back. */
-  async reportName(handle: string, name: string, budget: Room) {
-    await this.#spend(budget, () => reportName(this.store, handle, name, budget, this.store.now()));
+  /** From the frame of a public board, from a game that draws its own, or from the developer's server. It says nothing back. */
+  async reportName(handle: string, name: string, budget: Room, server = false) {
+    await this.#spend(budget, () => reportName(this.store, handle, name, budget, this.store.now(), server));
   }
 
   /* Teams: app-object/team.ts. */
@@ -1093,9 +1098,9 @@ export class AppObject extends DurableObject<Env> {
     return groupCatalog(this.store);
   }
 
-  /** A board inside one group. A read with a player token has the player in `asked` and `ended` from the token, and `open` is true. */
-  groupRanking(key: string, period: string[] | undefined, asked: GroupAsked, plan: Room["plan"], ended?: number) {
-    return this.#asPlayer(asked.player, ended, () => this.#read(key, { period }, (board, part) => groupRanking(this.store, board, part, asked, plan, this.store.now()), asked.open));
+  /** A board inside one group. A read with a player token has the player in `asked` and `ended` from the token, and `open` is true. `rows`: `groups` of the room. */
+  groupRanking(key: string, period: string[] | undefined, asked: GroupAsked, rows: number, ended?: number) {
+    return this.#asPlayer(asked.player, ended, () => this.#read(key, { period }, (board, part) => groupRanking(this.store, board, part, asked, rows, this.store.now()), asked.open));
   }
 
   /** The cards of players: by the developer's ids for a server, and by handles for the player of a token. */
@@ -1236,7 +1241,8 @@ export class AppObject extends DurableObject<Env> {
     return this.#forWhom(setup, async () => {
       const now = checksOf(this.store);
       const titles = setup.creations?.show === "after_check" && partOf(this.store, "creations")?.show !== "after_check";
-      if ((titles || Object.entries(setup.checks ?? {}).some(([name, is]) => is && !now[name as keyof typeof now])) && !hasModel(this.env) && !(await this.#isTest())) return { refused: "no_ai_checks" as const };
+      // `unseen` asks no model. A copy that lost its model can still let the names that wait show.
+      if ((titles || Object.entries(setup.checks ?? {}).some(([name, is]) => name !== "unseen" && is && !now[name as keyof typeof now])) && !hasModel(this.env) && !(await this.#isTest())) return { refused: "no_ai_checks" as const };
       const no = copied ? null : await this.#signInMisses(setup.sign_in);
       if (no) return { refused: no };
       const [apps, pictures] = copied ? [null, null] : await this.#named(setup);
@@ -2060,6 +2066,21 @@ export class AppObject extends DurableObject<Env> {
     });
   }
 
+  /**
+   * Gives players and teams the names that they had right before the restore, one piece in each call. False after the last one.
+   * The pieces stay until the restore ends, because a second try needs them.
+   */
+  async namesBack(run: string, at: number) {
+    const { kv } = this.ctx.storage;
+    return this.#write(() => {
+      if (kv.get<{ run: string }>("restore")?.run !== run) throw new Error("Another restore of this app began. This one stopped.");
+      const piece = kv.get<string[]>(NAMES_WAIT + pieceNumber(at));
+      if (!piece) return false;
+      this.store.change(this.store.now(), () => (putNamesBack(this.store, piece, this.store.now()), this.store.waive()));
+      return true;
+    });
+  }
+
   /** When a restore that is not done last loaded something. */
   restoredAt() {
     return this.ctx.storage.kv.get<{ at: number }>("restore")?.at;
@@ -2243,6 +2264,7 @@ export class AppObject extends DurableObject<Env> {
       if (partOf(store, "messages")) store.change(store.now(), () => setSoon(store)); // By the clock as it is now.
       if (rulesOf(store).tournaments.length) store.change(store.now(), () => cups.planCups(store, store.now()));
       store.kv.delete("group_reads");
+      store.groupReads = undefined;
       this.#pauses = noPauses();
       this.#unread = noPauses();
       this.#titles = noPauses();
@@ -2256,7 +2278,7 @@ export class AppObject extends DurableObject<Env> {
    * Removes everything in the app, for ever. After it the object is as new.
    * With `gone` the app itself is deleted. An event that passed the key check just before must not leave a player behind that nobody can find.
    * Neither may a restore that was already running.
-   * With `restore` only that run may load anything after it, and the messages that it `written` stay in the app until it is done. So do the SteamIDs, which are in no copy.
+   * With `restore` only that run may load anything after it, and the messages that it `written` stay in the app until it is done. So do the SteamIDs and the names, which are in no copy.
    */
   async wipe(gone = false, restore?: { run: string; written: string[] }) {
     if (this.#gone && !gone) throw new Error("This app was deleted.");
@@ -2273,6 +2295,8 @@ export class AppObject extends DurableObject<Env> {
     // After a restore that stopped half way, what that one put aside counts: the tables are empty by then.
     const waits = restore ? [...this.ctx.storage.kv.list<KeptSteam>({ prefix: STEAM_WAITS })].map(([, part]) => part) : [];
     const steam = !restore || waits.length ? waits : keepSteam(this.store);
+    const waiting = restore ? [...this.ctx.storage.kv.list<string[]>({ prefix: NAMES_WAIT })].map(([, piece]) => piece) : [];
+    const names = !restore || waiting.length ? waiting : keepNames(this.store);
     const left = this.ctx.storage.kv.get("left");
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -2282,8 +2306,9 @@ export class AppObject extends DurableObject<Env> {
     const { kv } = this.ctx.storage;
     if (left) kv.put("left", left); // Or a run that comes late would take the empty app for an earlier minute.
     kv.put("restore", { run: restore.run, at: Date.now() });
-    for (let at = 0; at < restore.written.length; at += 50) kv.put(`restore:written:${String(at).padStart(5, "0")}`, restore.written.slice(at, at + 50)); // A value has 2 MB at most.
-    steam.forEach((part, at) => kv.put(STEAM_WAITS + String(at).padStart(5, "0"), part));
+    for (let at = 0; at < restore.written.length; at += 50) kv.put(`restore:written:${pieceNumber(at)}`, restore.written.slice(at, at + 50)); // A value has 2 MB at most.
+    steam.forEach((part, at) => kv.put(STEAM_WAITS + pieceNumber(at), part));
+    names.forEach((piece, at) => kv.put(NAMES_WAIT + pieceNumber(at), piece));
   }
 
   /**
@@ -2588,8 +2613,10 @@ export class AppObject extends DurableObject<Env> {
     // Once, before the room for saves or for creations is full. When no mail can go out, the next alarm tries again.
     for (const [kind, look, told] of [["saves", fullSaves, toldFull], ["creations", made.fullCreations, made.toldCreations]] as const) {
       const percent = part(kind, () => look(store)) ?? null;
-      if (percent === null) continue;
+      if (percent === null || this.#mailing.has(kind)) continue;
+      this.#mailing.add(kind);
       const sent = await tellFull(this.env, this.ctx.id.name!, percent, kind).catch((error: unknown) => fail(kind, error));
+      this.#mailing.delete(kind);
       if (wipes !== this.#wipes) return;
       if (sent) told(store, store.now());
     }
@@ -2645,6 +2672,7 @@ export class AppObject extends DurableObject<Env> {
       this.#pauses.stopped = this.#unread.stopped = this.#titles.stopped = now + HOUR;
       return 0;
     }
+    this.#pauses.failed = failedOf(store);
     const { passed, looks, did, unread, titles } = store.change(store.now(), () => {
       const names = { passed: letPass(store, this.#pauses, now), ...takeLooks(store, this.#pauses, now) };
       const unread = takeUnread(store, this.#unread, AT_ONCE - names.looks.length, now);
@@ -2672,10 +2700,11 @@ export class AppObject extends DurableObject<Env> {
     ]);
     if (wipes !== this.#wipes) return 0;
     store.awake(Date.now() - now); // All at the same moment, so the slowest one counts.
-    this.#pauses = pausesAfter(this.#pauses, said.map(({ look, said }) => ({ who: look.who, said })), now);
+    this.#pauses = pausesAfter(this.#pauses, said.map(({ look, said }) => ({ who: look.who, said })), now, true);
     this.#unread = pausesAfter(this.#unread, marks.map(({ said }) => ({ who: 2, said })), now);
     this.#titles = pausesAfter(this.#titles, seen.map(({ said }) => ({ who: 2, said })), now);
     const after = store.change(store.now(), () => {
+      saveFailed(store, this.#pauses.failed);
       for (const one of said) settleLook(store, one.look, one.said, now, one.atHome);
       for (const one of marks) settleUnread(store, one.message, one.said, now);
       for (const { one, said } of seen) made.settleCreation(store, one, said, store.now());
@@ -2795,13 +2824,15 @@ export class AppObject extends DurableObject<Env> {
 
   /** What the owners have to hear of Steam. A mail that does not go out is tried again with the next one. */
   async #tellSteamNews(store: Store, last = false) {
-    const news = steamNews(store, Date.now(), last);
+    const news = this.#mailing.has("steam") ? null : steamNews(store, Date.now(), last);
     if (!news) return;
     const app = this.ctx.id.name!;
     const wipes = this.#wipes;
+    this.#mailing.add("steam");
     const failed = (error: Error) => (report({ event: "steam_not_told", app, name: error.name, message: error.message }), false);
     const refused = news.refused && (await tellSteamRefused(this.env, app).catch(failed));
     const not_removed = news.not_removed > 0 && (await tellNotRemoved(this.env, app, news.not_removed).catch(failed));
+    this.#mailing.delete("steam");
     if (wipes === this.#wipes) store.change(store.now(), () => steamTold(store, news, { refused, not_removed }, Date.now()));
   }
 

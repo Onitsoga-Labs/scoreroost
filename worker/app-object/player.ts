@@ -8,6 +8,7 @@ import { NAME_DEFAULTS } from "../numbers";
 import type { NameDecision, NameSettings } from "../schemas";
 import { weekOf } from "./day";
 import { gameCall } from "./made";
+import { overBudget } from "./score";
 import { DAY, type Small, type Store, dateOf, iso } from "./store";
 import { reportedTeams } from "./team";
 import type { Room } from "../guard";
@@ -385,7 +386,7 @@ export function nameCountry(store: Store, player: number) {
   return row ? { name_country: row.country } : {};
 }
 
-/** The same for the developer's page and the copy of the player's data. No backup has it: a choice, a wait and a refusal don't come back with a restore. */
+/** The same for the developer's page and the copy of the player's data. No backup has it. A restore keeps what the app has: `keepNames`. */
 export function nameChecks(store: Store, player: number) {
   if (!namesOn(store)) return {};
   const [row] = store.all<Omit<Chosen, "external_id">>("SELECT name_changed, name_free, name_day, name_tries FROM player WHERE number = ?", player);
@@ -463,12 +464,15 @@ export function decideName(store: Store, id: string, decision: NameDecision, now
 /**
  * A visitor says that a name must not stand. A mark, not a count: one write for each name, whatever a flood sends.
  * It never hides a name. Nothing about the visitor is kept, and no answer says whether it counted.
- * It is a stranger's call, so it shares the part of the day of what players write. One that marks nothing uses none of it: a flood of made-up names must not keep out the messages of players.
+ * From a stranger it shares the part of the day of what players write. One that marks nothing uses none of it: a flood of made-up names must not keep out the messages of players. The developer's server has no part there.
  */
-export function reportName(store: Store, handle: string, name: string, budget: Room, now: number) {
+export function reportName(store: Store, handle: string, name: string, budget: Room, now: number, server = false) {
   // A player or a team: both handles are random, so one fits one of them.
   const table = ["player", "team"].find((one) => store.all(`SELECT 1 FROM ${one} WHERE handle = ? AND name = ? AND name_reported = 0`, handle, name).length);
-  if (table) gameCall(store, budget, now, () => void store.all(`UPDATE ${table} SET name_reported = 1 WHERE handle = ?`, handle), "open_social");
+  if (!table) return;
+  const mark = () => void store.all(`UPDATE ${table} SET name_reported = 1 WHERE handle = ?`, handle);
+  if (!server) gameCall(store, budget, now, mark, "open_social");
+  else if (!overBudget(store, budget, now)) store.change(now, mark);
 }
 
 /** One lookup in the index. Null when nobody has this name with this number. */
@@ -490,6 +494,60 @@ export function allRefused(store: Store) {
     REPORTED + 1,
   );
   return { list: rows.slice(0, REPORTED).map(({ team, id, name, ends }) => ({ ...(team ? { team: id } : { player: id }), name, until: iso(ends)! })), more: rows.length > REPORTED };
+}
+
+/* A restore leaves names as they are now, and no copy of ours holds one. So they wait in the app itself while it is emptied: `wipe` in app-object.ts. All of it, and not only the text: a refusal, a reservation and a wait between two changes go on. */
+
+const HAS_NAME = ["name", "name_key", "name_tag", "name_late", "name_reported"] as const;
+const WAS_NAMED = ["name_was", "name_was_tag", "name_was_late", "name_was_until"] as const;
+const KEPT = { player: [...HAS_NAME, ...WAS_NAMED, "name_at", "name_changed", "name_free", "name_day", "name_tries", "name_looks"], team: [...HAS_NAME] };
+type KeptName = { table: Table; id: string; row: Record<string, string | number | null>; checks: Record<string, string | number | null>[] };
+const [NAMES_SIZE, NAMES_READ] = [400_000, 1000]; // Characters in one piece, because a value has 2 MB at most, and names in one read.
+
+/**
+ * Everything about names, in pieces of lines. By the id of the player or the team, because the numbers are others after a restore. Empty while the app shows no names.
+ * shortcut: all pieces are in memory once, about 300 bytes for each name. Write them before the wipe in another way when an app has more than some 200,000 names.
+ */
+export function keepNames(store: Store): string[][] {
+  if (!namesOn(store)) return [];
+  type Kept = { number: number } & Record<string, string | number | null>;
+  const pieces: string[][] = [];
+  let size = Infinity;
+  for (const [team, table] of (["player", "team"] as const).entries()) {
+    const has = table === "player" ? "coalesce(name, name_at, name_was, name_changed, name_day) IS NOT NULL OR name_free = 1" : "name IS NOT NULL";
+    for (let rows: Kept[], after = 0; ; after = rows.at(-1)!.number) {
+      rows = store.all<Kept>(`SELECT number, external_id, ${KEPT[table]} FROM ${table} WHERE number > ?1 AND (${has} OR EXISTS (SELECT 1 FROM name_check WHERE team = ?2 AND name_check.number = ${table}.number)) ORDER BY number LIMIT ?3`, after, team, NAMES_READ);
+      if (!rows.length) break;
+      const checks = Map.groupBy(store.all<Kept>("SELECT * FROM name_check WHERE team = ? AND number BETWEEN ? AND ?", team, rows[0]!.number, rows.at(-1)!.number), ({ number }) => number);
+      for (const { number, external_id, ...row } of rows) {
+        const line = JSON.stringify({ table, id: external_id as string, row: Object.fromEntries(Object.entries(row).filter(([, value]) => value !== null)), checks: checks.get(number) ?? [] } satisfies KeptName);
+        if (size + line.length > NAMES_SIZE) (pieces.push([]), (size = 0));
+        size += line.length;
+        pieces.at(-1)!.push(line);
+      }
+    }
+  }
+  return pieces;
+}
+
+/**
+ * Puts one piece back, when the players and the teams are in. Nobody can clash with somebody else: all of it is from one moment. Whom the copy or now stops gets no name and no reservation, and what was refused for them stays refused.
+ * The clock of a test app can go back, so no change of a name is later than now. Call it only inside `store.change`.
+ */
+export function putNamesBack(store: Store, piece: string[], now: number) {
+  if (!namesOn(store)) return;
+  for (const { table, id, row, checks } of piece.map((line) => JSON.parse(line) as KeptName)) {
+    const [one] = store.all<{ number: number; no_name: number }>(`SELECT number, no_name FROM ${table} WHERE external_id = ?`, id);
+    if (!one) continue;
+    for (const at of ["name_at", "name_changed"]) if (row[at] != null) row[at] = Math.min(row[at] as number, now);
+    const columns = KEPT[table].filter((column) => !one.no_name || !([...HAS_NAME, ...WAS_NAMED] as string[]).includes(column));
+    if (columns.length) store.all(`UPDATE ${table} SET ${columns.map((column) => `${column} = ?`)} WHERE number = ?`, ...columns.map((column) => row[column] ?? null), one.number);
+    for (const check of checks) {
+      if (one.no_name && check.state !== "refused") continue;
+      const values = { ...check, number: one.number };
+      store.all(`INSERT OR REPLACE INTO name_check (${Object.keys(values)}) VALUES (${Object.keys(values).map(() => "?")})`, ...Object.values(values));
+    }
+  }
 }
 
 const REPORTED = 50; // One screen. The rest follow when these are answered.

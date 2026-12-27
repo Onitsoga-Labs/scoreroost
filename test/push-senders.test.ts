@@ -258,6 +258,40 @@ describe("Firebase", () => {
     }));
 });
 
+it("sends the data of one message over that of its template, and leaves no line in the inbox", () =>
+  withPush(async (at) => {
+    await keysFor(at, "apns", "fcm");
+    at.score("ann"), await at.device("ann", iphone(1)), await at.device("ann", android("ann"));
+    const asked = google((one) => (one.url.includes("apple") ? new Response(null, { status: 200 }) : json(200, { name: "x" })));
+    expect(await at.send({ message: undefined, push: undefined, template: "dare", data: { code: "BCDFG" }, awaited: true })).toMatchObject({ sent: 1 });
+    expect(at.store.all("SELECT 1 FROM inbox")).toEqual([]);
+    await at.app.alarm();
+    const body = (host: string) => JSON.parse(asked.find(({ url }) => url.includes(host))!.body.toString());
+    expect(body("push.apple").data).toEqual({ page: "room", code: "BCDFG" });
+    expect(JSON.parse(body("fcm.").message.data.data)).toEqual({ page: "room", code: "BCDFG" });
+  }, { templates: [{ key: "dare", on: "server", to: ["push"], title: "A dare", text: "Play now.", data: { page: "room", code: "none" } }] }));
+
+it("rings for a challenge that comes while a round waits for Apple, in the next round", () =>
+  withPush(async (at) => {
+    await keysFor(at, "apns");
+    const names = Array.from({ length: 90 }, (_, i) => `p${i}`);
+    for (const [i, name] of [...names, "ann"].entries()) { at.score(name); await at.device(name, iphone(i + 1)); }
+    await at.send({ players: names, at: NOW + MINUTE });
+    vi.setSystemTime(NOW + 4 * MINUTE);
+    let came: Promise<unknown> | undefined;
+    const asked = outside(async () => {
+      came ??= at.send({ players: ["ann"], awaited: true });
+      await came;
+      return new Response(null, { status: 200 });
+    });
+    await at.app.alarm(); // The free plan: one round.
+    const first = asked.length;
+    next();
+    await at.app.alarm();
+    expect(first).toBeLessThan(90);
+    expect(asked[first]!.url).toContain(token(91));
+  }));
+
 describe("what one device may cause", () => {
   it("rings nobody twice when one of two devices gets no answer", () =>
     withPush(async (at) => {

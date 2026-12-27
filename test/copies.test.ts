@@ -436,7 +436,7 @@ it("has every kind of line on its page of the docs, and no other", () => {
   // A part has its own lines, each a shape or a choice of shapes. The first name in it says which line it is.
   const firsts = (shape: any): string[] => shape.options?.flatMap(firsts) ?? [Object.keys(shape.shape)[0]!];
   const kinds = [...own, ...lives().flatMap(({ shapes }) => (shapes ?? []).flatMap(firsts))];
-  const ofRestore = ["deleted", "hold", "sweep"]; // Only a restore writes these. No file has them.
+  const ofRestore = ["deleted", "hold", "sweep", "join", "merged_of"]; // Only a restore writes these, and only our own copies have the last one. No file of a developer has them.
   const documented = KINDS.flatMap(([, , lines]) => lines.map(([kind]) => kind));
   expect(documented.sort()).toEqual(["studio", "app", "profile", "screenshot", "complete", "incomplete", ...kinds.filter((kind) => !ofRestore.includes(kind))].sort());
 });
