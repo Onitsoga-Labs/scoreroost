@@ -60,10 +60,10 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
-/** Stands at the start of an hour, so that a count of one hour does not end in a test. */
-function atFullHour(more = 0) {
+/** Stands at 10:00 of the next day in UTC, so that no hour and no day ends in a test, whenever it runs. */
+function atTen() {
   if (!vi.isFakeTimers()) vi.useFakeTimers({ toFake: ["Date"] });
-  vi.setSystemTime(Math.ceil(Date.now() / HOUR) * HOUR + more);
+  vi.setSystemTime(Math.ceil(Date.now() / DAY) * DAY + 10 * HOUR);
 }
 /** The counts of a minute stay open, so that a test meets only the ones it is about. */
 const noMinute = () => (["LIMIT_OPEN", "LIMIT_PUBLIC", "LIMIT_VISITOR"] as const).forEach((name) => vi.spyOn(env[name], "limit").mockResolvedValue({ success: true }));
@@ -119,7 +119,7 @@ describe("a report of a game", () => {
   });
 
   it("counts for one visitor a few times an hour, by /48 for IPv6, and a third new crash goes to `other`", async () => {
-    atFullHour();
+    atTen();
     noMinute();
     const made = await newApp("crash visitor");
     for (const letter of ["a", "b", "c", "d"]) await crash(made, other(letter), { from: "2001:db8:1:1::1" });
@@ -133,7 +133,7 @@ describe("a report of a game", () => {
     await crash(made, other("a"), { from: "2001:db8:2::1" });
     expect(await total()).toBe(most + 1);
     // The next hour gives reports back, and the new crashes only the next day.
-    atFullHour(HOUR);
+    vi.setSystemTime(Date.now() + HOUR);
     await crash(made, other("e"), { from: "2001:db8:1:1::1" });
     expect(await total()).toBe(most + 2);
     expect(await listed(made)).toHaveLength(3);
@@ -143,7 +143,7 @@ describe("a report of a game", () => {
   });
 
   it("keeps the new crashes of one visitor few when many come at the same moment", async () => {
-    atFullHour();
+    atTen();
     noMinute();
     const made = await newApp("crash at once");
     await Promise.all([..."abcdefghijkl"].map((letter) => crash(made, other(letter))));
@@ -156,7 +156,7 @@ describe("a report of a game", () => {
   });
 
   it("has no count by visitor in a test app", async () => {
-    atFullHour();
+    atTen();
     noMinute();
     const test = await testOf(await newApp("crash test app"));
     await saved(test, { crashes: true });
@@ -165,7 +165,7 @@ describe("a report of a game", () => {
   });
 
   it("asks the app no more once it wants a rest", async () => {
-    atFullHour();
+    atTen();
     noMinute();
     const made = await newApp("crash rest");
     await runInDurableObject(appObject(env, made.app), ({ store }) => store.kv.put("crash_hour", { hour: Math.floor(Date.now() / HOUR), calls: 1e6, fresh: 0 }));
@@ -179,7 +179,7 @@ describe("a report of a game", () => {
   });
 
   it("stops no score and no save, however many come", async () => {
-    atFullHour();
+    atTen();
     noMinute();
     const made = await newApp("crash flood", { crashes: true, saves: { from: "game" }, boards: [{ key: "g", title: "G", mode: "best", public: true, unchecked: true, most: 1000, run_code: true, least_seconds: 1 }] });
     for (let i = 0; i < 300; i++) await crash(made, REPORT, { from: `198.51.${i % 250}.7` });
