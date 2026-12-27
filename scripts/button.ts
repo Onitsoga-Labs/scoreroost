@@ -14,6 +14,7 @@ import { z } from "zod";
 import { REPO } from "../worker/website";
 import { APPLICATIONS, API, CONFIG, GUARDED, type Hands, SECRETS, Stop, buildFor, guardOf, look, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
 import { readJsonc } from "./scan-build";
+import { shown } from "./version";
 
 /** Cloudflare refuses "Retry build" for the first build of the button, and that is the one that meets a missing right or R2 turned off. */
 const AGAIN = "commit a small change in your repo, such as a space in README.md, and Cloudflare builds it again";
@@ -239,10 +240,10 @@ jobs:
           GITHUB_TOKEN: \${{ github.token }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = schedule ] && ! grep -qiE '^ *"AUTO_UPDATE": *"(${YES})"' ${SETTINGS}; then echo "Automatic updates are off."; exit 0; fi
-          tag=$(git ls-remote --tags --refs --sort=-v:refname ${repo}.git | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+$' | head -n 1)
+          tag=$(git ls-remote --tags --refs --sort=-v:refname ${repo}.git | grep -oE 'v[0-9]+\\.[0-9]{3}$' | head -n 1)
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
             old=$(curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/${new URL(repo).pathname.slice(1)}/releases/tags/$tag" | jq '.immutable and (.draft or .prerelease | not) and (.published_at | fromdate) < now - ${WAITS_DAYS * 86_400}')
-            if [ "$old" != true ]; then echo "Version $tag waits until its release is ${WAITS_DAYS} days old and locked."; exit 0; fi
+            if [ "$old" != true ]; then echo "$tag waits until its release is ${WAITS_DAYS} days old and locked."; exit 0; fi
           fi
           git init -q "$RUNNER_TEMP/new"
           cd "$RUNNER_TEMP/new"
@@ -268,19 +269,19 @@ export async function update(repo: Repo, env: Env) {
   const { git, say } = repo;
   const [now, was] = [partsOf(repo.fresh("package.json")), partsOf(git("show", "HEAD:package.json"))];
   const before = git("show", `HEAD:${SETTINGS}`);
-  const version = now.join(".");
+  const version = shown(now.join("."));
   const step = now.map((part, i) => part - was[i]!).find((part) => part !== 0) ?? 0;
-  if (step < 0) return say(`This copy is newer than version ${version}. Nothing to do.`);
+  if (step < 0) return say(`This copy is newer than ${version}. Nothing to do.`);
   if (env.GITHUB_EVENT_NAME === "schedule") {
     const byHand = 'Open Actions in this repo, choose "Update ScoreRoost" and press Run workflow. To stop the updates at night, set AUTO_UPDATE in wrangler.jsonc to "off".';
     if (step === 0) return say(`This copy has the newest version, ${version}.`);
-    if (now[0] > was[0]) stop(`Version ${version} is a big one, and it can need something from you. Nothing was changed. Read what is new at ${REPO}, then start it yourself. ${byHand}`);
+    if (now[0] > was[0]) stop(`${version} is a big one, and it can need something from you. Nothing was changed. Read what is new at ${REPO}, then start it yourself. ${byHand}`);
     // The first commit is that of Cloudflare's form.
     const since = git("log", "-1", "--format=%H", "--fixed-strings", `--author=<${BY}>`).trim() || git("rev-list", "--max-parents=0", "HEAD").trim().split("\n").at(-1)!;
     const changed = git("diff", "--name-only", since, "HEAD", "--", ".", ...FREE, `:!${SETTINGS}`).trim().split("\n").filter(Boolean);
     // Only what `kept` takes along survives.
     if (!isDeepStrictEqual(readJsonc(kept(git("show", `${since}:${SETTINGS}`), before)), readJsonc(before))) changed.push(SETTINGS);
-    if (changed.length) stop(`You changed ${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""}, and an update would overwrite that. So version ${version} was not put in. If you don't need the change, start the update yourself. ${byHand}`);
+    if (changed.length) stop(`You changed ${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""}, and an update would overwrite that. So ${version} was not put in. If you don't need the change, start the update yourself. ${byHand}`);
   }
   repo.replace();
   repo.write(SETTINGS, kept(repo.fresh(SETTINGS), before));
@@ -288,7 +289,7 @@ export async function update(repo: Repo, env: Env) {
   if (!git("diff", "--cached", "--name-only").trim()) return say(`This copy has the newest version, ${version}.`);
   git("-c", "user.name=ScoreRoost update", "-c", `user.email=${BY}`, "commit", "-qm", `Update ScoreRoost to ${version}`);
   git("push", "-q");
-  say(`Version ${version} is in your repo. Cloudflare builds it now.`);
+  say(`${version} is in your repo. Cloudflare builds it now.`);
 
   // Without this, a build that stops at night would tell nobody. A run that fails makes GitHub send a mail.
   const runs = z.object({ check_runs: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable(), html_url: z.string().nullish() })) });
@@ -301,8 +302,8 @@ export async function update(repo: Repo, env: Env) {
     if (!build && i >= 30) break; // 15 minutes without a sign of it.
   }
   if (!build) stop("Cloudflare started no build that GitHub knows of. Look under Settings > Build of your Worker whether it is still connected to this repo.");
-  if (build!.conclusion !== "success") stop(`Cloudflare did not finish the build of version ${version}. When it stops before the deploy, your copy goes on with the version before. The log says why: ${build!.html_url ?? "open your Worker and then Deployments"}`);
-  say(`Cloudflare has built version ${version}, and your copy runs it.`);
+  if (build!.conclusion !== "success") stop(`Cloudflare did not finish the build of ${version}. When it stops before the deploy, your copy goes on with the version before. The log says why: ${build!.html_url ?? "open your Worker and then Deployments"}`);
+  say(`Cloudflare has built ${version}, and your copy runs it.`);
 }
 
 /** The repo of a copy in this folder, with this code as the new version. */

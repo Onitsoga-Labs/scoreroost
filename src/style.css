@@ -272,6 +272,7 @@ textarea.input { display: block; padding-block: var(--s-2); resize: vertical; }
 .rail li > h2 { padding-top: var(--s-3); }
 .rail .inside { margin: 0 0 var(--s-2) 1.35rem; padding-left: var(--s-2); border-left: 1px solid var(--rail-here); }
 .rail .last { margin-top: auto; }
+.rail .version { display: block; padding: var(--s-1) var(--s-3) 0; color: var(--rail-ink); font: 500 var(--t-1)/1.25 var(--mono); }
 .rail .menu { display: none; }
 .rail :focus-visible { outline-offset: -2px; animation: none; }
 /* Beside the page that is open. The line of that page is lit at once, and the bar follows. */

@@ -421,7 +421,7 @@ describe("new versions", () => {
     const file = updateWorkflow(REPO);
     expect(file).toContain(`= schedule ] && ! grep -qiE '^ *"AUTO_UPDATE": *"(on|yes|true)"' wrangler.jsonc; then`);
     expect(file.indexOf("exit 0")).toBeLessThan(file.indexOf("git ls-remote"));
-    expect(file).toContain(`git ls-remote --tags --refs --sort=-v:refname ${REPO}.git | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+$'`);
+    expect(file).toContain(`git ls-remote --tags --refs --sort=-v:refname ${REPO}.git | grep -oE 'v[0-9]+\\.[0-9]{3}$'`);
     expect(file).toContain("could break your copy"); // A warning stands beside the switch.
     const docs = renderToStaticMarkup(ownCopyBody("https://deploy.example.com"));
     expect(docs).toContain('id="auto-update">Automatic updates (off by default)');
@@ -434,11 +434,11 @@ describe("new versions", () => {
     const nights = await (await fetch(`${inject("loader")}update`, { method: "POST", body: JSON.stringify({ script, repo: REPO }) })).json<Nights>();
     const good = "install good\nscripts/button.ts good\n";
     expect(Object.fromEntries(Object.entries(nights).map(([name, { code, ran }]) => [name, [code, ran]]))).toEqual({ "old enough": [0, good], "too new": [0, ""], "can still move": [0, ""], "a try": [0, ""], "no release": [0, ""], "by hand": [0, good] });
-    expect(nights["too new"]!.out).toContain("v9.9.9 waits");
+    expect(nights["too new"]!.out).toContain("v9.999 waits");
   });
 
   /** Runs an update against a pretended repo. */
-  async function night({ was = "0.1.0", now = "0.2.0", event = "schedule", changed = "", before = raw, build = ["success"] as (string | undefined)[], new: fresh = raw } = {}) {
+  async function night({ was = "1.237.0", now = "1.240.0", event = "schedule", changed = "", before = raw, build = ["success"] as (string | undefined)[], new: fresh = raw } = {}) {
     const [did, said]: [string[], string[]] = [[], []];
     const repo: Repo = {
       git(...args) {
@@ -471,16 +471,16 @@ describe("new versions", () => {
 
   it("go in at night with the settings of the copy, and wait for the build", async () => {
     const { did, said } = await night({ before: mine, build: [undefined, "", "success"] });
-    expect(did).toEqual(["replace", "write wrangler.jsonc my-scores", "add", "Update ScoreRoost to 0.2.0", "push"]);
+    expect(did).toEqual(["replace", "write wrangler.jsonc my-scores", "add", "Update ScoreRoost to v1.240", "push"]);
     expect(said).toContain("your copy runs it");
     expect(said).not.toContain(TOKEN);
   });
 
   it("leave a copy alone at night that has the newest one, or whose person has to look first", async () => {
     for (const [how, why] of [
-      [{ now: "0.1.0" }, "has the newest version"],
-      [{ was: "0.10.0", now: "0.9.0" }, "This copy is newer"],
-      [{ now: "1.0.0" }, "STOP Version 1.0.0 is a big one"],
+      [{ now: "1.237.0" }, "has the newest version, v1.237."],
+      [{ was: "2.10.0", now: "2.9.0" }, "This copy is newer"],
+      [{ now: "2.0.0" }, "STOP v2.000 is a big one"],
       [{ changed: "src/app.tsx\nworker/api.ts\n" }, "STOP You changed src/app.tsx, worker/api.ts, and"],
       [{ before: mine.replace('"name"', '"placement": { "mode": "smart" },\n  "name"') }, "STOP You changed wrangler.jsonc, and"],
     ] as const) {
@@ -490,14 +490,14 @@ describe("new versions", () => {
   });
 
   it("go in when the person starts them, whatever they changed", async () => {
-    const { did } = await night({ event: "workflow_dispatch", changed: "src/app.tsx\n", now: "1.0.0" });
+    const { did } = await night({ event: "workflow_dispatch", changed: "src/app.tsx\n", now: "2.0.0" });
     expect(did).toContain("push");
-    expect((await night({ event: "workflow_dispatch", now: "0.1.0" })).did).not.toContain("push");
-    expect((await night({ event: "workflow_dispatch", now: "0.0.9" })).did).toEqual([]);
+    expect((await night({ event: "workflow_dispatch", now: "1.237.0" })).did).not.toContain("push");
+    expect((await night({ event: "workflow_dispatch", now: "1.236.0" })).did).toEqual([]);
   });
 
   it("end with an error when Cloudflare does not build them, because GitHub then sends a mail", async () => {
-    expect((await night({ build: ["failure"] })).said).toMatch(/STOP Cloudflare did not finish the build of version 0\.2\.0.*https:\/\/dash\.example\/build/);
+    expect((await night({ build: ["failure"] })).said).toMatch(/STOP Cloudflare did not finish the build of v1\.240.*https:\/\/dash\.example\/build/);
     expect((await night({ build: [undefined] })).said).toContain("STOP Cloudflare started no build");
   });
 });

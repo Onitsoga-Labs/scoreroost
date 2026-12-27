@@ -3,6 +3,7 @@ import { Response, fetch } from "miniflare";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  define: { __APP_VERSION__: '"dev"' }, // In a build it is the real one: vite.config.ts.
   plugins: [
     cloudflareTest(async () => ({
       wrangler: { configPath: "./wrangler.jsonc" },

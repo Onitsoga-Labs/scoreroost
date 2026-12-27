@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
+import { shown, versionHere } from "./scripts/version";
 
 /** `vite dev` does not read public/_redirects. The pages of the app are its rules to "/". */
 const appPages: Plugin = {
@@ -34,7 +35,8 @@ const isCopy = !!process.env.COPY_SITE;
 const LOCAL = { AUTH_ORIGIN: "", MCP_URL: "", MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "codes", ACCESS_TEAM: "", ACCESS_AUD: "", SETUP_PASSWORD: "" };
 
 // `remoteBindings: false`: the AI model has no local form, and `vite dev` must never ask the real one in our account.
-export default defineConfig(({ command }) => ({
+export default defineConfig(async ({ command }) => ({
+  define: { __APP_VERSION__: JSON.stringify(shown((await versionHere()) ?? "dev")) }, // At the end of the rail, src/shell.tsx.
   plugins: [appPages, deskAlone, react(), cloudflare(isCopy ? { configPath: "wrangler.install.json" } : command === "serve" ? { remoteBindings: false, config: ({ vars }) => ({ vars: { ...LOCAL, ...vars } }) } : {})],
   build: { license: { fileName: "licenses.txt" } }, // What the app is made of. Each licence asks for its text in every copy.
   server: { host: "127.0.0.1", port: 45599, strictPort: true },

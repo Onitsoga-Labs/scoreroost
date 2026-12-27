@@ -11,6 +11,9 @@ import { Ending, MailFails, Strip } from "./strip";
 import { NEW_STUDIO, atStudio, listEvery, notesOf, studioAt } from "./studios";
 import { Brand, Broken, Button, Here, Icon, Loaded, Logo, UnderHead, count, useTell } from "./ui";
 
+/** What this build is, such as v1.237. vite.config.ts writes it in. */
+declare const __APP_VERSION__: string;
+
 const MeContext = createContext<Me>(null!);
 export const useMe = () => useContext(MeContext);
 type AllApps = { data?: Apps; problem?: ReturnType<typeof useData>["problem"]; reload: () => Promise<void> };
@@ -116,6 +119,7 @@ export function Frame({ home, pages, last, places, app, homes = [], children }: 
               <Icon name="sign-out" />
               Sign out
             </button>
+            <small className="version"><span className="sr">ScoreRoost </span>{__APP_VERSION__}</small>
           </div>
         </nav>
         <span className="at" ref={mark} aria-hidden="true" />

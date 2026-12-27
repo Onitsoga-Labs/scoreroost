@@ -188,7 +188,7 @@ console.log(JSON.stringify({ account, args: process.argv.slice(2), key, later })
 export type Nights = Record<string, { code: number; out: string; ran: string }>;
 
 /**
- * The shell part of the workflow, run by a real bash with real Git. The public repo is a folder that has the tag v9.9.9 and a branch of the same name with other files.
+ * The shell part of the workflow, run by a real bash with real Git. The public repo is a folder that has the tag v9.999 and a branch of the same name with other files.
  * `curl` and `bun` are pretended: one gives the release that GitHub would, and the other says from which files it was started.
  */
 async function updateNights({ script, repo }: { script: string; repo: string }): Promise<Nights> {
@@ -202,13 +202,13 @@ async function updateNights({ script, repo }: { script: string; repo: string }):
       await writeFile(join(source, "which"), name);
       await git(source, "add", ".");
       await git(source, "commit", "-qm", name);
-      await git(source, kind, "v9.9.9");
+      await git(source, kind, "v9.999");
     }
     await writeFile(join(copy, "wrangler.jsonc"), '{\n  "vars": {\n    "AUTO_UPDATE": "on"\n  }\n}\n');
     await writeFile(join(bin, "curl"), '#!/bin/sh\n[ -n "$RELEASE" ] || exit 22\nprintf %s "$RELEASE"\n');
     await writeFile(join(bin, "bun"), '#!/bin/sh\necho "$1 $(cat which)" >> "$RAN"\n');
     await Promise.all(["curl", "bun"].map((name) => chmod(join(bin, name), 0o755)));
-    const release = (days: number, more = {}) => JSON.stringify({ tag_name: "v9.9.9", immutable: true, draft: false, prerelease: false, published_at: `${new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19)}Z`, ...more });
+    const release = (days: number, more = {}) => JSON.stringify({ tag_name: "v9.999", immutable: true, draft: false, prerelease: false, published_at: `${new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19)}Z`, ...more });
     const nights: Nights = {};
     for (const [name, event, given] of [
       ["old enough", "schedule", release(3)],
