@@ -57,10 +57,8 @@ export function lines(rows: number, signedIn: boolean) {
   const shown = pick(list, near, rows);
   const scores = shown.map(({ line }) => line.score);
   const [low, high] = [Math.min(...scores), Math.max(...scores)];
-  const cut = shown.findIndex(({ skips }) => skips);
-  return shown.map(({ line: { place, score, me = false }, skips }, i) => {
-    const top = i < 3 && (cut < 0 || i < cut);
-    return { place, who: nameOf(place), score: timeAt(place), me, skips, large: me || top, look: [me && "me", top && "podium", top && !i && "leads"].filter(Boolean).join(" "), at: `${(3 + (94 * (high - score)) / (high - low)).toFixed(1)}%` };
+  return shown.map(({ line: { place, score, me = false }, skips, look }) => {
+    return { place, who: nameOf(place), score: timeAt(place), me, skips, large: me || !!look, look: [me && "me", look].filter(Boolean).join(" "), at: `${(3 + (94 * (high - score)) / (high - low)).toFixed(1)}%` };
   });
 }
 

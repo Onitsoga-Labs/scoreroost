@@ -141,9 +141,22 @@ describe("what the forms make of what somebody types", () => {
   it("keeps the text for one thing before the one for all, and leaves other kinds out", () => {
     const [all_, first, other] = [text({ key: "all" }), text({ key: "first", of: "a" }), text({ key: "won", on: "goal.done" })];
     const { reads: _, ...fresh } = text({ key: "new", of: "b" });
-    expect(withText([first, other, all_], fresh).map(({ key }) => key)).toEqual(["first", "new", "all"]);
+    // Which text a player gets after the save: what was sent comes first, then the rest as it was.
+    const sentFor = (old: any[], one: any, of: string) => {
+      const sent = withText(old, one);
+      return [...sent, ...old.filter(({ key }) => !sent.some((each) => each.key === key))].find((each) => each.on === "streak.ends" && (each.of === null || each.of === of))?.key;
+    };
+    expect(["a", "b", "c"].map((of) => sentFor([first, other, all_], fresh, of))).toEqual(["first", "new", "all"]);
+    expect(withText([first, other, all_], fresh).map(({ key }) => key)).toEqual(["new"]);
+    const { reads: ___1, ...general } = text({ key: "all", title: "Hurry" });
+    expect(["a", "b", "c"].map((of) => sentFor([first, all_], general, of))).toEqual(["first", "all", "all"]);
+    expect(withText([first, text({ key: "again", of: "a" }), all_], { ...fresh, key: "more", of: "a" }).map(({ key }) => key)).toEqual(["first", "again", "more"]);
+    const { reads: ___, ...rule } = text({ key: "two", on: "rule" });
+    expect(withText([text({ key: "one", on: "rule" }), text({ key: "two", on: "rule" })], rule).map(({ key }) => key)).toEqual(["two"]);
+    const { reads: ____, ...every } = text({ key: "every" });
+    expect(withText([all_, first], every).map(({ key }) => key)).toEqual(["first", "all", "every"]);
     const { reads: __, ...off } = { ...first, off: true };
-    expect(withText([first, other, all_], off).map(({ key, off }) => [key, off])).toEqual([["first", true], ["all", false]]);
+    expect(withText([first, other, all_], off).map(({ key, off }) => [key, off])).toEqual([["first", true]]);
     expect(withText([first], fresh)[0]).not.toHaveProperty("reads");
     expect(byMoment([text({ on: "room.asked", key: "x" }), text(), other]).map(({ key }) => key)).toEqual(["won", "soon", "x"]);
   });
@@ -237,7 +250,7 @@ describe("the page Messages", () => {
     expect(all([view.out, ...parts, ...rows], ({ type }) => ["Button", "Go", "Switch", "Field", "Num"].includes(type?.name))).toEqual([]);
   });
 
-  it("turns a text off as it is now, and keeps the days and the order", async () => {
+  it("turns a text off as it is now, and keeps the days", async () => {
     let title = "Hurry";
     const [first, rest] = [() => text({ key: "one", of: "daily", title }), text({ key: "all" })];
     answer = ({ method }) => (method === "POST" ? { saved: true } : setup({ templates: [first(), rest] }));
@@ -249,7 +262,7 @@ describe("the page Messages", () => {
     title = "Hurry up"; // A teammate, meanwhile.
     one(row.out, "Switch").props.onChange(false);
     await settle();
-    expect(posts()[0]!.body.messages).toMatchObject({ inbox_days: 12, templates: [{ key: "one", title: "Hurry up", off: true }, { key: "all", off: false }] });
+    expect(posts()[0]!.body.messages).toMatchObject({ inbox_days: 12, templates: [{ key: "one", title: "Hurry up", off: true }] });
   });
 });
 
@@ -333,7 +346,7 @@ describe("the forms", () => {
     expect(closed.out.props.text).toContain("does not allow");
   });
 
-  it("makes a text from ours, and saves it beside the others of its kind", async () => {
+  it("makes a text from ours, and saves it before the one for all", async () => {
     const data = setup({ templates: [text({ key: "goal-done", on: "goal.done" })], goals: [{ key: "first", title: "First win" }] });
     const view = await form("EditText", data, "TextForm", [], { saved: true, templates: [] });
     press(view.out, "Start from our text");
@@ -344,7 +357,7 @@ describe("the forms", () => {
     submit(view.out);
     await settle();
     const saved = posts().filter(({ body }) => body.check === false)[0]!.body;
-    expect(saved.messages).toMatchObject({ inbox_days: 12, templates: [{ key: "goal-done-2", on: "goal.done", of: "first", title: "You did it", off: false }, { key: "goal-done" }] });
+    expect(saved.messages).toMatchObject({ inbox_days: 12, templates: [{ key: "goal-done-2", on: "goal.done", of: "first", title: "You did it", off: false }] });
     await type(view, "Text", "Hi {city}");
     expect(field(view.out, "Text").wrong).toContain("{city}");
   });

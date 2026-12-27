@@ -154,8 +154,8 @@ class Browser {
   }
   $ = (id: string) => this.now.getElementById(id)!;
   get screen() { return [...this.now.html.matchAll(/<section id="(\w+)"/g)].map(([, id]) => id!).filter((id) => !this.$(id).hidden).join(); }
-  on = (screen: string) => vi.waitFor(() => expect(this.screen).toBe(screen), { timeout: 20_000, interval: 10 });
-  says = (id: string, text: string | RegExp) => vi.waitFor(() => expect(this.$(id).textContent.replace(/[\u2068\u2069]/g, "")).toMatch(text), { timeout: 20_000, interval: 10 });
+  on = (screen: string) => vi.waitFor(() => expect(this.screen).toBe(screen), { interval: 10 });
+  says = (id: string, text: string | RegExp) => vi.waitFor(() => expect(this.$(id).textContent.replace(/[\u2068\u2069]/g, "")).toMatch(text), { interval: 10 });
   press(does: string, thing = new Thing("button")) {
     thing.dataset.do = does;
     this.heard.click!({ target: { closest: () => thing }, preventDefault: () => void this.stopped++ });
@@ -218,7 +218,7 @@ describe("the page", () => {
     expect(plain(await (await send(`/play/${game.key}/delete`)).text())).toContain("Owl & Sons");
     // Closed, off or ended: the notice and the contact stay, and so does the way to delete.
     await save(game, { sign_in: { page: null } });
-    await vi.waitFor(async () => expect((await send(`/play/${game.key}`)).status).toBe(404), { timeout: 15_000, interval: 500 });
+    await vi.waitFor(async () => expect((await send(`/play/${game.key}`)).status).toBe(404), { interval: 500 });
     const off = await (await send(`/play/${game.key}`)).text();
     expect(off).toContain("no sign-in page right now");
     expect(off).toContain("mailto:help@game.example");
@@ -233,7 +233,7 @@ describe("the page", () => {
     // A closed app takes no code from the game, so the page does not ask for one.
     const closed = await (await send(`/play/${game.key}/delete`)).text();
     expect([closed.includes('data-do="google"'), closed.includes('data-do="typed"'), closed.includes("if it has a button for that")]).toEqual([true, false, true]);
-  }, 30_000);
+  });
 
   it("names the developer where there is no contact, also on the page of an app that never set it up", async () => {
     const game = await newGame({ setup: { privacy_url: null, sign_in: {} } });
@@ -348,7 +348,7 @@ describe("a whole sign-in", () => {
     page.press("account");
     await page.on("account");
     expect([page.$("called").textContent, page.$("sign-names").textContent]).toEqual(["Your nickname is Wren.", "Email"]);
-  }, 60_000);
+  });
 
   it("goes back by the link itself, also where the clock of the device is wrong", async () => {
     const game = await newGame({ setup: { names: null } });
@@ -369,13 +369,13 @@ describe("a whole sign-in", () => {
       expect(page.stopped - before, `${minutes} minutes`).toBe(0);
       page.ahead = 0;
     }
-  }, 60_000);
+  });
 
   it.each(["google", "apple"] as const)("with %s: the answer leaves the address at once, and the entry holds no secret", async (way) => {
     const game = await newGame({ setup: { names: null } });
     const page = await new Browser().open(`/play/${game.key}${hashOf({ ...challenge(), verifier: "never kept", state: "s", back: "com.example.game:/signed-in" })}`);
     page.press(way);
-    await vi.waitFor(() => expect(page.left.length).toBe(1), { timeout: 10_000 });
+    await vi.waitFor(() => expect(page.left.length).toBe(1));
     const to = new URL(page.left[0]!);
     const asks = Object.fromEntries(to.searchParams);
     expect([to.origin + to.pathname, asks.response_type, asks.response_mode, asks.redirect_uri, asks.client_id]).toEqual(
@@ -397,14 +397,14 @@ describe("a whole sign-in", () => {
     await page.open(`/play/back${answer}`);
     await page.on("failed");
     expect(page.$("failed-wrong").textContent).toBe(PLAY_WORDS.nothing_open);
-  }, 30_000);
+  });
 
   it("ends calmly when the answer is wrong, missing, refused or somebody else's", async () => {
     const game = await newGame();
     const trip = async (change: (left: string) => Promise<string> | string) => {
       const page = await new Browser().open(`/play/${game.key}`);
       page.press("google");
-      await vi.waitFor(() => expect(page.left.length).toBe(1), { timeout: 10_000 });
+      await vi.waitFor(() => expect(page.left.length).toBe(1));
       await page.open(`/play/back${await change(page.left[0]!)}`);
       await page.on("failed");
       expect([...page.kept]).toEqual([]);
@@ -430,20 +430,20 @@ describe("a whole sign-in", () => {
     const page = await trip(() => "");
     page.press("start");
     await page.on("first");
-  }, 60_000);
+  });
 
   it("makes no code for an address that is not in the list, and says whose settings are wrong", async () => {
     const game = await newGame({ test: true });
     for (const sent of [{ back: "https://game.example/other", ...challenge() }, { back: BACK }, { back: "javascript:alert(1)", ...challenge() }]) {
       const page = await new Browser().open(`/play/${game.key}${hashOf(sent)}`);
       page.type("made", "made", "ann");
-      await vi.waitFor(() => expect(["name", "failed"]).toContain(page.screen), { timeout: 10_000 });
+      await vi.waitFor(() => expect(["name", "failed"]).toContain(page.screen));
       if (page.screen === "name") page.press("skip");
-      await vi.waitFor(() => expect(`${page.$("name-wrong").textContent}${page.$("failed-wrong").textContent}`).toMatch(/settings of/), { timeout: 10_000 });
+      await vi.waitFor(() => expect(`${page.$("name-wrong").textContent}${page.$("failed-wrong").textContent}`).toMatch(/settings of/));
       expect(page.$("go").href).toBe("");
       expect(await runInDurableObject(appObject(env, game.app), ({ store }) => store.all("SELECT 1 FROM move_code").length)).toBe(0);
     }
-  }, 30_000);
+  });
 
   it("opens the account when no game waits for an answer, and makes no code", async () => {
     const game = await newGame({ test: true, setup: { names: null } });
@@ -451,7 +451,7 @@ describe("a whole sign-in", () => {
     page.type("made", "made", "ann");
     await page.on("account");
     expect(await runInDurableObject(appObject(env, game.app), ({ store }) => store.all("SELECT 1 FROM move_code").length)).toBe(0);
-  }, 30_000);
+  });
 
   it("without a way back shows a code to type, and a code from the game opens the account", async () => {
     const game = await newGame({ test: true });
@@ -484,7 +484,7 @@ describe("a whole sign-in", () => {
     other.press("delete");
     await other.on("deleted");
     expect(other.$("apple-too").hidden).toBe(false);
-  }, 30_000);
+  });
 });
 
 describe("a deletion on the web", () => {
@@ -520,13 +520,13 @@ describe("a deletion on the web", () => {
     await gone.on("deleted");
     expect(gone.$("apple-too").hidden).toBe(true);
     expect(await players(game)).toBe(0);
-  }, 60_000);
+  });
 
   it("works with Apple too, says where to end the link there, and makes no player", async () => {
     const game = await newGame();
     const page = await new Browser().open(`/play/${game.key}/delete`);
     page.press("apple");
-    await vi.waitFor(() => expect(page.left.length).toBe(1), { timeout: 10_000 });
+    await vi.waitFor(() => expect(page.left.length).toBe(1));
     await page.open(`/play/back${await answerTo(page.left[0]!)}`);
     await page.on("sure");
     expect(new URL(page.href).pathname).toBe(`/play/${game.key}/delete`);
@@ -535,7 +535,7 @@ describe("a deletion on the web", () => {
     await page.on("deleted");
     expect(page.$("apple-too").hidden).toBe(false);
     expect(await players(game)).toBe(0);
-  }, 30_000);
+  });
 
   it("keeps what was typed when there is no connection, and goes on after it", async () => {
     const game = await newGame({ test: true });
@@ -559,7 +559,7 @@ describe("a deletion on the web", () => {
     page.press("delete");
     await page.on("deleted");
     expect(await players(game)).toBe(0);
-  }, 60_000);
+  });
 });
 
 describe("the preview in the settings", () => {

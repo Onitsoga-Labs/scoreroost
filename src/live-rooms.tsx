@@ -5,7 +5,7 @@ import type { LadderLine, Rewards, RoomKindLine, RoomLine, RoomList, RoomPage, R
 import { LADDER, ROOMS } from "../worker/numbers";
 import { Words, useApp } from "./app";
 import { type Problem, api, isProblem, useAct, useData } from "./api";
-import { Need } from "./privacy";
+import { CheckFirst, Need } from "./privacy";
 import { SIGN } from "./signs";
 import { arrive, usePaged } from "./shared";
 import "./settings.css";
@@ -47,6 +47,7 @@ export function RoomsPage() {
             <Empty sign="room" title="No room kinds yet">
               <p className="quiet">Players can meet in a match here: with a code for friends, or with strangers of about the same strength. A room kind says how many play, who moves when and how a result counts. Rooms are off until you make one.</p>
               <Need of="rooms" />
+              <CheckFirst of="rooms" />
               {may ? <div><Go to="+new" kind="main" icon="plus">New room kind</Go></div> : <p className="quiet">{whyNoRooms(app)}{app.for_children && app.may.manage && <> <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></>}</p>}
             </Empty>
           )
@@ -61,7 +62,7 @@ function Now({ now }: { now: Rooms }) {
   const part = (n: number) => <>{count(n)}{now.ended_7d > 0 && <span className="quiet small"> {Math.round((n / now.ended_7d) * 100)}%</span>}</>;
   return (
     <>
-      <Part sign="room" title="Now">
+      <Part sign="online" title="Now">
         <dl className="facts">
           <div><dt>Waiting for players</dt><dd><Figure n={now.open} /></dd></div>
           <div><dt>Being played</dt><dd><Figure n={now.running} /></dd></div>
@@ -130,6 +131,7 @@ function Kinds({ list, now, reload }: { list: RoomKindLine[]; now?: Rooms; reloa
         <>
           <ul className="holds">{list.map((one) => <Kind key={one.key} one={one} now={now?.kinds[one.key]} beside={may ? beside(one) : undefined} />)}</ul>
           <Need of="rooms" />
+          <CheckFirst of="rooms" />
           <p className="quiet small">{list.length} of {ROOMS.kinds} room kinds. A room kind can't be deleted, only turned off. {!may && whyNoRooms(app)}</p>
         </>
       ) : (
@@ -291,6 +293,7 @@ export function MatchPage() {
   const { room } = useParams();
   const { app, at } = useApp();
   const tell = useTell();
+  const kinds = useData<Rewards>(`${at}/setup`).data?.rooms; // For the title of its kind. Without it the key stands there.
   const pages = usePaged<Read, Line, HTMLTableSectionElement>((from) => `${at}/rooms/${encodeURIComponent(room!)}${from ? `?from=${from}` : ""}`, ({ lines }) => lines ?? [], ({ n }) => n);
   const [asked, setAsked] = useState(false);
   const close = useAct(async () => {
@@ -317,7 +320,7 @@ export function MatchPage() {
             <>
               <Part sign="room" title="About this match" side={<State is={STATE[state].is}>{over ? "ended" : STATE[state].label.toLowerCase()}</State>}>
                 <dl className="facts small-facts">
-                  <div><dt>Room kind</dt><dd className="mono">{kind || "gone"}</dd></div>
+                  <div><dt>Room kind</dt>{kinds?.some(({ key }) => key === kind) ? <dd>{kinds.find(({ key }) => key === kind)!.title}</dd> : <dd className="mono">{kind || "gone"}</dd>}</div>
                   <div><dt>Made</dt><dd><When time={made_at} /></dd></div>
                   <div><dt>Moves ratings</dt><dd>{ranked ? "yes" : "no"}</dd></div>
                   {ref && <div><dt>Your reference</dt><dd className="mono long">{ref}</dd></div>}

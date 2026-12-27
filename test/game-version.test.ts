@@ -20,6 +20,10 @@ it("takes one to three numbers and an end", () => {
 it("takes rules that can work", () => {
   for (const bad of [{ platforms: {} }, { platforms: { ios: {} } }, { platforms: { fridge: { oldest: "1" } } }, { platforms: { ios: { oldest: "2", newest: "1.9" } } }]) expect(gameVersions.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
   expect(gameVersions.parse({ platforms: { ios: { oldest: "1.9", newest: "1.10" } } }).refuse).toBe(false);
+  // The two texts in 50 languages fit when they are short, and not with 300 characters each.
+  const inAll = (letters: number) => Object.fromEntries(Array.from({ length: 50 }, (_, i) => [String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26)), "x".repeat(letters)]));
+  const takes = (letters: number) => gameVersions.safeParse({ platforms: { ios: { oldest: "1" } }, must: inAll(letters), offer: inAll(letters) }).success;
+  expect([takes(200), takes(300)]).toEqual([true, false]);
 });
 
 it("says fine, offer or must, in the player's language", () => {

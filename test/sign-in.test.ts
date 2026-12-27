@@ -5,6 +5,7 @@ import { homeOf } from "../worker/limit";
 import { cleanD1 } from "../worker/jobs";
 import { Client, StreamableHTTPClientTransport, auth } from "@modelcontextprotocol/client";
 import { Agent, MCP, Person, SITE, call, countingLimit, worker } from "./agent";
+import { turns } from "./wait";
 
 const everything = async () => {
   const { results } = await env.DB.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*'").all<{ name: string }>();
@@ -410,7 +411,7 @@ describe("an agent connects", () => {
       await env.DB.prepare("UPDATE oauthRefreshToken SET rotationReplayExpiresAt = '2026-01-01T00:00:00.000Z', rotationReplayResponse = NULL WHERE rotationReplayExpiresAt IS NOT NULL AND clientId = ?").bind(agent.store.client.client_id).run();
       expect((await other.renew(old)).status).toBe(400); // Another agent.
       expect((await agent.renew("A".repeat(32))).status).toBe(400); // No token of ours.
-      await new Promise((done) => setTimeout(done, 100));
+      await turns(100);
       expect(mails).toEqual([]);
       expect((await call(access_token)).status).toBe(200);
 
@@ -420,7 +421,7 @@ describe("an agent connects", () => {
       expect(mails[0]!.text).not.toMatch(/https?:/);
       expect(mails[0]!.text).not.toContain(old);
       expect((await agent.renew(old)).status).toBe(400);
-      await new Promise((done) => setTimeout(done, 100));
+      await turns(100);
       expect(mails).toHaveLength(1);
     } finally {
       Object.assign(env, before);

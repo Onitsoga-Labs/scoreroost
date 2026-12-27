@@ -1,25 +1,25 @@
 /* /your-cloud: one account as a roost, the door for ids, and what goes on which day. */
-.open { display: grid; grid-template-rows: auto 1fr; min-height: min(calc(100svh - var(--bar-high)), 58rem); padding-block: clamp(1.5rem, 5svh, 3.5rem) clamp(1.5rem, 4svh, 3rem); }
-.map > .wrap { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s-6) var(--gap); align-items: start; }
+.open { padding-block: clamp(1.5rem, 5svh, 3.5rem) clamp(3rem, 8svh, 5rem); }
+.map .words { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s-5) var(--gap); align-items: end; }
 .map h1 { max-width: 10em; font-size: clamp(2.7rem, 5vw, 5.25rem); }
-/* What the chosen part holds. All of them lie on each other, so the picture below stays where it is. */
-.kept { display: grid; padding-top: var(--s-3); }
-.kept article { grid-area: 1 / 1; visibility: hidden; }
-.kept article:is(.on, :target), .kept:not(.asked, :has(:target)) article:first-child { visibility: visible; }
-.kept.asked article:not(.on) { visibility: hidden; }
+/* What the chosen part holds, on the ground below the picture. */
+.kept article { display: none; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-4) var(--gap); align-content: start; padding-top: var(--s-5); border-top: 1px solid var(--hair); }
+.kept article:is(.on, :target), .kept:not(.asked, :has(:target)) article:first-child { display: grid; }
+.kept.asked article:not(.on) { display: none; }
+.kept article > div { grid-row: 1 / span 2; }
 .kept h2 { font-size: clamp(1.5rem, 2.3vw, 2.25rem); letter-spacing: -0.025em; line-height: 1.1; }
-.kept p { margin-top: var(--s-3); color: var(--rail-ink); font-size: var(--t-3); }
-.kept dl { margin-top: var(--s-4); }
+.kept p { max-width: 54ch; margin-top: var(--s-3); color: var(--rail-ink); font-size: var(--t-3); }
+.kept dl { grid-column: 2; }
 .kept dl div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-5); padding-block: var(--s-2); border-top: 1px solid var(--hair); }
+.kept dl:nth-child(2) div:first-child { padding-top: 0; border-top: 0; }
 .kept dt { color: var(--rail-ink); }
 .kept dd { font-weight: 600; }
 .kept .has div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); }
 .kept .has dt { color: var(--ink); font-weight: 600; }
 .kept .has dd { color: var(--rail-ink); font-weight: 400; }
-.kept .has + dl { margin-top: var(--s-3); }
 
 /* The pole is the Worker. Boxes are stores for your team, and a wire is the store of one game. */
-.roost { position: relative; display: grid; grid-template-columns: calc(var(--in) + 17.5rem) 2.5rem minmax(0, 1fr); grid-template-rows: repeat(3, minmax(7rem, 1fr)); margin-top: var(--s-7); }
+.roost { position: relative; display: grid; grid-template-columns: calc(var(--in) + 17.5rem) 2.5rem minmax(0, 1fr); grid-template-rows: repeat(3, clamp(6.25rem, 13svh, 8.5rem)); margin-top: clamp(2.75rem, 7svh, 4.5rem); }
 .roost a { position: relative; min-width: 0; color: var(--ink); text-decoration: none; -webkit-tap-highlight-color: transparent; }
 .roost a > span { display: block; }
 .roost b { font-size: var(--t-4); font-weight: 650; letter-spacing: -0.015em; transition: color var(--turn); }
@@ -28,7 +28,7 @@
 .roost a:focus-visible { outline-offset: -4px; border-radius: var(--r-2); }
 .pole { grid-area: 1 / 2 / 4 / 3; }
 .pole b { position: absolute; bottom: calc(100% + var(--s-2)); left: 50%; white-space: nowrap; translate: -50%; }
-.pole::before { content: ""; position: absolute; inset: 0 calc(50% - 5px) calc(-1 * clamp(1.5rem, 4svh, 3rem)); border-radius: 5px 5px 0 0; background: linear-gradient(90deg, var(--shell-dim), var(--shell) 60%, var(--wire-lit) 80%, var(--shell-dim)); transition: filter var(--turn); }
+.pole::before { content: ""; position: absolute; inset: 0 calc(50% - 5px); border-radius: 5px 5px 0 0; background: linear-gradient(90deg, var(--shell-dim), var(--shell) 60%, var(--wire-lit) 80%, var(--shell-dim)); transition: filter var(--turn); }
 .pole:is(:hover, [aria-current])::before { filter: brightness(1.35); }
 .box { grid-column: 1; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-4); padding-right: 1.75rem; text-align: right; }
 .box::after { content: ""; position: absolute; top: 58%; right: -1.25rem; width: 3.2rem; height: 5px; background: var(--shell-dim); }
@@ -101,12 +101,9 @@
 .calls .lines { margin-top: clamp(2rem, 6vh, 3.5rem); }
 
 @media (max-width: 60rem) {
-  .map > .wrap { display: contents; }
-  .open { grid-template: auto auto auto / minmax(0, 1fr); min-height: 0; }
-  .map :is(.words, .kept) { padding-inline: var(--edge-in); }
-  /* The picture chooses the part, so what the part holds stands right below it. */
-  .roost { order: 2; }
-  .kept { order: 3; padding-top: var(--s-4); }
+  .map .words, .kept article { grid-template-columns: minmax(0, 1fr); }
+  .kept article > div, .kept dl { grid-area: auto; }
+  .kept dl:nth-child(2) div:first-child { padding-top: var(--s-2); border-top: 1px solid var(--hair); }
   .roost { grid-template-columns: calc(var(--edge-in) + 1.25rem) minmax(0, 1fr); grid-template-rows: repeat(3, 5.25rem) repeat(3, 4.25rem); margin-top: 3.5rem; margin-bottom: var(--s-5); }
   .pole { grid-area: 1 / 1 / 7 / 2; }
   .pole b { left: var(--edge-in); translate: 0; }

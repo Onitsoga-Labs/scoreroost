@@ -392,6 +392,7 @@ export const push: Page = {
         <li>For a text that you write in the call, send <code>"push": true</code> instead of <code>template</code>.</li>
         <li><code>"awaited": true</code> rings at once. Everything else goes out in steps of 5 minutes. <code>at</code> makes it ring later, up to 30 days from now.</li>
         <li>A newer message with the same <code>key</code> replaces the older one.</li>
+        <li><code>"sound": false</code> in a message or a text rings without a sound. On Android, the notification channel in your game decides that.</li>
         <li>The same text rings again for a player after {USUAL.every_hours} hours at the earliest. What somebody waits for has no such wait, such as a turn or a message with <code>awaited</code>. Change both with <code>every_hours</code>.</li>
         <li><code>come_back</code> rings after a player hasn't played for <code>after_days</code>, {USUAL.after_days} without it. It only goes out as a push.</li>
       </ul>

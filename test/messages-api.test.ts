@@ -7,7 +7,7 @@ import type { Role } from "../worker/gate";
 import { guide } from "../worker/guide";
 import { REASONS } from "../worker/reasons";
 import { newsInput } from "../worker/schemas";
-import { takesADay } from "../worker/messages";
+import { MOST_LANGUAGES, takesADay } from "../worker/messages";
 import { Agent, Person, SITE, api, forgetKeys, liveApp, secretFor, studioOf, worker } from "./agent";
 import { limitRows, room } from "./room";
 
@@ -221,6 +221,20 @@ describe("a full share", () => {
 });
 
 describe("a test app", () => {
+  it("copies ten texts in fifty languages, which no single save could hold", async () => {
+    const languages = "en de fr es it pt nl sv da nb fi is pl cs sk sl hr sr bs mk bg ro hu el tr uk ru be lt lv et ga cy mt sq eu ca gl id ms vi th ja ko zh hi bn ar he fa".split(" ");
+    expect(new Set(languages).size).toBe(MOST_LANGUAGES);
+    const made = await newApp("Many words", { languages, messages: {} });
+    const long = Object.fromEntries(languages.map((language) => [language, "x".repeat(140)]));
+    const keys = Array.from({ length: 10 }, (_, i) => `text-${i}`);
+    for (const key of keys) expect((await ask("POST", "/setup", made.secret, { messages: { templates: [{ key, on: "server", title: "Hi", text: long }] } })).body.saved).toBe(true);
+    const { user, workspace } = await owner();
+    const copy = (await createTestApp(env, { user, workspace, role: "owner" }, made.app)) as App;
+    expect(copy).not.toHaveProperty("refused");
+    const { messages } = (await appObject(env, copy).setup()) as unknown as { messages: { templates: { key: string; text: unknown }[] } };
+    expect(messages.templates.map(({ key, text }) => [key, text])).toEqual(expect.arrayContaining(keys.map((key) => [key, long])));
+  });
+
   it("writes the news before a board again after a reset, and keeps that of the developer", async () => {
     const made = await newApp("Reset", { boards: [{ key: "cup", title: "Cup", mode: "best", period: "once", starts: soon(5), ends: soon(9) }], messages: { templates: [{ key: "starts", on: "board.starts", title: "{title} starts", text: "Get ready." }] } });
     const { user, workspace } = await owner();

@@ -9,7 +9,7 @@ import { Words, useApp } from "./app";
 import { api, useAct, useData } from "./api";
 import { type Goods, giftWords } from "./gift-picker";
 import { useNamed, useOnOff } from "./live-rooms";
-import { Need } from "./privacy";
+import { CheckFirst, Need } from "./privacy";
 import { usePaged, usePost } from "./shared";
 import { SIGN } from "./signs";
 import "./settings.css";
@@ -78,6 +78,7 @@ export function TournamentsPage() {
             <Empty sign="tournament" title="No tournaments yet">
               <p className="quiet">Set one up, and players can sign up for it. They can play for the best score, in a bracket, or in rounds where nobody is out. Tournaments are off until you make one.</p>
               <Need of="tournaments" />
+              <CheckFirst of="tournaments" />
               {may ? <div><Go to="+new" kind="main" icon="plus">New tournament</Go></div> : <p className="quiet">{whyNoCups(app)}{app.for_children && app.may.manage && <> <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></>}</p>}
             </Empty>
           )
@@ -146,6 +147,7 @@ function Lines({ list, all, reload }: { list: TournamentLine[]; all?: Listed[]; 
     <Part sign="appSettings" title="Set up" id="tournaments">
       <ul className="holds">{list.map((one) => <Line key={one.key} one={one} editions={all?.find(({ tournament }) => tournament === one.key)?.editions} beside={may ? beside(one) : undefined} />)}</ul>
       <Need of="tournaments" />
+      <CheckFirst of="tournaments" />
       <p className="quiet small">{list.length} of {TOURNAMENTS.set_up} tournaments. One can't be deleted, only turned off. What is open or running then goes on to its end. {!may && whyNoCups(app)}</p>
     </Part>
   );

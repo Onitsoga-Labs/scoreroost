@@ -12,7 +12,7 @@ import { PLAIN, type Looks, type Thing, looksOf } from "./looks";
 import { USUAL } from "./messages";
 import { COPIES_A_DAY, MOST_COPY_KEYS, NEW_APPS_A_DAY, NEW_STUDIOS_A_DAY, STUDIO_LIMITS } from "./plans";
 import { type Reason, REASONS } from "./reasons";
-import { CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MATCHMAKING, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, ROOMS, SETUP_BYTES, TOURNAMENTS, UNUSUAL } from "./numbers";
+import { CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GAME_VERSIONS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MATCHMAKING, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, ROOMS, SETUP_BYTES, TOURNAMENTS, UNUSUAL } from "./numbers";
 import * as s from "./schemas";
 import { SIGNED_IN_DAYS } from "./sign-in-words";
 import { WEBSITE } from "./website";
@@ -326,8 +326,8 @@ export const FIELDS: Record<string, string> = {
   tell: "A code that is sent to your server in the `rule.tell` webhook.",
   message: "The key of a text in `messages.templates` with `on: \"rule\"`. The player gets it in the game.",
   app: "With `act`: the id of another app in your studio, which gets the action instead of this one. It works only for a player who said yes in both apps, and only if that app lists this one in its `studio_from`.",
-  messages: "Messages to players, in an inbox in the game. Off by default. `inbox_days` is how long a message stays, 1 to 90 days, and 30 by default. `templates` are up to 30 texts that the app sends by itself: `on` says when, and `of` for which board, achievement or other thing. A changed text also shows in messages that players have already, and a text keeps its `on`. `push` lets texts with `to: [\"push\"]` ring on phones and in browsers, off by default. It has `quiet` (hours on the player's own clock), `a_day`, `awaited_a_day` and `news_a_day` (limits), `web` (push in browsers) and `web_open` (the page that a press opens there). We never tried it with a real device. If a call straight to Apple fails in your copy, send to iPhones through Firebase. `push: null` turns push off, and all devices are deleted. `null` turns messages off, and players can still read and delete what they have. Turned on again, news that has not ended comes back. If you leave it out, it does not change, even with `complete`. Only an owner or an admin can change it in the app or through an agent. " + needLine("inbox"),
-  languages: "The languages that your texts for players are in, such as `en` and `pt-br`. A player whose language is missing gets the first one. Without it, `en` is the only one. If you leave it out, it does not change, even with `complete`. Only an owner or an admin can change it in the app or through an agent.",
+  messages: "Messages to players, in an inbox in the game. Off by default. `inbox_days` is how long a message stays, 1 to 90 days, and 30 by default. `templates` are up to 30 texts that the app sends by itself: `on` says when, and `of` for which board, achievement or other thing. `sound: false` rings without a sound, but on Android the notification channel in your game decides. A changed text also shows in messages that players have already, and a text keeps its `on`. `push` lets texts with `to: [\"push\"]` ring on phones and in browsers, off by default. It has `quiet` (hours on the player's own clock), `a_day`, `awaited_a_day` and `news_a_day` (limits), `web` (push in browsers) and `web_open` (the page that a press opens there). We never tried it with a real device. If a call straight to Apple fails in your copy, send to iPhones through Firebase. `push: null` turns push off, and all devices are deleted. `null` turns messages off, and players can still read and delete what they have. Turned on again, news that has not ended comes back. If you leave it out, it does not change, even with `complete`. Only an owner or an admin can change it in the app or through an agent. " + needLine("inbox"),
+  languages: "The languages that your texts for players are in, such as `en` and `pt-br`, up to 50. A player whose language is missing gets the first one. Without it, `en` is the only one. If you leave it out, it does not change, even with `complete`. Only an owner or an admin can change it in the app or through an agent.",
   studio_from: "The ids of up to 10 other apps in your studio whose rules can send actions to this one. Empty by default, which accepts none. " + needLine("studio"),
 };
 
@@ -460,7 +460,7 @@ const gameInboxPath = z.strictObject({ key: z.string(), message: s.messageId });
 const gameNewsPath = z.strictObject({ key: z.string(), news: s.messageId });
 const ID_NOTES = { message: "The `id` of the message.", news: "The `id` of the news." };
 const GAME_ID_NOTES = { ...ID_NOTES, key: "A live public key of the app." };
-const MESSAGE_FIELDS = "`title` (up to 80 characters) and `text` (up to 500) are each one text, or an object with one for each language, such as `{ \"en\": \"Hi\", \"de\": \"Hallo\" }`. You can add `icon` (the name of a drawing, or an icon that you uploaded), `picture` (`picture:` and the id of a banner that you uploaded for this app), a `group` for your own filter, `data` (small values that only your game reads) and a `gift` of 1 to 5 parts: `{ currency, amount }` or `{ item, amount }`. No email or IP address.";
+const MESSAGE_FIELDS = "`title` (up to 80 characters) and `text` (up to 500) are each one text, or an object with one for each language, such as `{ \"en\": \"Hi\", \"de\": \"Hallo\" }`. You can add `icon` (the name of a drawing, or an icon that you uploaded), `picture` (`picture:` and the id of a banner that you uploaded for this app), a `group` for your own filter, `data` (small values that only your game reads) and a `gift` of 1 to 5 parts: `{ currency, amount }` or `{ item, amount }`. If it rings, `sound: false` leaves out the sound, but on Android the notification channel in your game decides. No email or IP address.";
 const NEWS_NOTES = {
   message: MESSAGE_FIELDS,
   segment: "The key of a player segment, to reach only the players in it. Left out or `null`, everybody. Not together with a `gift`.",
@@ -1564,8 +1564,8 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
           "experiments.off": "Stops the test. It has no result then, and every player gets the usual values again.",
           game_versions: "The versions of the game that may play. A game asks when it starts. `null` turns it off.",
           "game_versions.platforms": "For each platform: `oldest`, the oldest version that may still play, and `newest`, the newest one. Send one or both. A version has one to three numbers, such as `1.4.0`, and can end with `-beta.2` or `+123`.",
-          "game_versions.must": "The text for a player whose version is too old, by language.",
-          "game_versions.offer": "The text for a player who does not have the newest version, by language.",
+          "game_versions.must": `The text for a player whose version is too old, up to ${GAME_VERSIONS.text} characters, by language. \`must\` and \`offer\` together can take up ${GAME_VERSIONS.bytes / 1024} KB as JSON, in all languages.`,
+          "game_versions.offer": `The text for a player who does not have the newest version, up to ${GAME_VERSIONS.text} characters, by language.`,
           "game_versions.refuse": "Also refuses calls that save something from a version that is too old, when the game sends its version in the header `Game-Version`, such as `ios/1.4.0`. A changed game can send another one.",
           ...ROOM_NOTES,
           ...CUP_NOTES,

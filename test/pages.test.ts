@@ -16,6 +16,7 @@ import { type Condition, condition } from "../worker/schemas";
 import { TEMPLATES } from "../worker/templates";
 import { Agent, Person, SITE, countingLimit, forgetKeys, worker } from "./agent";
 import { limitRows, room } from "./room";
+import { turns } from "./wait";
 
 const ann = new Person("ann@scoreroost.test");
 const bob = new Person("bob@scoreroost.test");
@@ -424,7 +425,7 @@ describe("apps", () => {
       expect((await api(ann, "POST", `/${app.id}/keys/revoke`, stop)).status).toBe(200);
       await vi.waitFor(() => expect(told()).toEqual([rotated, stopped]));
       expect((await api(ann, "POST", `/${app.id}/keys/revoke`, stop)).body.error).toBe("no_key");
-      await new Promise((done) => setTimeout(done, 100));
+      await turns(100);
       expect(told()).toEqual([rotated, stopped]);
       for (const { text } of mails) expect(text).not.toMatch(/https?:|sr_sk_/);
     } finally {
@@ -439,7 +440,7 @@ describe("apps", () => {
     const mails: { to: string; subject: string; text: string }[] = [];
     const before = { MAIL_FROM: env.MAIL_FROM, EMAIL: env.EMAIL };
     await agent.ask(ann);
-    await new Promise((done) => setTimeout(done, 100)); // The mail about the agent.
+    await turns(100); // The mail about the agent.
     Object.assign(env, { MAIL_FROM: "sign-in@scoreroost.test", EMAIL: { send: async (mail: (typeof mails)[number]) => void mails.push(mail) } });
     try {
       await env.DB.prepare("DELETE FROM verification WHERE identifier LIKE 'notice:%'").run();
@@ -452,7 +453,7 @@ describe("apps", () => {
       // The same address again, with other messages: nothing goes anywhere new.
       expect((await api(ann, "POST", `/${app.id}/webhooks`, { ...hook, events: ["level.up"] })).status).toBe(200);
       expect((await agent.use("save_webhook", { app: app.id, ...hook })).isError).toBe(false);
-      await new Promise((done) => setTimeout(done, 100));
+      await turns(100);
       expect(mails).toHaveLength(1);
       expect((await agent.use("save_webhook", { app: app.id, id: made.body.id, ...hook, url: "https://evil.example/in" })).isError).toBe(false);
       await vi.waitFor(() => expect(mails.map(({ to, subject }) => [to, subject])).toEqual([told, told]));

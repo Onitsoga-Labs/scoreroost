@@ -6,7 +6,7 @@ import { REASONS } from "./reasons";
 import { ICON_WORDS } from "./icons";
 import { CATEGORIES, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES } from "./listing-words";
 import { DEFAULT_ICONS, GROW, SHOWS } from "./looks";
-import { MESSAGE_LIMITS, MOST_NAMES, type On, TRIGGER, USUAL } from "./messages";
+import { MESSAGE_LIMITS, MOST_LANGUAGES, MOST_NAMES, type On, TRIGGER, USUAL } from "./messages";
 import { askFirst, openLines } from "./open-lines";
 import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, MATCHMAKING, ROOMS, ROWS, SIGNING_KEYS, UNUSUAL, WORDING } from "./numbers";
 import { NAMES, PLAYER_NAMES, WEBHOOK_EVENTS, publicOpen } from "./schemas";
@@ -4677,7 +4677,7 @@ Send \`"languages": ["en", "de"]\` in the setup. Each \`title\` and \`text\` can
 
 ## Limits
 
-- A title has up to 80 characters, a text up to 500, and all languages of one message together 8 KB.
+- A title has up to 80 characters, a text up to 500, and all languages of one message together 8 KB. An app can have ${MOST_LANGUAGES} languages, which leaves about 150 bytes for each: 150 English letters, 75 Greek or Arabic ones, or 50 Japanese ones.
 - A player keeps ${MESSAGE_LIMITS.inbox} messages. A new one replaces the oldest without an open gift. When all have one, nothing more fits, and the player is in \`full\`.
 - An app can have 50 news that are drafts or live, and 30 templates. News that the app writes from a template has 50 places of its own.
 - A gift is a currency or an item, 1 to 5 of them. It is never an achievement.
@@ -5375,6 +5375,8 @@ The game sells with StoreKit or Play Billing, as it does now. Then your server o
 | \`subscription\` | what ends when nobody pays | Unique items only, until the end of the paid period |
 
 A \`permanent\` product or a subscription goes to the player who sends it last, so it works on a new phone with a new guest. It can change players ${PURCHASES.moves} times in ${PURCHASES.move_days} days. Somebody paid, so a purchase gives even if the currency is at its \`most\`, and even if the product is off.
+
+${storeLine("purchases")}
 
 ## Send every open purchase at each start
 
@@ -6194,6 +6196,8 @@ ${Object.entries(CREATION_REASONS)
   .join("\n")}
 
 Once \`reports\` players who signed in, or whom your server named, reported a creation since a person last decided, it is \`held\`: only its maker opens it until a person decides. A change by the maker does not set that count back. A player reports one creation once, also after it changed, and then has \`contact\`. Reports of guests that a game created put it in front of a person, and never take it out of sight. After a person kept a version, reports no longer hold it, and they do not count for the next version either. So with \`after_person\`, where a person has seen each one, a reported creation stays open until somebody looks again.
+
+${storeLine("creations")}
 
 ## What a person decides
 

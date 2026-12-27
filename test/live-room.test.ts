@@ -8,6 +8,7 @@ import { closeOnline } from "../worker/online";
 import { liveRoom, withMoves } from "../worker/live";
 import { limitRows, room as budgetOf } from "./room";
 import { DUEL, type Game, LOTS, LOSS, WIN, connect, inApp, inRoom, last, newGame, numberOf, pair, players, roomIn, say, settle, types } from "./rooms";
+import { until } from "./wait";
 
 /* One match with real connections: worker/live-room.ts, with its app beside it. */
 
@@ -144,7 +145,7 @@ describe("what a game sends wrong", () => {
     const { one } = await pair(game);
     at(4 * SECOND);
     for (let i = 1; i <= 101; i++) one.socket!.send(JSON.stringify(secretMove(i)));
-    await settle(200);
+    await until(() => one.closed.length);
     expect([one.closed.map(({ code }) => code), one.heard.filter(({ type }) => type === "move").length]).toEqual([[1008], 100]);
   });
 });

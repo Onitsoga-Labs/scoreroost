@@ -11,13 +11,14 @@ import { runJob } from "../worker/jobs";
 import { addPublicKey } from "../worker/public-keys";
 import { moveStudios } from "../worker/studio-state";
 import { Agent, Person, SITE, api, saidBy } from "./agent";
+import { turns } from "./wait";
 
 const DAY = 86_400_000;
 type Mail = { to: string; subject: string; text: string };
 let mails: Mail[] = [];
 const first = <T>(query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).first<T>();
 const run = (query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).run();
-const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+const settle = () => turns(100);
 
 beforeEach(async () => {
   await run("DELETE FROM verification");

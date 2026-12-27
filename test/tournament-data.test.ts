@@ -393,7 +393,7 @@ describe("a restore", () => {
   });
 });
 
-it("ends twenty at once with a thousand fees each: the day keeps a part for scores, and all are paid later", { timeout: 60_000 }, async () => {
+it("ends twenty at once with a thousand fees each: the day keeps a part for scores, and all are paid later", async () => {
   const game = await cupGame([{ ...SCORE, most: 1000 }]);
   await inApp(game, async (store, object) => {
     const ids = Array.from({ length: 1000 }, (_, i) => `q${i + 1000}`);

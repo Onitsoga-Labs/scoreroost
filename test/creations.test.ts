@@ -812,7 +812,7 @@ describe("the end of one", () => {
       expect(store.all("SELECT 1 FROM tally WHERE board = ?", board)).toEqual([]);
       expect(store.all("SELECT 1 FROM creation_mark")).toEqual([]);
       same(store);
-    }), 60_000);
+    }));
 
   it("has a copy for its maker with all that is kept, and is left for the page of an app for children", () =>
     inside("copy", async ({ store, object, make }) => {

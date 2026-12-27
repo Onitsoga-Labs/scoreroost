@@ -12,7 +12,7 @@ export const ROWS = { kept: 3, best: 7, first: 10, three: 19, run: 3, later: 1 }
 /** Of a season, and the most for a board that runs once. */
 export const SEASON_DAYS = { least: 7, most: 366 };
 export const TEAM_SIZE = { least: 2, most: 100, usual: 50 };
-export const GUEST_DAYS = { least: 7, most: 730 };
+export const GUEST_DAYS = { least: 7, most: 730, usual: 90 };
 /** The room for all saves of an app, in MB. */
 export const SAVES_ROOM = { least: 10, most: 1000, usual: 200 };
 export const MB = 1_000_000;
@@ -104,8 +104,8 @@ export const CRASH_DAYS = { counts: 90, sample: 30 };
  * `least`: players in each variant, and `did`: how many of them did it and how many did not, before a result says anything. `share`: percent of the players.
  */
 export const EXPERIMENTS = { open: 3, ended: 20, variants: 3, values: 10, days: { least: 7, most: 60, usual: 14 }, back: 30, least: 100, did: 10, share: { least: 10, most: 100 } };
-/** Characters of a text for a player whose game is old, and of one version. */
-export const GAME_VERSIONS = { text: 300, length: 32 };
+/** Characters of a text for a player whose game is old, and of one version. `bytes`: of both texts in all languages. */
+export const GAME_VERSIONS = { text: 300, length: 32, bytes: 24 * 1024 };
 /**
  * What players build and share: worker/app-object/creations.ts. `bytes`: of one content, and `least` the room that a smaller one takes too. `each`: creations of one maker, and `guest` of one that the game made.
  * `day`: new ones and changes of one maker, and `reports` of one player. `marks`: what one player did with creations, and `all_marks` what all did. `entries`: on the boards with a list for each creation, and `own_entries` of one player on one board.

@@ -10,6 +10,7 @@ import { appObject } from "../worker/app-object";
 type Row = Record<string, SqlStorageValue>;
 type Dump = { time: number; made: string[]; rows: [string, Row[]][]; kv: [string, unknown][] };
 type Target = Parameters<typeof appObject>[1];
+const OWNER = "test:history-of";
 
 const tables = (storage: DurableObjectStorage) =>
   storage.sql.exec<{ name: string; type: string; sql: string }>("SELECT name, type, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY type = 'table' DESC").toArray();
@@ -52,7 +53,10 @@ export async function history(app: Target, alarm: "stays" | "goes" = "stays") {
   const real = proto.transactionSync;
   const put = (name: string, value: unknown) => Object.defineProperty(proto, name, { value, configurable: true, writable: true });
   const seen = new WeakSet<object>(); // The storage of each start.
-  await runInDurableObject(appObject(env, app), (_, { storage }) => void seen.add(storage));
+  await runInDurableObject(appObject(env, app), (_, { storage }) => {
+    seen.add(storage);
+    storage.kv.put(OWNER, app.id); // In every moment from here on.
+  });
 
   put("getCurrentBookmark", async function (this: DurableObjectStorage) {
     return add(dumpOf(this, Date.now()));
@@ -69,7 +73,8 @@ export async function history(app: Target, alarm: "stays" | "goes" = "stays") {
   });
   // The first thing that a start does is this one, in `migrate`.
   put("transactionSync", function (this: DurableObjectStorage, run: () => unknown) {
-    if (next && !seen.has(this)) {
+    // An app of an earlier test starts by itself when its timer runs, a minute later. It must not go to a moment of this one. An app that was emptied has no owner and no tables.
+    if (next && !seen.has(this) && (this.kv.get(OWNER) === app.id || !tables(this).length)) {
       const { to, undo } = next;
       next = null;
       moments.set(undo, dumpOf(this, Date.now()));

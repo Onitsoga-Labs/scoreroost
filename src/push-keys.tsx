@@ -77,7 +77,7 @@ function Keys({ name, kind, keys, onRemove, children }: { name: string; kind: "a
         <h3 id={`push-${kind}`}>{name}</h3>
         {!mine.length ? <State is="none">not set up</State> : mine.some(({ wrong }) => wrong) ? <State is="warn">needs a look</State> : <State is="good">saved</State>}
       </div>
-      <p className="quiet">{kind === "apns" ? "For apps on iPhone, iPad and Mac." : "For apps on Android. It can also ring an iPhone, if your app has Firebase in it."}</p>
+      <p className="quiet">{kind === "apns" ? "For apps on iPhone, iPad and Mac. ScoreRoost has never tried it with Apple. If your test fails, use Firebase for iPhones too." : "For apps on Android. It can also ring an iPhone, if your app has Firebase in it."}</p>
       {mine.length > 0 && (
         <ul className="holds">
           {mine.map((key) => (

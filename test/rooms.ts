@@ -12,6 +12,7 @@ import type { RoomKindInput, Setup } from "../worker/schemas";
 import { setup } from "../worker/schemas";
 import { liveApp, madeStudio } from "./agent";
 import { room as budgetOf } from "./room";
+import { turns } from "./wait";
 
 /* For the tests of live rooms: an app with kinds of rooms, players in it, and connections as the Worker makes them. All names and ids are made up. */
 
@@ -57,7 +58,7 @@ async function opened(res: Response): Promise<Opened> {
   if (socket) await settle();
   return { status: res.status, socket, body: socket ? null : await res.json(), heard, closed };
 }
-export const settle = (ms = 25) => new Promise((done) => setTimeout(done, ms));
+export const settle = (ms = 25) => turns(ms);
 /** As the Worker does: the app says who it is, and the room hears it. */
 export async function connect(game: Game, player: string, room: string, from = 0): Promise<Opened> {
   const entry = await inApp(game, (store, object) => object.enterRoom({ player, ended: store.all<{ n: number }>("SELECT secrets_ended AS n FROM player WHERE external_id = ?", player)[0]?.n ?? 0 }, room));

@@ -114,41 +114,13 @@ export const yourCloud: Show = {
   body: (
     <>
       <section className="open field map">
-        <div className="wrap">
-          <div className="words">
-            <h1>Your leaderboards run in your own Cloudflare account</h1>
+        <div className="wrap words">
+          <h1>Your leaderboards run in your own Cloudflare account</h1>
+          <div>
             <p className="lead">Self-hosted means nothing of ours has to stay online for your game to work, and your players and scores are yours to export or delete. Here's one copy of ScoreRoost running three games. Pick a part to see what it stores, and for how long.</p>
             <p className="go">
               <Start />
             </p>
-          </div>
-          <div className="kept" id="reads">
-            {(Object.keys(PARTS) as Part[]).map((part) => (
-              <article key={part} id={part} data-part={part}>
-                <h2>{PARTS[part].title}</h2>
-                <p>{PARTS[part].holds}</p>
-                {PARTS[part].has && (
-                  <dl className="has">
-                    {PARTS[part].has.map(([group, things]) => (
-                      <div key={group}>
-                        <dt>{group}</dt>
-                        <dd>{things}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-                {PARTS[part].long.length > 0 && (
-                  <dl>
-                    {PARTS[part].long.map(([what, days]) => (
-                      <div key={what}>
-                        <dt>{what}</dt>
-                        <dd>{days}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                )}
-              </article>
-            ))}
           </div>
         </div>
         <nav className="roost" id="roost" aria-label="What runs in your Cloudflare account">
@@ -178,6 +150,36 @@ export const yourCloud: Show = {
           ))}
         </nav>
         <p className="sr" id="told" role="status" />
+        <div className="kept wrap" id="reads">
+          {(Object.keys(PARTS) as Part[]).map((part) => (
+            <article key={part} id={part} data-part={part}>
+              <div>
+                <h2>{PARTS[part].title}</h2>
+                <p>{PARTS[part].holds}</p>
+              </div>
+              {PARTS[part].has && (
+                <dl className="has">
+                  {PARTS[part].has.map(([group, things]) => (
+                    <div key={group}>
+                      <dt>{group}</dt>
+                      <dd>{things}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {PARTS[part].long.length > 0 && (
+                <dl>
+                  {PARTS[part].long.map(([what, days]) => (
+                    <div key={what}>
+                      <dt>{what}</dt>
+                      <dd>{days}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+            </article>
+          ))}
+        </div>
       </section>
 
       <section className="part wrap entry">

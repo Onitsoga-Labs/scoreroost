@@ -10,7 +10,7 @@ import { type Problem, api, follow, useAct, useData } from "./api";
 import { useApp } from "./app";
 import { keyFrom } from "./boards";
 import { Turn } from "./player-settings";
-import { Need } from "./privacy";
+import { CheckFirst, Need } from "./privacy";
 import { actionsOf } from "./setup-form";
 import { usePost } from "./shared";
 import { type GroupDraft, type LinksDraft, canOpen, cardChoices, groupDraft, linksDraft, opensMore, readGroup, readLinks, valuesOf, wrongAction, wrongPlace, wrongValues } from "./social-form";
@@ -270,6 +270,7 @@ function LinksForm({ now, setup, save, live }: { now: NonNullable<SocialSetup["i
             {draft.by === "action" && <Suggest label="The action of the new player" hint="Pick one that takes time, such as level_done. One person can make many accounts." className="mono" choices={choices} maxLength={32} autoComplete="off" spellCheck={false} value={draft.on} onChange={(on) => set({ on })} wrong={wrong.on} disabled={!live} />}
             <div className="stack tight">
               <Suggest label="The action that the inviter gets" hint="Such as friend_joined. It counts like any other action." className="mono" choices={choices} maxLength={32} autoComplete="off" spellCheck={false} value={draft.counts_as} onChange={(counts_as) => set({ counts_as })} wrong={wrong.gives} disabled={!live} />
+              <CheckFirst of="referral" />
               {gives && !wrong.gives && !actions.includes(gives) && <p className="small"><State is="warn">Nothing counts this action yet.</State> The inviter gets nothing for it. <Link to={`/app/${app.id}/rewards`}>Add a reward for it</Link></p>}
             </div>
             <Num label="New players that count for one player" hint="More can still join by the link." least={INVITE_LINKS.most.least} most={INVITE_LINKS.most.most} value={draft.most} onChange={(most) => set({ most })} disabled={!live} />

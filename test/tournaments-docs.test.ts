@@ -30,7 +30,7 @@ it("says in the description of the export that a sign-up counts as a day of play
   expect(build()["docs/your-data.md"]).toContain("signed up for or played in a tournament");
 });
 
-it("runs a whole bracket with the code of the page, and the page shows it", { timeout: 30_000 }, async () => {
+it("runs a whole bracket with the code of the page, and the page shows it", async () => {
   const owner: Actor = { user: "owner of cup-docs", workspace: "cup-docs", role: "owner" };
   await madeStudio("cup-docs");
   const { app: live } = await liveApp(owner, { name: "Card house", origins: [WEB] });
@@ -63,7 +63,7 @@ it("runs a whole bracket with the code of the page, and the page shows it", { ti
     const found = await openCup("friday-cup");
     expect(found).toBeDefined();
     return found as string;
-  }, 5000);
+  });
   const at = await server("GET", `/tournaments/${id}`);
   const names = ["ann", "bob", "cat", "dan"];
   for (const name of names) {
@@ -90,7 +90,7 @@ it("runs a whole bracket with the code of the page, and the page shows it", { ti
       console: { error: (problem: unknown) => expect(problem).toBeUndefined() },
     };
     new Function(...Object.keys(web), html.split('<script type="module">')[1]!.split("</script>")[0]!)(...Object.values(web));
-    await vi.waitFor(() => expect(drawn).toBe(1), 5000);
+    await vi.waitFor(() => expect(drawn).toBe(1));
     return text(box);
   };
 
@@ -118,5 +118,5 @@ it("runs a whole bracket with the code of the page, and the page shows it", { ti
     const gold = await Promise.all(names.map(async (name) => (await server("GET", `/players/${name}/progress`)).currencies.find(({ currency }: any) => currency === "gold")?.balance ?? 0));
     expect(gold.toSorted((a, b) => b - a)).toEqual([500, 200, 0, 0]);
     expect(gold[0]).toBe(500);
-  }, 5000);
+  });
 });

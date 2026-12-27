@@ -212,7 +212,7 @@ const holds = (store: Store) => ({
 });
 
 describe("a merge", () => {
-  it("is the same as if the player had sent everything under one id, on random games", { timeout: 120_000 }, async () => {
+  it("is the same as if the player had sent everything under one id, on random games", async () => {
     for (let game = 0; game < 25; game++) {
       const roll = dice(game * 7 + 3);
       const events: { who: string; event: ReturnType<typeof random>; key: string }[] = [];
@@ -736,7 +736,7 @@ describe("a hidden player", () => {
   ];
   const result = (store: Store, id: string, a: number, b: number, segment?: string) => send(store, id, [{ board: "b", score: a }, { board: "t", score: a, tiebreak: b }], { key: id, segment });
 
-  it("from everyone sees the board as before, and nobody else sees or counts them, on random boards", { timeout: 120_000 }, async () => {
+  it("from everyone sees the board as before, and nobody else sees or counts them, on random boards", async () => {
     for (let game = 0; game < 12; game++) {
       const roll = dice(game * 13 + 5);
       // Small boards, where everybody sees everyone, and larger ones.

@@ -22,7 +22,7 @@ export function languageName(tag: string) {
 }
 
 /** The languages of the app, and others that a text has already, such as one that came over the API. */
-export const languagesOf = (app: string[], old?: { title: Texts | null; text: Texts }) => [...new Set([...app, ...[old?.title, old?.text].flatMap((one) => (one && typeof one !== "string" ? Object.keys(one) : []))])];
+export const languagesOf = (app: string[], old?: { title: Texts | null; text: Texts; friend?: Texts }) => [...new Set([...app, ...[old?.title, old?.text, old?.friend].flatMap((one) => (one && typeof one !== "string" ? Object.keys(one) : []))])];
 
 const said = (one: Texts | null | undefined, language: string, first: string) => (typeof one === "string" ? (language === first ? one : "") : (one?.[language] ?? ""));
 export const writtenOf = (languages: string[], old?: { title: Texts | null; text: Texts }): Written =>
@@ -109,13 +109,18 @@ export function thingsFor(on: Moment, { boards, ...data }: Pick<Rewards, "streak
 /** A line of a text as a save takes it. */
 export const toSave = ({ reads: _, ...one }: TemplateLine) => one;
 
+/** Kinds whose text a caller names, as `fits` in worker/app-object/inbox.ts finds them. */
+const BY_KEY = new Set<string>(["rule", "server", "come_back"]);
 /**
- * What to send for a new or changed text: all of its kind, those for one thing first. The first that fits is sent, and a save puts what it has before the rest.
- * Other kinds are left out, because their order says nothing about this one.
+ * What to send for a new or changed text. The first that fits is sent, and a save puts what it has before the rest. So a text for one thing goes with the others for
+ * that thing, and one for all goes with its whole kind, those for one thing first. The rest is left out, because its order says nothing about this one.
+ * shortcut: one request has room for about 15 texts in 50 languages. Send them in parts, the last ones first, when a kind has more beside one for all.
  */
 export function withText(all: TemplateLine[], one: ReturnType<typeof toSave>) {
-  const same = all.filter(({ on, key }) => on === one.on && key !== one.key).map(toSave);
-  const at = all.filter(({ on }) => on === one.on).findIndex(({ key }) => key === one.key);
+  if (BY_KEY.has(one.on)) return [one];
+  const near = all.filter(({ on, of, key }) => on === one.on && (key === one.key || one.of === null || of === one.of));
+  const at = near.findIndex(({ key }) => key === one.key);
+  const same = near.filter(({ key }) => key !== one.key).map(toSave);
   same.splice(at < 0 ? same.length : at, 0, one);
   return [...same.filter(({ of }) => of !== null), ...same.filter(({ of }) => of === null)];
 }

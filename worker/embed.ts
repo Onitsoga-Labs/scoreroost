@@ -125,12 +125,12 @@ function table({ title, icon, banner, order, shown, unchecked, of, list, near }:
 <thead><tr><th scope="col" class="place"><span aria-hidden="true">#</span><span class="sr">Place</span></th><th scope="col">${teams ? "Team" : "Player"}</th><th scope="col" class="score">Score</th></tr></thead>
 <tbody>${
     lines.length
-      ? lines.map(({ line, skips }, i) => {
+      ? lines.map(({ line, skips, look }, i) => {
           // Further right is better, also where less is more, such as for a time.
           const at = high === low ? 1 : (order === "low" ? high - line.score : line.score - low) / (high - low);
-          // The player's own egg is larger, and so are those of the first three lines. public/embed.css gives these lines more room.
-          const large = line.me || (i < 3 && (cut < 0 || i < cut));
-          return html`${skips ? skip(true) : ""}<tr class="${line.me ? "me" : ""}" data-who="${line.handle}">
+          // The player's own egg is larger, and so are those of the first three places. public/embed.css gives these lines more room.
+          const large = line.me || look;
+          return html`${skips ? skip(true) : ""}<tr class="${[line.me && "me", look].filter(Boolean).join(" ")}" data-who="${line.handle}">
 <td class="place">${number.format(line.place)}</td>
 <th scope="row"><span class="cell"><span class="name">${line.name === undefined || birds ? html`<span class="who">${birdName(line.handle)}</span>` : ownName(line.name, line.label)}${line.me ? html`<span class="you">${teams ? "Your team" : "You"}</span>` : ""}</span>
 <svg class="wire" aria-hidden="true" focusable="false">${wire}${egg(along(at), large ? 7.5 : 6)}</svg></span></th>

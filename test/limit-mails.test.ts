@@ -13,6 +13,7 @@ import { settings } from "../worker/settings";
 import { watch } from "../worker/watch";
 import { LIST } from "../worker/website";
 import { Person, SITE, studioOf, worker } from "./agent";
+import { turns } from "./wait";
 
 /* The mails about limits, the test mail with its code, and whether email works. The mail service is pretended. */
 
@@ -29,7 +30,7 @@ const desk = async <T>(path: string, method = "GET", body?: unknown) => {
   return { status: res.status, body: (await res.json()) as T & { error?: string } };
 };
 /** What goes out beside a call. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 120));
+const settle = () => turns(120);
 const copy = async (limits: Partial<Record<Product, number | null>>, more: object = {}) => {
   await run("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('limits', ?)", JSON.stringify({ copy: limits, warn: [], studio_share: 100, ...more }));
 };

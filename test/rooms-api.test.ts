@@ -10,6 +10,7 @@ import { REASONS } from "../worker/reasons";
 import { setup } from "../worker/schemas";
 import { Agent, Person, SITE, api, countingLimit, liveApp, madeStudio, secretFor, studioOf, worker } from "./agent";
 import EXAMPLE from "./rooms-setup.json";
+import { turns } from "./wait";
 
 /* The calls of live rooms, through the whole Worker: a whole example app in one setup file, played from start to end. All names and ids are made up. */
 
@@ -42,7 +43,7 @@ const until = async <T>(find: () => T | Promise<T>): Promise<NonNullable<T>> => 
   for (let i = 0; i < 300; i++) {
     const found = await find();
     if (found) return found;
-    await new Promise((done) => setTimeout(done, 20));
+    await turns(20);
   }
   throw new Error("It never came.");
 };

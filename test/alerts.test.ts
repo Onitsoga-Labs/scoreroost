@@ -12,6 +12,7 @@ import { PAGE_NAMES, pageOf } from "../worker/page-names";
 import { MOST_ERRORS, hourOf, report } from "../worker/report";
 import { watch } from "../worker/watch";
 import { Person, SITE, studioOf } from "./agent";
+import { turns } from "./wait";
 
 /* Alerts about errors, and what the desk sets for each kind. The mail service is pretended. */
 
@@ -29,7 +30,7 @@ const call = async <T>(who: Person, path: string, method = "GET", body?: unknown
 };
 const desk = <T>(path: string, method = "GET", body?: unknown) => call<T>(owner, `/ops${path}`, method, body);
 /** What goes out beside a call. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 80));
+const settle = () => turns(80);
 let now = 0;
 const at = (time: number) => (vi.useFakeTimers({ toFake: ["Date"] }), vi.setSystemTime((now = time)));
 const later = (time: number) => at(now + time);

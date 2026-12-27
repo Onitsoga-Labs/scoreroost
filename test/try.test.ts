@@ -368,5 +368,5 @@ describe("over the API", () => {
     console.log(`5,000 actions with 10 rules: ${took} ms, ${(await written()) - before} rows written, room ${test.room.rows}`);
     expect((said as any).players[0].days.at(-1).balances).toEqual({ gold: 5000 });
     expect(took).toBeLessThan(20_000);
-  }, 60_000);
+  });
 });

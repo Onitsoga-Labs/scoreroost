@@ -62,7 +62,7 @@ const edition = (game: Game, key: string) =>
     const found = (await server(game, "GET", "/tournaments")).body.tournaments.find((one: any) => one.tournament === key).editions.find(({ state }: any) => state === "open");
     expect(found).toBeDefined();
     return found;
-  }, 5000);
+  });
 /** Moves the clock of the test app as a developer does. */
 async function goTo(game: Game, time: string, more = 0) {
   const now = await inStore(game, (store) => store.now() as number);

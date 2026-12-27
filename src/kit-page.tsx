@@ -7,6 +7,7 @@ import {
   Ask, Button, Check, Code, Copy, Empty, Field, Figure, Fresh, Go, Id, LastCame, Loaded, Logo, Meter, Named, Num, Page, Part,
   Pick, Picks, Signed, Stage, State, Steps, Suggest, Switch, Tag, Trouble, When, Wire, Wrong, useTell,
 } from "./ui";
+import { languageName } from "./message-draft";
 
 /*
  * Every control of the app in each of its states, at /kit. For who builds the app, to look at them side by side, with a pointer,
@@ -15,6 +16,7 @@ import {
  */
 
 const Row = ({ children }: { children: ReactNode }) => <div className="row">{children}</div>;
+const TONGUES = ["en", "de", "fr", "es", "it", "pt", "nl", "pl", "sv", "da", "fi", "tr", "ja", "ko"];
 const OFFLINE = { code: "offline", message: "We cannot reach ScoreRoost. Check your connection and try again." };
 
 /** A button that goes through busy and ends, so that its movement can be seen. */
@@ -86,6 +88,7 @@ function Fields() {
 
 function Choices() {
   const [look, setLook] = useState<"day" | "week" | "month">("week");
+  const [tongue, setTongue] = useState("en");
   const [mode, setMode] = useState<"best" | "total">("best");
   const [days, setDays] = useState<string[]>(["mo", "th"]);
   const [checked, setChecked] = useState(true);
@@ -94,6 +97,7 @@ function Choices() {
     <Part title="Choices" id="choices">
       <div className="stack">
         <Pick label="One of a few" hint="A row of short words." value={look} onChange={setLook} options={[{ value: "day", label: "Day" }, { value: "week", label: "Week" }, { value: "month", label: "Month", disabled: true }]} />
+        <Pick label="One of many" hint="A menu, when a row would be too long." value={tongue} onChange={setTongue} options={TONGUES.map((value) => ({ value, label: languageName(value) }))} />
         <Pick label="One of a few, each with a sentence" value={mode} onChange={setMode} options={[{ value: "best", label: "Best score", about: "Each player keeps their best one." }, { value: "total", label: "Total", about: "All scores of a player add up." }]} />
         <Picks label="Any of a few, 3 at most" most={3} value={days} onChange={setDays} options={[{ value: "mo", label: "Mo", says: "Monday" }, { value: "tu", label: "Tu", says: "Tuesday" }, { value: "th", label: "Th", says: "Thursday" }, { value: "sa", label: "Sa", says: "Saturday" }]} />
         <div>

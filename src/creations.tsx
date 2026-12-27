@@ -7,7 +7,7 @@ import { useApp } from "./app";
 import { type Problem, api, isProblem, saveFile, useAct, useData } from "./api";
 import { wrongNotice } from "./notice";
 import { Turn } from "./player-settings";
-import { Need } from "./privacy";
+import { CheckFirst, Need } from "./privacy";
 import { Gone, usePaged } from "./shared";
 import { SIGN } from "./signs";
 import { Ask, Button, Empty, Field, Go, Id, Loaded, Named, Num, Page, Part, Pick, State, When, Wrong, count, goToPart, inKb, useTell, useWayTo, wrongNumber } from "./ui";
@@ -404,6 +404,7 @@ function Settings({ of, ends, reload }: { of: CreationsSetup | null; ends: strin
       <div className="turns">
         {app.may.manage ? (
           <Turn id="creations" needs="creations" name="Players can share what they build" on={!!of} disabled={!live || turn.busy} onChange={(on) => setAsked(on ? "on" : "off")} about={<>Your game sends a title and a text of up to {inKb(CREATIONS.bytes)}, such as a level, and gets a code that others can open. No one checks the content. <a href="/docs/creations">How creations work</a></>}>
+            <CheckFirst of="creations" />
             {of && <SettingsForm key={JSON.stringify(of)} of={of} live={live} reload={reload} />}
           </Turn>
         ) : (

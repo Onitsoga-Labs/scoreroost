@@ -6,7 +6,7 @@ Your server sends one event for each result, and reads a player's place over HTT
 
 Every feature is in this repo. No key turns a game feature on or off. A license key only takes our name off.
 
-**This is 0.2.0, an early version.** Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, so start with a test game. No push, store purchase or live match has been tried on a real phone or store either. If something stops, please open an issue.
+**This is 0.2.1, an early version.** Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, so start with a test game. No push, store purchase or live match has been tried on a real phone or store either. If something stops, please open an issue.
 
 ## Put it into your account
 

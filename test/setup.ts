@@ -23,4 +23,4 @@ pace.judge = 0; // And the marks of the limits are made after each count.
 
 // The usual second was too short for a mail on GitHub's machine. A wait still ends at once when it has what it waits for.
 const waitFor = vi.waitFor;
-vi.waitFor = (what, options = 10_000) => waitFor(what, options);
+vi.waitFor = (what, options) => waitFor(what, { timeout: 60_000, ...(typeof options === "number" ? { timeout: options } : options) }); // Also beside an `interval`.

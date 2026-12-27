@@ -433,7 +433,14 @@ details > summary + .stack, details > summary + .field { margin-top: var(--s-3);
 .suggest li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s-3); min-height: var(--tap); padding: var(--s-1) var(--s-3); border-radius: var(--r-1); overflow-wrap: anywhere; cursor: pointer; }
 .suggest li span { color: var(--ink-2); font-size: var(--t-1); }
 .suggest li:hover { background: var(--hover); }
-.suggest li[aria-selected="true"] { background: var(--egg-soft); color: var(--egg); }
+.suggest:not(.menu) li[aria-selected="true"] { background: var(--egg-soft); color: var(--egg); }
+/* The same list under a button, for one of many. The chosen one has a tick, and the ring is where the keyboard is. */
+.menu > .input { display: flex; justify-content: space-between; align-items: center; gap: var(--s-3); text-align: start; cursor: pointer; }
+.menu > .input > .icon { flex: none; color: var(--ink-2); }
+.menu li { justify-content: space-between; }
+.menu li[aria-selected="true"] { color: var(--egg); }
+.menu li[data-at] { outline: 2px solid var(--egg); outline-offset: -2px; }
+.menu li[aria-disabled] { color: var(--ink-3); cursor: default; }
 
 /* Rewards: the way to each kind, a rule as a sentence, and a form with its words under it. */
 .jump { margin-top: calc(-1 * var(--s-3)); gap: var(--s-1); }

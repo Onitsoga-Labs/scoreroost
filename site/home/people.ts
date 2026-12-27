@@ -1,4 +1,5 @@
 import { birdName } from "../../worker/bird-name";
+import { standing } from "../../worker/frame";
 import { BOARDS, after, nth, placeOf } from "../demo";
 
 /* The made-up players with their names, and the list that one read gives. */
@@ -36,11 +37,9 @@ export function embedded(sent: number[], signedIn: boolean) {
   const cut = mine < 5 ? 5 : 1;
   const list = cut === 5 ? all.slice(0, 5) : [all[0]!, ...all.slice(Math.min(mine - 2, all.length - 4)).slice(0, 4)];
   const [high, low] = [list[0]!.score, list[4]!.score];
+  const looks = list.map(({ place }, i) => (i < cut ? standing(all.map((one) => one.place), place) : ""));
   return {
     cut,
-    list: list.map((one, i) => {
-      const top = i < Math.min(3, cut);
-      return { ...one, large: top || one.me, look: [one.me && "me", top && "podium", !i && "leads"].filter(Boolean).join(" "), at: `${(3 + 94 * (high === low ? 1 : (one.score - low) / (high - low))).toFixed(1)}%` };
-    }),
+    list: list.map((one, i) => ({ ...one, large: !!looks[i] || one.me, look: [one.me && "me", looks[i]].filter(Boolean).join(" "), at: `${(3 + 94 * (high === low ? 1 : (one.score - low) / (high - low))).toFixed(1)}%` })),
   };
 }

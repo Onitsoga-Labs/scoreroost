@@ -6,6 +6,7 @@ import { type Actor, createApp } from "../worker/apps";
 import { guide } from "../worker/guide";
 import { addPublicKey } from "../worker/public-keys";
 import { SITE, madeStudio, secretFor, worker } from "./agent";
+import { turns, until } from "./wait";
 
 /*
  * The sample for a game without a server, taken out of the guide and run as it stands against the real Worker.
@@ -241,9 +242,9 @@ describe("the samples of the guide for online status", () => {
   const [ofGame, ofServer] = [...guide("online", SITE).matchAll(/```js\n([\s\S]*?)```/g)].map(([, code]) => code!) as [string, string];
   const post = async (secret: string, path: string, body: object, method = "POST") =>
     (await worker(`${SITE}/v1${path}`, { method, headers: { Authorization: `Bearer ${secret}`, "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(body) })).json<any>();
-  const wait = async (until: () => unknown) => {
-    for (let i = 0; i < 100 && !until(); i++) await new Promise((done) => setTimeout(done, 10));
-    expect(until()).toBeTruthy();
+  const wait = async (so: () => unknown) => {
+    await until(so);
+    expect(so()).toBeTruthy();
   };
 
   it("connect a game, ping, come back after a lost connection, and stop with the switch", async () => {
@@ -314,7 +315,7 @@ describe("the samples of the guide for online status", () => {
       next.run();
     }
     await wait(() => opened.length === 12);
-    await new Promise((done) => setTimeout(done, 100));
+    await turns(100);
     expect([opened.length, timers.size]).toEqual([12, 0]);
   });
 

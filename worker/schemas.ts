@@ -684,12 +684,14 @@ const platformRule = z
   .refine(({ oldest, newest }) => oldest !== undefined || newest !== undefined, "Send `oldest`, `newest` or both.")
   .refine(({ oldest, newest }) => oldest === undefined || newest === undefined || compareVersions(oldest, newest) <= 0, "`oldest` can't be above `newest`.");
 /** The oldest version that may still play, and the newest one. `must` is the text for a game that is too old, and `offer` for one that is not the newest. `refuse`: calls that write are refused from one that is too old. */
-export const gameVersions = z.strictObject({
-  platforms: z.partialRecord(z.enum(Object.keys(PLATFORMS) as (keyof typeof PLATFORMS)[]), platformRule).refine((all) => Object.keys(all).length > 0, "Send at least one platform."),
-  must: texts(GAME_VERSIONS.text).optional(),
-  offer: texts(GAME_VERSIONS.text).optional(),
-  refuse: z.boolean().default(false),
-});
+export const gameVersions = z
+  .strictObject({
+    platforms: z.partialRecord(z.enum(Object.keys(PLATFORMS) as (keyof typeof PLATFORMS)[]), platformRule).refine((all) => Object.keys(all).length > 0, "Send at least one platform."),
+    must: texts(GAME_VERSIONS.text).optional(),
+    offer: texts(GAME_VERSIONS.text).optional(),
+    refuse: z.boolean().default(false),
+  })
+  .refine(({ must, offer }) => bytesOf([must, offer]) <= GAME_VERSIONS.bytes, `Both texts can take up ${GAME_VERSIONS.bytes / 1024} KB as JSON at most, in all languages.`);
 export type GameVersions = z.output<typeof gameVersions>;
 
 /**
@@ -953,7 +955,6 @@ export const partFields = {
         .array(messageTemplate)
         .max(30)
         .refine((items) => unique(items, ({ key }) => key), "Use each key once.")
-        .refine((items) => bytesOf(items) <= 64 * 1024, "All templates together can take up 64 KB as JSON at most.")
         .optional(),
       push: pushSetting.nullable().optional(), // Left out, it stays as it is.
     })

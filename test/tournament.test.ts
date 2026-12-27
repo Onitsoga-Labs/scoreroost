@@ -14,7 +14,7 @@ import { JUDGED, LOTS, connect, inApp, last, numberOf, settle } from "./rooms";
 
 /* Tournaments: worker/app-object/tournament.ts. The pairs and the places by themselves are in pairing.test.ts. */
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => (vi.restoreAllMocks(), void vi.useRealTimers()));
 const SERVER = { server: true } as const;
 const ALL = { from: 1 };
 /** Player a wins every open match. */
@@ -35,6 +35,8 @@ it("steps in the alarm of the app", async () => {
 
 it("gives a match in a room to the one who waited in it, and not to who only said that they come", async () => {
   const { game, id } = await filled({ ...BRACKET, room: "judged", best_of: 1, ready_minutes: 0 }, 8);
+  const now = Date.now();
+  vi.useFakeTimers({ now, toFake: ["Date"] }); // The rooms end when the test says so, however long the players take to come.
   const { rooms, all } = await inApp(game, async (store, object) => {
     setClock(store, START);
     runAll(store);
@@ -51,7 +53,8 @@ it("gives a match in a room to the one who waited in it, and not to who only sai
   const came = [await connect(game, all[0].a, rooms[0]!), await connect(game, all[1].b, rooms[1]!), await connect(game, all[2].a, rooms[2]!)];
   expect(came.map(({ status }) => status)).toEqual([101, 101, 101]);
   came[2]!.socket!.close(); // Nobody is in the third at the end, so what they said counts.
-  await settle(1200);
+  await settle();
+  vi.setSystemTime(now + 1200);
   for (const room of rooms.slice(0, 3)) await runDurableObjectAlarm(liveRoom(env, game.app, room));
   await settle();
   expect(came.slice(0, 2).map((one) => last(one))).toMatchObject([{ type: "ended", why: "empty" }, { type: "ended", why: "empty" }]);

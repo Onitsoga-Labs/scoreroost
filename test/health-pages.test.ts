@@ -21,7 +21,7 @@ vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: a
 vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
-const PAGES = import.meta.glob<Record<string, any>>("../src/{crashes,experiments,game-versions,player-tests}.tsx");
+const PAGES = import.meta.glob<Record<string, any>>("../src/{crashes,experiments,game-versions,player-tests,ui}.tsx");
 const page = (name: string) => PAGES[`../src/${name}.tsx`]!();
 
 let calls: { url: string; method: string; body: any }[];
@@ -236,6 +236,35 @@ describe("the game versions", () => {
     expect(written()).toEqual([["/setup", { game_versions: { platforms: { ios: { oldest: "1.4" } }, refuse: false }, check: false }]]);
   });
 
+  it("take a text in one language at a time, and say which one is too long", async () => {
+    const now = { platforms: { ios: { oldest: "1.4.0" } }, must: { en: "Update." }, refuse: false };
+    const { VersionsPart } = await page("game-versions");
+    answer = ({ url, body }) => (url.includes("/profile") ? { profile: null } : { saved: !body.check, game_versions: { result: "updated", reads: ["x"] } });
+    const form = inside(one(show<any>(() => VersionsPart({ setup: { ...SETUP, languages: ["en", "de"], game_versions: now }, reload: async () => {} })).out, "Form"));
+    const texts = () => all(form.out, ({ type, props }) => type?.name === "Field" && !!props.rows).map(({ props }) => props);
+    const languages = () => one(form.out, "Pick").props;
+    expect(languages().options.map(({ label }: any) => label)).toEqual(["English", "German (no text yet)"]);
+    expect(texts().map(({ label, value }) => [label.endsWith(", in English"), value])).toEqual([[true, "Update."], [true, ""]]);
+    languages().onChange("de");
+    await settle();
+    texts()[0]!.onChange("x".repeat(301));
+    await settle();
+    expect(texts()[0]!.wrong).toContain("301");
+    languages().onChange("en");
+    await settle();
+    expect(words(form.out)).toContain("The text in German is too long.");
+    one(form.out, "form").props.onSubmit({ preventDefault: () => {} });
+    await settle();
+    expect(written()).toEqual([]);
+    languages().onChange("de");
+    await settle();
+    texts()[0]!.onChange("Bitte aktualisieren.");
+    await settle();
+    one(form.out, "form").props.onSubmit({ preventDefault: () => {} });
+    await settle();
+    expect((written().at(-1)![1] as any).game_versions.must).toEqual({ en: "Update.", de: "Bitte aktualisieren." });
+  });
+
   it("turn off without a platform, keep the texts of each language, and a viewer only reads", async () => {
     const now = { platforms: { ios: { oldest: "1.4.0" } }, must: { en: "Update.", de: "Aktualisieren." }, refuse: true };
     const form = inside(one(await part(now), "Form"));
@@ -253,6 +282,39 @@ describe("the game versions", () => {
     const seen = await part(now);
     expect(all(seen, ({ type }) => type?.name === "Form")).toEqual([]);
     expect(words(deep(one(seen, "Lines")))).toContain("1.4.0");
+  });
+});
+
+describe("a choice of many", () => {
+  it("opens our own list, goes through it by keyboard, and changes only what is chosen", async () => {
+    vi.stubGlobal("innerHeight", 800);
+    const { Pick } = await page("ui");
+    const chosen = vi.fn();
+    const labels = ["English", "German", "French", "Greek", "Finnish", "Danish", "Dutch", "Czech", "Polish", "Turkish", "Thai", "Korean", "Japanese"];
+    const menu = inside(Pick({ label: "Language", value: "German", onChange: chosen, options: labels.map((label) => ({ value: label, label, disabled: label === "Thai" })) }));
+    one(menu.out, "div", ({ ref }) => ref).props.ref.current = { querySelector: () => ({ getBoundingClientRect: () => ({ top: 100, bottom: 140 }) }) };
+    const lines = () => all(menu.out, ({ type }) => type === "li");
+    const press = async (key: string) => {
+      one(menu.out, "button").props.onKeyDown({ key, preventDefault: () => {}, stopPropagation: () => {} });
+      await settle();
+      return words(lines().find(({ props }) => props["data-at"]));
+    };
+    expect([lines().length, one(menu.out, "button").props["aria-expanded"]]).toEqual([0, false]);
+    expect([await press("ArrowDown"), await press("ArrowDown"), await press("End"), await press("ArrowDown"), await press("Home")]).toEqual(["German", "French", "Japanese", "Japanese", "English"]);
+    expect(lines().filter(({ props }) => props["aria-selected"]).map(words)).toEqual(["German"]);
+    // The same letter goes on, and more letters look for a name.
+    expect([await press("g"), await press("g"), await press("g")]).toEqual(["German", "Greek", "German"]);
+    expect([await press("Escape"), lines().length, chosen.mock.calls.length]).toEqual(["", 0, 0]);
+    await press("ArrowDown");
+    await press("ArrowDown");
+    await press("Enter");
+    expect([chosen.mock.calls, lines().length]).toEqual([[["French"]], 0]);
+    one(menu.out, "button").props.onClick();
+    await settle();
+    lines()[10]!.props.onClick(); // It can't be chosen.
+    lines()[1]!.props.onClick(); // It is chosen already.
+    await settle();
+    expect([chosen.mock.calls.length, lines().length]).toEqual([1, 0]);
   });
 });
 

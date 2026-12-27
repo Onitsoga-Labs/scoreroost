@@ -104,7 +104,7 @@ describe("the puzzle", () => {
     expect(await why(await ann.post("/auth/code", { email: "bob@scoreroost.test", ...answer }))).toEqual([403, "bot_check"]);
     expect((await ann.post("/auth/code", { email: ann.email, ...answer })).status).toBe(200);
     expect(await why(await ann.post("/auth/code", { email: ann.email, ...answer }))).toEqual([403, "bot_check"]);
-  }, 30_000);
+  });
 
   it("tells of each part that is done, once, and gives the same answer", async () => {
     const { puzzle, bits } = puzzleOf(6);
@@ -196,7 +196,7 @@ describe("a code by email", () => {
     // The mail to a known person hangs, and the answer is there all the same.
     const known = await ask(person("ann@scoreroost.test"));
     expect(sentAt).toBe(0);
-    await vi.waitFor(() => expect(sentAt).toBeGreaterThan(0), { timeout: 4000 });
+    await vi.waitFor(() => expect(sentAt).toBeGreaterThan(0));
     const unknown = await ask(person("eve@evil.test"));
     expect([known.status, await known.json(), unknown.status, await unknown.json()]).toEqual([200, SENT, 200, SENT]);
     await settle();
@@ -473,7 +473,7 @@ describe("a stranger who asks for the codes of others", () => {
     // One that the stranger caused lets the person in.
     vi.setSystemTime(Date.now() - 4 * MINUTE);
     expect((await check(person(email), codeIn(mails.at(-1)!))).status).toBe(200);
-  }, 60_000);
+  });
 
   it("takes nothing from the mails of the others with the owner's", async () => {
     for (let i = 0; i < 60; i++) {
@@ -589,7 +589,7 @@ describe("an invite while sign-up is closed", () => {
     await env.DB.prepare("UPDATE invite SET created = 0 WHERE email = 'both@else.test'").run();
     await invite("both@else.test");
     expect(await mailsFor("both@else.test")).toBe(1);
-  }, 30_000);
+  });
 });
 
 describe("an agent and the security mails", () => {

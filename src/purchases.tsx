@@ -7,6 +7,7 @@ import { api, useAct, useCheck, useData } from "./api";
 import { Rules } from "./boards";
 import { useRows } from "./motion";
 import { Turn } from "./player-settings";
+import { CheckFirst } from "./privacy";
 import { useNames } from "./reward-kit";
 import { Gone, SaveRow, keyOf, usePost } from "./shared";
 import "./settings.css";
@@ -284,6 +285,7 @@ function Setting({ setup, last, reload }: { setup: Rewards; last: From; reload: 
       {app.for_children && <p className="quiet">This app is made for children, so purchases stay off. <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></p>}
       <div className="turns">
         <Turn id="on" name="Purchases" needs="purchases" on={!!now} disabled={!change || save.busy} onChange={(on) => (on ? save.act(true) : setAsked(true))} about={<>Your copy checks each purchase with Apple or Google and gives it once. <a href="/docs/purchases">How it works</a></>}>
+          {!app.for_children && <CheckFirst of="purchases" />}
           {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
         </Turn>
       </div>

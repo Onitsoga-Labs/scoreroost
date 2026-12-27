@@ -3,7 +3,7 @@ import { CREATIONS_OFF_DAYS } from "../worker/end-dates";
 import { CANNOT } from "../worker/guide";
 import { CREATIONS, CREATION_REASONS } from "../worker/numbers";
 import { APP } from "../worker/reference";
-import { Ending, ForAdults, Ref, call, count } from "./features";
+import { Ending, ForAdults, Ref, Stores, call, count } from "./features";
 import { Code, Json, type Page, T, sample } from "./layout";
 
 /* What players build and share. test/creations-docs.test.ts runs the code of this page and measures its rows. */
@@ -194,6 +194,9 @@ export const creations: Page = {
         <li>After you kept a version, reports no longer hold it. They still show up on your page. With <code>after_person</code> you've seen every level that's shown, so a reported one stays open until you look again. If its maker then changes it, the count starts at zero.</li>
         <li>The player can see what became of their report with <code>myMarks()</code>.</li>
       </ul>
+
+      <h3 id="stores">Levels in the app stores</h3>
+      <Stores of="creations" />
 
       <h2 id="gone">When a level is deleted</h2>
       <ul className="points">

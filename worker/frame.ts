@@ -37,14 +37,24 @@ export function readable({ bg, text, accent }: { [Name in keyof Asked]?: string 
   return allColors(paper, ink, quiet, contrast(wished, paper) >= ACCENT_NEEDS ? wished : ink);
 }
 
-/** The first lines. A player below them takes the last ones, between their neighbours. `skips` marks where lines are left out. */
+/**
+ * How a line stands out: `podium` for places 1 to 3, and `leads` for somebody who is first alone. Who shares a place looks the same, so a place that would make
+ * more than three of them stays plain. `places` are those of all known lines, also of the ones that a gap leaves out.
+ */
+export function standing(places: number[], place: number) {
+  const before = places.filter((one) => one <= place).length;
+  return before > 3 ? "" : before === 1 ? "podium leads" : "podium";
+}
+
+/** The first lines. A player below them takes the last ones, between their neighbours. `skips` marks where lines are left out, and nobody behind that stands out. */
 export function pick<Row extends { place: number; handle: string; me?: boolean }>(list: Row[], near: Row[], rows: number) {
   // The line of `near` wins, because it says which one is the player's own. The team of a player comes alone, without neighbours.
   const all = [...new Map([...list, ...near].map((line) => [line.handle, line])).values()].sort((a, b) => a.place - b.place);
   const mine = all.findIndex((line) => line.me);
-  const top = all.slice(0, rows).map((line) => ({ line, skips: false }));
+  const places = all.map(({ place }) => place);
+  const top = all.slice(0, rows).map((line) => ({ line, skips: false, look: standing(places, line.place) }));
   if (mine < rows) return top;
   const size = Math.min(near.length === 1 ? 1 : 5, rows - 1);
   const start = Math.min(mine - Math.floor(size / 2), all.length - size);
-  return [...top.slice(0, rows - size), ...all.slice(start, start + size).map((line, i) => ({ line, skips: i === 0 }))];
+  return [...top.slice(0, rows - size), ...all.slice(start, start + size).map((line, i) => ({ line, skips: i === 0, look: "" }))];
 }

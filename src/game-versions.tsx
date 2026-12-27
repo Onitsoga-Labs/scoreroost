@@ -42,6 +42,7 @@ function toSend({ platforms, must, offer, refuse }: Draft): Versions | null {
   const [stop, tell] = [written(must), written(offer)];
   return lines.length ? { platforms: Object.fromEntries(lines), ...(stop !== undefined && { must: stop }), ...(tell !== undefined && { offer: tell }), refuse } : null;
 }
+const tooLong = (text = "") => (text.trim().length > GAME_VERSIONS.text ? `Use ${GAME_VERSIONS.text} characters or fewer. These are ${text.trim().length}.` : undefined);
 const wrongVersion = (text: string) => (!text.trim() || VERSION.test(text.trim()) ? undefined : "Write one to three numbers, such as 1.4.0. It can end with -beta.2 or +123.");
 
 export function VersionsPart({ setup, reload }: { setup: Rewards; reload: () => Promise<void> }) {
@@ -96,6 +97,7 @@ function Form({ now, languages, reload }: { now: Versions | null; languages: str
   const known = [...new Set([...languages, ...own])];
   const tongues = known.length ? known : [""];
   const [draft, setDraft] = useState(() => draftOf(now, tongues[0]!));
+  const [tongue, setTongue] = useState(tongues[0]!); // The person writes in one language at a time.
   const [asked, setAsked] = useState(false);
   const on = NAMES.filter((name) => draft.platforms[name]);
   const sent = toSend(draft);
@@ -104,9 +106,9 @@ function Form({ now, languages, reload }: { now: Versions | null; languages: str
     return oldest && newest && VERSION.test(oldest) && VERSION.test(newest) && compareVersions(oldest, newest) > 0 ? "The oldest one can't be above the newest one." : undefined;
   };
   const wrong = on.some((name) => wrongVersion(draft.platforms[name]!.oldest) || wrongVersion(draft.platforms[name]!.newest) || crossed(name));
-  const long = [draft.must, draft.offer].some((texts) => Object.values(texts).some((text) => text.trim().length > GAME_VERSIONS.text));
+  const long = [draft.must, draft.offer].flatMap((texts) => Object.keys(texts).filter((language) => tooLong(texts[language])));
   const changed = JSON.stringify(sent) !== JSON.stringify(toSend(draftOf(now, tongues[0]!)));
-  const ready = changed && !wrong && !long;
+  const ready = changed && !wrong && !long.length;
   const check = useCheck<SavedRewards>(`${at}/setup`, ready ? JSON.stringify({ game_versions: sent, check: true }) : "");
   // Where players who can play now could not go on after the save.
   const stops = wrong ? [] : on.filter((name) => {
@@ -126,9 +128,9 @@ function Form({ now, languages, reload }: { now: Versions | null; languages: str
   };
   const put = (name: Platform, to: object) => setDraft({ ...draft, platforms: { ...draft.platforms, [name]: { ...draft.platforms[name]!, ...to } } });
   const missing = profile && on.filter((name) => name !== "web" && !profile.profile?.platforms.some(({ platform, url }) => platform === name && url));
-  const textFields = (name: "must" | "offer", label: string, hint: string) => tongues.map((language, i) => (
-    <Field key={language} label={language ? `${label}, ${languageName(language)}` : label} hint={i ? undefined : hint} rows={2} dir="auto" value={draft[name][language] ?? ""} onChange={(text) => setDraft({ ...draft, [name]: { ...draft[name], [language]: text } })} wrong={(draft[name][language] ?? "").trim().length > GAME_VERSIONS.text ? `A text can have ${GAME_VERSIONS.text} characters.` : undefined} />
-  ));
+  const textField = (name: "must" | "offer", label: string, hint: string) => (
+    <Field key={`${name} ${tongue}`} label={tongues.length > 1 ? `${label}, in ${languageName(tongue)}` : label} hint={hint} rows={2} dir="auto" value={draft[name][tongue] ?? ""} onChange={(text) => setDraft({ ...draft, [name]: { ...draft[name], [tongue]: text } })} wrong={tooLong(draft[name][tongue])} />
+  );
   return (
     <>
       <form className="stack wide" onSubmit={submit}>
@@ -151,11 +153,13 @@ function Form({ now, languages, reload }: { now: Versions | null; languages: str
         {!!missing?.length && <p className="quiet small">The profile has no store link for {new Intl.ListFormat("en-GB").format(missing.map((name) => PLATFORMS[name]))}, so your game gets none to open. <Link to={`/app/${app.id}/settings/profile`}>Add it to the profile</Link></p>}
         {on.length > 0 && (
           <>
-            {textFields("must", "Text for a version that is too old", "Your game shows it, with a button to the store. Without one your game needs a text of its own.")}
-            {textFields("offer", "Text when there is a newer one", "The player can go on without the update.")}
+            {tongues.length > 1 && <Pick label="Language of the two texts" hint={`A player whose language has no text gets ${languageName(tongues[0]!)}, or the first text there is when that has none.`} value={tongue} onChange={setTongue} options={tongues.map((value) => ({ value, label: `${languageName(value)}${draft.must[value]?.trim() || draft.offer[value]?.trim() ? "" : " (no text yet)"}` }))} />}
+            {textField("must", "Text for a version that is too old", "Your game shows it, with a button to the store. Without one your game needs a text of its own.")}
+            {textField("offer", "Text when there is a newer one", "The player can go on without the update.")}
             <Check label="Refuse old versions on our side too" about="Calls that save something are refused from a version that is too old. Your game has to send its version with each call. A changed game can send another one." checked={draft.refuse} onChange={(refuse) => setDraft({ ...draft, refuse })} />
           </>
         )}
+        {long.some((language) => language !== tongue) && <Wrong>The text in {languageName(long.find((language) => language !== tongue)!)} is too long.</Wrong>}
         <div aria-live="polite">{ready && (check.wrong !== undefined ? <Wrong>{check.wrong}</Wrong> : check.said?.game_versions && <Rules reads={check.said.game_versions.reads} />)}</div>
         {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
         {(changed || now) && <div><Button type="submit" kind="main" {...(asked ? {} : save.button)} disabled={!ready || check.wrong !== undefined}>Save the versions</Button></div>}

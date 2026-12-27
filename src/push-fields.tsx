@@ -4,7 +4,7 @@ import { TRIGGER, isAwaited, needsNews, type On, USUAL } from "../worker/message
 import type { Texts } from "../worker/texts";
 import { useApp } from "./app";
 import { useData } from "./api";
-import { inUtc, languageName, languagesOf, local, wrongText } from "./message-draft";
+import { inUtc, languageName, local, wrongText } from "./message-draft";
 import { Check, Field, Num, Pick, Wrong, count, wrongNumber } from "./ui";
 
 /* What rings, in the forms for news and for the texts that the app sends by itself: src/message-forms.tsx. */
@@ -14,6 +14,8 @@ const FRIEND = 40; // Letters. The words stand for a name on a phone.
 
 type When = "no" | "start" | "at" | "local";
 
+export const Sound = ({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) => <Check label="With a sound" about="On Android, the notification channel in your game decides this." checked={on} onChange={onChange} />;
+
 /** How news rings. `push` and `shown` go into the save: without `push`, a save takes it away. `gift`: news with one is always in the inbox. */
 export function useNewsPush(setup: Rewards, gift: boolean, ends: string, old?: NewsLine) {
   const now = old?.push;
@@ -21,12 +23,14 @@ export function useNewsPush(setup: Rewards, gift: boolean, ends: string, old?: N
   const [when, setWhen] = useState<When>(!now ? "no" : now.local ? "local" : now.at ? "at" : "start");
   const [time, setTime] = useState(now?.local ?? (now?.at ? local(Date.parse(now.at)) : ""));
   const [inbox, setInbox] = useState(old?.shown ?? true);
+  const [sound, setSound] = useState(old?.message.sound !== false);
   const set = when === "at" || when === "local";
   const late = when === "at" && !!time && !!ends && new Date(time).getTime() >= new Date(ends).getTime();
   const shown = when === "no" || gift || inbox;
   const push = when === "no" ? null : when === "start" ? {} : when === "at" ? { at: time && new Date(time).toISOString() } : { local: time };
   return {
     sent: isOn(setup) || now ? { push, shown } : {},
+    look: sound ? {} : { sound: false as const }, // It is a part of the message.
     rings: when !== "no" && !rang,
     onlyRings: !shown,
     lacks: rang || !set ? undefined : !time ? "Choose when it rings." : late ? "One of the times is not right yet." : undefined,
@@ -48,6 +52,7 @@ export function useNewsPush(setup: Rewards, gift: boolean, ends: string, old?: N
         />
         {set && <Field label={when === "at" ? "When it rings" : "Day and hour on the player's clock"} hint={when === "at" && time ? `This is ${inUtc(new Date(time).getTime())}.` : when === "at" ? "In your time zone." : "The first ones hear it up to 14 hours before it is that hour in UTC."} type="datetime-local" value={time} onChange={setTime} wrong={late ? "It has to ring before the news ends." : undefined} />}
         {when !== "no" && !gift && <Check label="Also show it in the inbox" about="Without this it only rings, and nobody can read it again." checked={inbox} onChange={setInbox} />}
+        {when !== "no" && <Sound on={sound} onChange={setSound} />}
         {!isOn(setup) && when !== "no" && <Wrong>Push is off in this app, so this news can't ring. Turn push on first, or choose “Don't ring”.</Wrong>}
       </>
     ),
@@ -76,11 +81,11 @@ export function NewsRang({ one }: { one: NewsLine }) {
   return <p className="quiet small">{says[0]!.toUpperCase() + says.slice(1)}.</p>;
 }
 
-/** Where a text goes, and what only a push needs. `sent` goes into the save. */
-export function useTextPush(setup: Rewards, on: On, old?: TemplateLine) {
-  const languages = languagesOf(setup.languages, old?.friend === undefined ? undefined : { title: null, text: old.friend });
+/** Where a text goes, and what only a push needs. `sent` goes into the save. The person writes in one language at a time, which the form chose. */
+export function useTextPush(setup: Rewards, on: On, { all: languages, language }: { all: string[]; language: string }, old?: TemplateLine) {
   const [to, setTo] = useState<"inbox" | "both" | "push">(!old?.to?.includes("push") ? "inbox" : old.to.includes("inbox") ? "both" : "push");
   const [friend, setFriend] = useState<Record<string, string>>(() => (old?.friend === undefined ? { [languages[0]!]: "A friend" } : typeof old.friend === "string" ? { [languages[0]!]: old.friend } : old.friend));
+  const [sound, setSound] = useState(old?.sound !== false);
   const [rest, setRest] = useState(old?.every_hours === undefined ? "" : String(old.every_hours));
   const [away, setAway] = useState(String(old?.after_days ?? USUAL.after_days));
   const only = on === "come_back"; // Who is away reads no inbox.
@@ -90,17 +95,18 @@ export function useTextPush(setup: Rewards, on: On, old?: TemplateLine) {
   const named = !!TRIGGER[on].names?.includes("friend");
   const words = Object.entries(friend).flatMap(([language, text]) => (text.trim() ? [[language, text.trim()] as const] : []));
   const texts: Texts | undefined = !words.length ? undefined : words.length === 1 && words[0]![0] === languages[0] ? words[0]![1] : Object.fromEntries(words);
-  const wrong = (rings && named && (!texts || words.some(([, text]) => text.length > FRIEND))) || !!wrongNumber(rest, 0, 720, true) || (only && (!away.trim() || !!wrongNumber(away, 2, 60)));
+  const long = rings && named ? words.find(([, text]) => text.length > FRIEND) : undefined;
+  const wrong = (rings && named && !texts) || !!wrongNumber(rest, 0, 720, true) || (only && (!away.trim() || !!wrongNumber(away, 2, 60)));
   const usual = on === "server" ? `${USUAL.every_hours}, or no wait when your server sends it with awaited` : isAwaited(on) ? "no wait" : USUAL.every_hours;
   return {
     sent: {
       ...((rings || old?.to) && { to: where === "both" ? ["inbox", "push"] : [where] } satisfies Pick<TemplateLine, "to">),
       ...(named && (rings || old?.friend !== undefined) && texts && { friend: texts }),
-      ...(old?.sound !== undefined && { sound: old.sound }), // The form has no field for it.
+      ...(!sound && { sound }),
       ...(rest.trim() && { every_hours: Number(rest) }),
       ...(only && { after_days: Number(away) }),
     },
-    lacks: wrong ? "One part of the push is not right yet." : undefined,
+    lacks: long ? `The words for a friend${languages.length > 1 ? ` in ${languageName(long[0])}` : ""} are too long.` : wrong ? "One part of the push is not right yet." : undefined,
     fields: never || (!isOn(setup) && !rings) ? null : (
       <>
         {only ? (
@@ -119,9 +125,10 @@ export function useTextPush(setup: Rewards, on: On, old?: TemplateLine) {
         )}
         {rings && !isOn(setup) && <p>Push is off in this app, so nothing rings until you turn it on.</p>}
         {rings && needsNews(on) && <p className="quiet">It rings only for players who also said yes to news.</p>}
-        {rings && named && languages.map((language) => (
+        {rings && named && (
           <Field key={language} label={`In place of the friend's name${languages.length > 1 ? `, in ${languageName(language)}` : ""}`} hint="Apple and Google get these words. A push in a browser is encrypted and shows the name, also on a locked screen." lang={language} autoComplete="off" value={friend[language] ?? ""} onChange={(text) => setFriend((now) => ({ ...now, [language]: text }))} wrong={wrongText(friend[language] ?? "", FRIEND)} />
-        ))}
+        )}
+        {rings && <Sound on={sound} onChange={setSound} />}
         {rings && <Num label="Hours until the same text can ring again" hint={`Optional, from 0 to 720, for one player. Empty means ${usual}.`} least={0} most={720} optional value={rest} onChange={setRest} />}
       </>
     ),

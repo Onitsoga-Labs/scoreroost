@@ -9,7 +9,7 @@ import { api, useAct, useCheck, useData } from "./api";
 import { Moment, Rules, momentOf, written } from "./boards";
 import { type GiftDraft, Gifts, type Goods, draftsOf, readGifts } from "./gift-picker";
 import { useLooks } from "./looks";
-import { Need } from "./privacy";
+import { CheckFirst, Need } from "./privacy";
 import { useNames } from "./reward-kit";
 import { Conditions, complete, unwritten } from "./rule-form";
 import { type When, fromCondition, namesToEnter, namesToSeed, toCondition, wrongSide } from "./setup-form";
@@ -201,6 +201,7 @@ function Form({ old, data }: { old?: TournamentLine; data: Rewards }) {
       <form className="sheet under-form" onSubmit={submit}>
         <div className="stack wide">
           <Need of="tournaments" />
+          <CheckFirst of="tournaments" />
           {old && <p className="quiet small">A sign-up that is open and a tournament that is running keep the settings they began with.</p>}
           <Pick
             label="How it is played"

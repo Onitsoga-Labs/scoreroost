@@ -83,6 +83,7 @@ for (const part of parts) {
   part.onclick = (event) => {
     event.preventDefault();
     choose(part, event.detail ? event.clientX - roost.getBoundingClientRect().left : undefined);
+    $(part.hash.slice(1)).firstElementChild!.scrollIntoView({ block: "nearest", behavior: still.matches ? "auto" : "smooth" }); // On a low screen the text can stand below it.
   };
   // Only with the keyboard: a press brings the focus first, and would not say where.
   part.onfocus = () => part.matches(":focus-visible") && choose(part);

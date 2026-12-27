@@ -3,19 +3,20 @@ import { SETUP_BYTES } from "../worker/numbers";
 import { lettersOf } from "../worker/letters";
 import { REASONS, statusOf } from "../worker/reasons";
 import { gift, nameSettings, playData, sentBy, serverData, typedCodeOf } from "../worker/schemas";
-import { textIn, texts } from "../worker/texts";
+import { MOST_LANGUAGES, textIn, texts } from "../worker/texts";
 import { liveApp, madeStudio, worker, SITE } from "./agent";
 
 /* The small forms that several parts of an app share. */
 
 const takes = (form: { safeParse(value: unknown): { success: boolean } }, value: unknown) => form.safeParse(value).success;
 
-it("takes one text, or one for each of 10 languages", () => {
+it("takes one text, or one for each of 50 languages", () => {
   const form = texts(20);
   expect(form.parse("  Your turn ")).toBe("Your turn");
   expect(form.parse({ en: "Your turn", "pt-br": " Sua vez\nagora " })).toEqual({ en: "Your turn", "pt-br": "Sua vez\nagora" });
-  const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`a${String.fromCharCode(97 + i)}`, "x"]));
-  expect([takes(form, many(10)), takes(form, many(11)), takes(form, {})]).toEqual([true, false, false]);
+  const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26)), "x"]));
+  expect(Object.keys(many(MOST_LANGUAGES + 1))).toHaveLength(51);
+  expect([takes(form, many(MOST_LANGUAGES)), takes(form, many(MOST_LANGUAGES + 1)), takes(form, {})]).toEqual([true, false, false]);
   for (const wrong of ["", "  ", "x".repeat(21), "a\u0000b", { EN: "x" }, { pt_br: "x" }, { english: "x" }, { en: "" }, { en: 1 }, null, 1]) expect(takes(form, wrong), JSON.stringify(wrong)).toBe(false);
 });
 

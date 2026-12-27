@@ -8,7 +8,7 @@ import { api, useAct, useData } from "./api";
 import { type Bar, Bars } from "./chart";
 import { MOMENTS, isMoment } from "./message-draft";
 import { Turn } from "./player-settings";
-import { Need } from "./privacy";
+import { CheckFirst, Need } from "./privacy";
 import { keyWrong } from "./push-keys";
 import "./push.css";
 import "./settings.css";
@@ -290,6 +290,7 @@ function Settings({ setup, change, reload }: { setup: Rewards; change: boolean; 
       <div className="turns">
         <Turn id="on" name="Push" needs="push" on={!!now} disabled={!change || !messages || save.busy} onChange={(on) => (on ? void save.act({}) : setAsked(true))} about="Messages can ring on the devices of players who said yes. Nobody else hears anything.">
           {!app.for_children && <Need of="news_push" />}
+          {!app.for_children && <CheckFirst of="push" />}
           {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
           {now && (change ? <How key={JSON.stringify(now)} now={now} save={save} /> : <Facts now={now} />)}
         </Turn>

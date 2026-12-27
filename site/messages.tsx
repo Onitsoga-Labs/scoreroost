@@ -204,7 +204,7 @@ export const messages: Page = {
       <h2 id="cost">Limits and cost</h2>
       <ul className="points">
         <li>
-          A title can have up to {MESSAGE_LIMITS.title} characters and a text up to {MESSAGE_LIMITS.text}. All languages of one message together can be 8 KB.
+          A title can have up to {MESSAGE_LIMITS.title} characters and a text up to {MESSAGE_LIMITS.text}. All languages of one message together can be 8 KB. With {MOST_LANGUAGES} languages that is about 150 letters each in English, 75 in Greek or Arabic, and 50 in Japanese. With fewer languages, the texts can be longer.
         </li>
         <li>
           A player keeps up to {MESSAGE_LIMITS.inbox} messages. A new one replaces the oldest one without an open gift. If all of them still have a gift, the new one isn't delivered.

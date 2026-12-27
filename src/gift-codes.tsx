@@ -8,7 +8,7 @@ import { useApp } from "./app";
 import { Moment, momentOf, written } from "./boards";
 import { type GiftDraft, Gifts, type Goods, draftsOf, giftWords, readGifts } from "./gift-picker";
 import { useRows } from "./motion";
-import { Need } from "./privacy";
+import { CheckFirst, Need } from "./privacy";
 import { useNames } from "./reward-kit";
 import { Gone, SaveRow, arrive, usePost } from "./shared";
 import "./items.css";
@@ -99,6 +99,7 @@ export function GiftCodesPage() {
               {may ? (
                 <>
                   <Need of="gift_codes" />
+                  <CheckFirst of="gift_codes" />
                   <div><Go to="+new" kind="main" icon="plus">New gift code</Go></div>
                 </>
               ) : (
@@ -111,6 +112,7 @@ export function GiftCodesPage() {
       {batches.data && !!all.length && (
         <Part sign="docs" title="Let players use a code">
           <p className="quiet">Your game sends what the player typed, or your server does. <a href="/docs/items#gift-codes">How to send a code</a></p>
+          <CheckFirst of="gift_codes" />
         </Part>
       )}
       {making && (

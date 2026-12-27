@@ -6,6 +6,7 @@ import { FEATURES, type Feature, NEED_WORDS, lineOf, needsOf, onIn } from "../wo
 import type { CreationCounts, ProfilePage, ProfileWords, Rewards, SignInWays, SteamSync } from "../worker/contract";
 import { QUIET_PLAYER_DAYS, TIMES, type Time, TIME_NAMES } from "../worker/end-dates";
 import { PROOFS } from "../worker/numbers";
+import { CHECK_FIRST, STORES_CHANGE, STORE_RULES } from "../worker/store-rules";
 import { Words, useApp } from "./app";
 import { type Problem, api, useAct, useData } from "./api";
 import { readyText, wrongNotice } from "./notice";
@@ -36,6 +37,27 @@ export const Need = ({ of }: { of: Feature }) => {
           <summary className="small">What to do</summary>
           <Todo of={of} />
         </details>
+      </div>
+    </div>
+  );
+};
+
+/** What to look at before a game with this goes to its players: what the stores say, and what nobody has tried for real yet. */
+export const CheckFirst = ({ of }: { of: keyof typeof CHECK_FIRST }) => {
+  const { store, tried } = CHECK_FIRST[of];
+  const rule = of === "rooms" ? undefined : STORE_RULES[of];
+  return (
+    <div className="need">
+      <Icon name={SIGN.warning} />
+      <div>
+        <p className="small"><b>Check before you release.</b> <span className="quiet">{[tried, store].filter(Boolean).join(" ")}</span></p>
+        {rule && (
+          <details>
+            <summary className="small">What the stores say</summary>
+            <p className="quiet small">{rule.says}</p>
+            <p className="quiet small">{STORES_CHANGE} {rule.from.map(({ name, url }, i) => <span key={url}>{i > 0 && " and "}<a href={url} target="_blank" rel="noreferrer">{name}<span className="sr"> (opens a new tab)</span></a></span>)}.</p>
+          </details>
+        )}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import type { Role } from "../worker/gate";
 import { cleanD1 } from "../worker/jobs";
 import { people } from "../worker/people";
 import { Person, SITE, api as apiAt, studioOf, worker } from "./agent";
+import { turns } from "./wait";
 
 const [ann, bob, cat, dan] = ["ann", "bob", "cat", "dan"].map((name) => new Person(`${name}@scoreroost.test`)) as [Person, Person, Person, Person];
 const id: Record<string, string> = {}; // Of each person, by address.
@@ -16,7 +17,7 @@ type Mail = { to: string; subject: string; text: string };
 let mails: Mail[] = [];
 /** The one outside service here: Cloudflare's email binding. */
 const mail = (on: boolean) => Object.assign(env, { MAIL_FROM: on ? "sign-in@scoreroost.test" : "", EMAIL: { send: async (sent: Mail) => void mails.push(sent) } });
-const settle = () => new Promise((resolve) => setTimeout(resolve, 100));
+const settle = () => turns(100);
 
 beforeAll(async () => {
   for (const person of [ann, bob, cat, dan]) {

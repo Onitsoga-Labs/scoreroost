@@ -36,6 +36,22 @@ const PARTS: [id: string, title: string, sign: Thing][] = [
   ["privacy", "Privacy", "locked"],
 ];
 
+/** The way to each part. It stays in view, and says which part the person is at. */
+function Jump() {
+  const [at, setAt] = useState<string>();
+  useEffect(() => {
+    const look = () => setAt(PARTS.findLast(([id]) => (document.getElementById(id)?.getBoundingClientRect().top ?? Infinity) < innerHeight * 0.4)?.[0]);
+    look();
+    addEventListener("scroll", look, { passive: true });
+    return () => removeEventListener("scroll", look);
+  }, []);
+  return (
+    <nav className="row jump stays" aria-label="On this page">
+      {PARTS.map(([id, title, sign]) => <a key={id} className="button plain" href={`#${id}`} aria-current={id === at ? "true" : undefined}><Sign of={sign} />{title}</a>)}
+    </nav>
+  );
+}
+
 export function Settings() {
   const { app, at, reload } = useApp();
   const apps = useApps();
@@ -79,9 +95,7 @@ export function Settings() {
         </div>
       )}
       {may.manage && (
-        <nav className="row jump" aria-label="On this page">
-          {PARTS.map(([id, title, sign]) => <a key={id} className="button plain" href={`#${id}`}><Sign of={sign} />{title}</a>)}
-        </nav>
+        <Jump />
       )}
       <div className="settings">
         {may.manage && (

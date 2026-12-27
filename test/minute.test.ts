@@ -15,6 +15,7 @@ import { Store } from "../worker/app-object/store";
 import { board as boardInput } from "../worker/schemas";
 import { history } from "./history";
 import { room } from "./room";
+import { turns } from "./wait";
 
 /* A restore to a chosen minute. Cloudflare's history does not run locally, so test/history.ts stands in for it: what is not shown here is that the real one does the same. */
 
@@ -323,7 +324,7 @@ describe("a restore to a minute that stops", () => {
     const { app, name } = await played();
     const at = stopAt(method);
     const first = restoreApp(env, app, name).then(() => "done", () => "gave way");
-    await vi.waitFor(() => expect(at.reached).toBe(true), { timeout: 5000 });
+    await vi.waitFor(() => expect(at.reached).toBe(true));
     const second = restoreApp(env, app, name);
     setTimeout(() => (at.go = true), 300);
     expect(await second).toEqual({ players: 2 });
@@ -335,7 +336,7 @@ describe("a restore to a minute that stops", () => {
     const { app, name } = await played();
     const at = stopAt(method);
     const first = restoreApp(env, app, name).then(() => "done", () => "gave way");
-    await vi.waitFor(() => expect(at.reached).toBe(true), { timeout: 5000 });
+    await vi.waitFor(() => expect(at.reached).toBe(true));
     expect(await deleteApp(env, app)).toBe(true);
     at.go = true;
     expect(await first).toBe("gave way");
@@ -392,16 +393,28 @@ describe("two moments that must not mix", () => {
   });
 
   it("an older way back that comes late never gives a copy under the name of the minute", async () => {
+    const { app: other } = await played();
+    story!.end();
     const { app, name } = await played();
     const back = vi.spyOn(AppObject.prototype, "turnBack");
     await trip(app, name);
     const [since, to] = back.mock.calls[0]!;
-    const late = vi.spyOn(AppObject.prototype, "arrive").mockImplementationOnce(async () => {
+    const arrive = AppObject.prototype.arrive;
+    const late = vi.spyOn(AppObject.prototype, "arrive").mockImplementation(async function (this: AppObject, ...asked) {
+      const there = await arrive.apply(this, asked);
+      if (there !== "here") return there; // The first call can still meet the object that is about to end, and that one has not left.
       late.mockRestore();
       await appObject(env, app).turnBack(since, to); // It ends the object, and this call with it.
       return "here";
     });
+    // Beside it another app starts again and again, as the apps of earlier tests do when their timers run.
+    let going = true;
+    const others = (async () => {
+      for (; going; await turns(5)) await evictDurableObject(appObject(env, other)).then(() => appObject(env, other).usage(1));
+    })();
     await expect(restoreApp(env, app, name)).rejects.toThrow("did not take the app to that minute");
+    going = false;
+    await others;
     expect(await dates(app)).toEqual([]);
     await isNow(app);
   });
@@ -429,7 +442,7 @@ describe("a trip that worked, and a restore that did not begin", () => {
       throw new Error("It died.");
     }) as never);
     const first = restoreApp(env, app, name).then(() => "done", () => "gave way");
-    await vi.waitFor(() => expect(at.reached).toBe(true), { timeout: 5000 });
+    await vi.waitFor(() => expect(at.reached).toBe(true));
     expect(await row(app)).toEqual({ status: "restoring", rewound_json: null });
     expect(await names(app)).toEqual(["ann", "bob", "cid"]);
     expect(await finishRestores(env, Date.now())).toBe("1 finished");
@@ -510,7 +523,7 @@ describe("an object that started at the earlier minute, before anybody told it",
     vi.spyOn(Store, "lucky").mockReturnValue(true); // Each read is written down, and 1,000 of them are a step.
     for (let i = 0; i < 45; i++) await appObject(env, app).boards();
     await appObject(env, app).tellAll();
-    await scheduler.wait(200);
+    await turns(200);
     expect(await env.DB.prepare("SELECT events FROM usage_day WHERE app = ?").bind(app.id).first("events")).toBe(999);
   });
 
@@ -531,7 +544,7 @@ describe("an object that started at the earlier minute, before anybody told it",
     const { app } = await played();
     await evictDurableObject(appObject(env, app));
     const asks = vi.spyOn(env.DB, "prepare");
-    const asked = () => asks.mock.calls.filter(([query]) => query.includes("rewound_json")).length;
+    const asked = () => asks.mock.calls.filter(([query]) => query.includes("'$.since' AS since")).length; // Not the question of the alarm, which can go off meanwhile.
     await one(app, "dan");
     await one(app, "eve");
     expect(asked()).toBe(1);

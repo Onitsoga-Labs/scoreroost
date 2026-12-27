@@ -8,6 +8,7 @@ import { QUIET_MONTHS } from "../worker/numbers";
 import { MONTHS, endQuietLogins, quietNow } from "../worker/quiet-logins";
 import { setLastDay } from "../worker/ending";
 import { Agent, Person, api } from "./agent";
+import { turns } from "./wait";
 
 /* The life of a login: how it gets another address, the trace of each sign-in, and the end of one that nobody uses. */
 
@@ -126,7 +127,7 @@ describe("another email address", () => {
     try {
       while (await takeMail(env.DB, "last"));
       await send(person, "POST", "/api/account/email", { email: "full2@scoreroost.test" });
-      await new Promise((done) => setTimeout(done, 250));
+      await turns(250);
       expect(mails.filter(({ to }) => to === "full2@scoreroost.test")).toHaveLength(1);
       expect(await takeMail(env.DB, "usual")).toBe(true);
       expect((await send(person, "POST", "/api/account/email/check", { email: "full2@scoreroost.test", code })).status).toBe(200);

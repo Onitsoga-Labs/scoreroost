@@ -15,6 +15,7 @@ import { notify } from "../worker/mail";
 import { REASONS } from "../worker/reasons";
 import { CALLS } from "../worker/wire";
 import { Agent, MCP, Person, SITE, api, call as mcp, countingLimit, saidBy, worker } from "./agent";
+import { turns } from "./wait";
 
 /* An agent key: the way to /mcp for an agent without a browser. */
 
@@ -136,7 +137,7 @@ it("opens /mcp for one studio, and reads or sets up as it was made", async () =>
   await run("UPDATE agent_key SET last_used = ? WHERE workspace = ?", Date.now() - 50 * 60_000, ws);
   const used = await first("SELECT max(last_used) AS at FROM agent_key WHERE workspace = ?", ws);
   expect(await works(write)).toBe(200);
-  await new Promise((resolve) => setTimeout(resolve, 100));
+  await turns(100);
   expect(await first("SELECT max(last_used) AS at FROM agent_key WHERE workspace = ?", ws)).toEqual(used);
 });
 

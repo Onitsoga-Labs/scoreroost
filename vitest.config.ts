@@ -36,8 +36,9 @@ export default defineConfig({
     fileParallelism: false,
     // Without this line, a late log from a Durable Object can keep the run open for ever.
     disableConsoleIntercept: true,
-    // GitHub's machine is slower than ours, and all parts of the check run at once. The usual 5 seconds stopped two sound tests there.
-    testTimeout: 30_000,
+    // GitHub's machine is much slower than ours. The usual 5 seconds stopped sound tests there, and 30 did too. A test that was stopped goes on beside the next one and breaks it.
+    testTimeout: 180_000,
+    hookTimeout: 180_000,
     // Without this line, a test that reads our style files gets empty texts.
     css: true,
   },

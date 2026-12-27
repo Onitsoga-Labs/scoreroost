@@ -19,6 +19,7 @@ import { saveSteamKey } from "../worker/sign-in-ids";
 import { forgetRefusals } from "../worker/steam";
 import { Agent, Person, SITE, liveApp, secretFor, studioOf, worker } from "./agent";
 import { limitRows, room } from "./room";
+import { turns } from "./wait";
 
 /* An app that is connected with Steam, and the players who said yes. Steam is answered here, and no other address is asked. As a rule it is down for what we send, so that what waits stays where a test can see it. The tests of the sending turn it on. */
 
@@ -556,7 +557,7 @@ describe("the sending", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + ms });
     for (let i = 0; i < 4; i++) await runInDurableObject(appObject(env, game.app), (object) => object.alarm());
     // The clock of the test runtime can start an alarm of its own beside ours. It ends before anybody looks.
-    await new Promise((done) => setTimeout(done, 25));
+    await turns(25);
     await runInDurableObject(appObject(env, game.app), (object) => object.alarm());
   };
   const events = new WeakMap<object, number>();

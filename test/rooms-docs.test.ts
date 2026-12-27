@@ -9,6 +9,7 @@ import { ROOMS } from "../worker/numbers";
 import { addPublicKey } from "../worker/public-keys";
 import { setup } from "../worker/schemas";
 import { SITE, liveApp, madeStudio, worker } from "./agent";
+import { turns } from "./wait";
 
 /* The whole game of /docs/rooms as it stands on the page, in two pretended browsers, with the real Worker and the real room behind it. */
 
@@ -22,7 +23,7 @@ const STRANGERS = code("Your game, game.js, part 4");
 const until = async (what: string, is: () => unknown) => {
   for (let i = 0; i < 500; i++) {
     if (is()) return;
-    await new Promise((done) => setTimeout(done, 20));
+    await turns(20);
   }
   throw new Error(`It never came: ${what}`);
 };
@@ -136,7 +137,7 @@ describe("the whole game of the page", () => {
     await one.says("left.");
     await back.press("forget");
     expect([back.at.say.textContent, back.disk["last-stick"]]).toEqual(["This device no longer knows you.", "{}"]);
-  }, 60_000);
+  });
 
   it("counts for nobody when one game was changed", async () => {
     const key = await newApp("rooms-docs-changed", setups[0]);
@@ -151,7 +152,7 @@ describe("the whole game of the page", () => {
     await changed.press("start");
     for (const player of [honest, changed, honest, changed, honest, changed, honest]) await player.take(3);
     for (const player of [honest, changed]) await player.says("The two games didn't agree");
-  }, 60_000);
+  });
 
   it("finds a stranger with the part under it", async () => {
     const key = await newApp("rooms-docs-strangers", setups[1]);
@@ -162,7 +163,7 @@ describe("the whole game of the page", () => {
     }
     await until("a match", () => [one, two].some(({ at }) => !at.moves.hidden && !at.take1.disabled));
     expect([one.at.lobby.hidden, two.at.lobby.hidden]).toEqual([true, true]);
-  }, 60_000);
+  });
 });
 
 it("says how many matches of guests fit in a day of the free plan", () => {

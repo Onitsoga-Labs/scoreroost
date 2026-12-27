@@ -8,6 +8,8 @@ import { STEPS } from "../worker/app-object/schema";
 const PUBLISHED = {
   "0001_start.sql": "e8a11b9fecd68807596945242b5c3644bf77bc2534ff38c70d448f4228cf04f5",
   "step 1": "a716889e0d24fdd3d0d0296c03a4b90136ac91ebf8a0bf113fddb86e86448e6b",
+  "0002_new_parts.sql": "5cba7ab926071870c26e47925e697bbb0c61d177295397cd1833124835c90798",
+  "step 2": "fcc6f4c6400d58fbb8ff97aee512cad0790dddc874139314da0ba1b0791c5ce5",
 };
 
 /** Of what SQLite reads: without notes and line ends. */

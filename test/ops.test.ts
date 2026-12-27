@@ -19,6 +19,7 @@ import { watch } from "../worker/watch";
 import { Person, SITE, secretFor, studioOf, worker } from "./agent";
 import { history } from "./history";
 import { room } from "./room";
+import { turns } from "./wait";
 
 type Mail = { to: string; subject: string; text: string };
 /** The one outside service here: Cloudflare's email binding. A test that sends mail puts this one in. */
@@ -62,7 +63,7 @@ const all = async <T = Record<string, unknown>>(query: string, ...values: unknow
 const audited = () => all("SELECT what, target, detail FROM ops_audit ORDER BY id");
 const clear = (...tables: string[]) => env.DB.batch(tables.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
 /** report() does not wait, so the test does. */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+const settle = () => turns(150);
 const at = (time: number) => (vi.useFakeTimers({ toFake: ["Date"] }), vi.setSystemTime(time));
 
 beforeAll(async () => {

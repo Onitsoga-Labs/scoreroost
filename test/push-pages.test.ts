@@ -396,6 +396,25 @@ describe("the forms for messages", () => {
     for (const field of ["to", "friend", "every_hours", "after_days"]) expect(text).not.toHaveProperty(field);
   });
 
+  it("rings without a sound when the person says so, and says nothing about it otherwise", async () => {
+    const send = async (sound: boolean) => {
+      const view = await form("SendMessage", SETUP);
+      input(view.out, "Player ids").onChange("u_1");
+      await write(view);
+      input(view.out, "Ring on their devices too").onChange(true);
+      await settle();
+      if (!sound) one(view.out, "Sound").props.onChange(false);
+      await settle();
+      submit(view.out);
+      await settle();
+      one(view.out, "Ask").props.onYes();
+      await settle();
+      return sent().at(-1)!.body.send.message;
+    };
+    expect(await send(true)).not.toHaveProperty("sound");
+    expect(await send(false)).toMatchObject({ sound: false });
+  });
+
   it("rings with a message to a few players when it is asked to", async () => {
     const view = await form("SendMessage", SETUP);
     input(view.out, "Player ids").onChange("u_1");

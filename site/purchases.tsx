@@ -1,7 +1,7 @@
 import { CANNOT } from "../worker/guide";
 import { needLine, noticeOf } from "../worker/consent";
 import { PURCHASES } from "../worker/numbers";
-import { Ending, Err, ForAdults, Ref, call } from "./features";
+import { Ending, Err, ForAdults, Ref, Stores, call } from "./features";
 import { Code, Json, type Page, T, sample } from "./layout";
 
 /** Purchases at Apple and Google. What the two consoles call things was read on their own pages. */
@@ -262,6 +262,9 @@ export const purchases: Page = {
           </p>
         </li>
       </ol>
+
+      <h3 id="stores">What the app stores ask for</h3>
+      <Stores of="purchases" />
 
       <h2 id="tell">What to tell your players</h2>
       <p>

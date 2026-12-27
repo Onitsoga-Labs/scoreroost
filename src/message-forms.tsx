@@ -17,7 +17,7 @@ import {
   EXAMPLE, MOMENTS, type Moment, OFFERED, idsIn, inUtc, isMoment, lacksText, languageName, languagesOf, local, readsIn, textsOf, thingsFor, withText, wrongNames, wrongText, wrongTimes, writtenOf,
 } from "./message-draft";
 import "./messages.css";
-import { Reach, useNewsPush, useTextPush } from "./push-fields";
+import { Reach, Sound, useNewsPush, useTextPush } from "./push-fields";
 import { wrongName } from "./reward-kit";
 import { Gone } from "./shared";
 import { Ask, Button, Check, Field, Go, Icon, Loaded, Num, Page, Pick, Sign, Wrong, count, useTell, wrongNumber } from "./ui";
@@ -26,7 +26,7 @@ import { Ask, Button, Check, Field, Go, Icon, Loaded, Num, Page, Pick, Sign, Wro
 
 const IconField = lazy(() => import("./icon-field")); // It has the words of every drawing.
 
-type Old = { title: Texts | null; text: Texts; icon?: string | null; picture?: string | null };
+type Old = { title: Texts | null; text: Texts; friend?: Texts; icon?: string | null; picture?: string | null };
 
 const back = (app: string) => `/app/${app}/messages`;
 const None = ({ title = "Messages", text }: { title?: string; text: string }) => <Gone title={title} text={text} to={back(useApp().app.id)} label="See the messages" />;
@@ -38,6 +38,7 @@ function useClosed(right: "boards" | "manage") {
   return app.status === "live" ? undefined : "This app takes no change now.";
 }
 
+const MARKED = 12; // From here on the languages are a menu, and a mark there says which ones are still empty.
 /** The words, the icon and the picture of one message. */
 function useWriting(languages: string[], old?: Old) {
   const [all] = useState(() => languagesOf(languages, old));
@@ -54,6 +55,8 @@ function useWriting(languages: string[], old?: Old) {
   const hasIcon = !!icon.file || icon.value !== null;
   const at = icon.file ? iconAt : hasIcon ? iconPath(icon.value, "goal") : undefined;
   return {
+    all,
+    language,
     written,
     lacks: lacksText(written),
     empty: !Object.values(written).some(({ title, text }) => title.trim() || text.trim()),
@@ -64,7 +67,7 @@ function useWriting(languages: string[], old?: Old) {
     withPictures: async () => ({ icon: await upload("icon", icon), picture: await upload("banner", picture) }),
     fields: (hint: ReactNode, wrong?: string) => (
       <>
-        {all.length > 1 && <Pick label="Language" hint="You see one at a time, here and in the preview." value={language} onChange={setLanguage} options={all.map((value) => ({ value, label: languageName(value) }))} />}
+        {all.length > 1 && <Pick label="Language" hint="You see one at a time, here and in the preview." value={language} onChange={setLanguage} options={all.map((value) => ({ value, label: `${languageName(value)}${all.length > MARKED && readsIn(written, value) !== value ? " (no text yet)" : ""}` }))} />}
         <Field key={`title ${language}`} label="Title" value={words.title} onChange={(title) => set({ title })} autoComplete="off" lang={language} wrong={wrongText(words.title, MESSAGE_LIMITS.title)} />
         <Field key={`text ${language}`} label="Text" hint={hint} rows={4} value={words.text} onChange={(text) => set({ text })} wrong={wrongText(words.text, MESSAGE_LIMITS.text) ?? wrong} />
         {reads !== null && reads !== language && <p className="quiet small">There is no text in {languageName(language)} yet, so these players read {languageName(reads)}.</p>}
@@ -185,7 +188,7 @@ function NewsForm({ old, setup, rows }: { old?: NewsLine; setup: Rewards; rows: 
   const mayPublish = (!gift && !push.rings) || app.may.manage; // As for points: who may not give those writes a draft. A push rings on every device.
 
   const send = async (draft: boolean) => {
-    const message = { ...writing.texts(), data: old?.message.data ?? null, group: old?.message.group ?? null, ...(old?.message.sound === false && { sound: false }), ...(await writing.withPictures()), gift };
+    const message = { ...writing.texts(), data: old?.message.data ?? null, group: old?.message.group ?? null, ...push.look, ...(await writing.withPictures()), gift };
     const news = { message, ...push.sent, segment: segment || null, from, ...(begun === undefined && starts && { starts: new Date(starts).toISOString() }), ends: new Date(ends).toISOString() };
     const { id } = await api<{ id: number }>(`${at}/news${draft ? "/save" : ""}`, { method: "POST", body: { ...(old && { id: old.id }), news } });
     tell(draft ? "The draft is saved. No player sees it." : live ? "The news is saved." : starts ? "The news is set. It starts by itself." : "The news is published.");
@@ -309,7 +312,7 @@ function TextForm({ old, setup }: { old?: TemplateLine; setup: Rewards }) {
   const taken = !old && setup.templates.some((one) => one.key === key);
   const wrong = wrongNames(on, writing.written);
   const numbers = (extra === "top" && !!wrongNumber(top, 1, 1000)) || (extra === "hours_before" && !!wrongNumber(before, 1, 72)) || !!wrongNumber(gone, 1, 720, true);
-  const push = useTextPush(setup, on, old);
+  const push = useTextPush(setup, on, writing, old);
   const lacks = writing.lacks ?? push.lacks ?? (wrong ? "A name in the text is not right." : !key || wrongName(key) || taken ? "Write another key." : numbers || (extra === "top" && !top.trim()) || (extra === "hours_before" && !before.trim()) ? "One number is not right yet." : undefined);
   const item = (looks: { icon: string | null; picture: string | null }) => ({
     key, on, of: of || null, ...writing.texts(), data: old?.data ?? null, ...looks, group: old?.group ?? null, ends_hours: gone.trim() ? Number(gone) : null,
@@ -407,6 +410,7 @@ function SendForm({ setup, again }: { setup: Rewards; again: () => void }) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [asked, setAsked] = useState(false);
   const [ring, setRing] = useState(false);
+  const [sound, setSound] = useState(true);
   const [sent, setSent] = useState<Sent>();
   const key = useRef<string>(undefined); // The same for every try, so that a lost answer sends nothing twice.
   const writing = useWriting(setup.languages);
@@ -419,7 +423,7 @@ function SendForm({ setup, again }: { setup: Rewards; again: () => void }) {
   const filled = Object.fromEntries(names.map((name) => [name, (values[name] ?? "").trim()]));
   const lacks = !ids.length ? "Add a player." : wrong ? "One of the ids is not right." : chosen ? (names.some((name) => !filled[name]) ? "Fill in every name of the text." : undefined) : (writing.lacks ?? (gifts.wrong ? "One part of the gift is not right yet." : undefined));
   const send = useAct(async () => {
-    const what = chosen ? { template, ...(names.length && { values: filled }) } : { message: { ...writing.texts(), ...(await writing.withPictures()), gift: gifts.gift }, ...(ring && { push: true }) };
+    const what = chosen ? { template, ...(names.length && { values: filled }) } : { message: { ...writing.texts(), ...(await writing.withPictures()), gift: gifts.gift, ...(ring && !sound && { sound: false }) }, ...(ring && { push: true }) };
     const said = await api<Sent>(`${at}/messages`, { method: "POST", body: { key: (key.current ??= crypto.randomUUID()), send: { players: ids, ...what } } });
     setAsked(false);
     setSent(said);
@@ -466,6 +470,7 @@ function SendForm({ setup, again }: { setup: Rewards; again: () => void }) {
           {writing.fields("Plain text, with line breaks if you like.")}
           {gifts.fields}
           {setup.messages!.push && <Check label="Ring on their devices too" about="Only for players who said yes to push, and not in their quiet hours." checked={ring} onChange={setRing} />}
+          {setup.messages!.push && ring && <Sound on={sound} onChange={setSound} />}
           {writing.more}
         </>
       )}

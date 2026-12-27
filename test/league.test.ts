@@ -269,7 +269,7 @@ describe("the next week", () => {
       expect(said.leagues[0].reads).toContain("nobody goes down");
     }));
 
-  it("puts every one of 200 players in the same tier as a slow model does, over 12 weeks", { timeout: 120_000 }, () =>
+  it("puts every one of 200 players in the same tier as a slow model does, over 12 weeks", () =>
     inside("model", (store) => {
       let seed = 41;
       const roll = () => (seed = (seed * 48271) % 2147483647) / 2147483647;

@@ -656,7 +656,7 @@ describe("an app that nobody plays", () => {
     vi.setSystemTime(NOON + day * DAY - 3_600_000);
     await restoreApp(env, app, (await backupsOf(env, id))[0]!.date);
     expect([await next(), await next()]).toEqual([true, false]);
-  }, 60_000);
+  });
 
   it("is copied in the night after a change of its setup right before midnight, also without players", async () => {
     const start = Date.parse("2043-03-04T00:00:00Z");

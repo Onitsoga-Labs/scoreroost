@@ -1,4 +1,5 @@
 import { afterAll, expect, it, vi } from "vitest";
+import { turns } from "./wait";
 
 /* public/embed.js runs here in a page of stubs: a new player pass can arrive while a request with the old one is still on its way. */
 
@@ -43,7 +44,7 @@ it("keeps a new pass when the request with the old one is refused afterwards", a
   answers[1]!(200, "mine");
   await vi.waitFor(() => expect(board.innerHTML).toBe("mine"));
   answers[0]!(401, "nobody");
-  await new Promise((done) => setTimeout(done, 20));
+  await turns(20);
   expect([board.innerHTML, foot.textContent, sent.length]).toEqual(["mine", "", 2]);
   heard.online!();
   expect(sent[2]).toBe("Bearer sr_pt_new");

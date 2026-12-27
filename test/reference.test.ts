@@ -3647,7 +3647,7 @@ describe("the refusals of the reference", () => {
         else expect([call.id, reason, status, body.error]).toEqual([call.id, reason, statusOf(reason as Reason), reason]);
       }
     }
-  }, 90_000); // It asks for every refusal of every call, and a busy machine needs more than the usual time.
+  });
 });
 
 describe("the webhook code of the guide", () => {

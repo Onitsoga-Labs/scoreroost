@@ -15,6 +15,7 @@ import { deleteApp, deleteStudio } from "../worker/deletion";
 import { ONLINE } from "../worker/numbers";
 import { Agent, Person, SITE, countingLimit, liveApp, madeStudio, secretFor, worker } from "./agent";
 import { appNow, limitRows, room } from "./room";
+import { turns } from "./wait";
 
 /* Online status: worker/app-object/online.ts and worker/calls/online.ts, through the whole Worker. All names and ids are made up. */
 
@@ -62,7 +63,7 @@ async function connect({ key }: Pick<Game, "key">, token: string | null, headers
   socket?.accept();
   return { status: res.status, socket, headers: res.headers, body: socket ? null : await res.json(), closed, heard };
 }
-const settle = () => new Promise((done) => setTimeout(done, 20));
+const settle = () => turns(20);
 const ping = async (one: Opened) => (one.socket!.send("ping"), await settle());
 const inside = <T>({ app }: Pick<Game, "app">, run: (store: Store, object: AppObject, state: DurableObjectState) => T) => runInDurableObject(appObject(env, app), (object, state) => run(object.store, object, state));
 /** Friends of a player with their status, by the developer's id. */

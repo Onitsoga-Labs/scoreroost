@@ -351,7 +351,7 @@ describe("junk", () => {
     const test = await testOf(game);
     for (let i = 0; i < 100; i++) await Promise.all(Array.from({ length: 20 }, () => pub(test, "POST", "/sign-in", { provider: "email", nonce, token: { email: "bob@people.example", code: "AAAAA-AAAAA" } })));
     expect((await pub(test, "POST", "/sign-in", await made(test, "google:cid"))).status).toBe(200);
-  }, 60_000);
+  });
 });
 
 describe("mails", () => {

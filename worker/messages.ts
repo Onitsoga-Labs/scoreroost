@@ -72,7 +72,8 @@ export const fillText = (text: string, values: Record<string, string | number>) 
 export const fillTexts = (texts: Texts, values: Record<string, string | number>): Texts =>
   typeof texts === "string" ? fillText(texts, values) : Object.fromEntries(Object.entries(texts).map(([language, text]) => [language, fillText(text, values)]));
 
-export const MOST_LANGUAGES = 10;
+/** The size of a message is the real limit: 8 KB for all its languages. */
+export const MOST_LANGUAGES = 50;
 /** The text for a player who asked for this language: the whole tag, its first part, the app's first language, and then the first text there is. */
 export function textIn(texts: Texts, asked: string | null, languages: string[]): string {
   if (typeof texts === "string") return texts;

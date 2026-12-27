@@ -97,7 +97,7 @@ describe("a streak", () => {
   /** A number from a seed, so that a failure can be run again. */
   const dice = (seed: number) => () => ((seed = (seed * 48271) % 2147483647) / 2147483647);
 
-  it("is the same in whatever order the events arrive, with the freezes that were used and earned", { timeout: 120_000 }, () =>
+  it("is the same in whatever order the events arrive, with the freezes that were used and earned", () =>
     inside("streak-random", (store) => {
       const rules = [
         { key: "days", title: "Days", on: "go", every: "day" as const, day_starts: 0, freezes: { start: 1, max: 2, earn_every: 4 } },

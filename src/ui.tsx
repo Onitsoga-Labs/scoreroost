@@ -339,6 +339,17 @@ const lit = (text: string, typed: string) => {
   const at = typed ? text.toLowerCase().indexOf(typed) : -1;
   return at < 0 ? text : <>{text.slice(0, at)}<mark>{text.slice(at, at + typed.length)}</mark>{text.slice(at + typed.length)}</>;
 };
+/** Whether a list opens over its field, because there is no room under it. */
+function useRoom(shown: boolean) {
+  const box = useRef<HTMLDivElement>(null);
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    const { top, bottom } = box.current!.querySelector(".input")!.getBoundingClientRect();
+    setUp(innerHeight - bottom < 250 && top > innerHeight - bottom);
+  }, [shown]);
+  return [box, up] as const;
+}
 /** A field with our own list of what fits under it, or over it when there is no room. The person may also write something else. */
 export function Suggest({ choices, ...field }: FieldProps & { choices: Choice[] }) {
   const id = useId();
@@ -349,13 +360,7 @@ export function Suggest({ choices, ...field }: FieldProps & { choices: Choice[] 
   const all = !typed || choices.some((one) => one.value.toLowerCase() === typed);
   const list = all ? choices : choices.filter(({ value, about }) => `${value} ${about ?? ""}`.toLowerCase().includes(typed));
   const shown = open && list.length > 0 && !field.disabled;
-  const box = useRef<HTMLDivElement>(null);
-  const [up, setUp] = useState(false);
-  useLayoutEffect(() => {
-    if (!shown) return;
-    const { top, bottom } = box.current!.querySelector("input")!.getBoundingClientRect();
-    setUp(innerHeight - bottom < 250 && top > innerHeight - bottom);
-  }, [shown]);
+  const [box, up] = useRoom(shown);
   const take = (value: string) => (field.onChange(value), setOpen(false), setAt(-1));
   const keys = (e: React.KeyboardEvent) => {
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
@@ -399,11 +404,14 @@ export function Suggest({ choices, ...field }: FieldProps & { choices: Choice[] 
 
 /** `says` is what a sign as the label means, for a pointer and a screen reader. */
 type Option<T> = { value: T; label: string; logo?: Faced; sign?: Thing; says?: string; about?: string; disabled?: boolean };
-/** One of a few. With a sentence for each it is a list, else a row. */
-export function Pick<T extends string>({ label, hint, options, value, onChange, hideLabel }: { label: string; hint?: ReactNode; options: Option<T>[]; value: T; onChange: (value: T) => void; hideLabel?: boolean }) {
+/** More of them than this would be a wall of words, so they are a menu. */
+const IN_ROW = 12;
+/** One of a few. With a sentence for each it is a list, else a row, and a menu when there are many. */
+export function Pick<T extends string>({ label, hint, options, value, onChange, hideLabel }: PickProps<T>) {
   const name = useId();
   const radio = ({ value: own, disabled }: Option<T>) => <input type="radio" name={name} value={own} checked={own === value} disabled={disabled} onChange={() => onChange(own)} />;
   const long = options.some(({ about }) => about);
+  if (!long && options.length > IN_ROW) return <Menu {...{ label, hint, options, value, onChange, hideLabel }} />;
   return (
     <fieldset className="field">
       <legend className={hideLabel ? "sr" : ""}>{label}</legend>
@@ -437,6 +445,75 @@ export function Pick<T extends string>({ label, hint, options, value, onChange, 
         </div>
       )}
     </fieldset>
+  );
+}
+type PickProps<T> = { label: string; hint?: ReactNode; options: Option<T>[]; value: T; onChange: (value: T) => void; hideLabel?: boolean };
+/** One of many: a button that opens our own list. Letters go to the next one that starts with them, as in every menu. */
+function Menu<T extends string>({ label, hint, options, value, onChange, hideLabel }: PickProps<T>) {
+  const id = useId();
+  const [at, setAt] = useState(-1); // Where the keyboard is while the list is open.
+  const shown = at >= 0;
+  const [box, up] = useRoom(shown);
+  const typed = useRef({ text: "", at: 0 });
+  const chosen = Math.max(0, options.findIndex((one) => one.value === value));
+  const says = (one: Option<T>) => one.says ?? one.label;
+  const take = (i: number) => {
+    if (options[i]!.disabled) return;
+    if (i !== chosen) onChange(options[i]!.value);
+    setAt(-1);
+  };
+  const keys = (e: React.KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const last = options.length - 1;
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, PageDown: at + 5, PageUp: at - 5, Home: 0, End: last }[e.key];
+    if (to !== undefined) (e.preventDefault(), setAt(shown || e.key === "Home" || e.key === "End" ? Math.min(last, Math.max(0, to)) : chosen));
+    else if (shown && (e.key === "Enter" || e.key === " ")) (e.preventDefault(), take(at));
+    else if (shown && e.key === "Escape") (e.preventDefault(), e.stopPropagation(), setAt(-1));
+    else if (e.key.length === 1 && e.key !== " ") {
+      e.preventDefault();
+      const now = Date.now();
+      typed.current = { text: (now - typed.current.at < 700 ? typed.current.text : "") + e.key.toLowerCase(), at: now };
+      const text = typed.current.text.replace(/^(.)\1+$/, "$1"); // The same letter again goes on.
+      const from = shown ? at : chosen;
+      // One letter goes on to the next, and more letters stay where they fit.
+      const order = options.map((_, i) => (from + i + (text.length === 1 ? 1 : 0)) % options.length);
+      const found = order.find((i) => says(options[i]!).toLowerCase().startsWith(text));
+      setAt(found ?? from);
+    }
+  };
+  return (
+    <div className="field">
+      <label htmlFor={id} id={`${id}l`} className={hideLabel ? "sr" : undefined}>{label}</label>
+      {hint && <p className="hint" id={`${id}h`}>{hint}</p>}
+      <div className="suggest menu" ref={box}>
+        <button
+          type="button"
+          id={id}
+          className="input"
+          role="combobox"
+          aria-haspopup="listbox"
+          aria-expanded={shown}
+          aria-controls={`${id}o`}
+          aria-describedby={hint ? `${id}h` : undefined}
+          aria-activedescendant={shown ? `${id}-${at}` : undefined}
+          onClick={() => setAt(shown ? -1 : chosen)}
+          onBlur={() => setAt(-1)}
+          onKeyDown={keys}
+        >
+          {says(options[chosen]!)}
+          <Icon name="caret-up-down" />
+        </button>
+        <ul role="listbox" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} id={`${id}o`} className={up ? "up" : undefined} aria-labelledby={`${id}l`} hidden={!shown}>
+          {shown &&
+            options.map((one, i) => (
+              <li key={one.value} id={`${id}-${i}`} role="option" aria-selected={i === chosen} aria-disabled={one.disabled || undefined} data-at={i === at || undefined} ref={i === at ? inView : undefined} onClick={() => take(i)}>
+                {says(one)}
+                {i === chosen && <Icon name="check" />}
+              </li>
+            ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 /** Any of a few, as a row of short words. A chosen one has a tick, so that color does not say it alone. `most`: how many can be chosen. */

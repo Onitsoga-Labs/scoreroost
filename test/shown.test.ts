@@ -5,7 +5,7 @@ import { AppObject } from "../worker/app-object";
 import { type Actor, createApp } from "../worker/apps";
 import { ADJECTIVES, BIRDS, birdName } from "../worker/bird-name";
 import { theme } from "../worker/embed";
-import { contrast, pick } from "../worker/frame";
+import { contrast, pick, standing } from "../worker/frame";
 import { FRAME_SETTINGS } from "../worker/guide";
 import { GROW, SHOWS } from "../worker/looks";
 import { CARD_DAYS, D1_TABLES } from "../worker/end-dates";
@@ -265,9 +265,10 @@ describe("the embed", () => {
   it("shows each app only its own boards", async () => {
     expect((await embed(theirs, "only-shown-mine")).status).toBe(404);
     expect((await embed(mine, "only-shown-mine")).status).toBe(200);
-    const names = async (made: Made) => rowsOf((await embed(made, "open", "?rows=20")).text).map(({ name }) => name);
-    const [a, b] = [await names(mine), await names(theirs)];
-    expect(a.filter((name) => b.includes(name))).toEqual([]);
+    // By their public ids. Two players of two apps can get the same made-up name.
+    const who = async (made: Made) => [...(await embed(made, "open", "?rows=20")).text.matchAll(/data-who="([^"]+)"/g)].map(([, id]) => id);
+    const [a, b] = [await who(mine), await who(theirs)];
+    expect([a.length, b.length, a.filter((id) => b.includes(id))]).toEqual([20, 20, []]);
   });
 
   it("lets only the websites of the key frame it, and nobody when the key has none", async () => {
@@ -302,13 +303,28 @@ describe("the embed", () => {
     const token = sealPlayer(mine.app.id, "private-shown-mine-20", 60).token;
     const { status, headers, text } = await embed(mine, "open", "?rows=8", bearer(token));
     expect([status, headers.get("Cache-Control")]).toEqual([200, "no-store"]);
-    expect(rowsOf(text).map(({ place, kind }) => `${place}${kind && ` ${kind}`}`)).toEqual(["1", "2", "3", "19", "20", "21 me", "22", "23"]);
+    expect(rowsOf(text).map(({ place, kind }) => `${place}${kind && ` ${kind}`}`)).toEqual(["1 podium leads", "2 podium", "3 podium", "19", "20", "21 me", "22", "23"]);
     // The places that are left out have a row of their own, right before the next one.
     expect(text).toMatch(/<tr class="skip cut"[^\n]*<\/tr><tr class="" data-who="[^"]+">\s*<td class="place">19</);
     expect(text).toContain('<span class="you">You</span>');
     expect(text).not.toContain("private-");
     // The same address without a token knows nobody.
     expect((await embed(mine, "open", "?rows=8")).text).not.toContain('class="you"');
+  });
+
+  it("lets players who share a place look the same", () => {
+    const said = (look: string) => (look === "podium leads" ? "1st" : look ? "top" : "");
+    const looks = (places: number[]) => places.map((place) => said(standing(places, place)));
+    expect(looks([1, 2, 3, 4])).toEqual(["1st", "top", "top", ""]);
+    expect(looks([1, 1, 3, 4])).toEqual(["top", "top", "top", ""]); // Nobody is first alone.
+    expect(looks([1, 2, 2, 4])).toEqual(["1st", "top", "top", ""]);
+    expect(looks([1, 2, 3, 3])).toEqual(["1st", "top", "", ""]); // Two share the third place, and only one would have fit.
+    expect(looks([1, 1, 1, 1, 5])).toEqual(["", "", "", "", ""]);
+    // Who shares a place may stand in the gap, and still counts.
+    const drawn = (places: number[], me: number, rows: number) => pick(places.map((place, i) => ({ place, handle: `${i}`, ...(i === me && { me: true }) })), [], rows).map(({ line, skips, look }) => `${skips ? "gap " : ""}${line.place} ${said(look)}`.trim());
+    expect(drawn([1, 1, 3, 4, 5, 6, 7, 8, 9], 6, 6)).toEqual(["1 top", "gap 5", "6", "7", "8", "9"]);
+    expect(drawn([1, 2, 3, 4, 5, 6, 7, 8, 9], 6, 6)).toEqual(["1 1st", "gap 5", "6", "7", "8", "9"]);
+    expect(drawn([1, 1, 1, 1, 1, 1, 1, 8, 9], 6, 6)).toEqual(["1", "gap 1", "1", "1", "8", "9"]);
   });
 
   it("draws the first three and the player larger, and keeps the same room with and without a gap", async () => {

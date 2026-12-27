@@ -51,19 +51,19 @@ tbody .score { font-weight: 600; }
 /* On a line of its own, under the title and the count. */
 .unchecked { display: block; color: var(--quiet); font-size: 0.8125rem; }
 
-/* The first three have more room, and larger figures where the frame has room. Lines behind a gap are not the first. A rem is 14px here. */
-tbody tr:nth-child(-n + 3):not(.skip, .skip ~ tr) { height: 3.25rem; }
-tbody tr:nth-child(-n + 3):not(.skip ~ tr) .place { color: var(--ink); font-weight: 700; }
-tbody tr:first-child:not(.skip ~ tr) { height: 3.75rem; }
-tbody tr:first-child:not(.skip ~ tr) .name { font-weight: 700; }
+/* The first three places have more room, and larger figures where the frame has room. Who shares a place looks the same. A rem is 14px here. */
+.podium { height: 3.25rem; }
+.leads { height: 3.75rem; }
+.podium .place { color: var(--ink); font-weight: 700; }
+.leads .name { font-weight: 700; }
 @media (min-width: 22.5rem) {
-  tbody tr:nth-child(-n + 3):not(.skip ~ tr) .name { font-size: 1.125rem; }
-  tbody tr:nth-child(-n + 3):not(.skip ~ tr) .place { font-size: 1.25rem; }
-  tbody tr:first-child:not(.skip ~ tr) .name { font-size: 1.375rem; }
-  tbody tr:first-child:not(.skip ~ tr) .place { font-size: 1.625rem; }
+  .podium .name { font-size: 1.125rem; }
+  .podium .place { font-size: 1.25rem; }
+  .leads .name { font-size: 1.375rem; }
+  .leads .place { font-size: 1.625rem; }
   /* Long scores, such as with a unit, leave the room to the names. */
-  table:not(.long) tbody tr:nth-child(-n + 3):not(.skip ~ tr) .score { font-size: 1.25rem; }
-  table:not(.long) tbody tr:first-child:not(.skip ~ tr) .score { font-size: 1.625rem; }
+  table:not(.long) .podium .score { font-size: 1.25rem; }
+  table:not(.long) .leads .score { font-size: 1.625rem; }
 }
 /* In a narrow frame the unit goes under the number. */
 @media (max-width: 26rem) { .long td.score { white-space: normal; font-size: 0.8125rem; line-height: 1.2; } }
