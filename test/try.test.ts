@@ -148,12 +148,13 @@ describe("replay", () => {
   it("changes nothing: not a table, not the clock of the alarm, and of the usage only the rows", () =>
     inside("replay-nothing", async (store, state) => {
       history(store);
-      await state.storage.setAlarm(NOW + DAY * 400);
+      const due = Date.now() + DAY * 400;
+      await state.storage.setAlarm(due);
       const before = everything(store);
       const used = usage(store);
       tried(store, DRAFT); // With a webhook, and a rule that tells it: no message waits afterwards.
       expect(everything(store)).toEqual(before);
-      expect(await state.storage.getAlarm()).toBe(NOW + DAY * 400);
+      expect(await state.storage.getAlarm()).toBe(due);
       const after = usage(store);
       expect({ ...after, ...COSTS }).toEqual({ ...used, ...COSTS });
       // The rows that were undone still cost us money: far more than the one of the usage line.

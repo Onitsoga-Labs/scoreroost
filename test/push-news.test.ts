@@ -6,7 +6,7 @@ import { type Inside, LOTS, browserAt, iso, outside, withPush } from "./push-too
 
 /* News that rings: zone by zone, a hundred devices and more, and what stops it on the way. */
 
-const NOW = Date.parse("2027-01-06T12:01:00Z");
+const NOW = Date.parse("2038-01-06T12:01:00Z");
 const [MINUTE, HOUR] = [60_000, 3_600_000];
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOW }));
 afterEach(() => (vi.useRealTimers(), vi.restoreAllMocks()));
@@ -50,9 +50,9 @@ describe("news by push", () => {
     withPush(async (at) => {
       await fan(at, "tokyo", "Asia/Tokyo"), await fan(at, "berlin", "Europe/Berlin"), await fan(at, "york", "America/New_York");
       const asked = outside();
-      await at.news({ push: { local: "2027-01-07T18:00" } });
+      await at.news({ push: { local: "2038-01-07T18:00" } });
       const heard: string[] = [];
-      for (const [time, who] of [["2027-01-07T09:00:00Z", "tokyo"], ["2027-01-07T17:00:00Z", "berlin"], ["2027-01-07T23:00:00Z", "york"]] as const) {
+      for (const [time, who] of [["2038-01-07T09:00:00Z", "tokyo"], ["2038-01-07T17:00:00Z", "berlin"], ["2038-01-07T23:00:00Z", "york"]] as const) {
         vi.setSystemTime(Date.parse(time) - MINUTE);
         await ring(at);
         expect(asked).toHaveLength(heard.length);
@@ -63,13 +63,13 @@ describe("news by push", () => {
         expect(asked.map(({ url }) => url.split("/").at(-1))).toEqual(heard);
       }
       // At once, while it is night for one of them.
-      vi.setSystemTime(Date.parse("2027-01-09T12:01:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-09T12:01:00Z"));
       await at.news({});
       await ring(at);
       expect(asked.slice(3).map(({ url }) => url.split("/").at(-1))).toEqual(["berlin"]); // 21:01 in Tokyo and 07:01 in New York.
-      vi.setSystemTime(Date.parse("2027-01-09T15:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-09T15:00:00Z"));
       await ring(at);
-      vi.setSystemTime(Date.parse("2027-01-10T01:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-10T01:00:00Z"));
       await ring(at);
       expect(asked.slice(3).map(({ url }) => url.split("/").at(-1))).toEqual(["berlin", "york", "tokyo"]);
     }, { push: { quiet: { from: "21:00", to: "10:00" } } }));
@@ -78,12 +78,12 @@ describe("news by push", () => {
     withPush(async (at) => {
       await fan(at, "ann", "Asia/Tokyo"), await fan(at, "bob", "Europe/Berlin");
       const asked = outside();
-      await at.news({ push: { local: "2027-01-07T18:00" } });
-      vi.setSystemTime(Date.parse("2027-01-07T09:00:00Z"));
+      await at.news({ push: { local: "2038-01-07T18:00" } });
+      vi.setSystemTime(Date.parse("2038-01-07T09:00:00Z"));
       await ring(at);
-      vi.setSystemTime(Date.parse("2027-01-07T12:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-07T12:00:00Z"));
       await at.device("ann", { zone: "Europe/Berlin" });
-      vi.setSystemTime(Date.parse("2027-01-07T17:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-07T17:00:00Z"));
       await ring(at);
       expect(asked.map(({ url }) => url.split("/").at(-1))).toEqual(["ann", "bob"]);
       await at.device("ann", { zone: "Europe/Berlin" });
@@ -95,27 +95,27 @@ describe("news by push", () => {
       await fan(at, "ann", "Europe/Berlin"), await fan(at, "bob", "Asia/Tokyo"), await fan(at, "carl", "Europe/Berlin"), await fan(at, "dora", "Europe/Berlin");
       const asked = outside();
       const heard = () => asked.map(({ url }) => url.split("/").at(-1));
-      await at.news({ push: { local: "2027-01-07T18:00" } });
+      await at.news({ push: { local: "2038-01-07T18:00" } });
       await at.device("carl", { zone: "Asia/Kathmandu" }); // Its evening is still to come.
       at.score("eve"), await at.device("eve", { zone: "America/New_York" }), await at.choose("eve", { news: true }); // Her yes comes after the news.
-      vi.setSystemTime(Date.parse("2027-01-07T09:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-07T09:00:00Z"));
       await ring(at);
-      vi.setSystemTime(Date.parse("2027-01-07T12:15:00Z")); // 18:00 in Kathmandu.
+      vi.setSystemTime(Date.parse("2038-01-07T12:15:00Z")); // 18:00 in Kathmandu.
       await ring(at);
       expect(heard()).toEqual(["bob", "carl"]);
-      vi.setSystemTime(Date.parse("2027-01-07T16:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-07T16:00:00Z"));
       await at.device("ann", { zone: "Asia/Tokyo" }), await at.device("dora", { zone: "Asia/Kolkata" }); // Both evenings are over.
       expect(at.store.all("SELECT zone FROM told WHERE player = ?", at.number("ann"))).toEqual([{ zone: "Asia/Tokyo" }]);
-      vi.setSystemTime(Date.parse("2027-01-07T17:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-07T17:00:00Z"));
       await ring(at);
       expect(heard().slice(2)).toEqual([]); // It is night where they are now.
-      vi.setSystemTime(Date.parse("2027-01-07T23:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-07T23:00:00Z"));
       await ring(at);
       expect(heard().slice(2)).toEqual(["eve"]);
-      vi.setSystemTime(Date.parse("2027-01-08T06:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-08T06:00:00Z"));
       await ring(at);
       expect(heard().slice(3).sort()).toEqual(["ann", "dora"]);
-      vi.setSystemTime(Date.parse("2027-01-09T12:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-09T12:00:00Z"));
       await ring(at);
       expect(asked).toHaveLength(5);
     }, { push: { quiet: { from: "21:00", to: "10:00" } } }));
@@ -124,12 +124,12 @@ describe("news by push", () => {
     withPush(async (at) => {
       await fan(at, "ann", "Europe/Berlin");
       const asked = outside();
-      const { id } = await at.news({ push: { local: "2027-01-06T18:00" } });
+      const { id } = await at.news({ push: { local: "2038-01-06T18:00" } });
       await at.device("ann", { zone: "Asia/Tokyo" });
-      expect(at.waits()).toMatchObject([{ kind: "news", due: Date.parse("2027-01-06T17:00:00Z") }]);
-      expect(await at.news({ push: { local: "2027-01-08T18:00" } }, id)).toEqual({ id });
+      expect(at.waits()).toMatchObject([{ kind: "news", due: Date.parse("2038-01-06T17:00:00Z") }]);
+      expect(await at.news({ push: { local: "2038-01-08T18:00" } }, id)).toEqual({ id });
       expect(at.waits()).toEqual([]);
-      vi.setSystemTime(Date.parse("2027-01-08T09:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-08T09:00:00Z"));
       await ring(at);
       expect(asked).toHaveLength(1);
     }));
@@ -194,7 +194,7 @@ describe("news by push", () => {
       const asked = outside();
       const { id } = await at.news({ push: { at: iso(NOW + HOUR) } });
       expect(await at.news({})).toEqual({ refused: "too_many_news_pushes" });
-      expect(await at.news({ push: { local: "2027-01-06T23:00" } })).toEqual({ refused: "too_many_news_pushes" });
+      expect(await at.news({ push: { local: "2038-01-06T23:00" } })).toEqual({ refused: "too_many_news_pushes" });
       expect(await at.news({ push: { at: iso(NOW + DAY) } })).toMatchObject({ id: expect.any(Number) });
       expect(await at.news({ push: null }, id)).toEqual({ id }); // Taken off before it went.
       expect(await at.news({})).toMatchObject({ id: expect.any(Number) });
@@ -208,9 +208,9 @@ describe("news by push", () => {
     withPush(async (at) => {
       await fan(at, "ann");
       outside();
-      expect(await at.news({ push: { local: "2026-12-01T10:00" } })).toMatchObject({ id: expect.any(Number) });
-      expect(at.store.all("SELECT push_day FROM news")).toEqual([{ push_day: "2027-01-06" }]);
-      expect(await at.news({ push: { local: "2026-12-02T10:00" } })).toEqual({ refused: "too_many_news_pushes" });
+      expect(await at.news({ push: { local: "2037-12-01T10:00" } })).toMatchObject({ id: expect.any(Number) });
+      expect(at.store.all("SELECT push_day FROM news")).toEqual([{ push_day: "2038-01-06" }]);
+      expect(await at.news({ push: { local: "2037-12-02T10:00" } })).toEqual({ refused: "too_many_news_pushes" });
       expect(await at.news({})).toEqual({ refused: "too_many_news_pushes" });
     }));
 
@@ -257,14 +257,14 @@ describe("news by push", () => {
   it("stops for the day when it took its part of the running time, and direct messages go on", () =>
     withPush(async (at) => {
       await fan(at, "ann"), await fan(at, "bob");
-      at.store.change(NOW, () => at.store.all("INSERT INTO pushed (day, kind, ms) VALUES ('2027-01-06', 'news', 20000000)"));
+      at.store.change(NOW, () => at.store.all("INSERT INTO pushed (day, kind, ms) VALUES ('2038-01-06', 'news', 20000000)"));
       const asked = outside();
       await at.send({ awaited: true });
       await at.app.alarm();
       expect(asked).toHaveLength(1);
       await at.news({});
       expect(await ring(at)).toBe(0);
-      expect(pushDue(at.store, Date.now())).toBe(Date.parse("2027-01-07T00:00:00Z"));
+      expect(pushDue(at.store, Date.now())).toBe(Date.parse("2038-01-07T00:00:00Z"));
       await at.send({ awaited: true });
       await ring(at);
       expect(asked).toHaveLength(2);
@@ -290,7 +290,7 @@ it("runs by our clock in a test app whose own clock is ahead, and a reset forget
     await at.send({ awaited: true });
     await at.news({});
     expect(at.waits()).toMatchObject([{ due: NOW }]);
-    expect(at.store.all("SELECT due, push_day FROM news")).toEqual([{ due: NOW, push_day: "2027-01-06" }]);
+    expect(at.store.all("SELECT due, push_day FROM news")).toEqual([{ due: NOW, push_day: "2038-01-06" }]);
     await ring(at);
     expect(asked).toHaveLength(2);
     await at.send({ at: at.store.now() + HOUR });

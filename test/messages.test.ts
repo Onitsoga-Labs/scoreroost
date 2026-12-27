@@ -23,7 +23,7 @@ import { room } from "./room";
 
 /* The inbox, news for everybody, the texts that the app sends by itself, and gifts. All people and ids are made up. */
 
-const NOW = Date.parse("2027-01-06T12:00:00Z"); // A Wednesday. The clock stands still, so no alarm runs in between.
+const NOW = Date.parse("2038-01-06T12:00:00Z"); // A Wednesday, far ahead. The clock stands still, so no alarm runs in between.
 const HOUR = 3_600_000;
 const LOTS = room(1e9);
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -132,7 +132,7 @@ describe("a message", () => {
     no({ template: "x", values: { a: "ann@example.test" } });
     no({ message: HELLO, data: { code: "BCDFG" } });
     for (const code of ["ann@example.test", "192.0.2.7", "fe80::1", "x".repeat(1024), `sr_sk_${"x".repeat(32)}`]) no({ template: "x", data: { deep: { code } } });
-    expect(messageSend.safeParse({ players: ["a"], template: "x", data: { code: "BCDFG", at: "2027-01-06T12:00:00Z", n: [1, { a: 2 }] } }).success).toBe(true);
+    expect(messageSend.safeParse({ players: ["a"], template: "x", data: { code: "BCDFG", at: "2038-01-06T12:00:00Z", n: [1, { a: 2 }] } }).success).toBe(true);
     expect(newsInput.safeParse({ message: gift(), segment: "new", ends: iso(NOW) }).success).toBe(false);
   });
 
@@ -553,9 +553,9 @@ describe("a text that the app sends", () => {
       store.change(NOW, () => {
         for (let i = 0; i < 90; i++) {
           store.all("INSERT INTO player (number, external_id, handle, created) VALUES (?, ?, ?, 0)", i + 1, `p${i + 1}`, `h${i + 1}`);
-          enter(store, i + 1, boardFor(store, "b")!, { period: "2027-01-04", segment: null, score: 1000 - i, tiebreak: 0, version: null, show_json: null, occurred: NOW } as never, true);
+          enter(store, i + 1, boardFor(store, "b")!, { period: "2038-01-04", segment: null, score: 1000 - i, tiebreak: 0, version: null, show_json: null, occurred: NOW } as never, true);
         }
-        store.kv.put("closing", [{ board: "b", period: "2027-01-04" }]);
+        store.kv.put("closing", [{ board: "b", period: "2038-01-04" }]);
       });
       store.change(NOW, () => store.all("DELETE FROM usage_day"));
       store.room = { ...LOTS, rows: 200 }; // A quarter of it is for messages.
@@ -589,7 +589,7 @@ describe("a text that the app sends", () => {
       await save({ items: [{ key: "hat", title: "Hat", price: { currency: "coins", amount: 1 }, ends: iso(NOW + 2 * DAY) }] });
       score("ann", 1);
       const seasons = () => store.all<{ due: number }>("SELECT due FROM timer WHERE kind = 'soon' AND ref = 'board.ends s'").map(({ due }) => due);
-      await save({ boards: [{ key: "s", title: "Season", mode: "best", period: "season", season_start: "2027-01-01", season_days: 7 }] });
+      await save({ boards: [{ key: "s", title: "Season", mode: "best", period: "season", season_start: "2038-01-01", season_days: 7 }] });
       const [first] = seasons();
       const end = first! + 24 * HOUR;
       // The alarm slept until both were over.

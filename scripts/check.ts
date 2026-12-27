@@ -16,6 +16,13 @@ const PARTS = [
   "bun scripts/site.tsx && bunx vite build && bun scripts/scan-build.ts",
 ];
 
+// A test that meets midnight counts on two days. GitHub's machine needs about 10 minutes, so it waits when a day (in UTC) ends sooner.
+const left = 86_400_000 - (Date.now() % 86_400_000);
+if (process.env.CI && left < 12 * 60_000) {
+  console.log(`The day ends in ${Math.ceil(left / 60_000)} minutes. The check starts after that.`);
+  await new Promise((done) => setTimeout(done, left + 5000));
+}
+
 const run = promisify(exec);
 const [share = 1, of = 1] = (process.argv[2] ?? "1/1").split("/").map(Number);
 const waiting = PARTS.filter((_, at) => at % of === share - 1); // Dealt out like cards.

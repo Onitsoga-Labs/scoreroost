@@ -22,7 +22,7 @@ import { room } from "./room";
 
 const LOTS = room(1e9);
 const HOUR = 3_600_000;
-const NOW = Date.parse("2027-01-06T12:00:00Z");
+const NOW = Date.parse("2038-01-06T12:00:00Z");
 afterEach(() => (vi.useRealTimers(), vi.restoreAllMocks()));
 
 let made = 0;

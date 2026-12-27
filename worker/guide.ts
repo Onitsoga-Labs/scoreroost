@@ -5321,7 +5321,7 @@ await fetch("{api}/v1/gift-codes/launch", {
     code: process.env.LAUNCH_CODE, // ${GIFT_CODES.least} to ${GIFT_CODES.most} letters and digits. Keep it out of the repo.
     most: 1000, // How many players can use it.
     from: "signed_in",
-    ends: "2027-01-31T00:00:00Z",
+    ends: new Date(Date.now() + 30 * 86_400_000).toISOString(), // In 30 days.
   }),
 });
 \`\`\`
@@ -5336,7 +5336,7 @@ const headers = { Authorization: \`Bearer \${process.env.SCOREROOST_KEY}\`, "Con
 await fetch("{api}/v1/gift-codes/newsletter", {
   method: "PUT",
   headers,
-  body: JSON.stringify({ title: "Newsletter", gives: [{ item: "red-hat", amount: 1 }], from: "signed_in", ends: "2027-01-31T00:00:00Z" }),
+  body: JSON.stringify({ title: "Newsletter", gives: [{ item: "red-hat", amount: 1 }], from: "signed_in", ends: new Date(Date.now() + 30 * 86_400_000).toISOString() }),
 });
 const { codes } = await fetch("{api}/v1/gift-codes/newsletter/codes", {
   method: "POST",

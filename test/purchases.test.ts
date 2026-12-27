@@ -93,7 +93,7 @@ describe("counting", () => {
 
   it("counts once when the same purchase comes twice at the same moment", () =>
     inside("twice", async (store, object) => {
-      const one = fact();
+      const one = fact({ bought: Date.now(), said: Date.now() }); // The object asks the real clock.
       const said = (await Promise.all(["ann", "ann", "bob"].map((id) => object.countPurchase({ id }, one, REAL, LOTS)))) as (Counted & { refused?: string })[];
       expect(said.map(({ again, refused }) => refused ?? again)).toEqual([false, true, "purchase_used"]);
       expect(coins(store)).toBe(100);

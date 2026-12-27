@@ -22,7 +22,7 @@ import { room } from "./room";
 
 /* What the store keeps in memory of `tally` and `event_log` is what the tables say, whatever happens. All players are made up. */
 
-const NOW = Date.parse("2027-12-22T12:20:00Z"); // A Wednesday in the future, because no real alarm can be set in the past.
+const NOW = Date.parse("2038-12-22T12:20:00Z"); // A Wednesday in the future, because no real alarm can be set in the past.
 const LOTS = room(1e9);
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOW }));
 afterEach(() => void vi.useRealTimers());

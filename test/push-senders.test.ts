@@ -8,7 +8,7 @@ import { type Asked, type Inside, LOTS, browserAt, outside, withPush } from "./p
 
 /* What goes to Apple, Google and the makers of browsers, what their answers mean, and what a wake may cost. Nobody outside is asked: the answers are written from the documents of each. */
 
-const NOW = Date.parse("2027-01-06T12:01:00Z");
+const NOW = Date.parse("2038-01-06T12:01:00Z");
 const [MINUTE, HOUR] = [60_000, 3_600_000];
 const pem = (bytes: ArrayBuffer) => `-----BEGIN ${"PRIVATE"} KEY-----\n${Buffer.from(bytes).toString("base64")}\n-----END ${"PRIVATE"} KEY-----\n`;
 let p8: string, rsa: string, applePublic: CryptoKey, googlePublic: CryptoKey;

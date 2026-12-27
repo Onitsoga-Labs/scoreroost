@@ -14,7 +14,7 @@ import { appNow, limitRows, room } from "./room";
 
 /* What Apple signed. The certificates are made here, so nothing in this file was ever tried with a text from Apple. */
 
-const NOW = Date.parse("2026-12-23T12:00:00Z");
+const NOW = Date.now(); // A purchase must be from the last few days.
 const DAY = 86_400_000;
 let ours: Awaited<ReturnType<typeof madeChain>>;
 beforeAll(async () => void (ours = await madeChain()));

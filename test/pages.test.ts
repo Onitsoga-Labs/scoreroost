@@ -1087,9 +1087,9 @@ describe("rewards, players, webhooks and a test app", () => {
     ]);
     const { body } = await api(ann, "GET", `/${made.id}/stats`);
     expect(body.weeks).toHaveLength(8);
-    // The answer stays for an hour, so that a loop does not read every player each time.
-    const joined = async () => (await api(ann, "GET", `/${made.id}/stats`)).body.weeks[0].joined;
-    const first = body.weeks[0].joined;
+    // The answer stays for an hour, so that a loop does not read every player each time. All weeks together, because a new one can begin in that hour.
+    const joined = async () => (await api(ann, "GET", `/${made.id}/stats`)).body.weeks.reduce((all: number, week: { joined: number }) => all + week.joined, 0);
+    const first = await joined();
     await runInDurableObject(object(made.id), ({ store }) => store.all("INSERT INTO player (external_id, handle, created, last_day) VALUES ('new', 'handle-new', ?, ?)", store.now(), today()));
     expect(await joined()).toBe(first);
     await runInDurableObject(object(made.id), ({ store }) => void (store.offset += 3_600_000));

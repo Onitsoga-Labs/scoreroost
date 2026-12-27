@@ -43,7 +43,7 @@ async function signedIn(one: Game, player: string) {
 }
 const owned = async (one: Game, player: string) => Object.fromEntries((await server(one, "GET", `/players/${player}/items`)).body.items.map((line: any) => [line.item, line.amount]));
 const HAT = { item: "red-hat", amount: 1, price: { currency: "coins", amount: 200 } };
-const ENDS = "2027-12-01T00:00:00Z";
+const ENDS = new Date(Date.now() + 30 * 86_400_000).toISOString();
 
 describe("a whole game from the setup of the guide", () => {
   it("earns, buys, wears, uses and redeems, from start to end", async () => {

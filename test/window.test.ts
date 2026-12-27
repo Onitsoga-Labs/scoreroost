@@ -27,7 +27,7 @@ import { limitRows, room } from "./room";
 
 /* Boards for the last 24 hours and the last 7 days: worker/app-object/window.ts. The clock stands still until a test moves it. All players are made up. */
 
-const NOW = Date.parse("2027-12-23T12:20:00Z"); // In the future, because no real alarm can be set in the past.
+const NOW = Date.parse("2038-12-23T12:20:00Z"); // In the future, because no real alarm can be set in the past.
 const LOTS = room(1e9);
 const ALL = { periods: [""] };
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOW }));
@@ -101,31 +101,31 @@ describe("time", () => {
     inside("day", (store) => {
       made(store);
       expect(result(store, "ann", 50)).toBe("counted"); // 12:20, in the slot of 12:00.
-      expect(since(store)).toBe("2027-12-22T12:00:00.000Z");
-      expect(timers(store)).toEqual(["2027-12-24T13:00:00.000Z"]);
-      to(Date.parse("2027-12-24T13:00:00Z") - 1);
+      expect(since(store)).toBe("2038-12-22T12:00:00.000Z");
+      expect(timers(store)).toEqual(["2038-12-24T13:00:00.000Z"]);
+      to(Date.parse("2038-12-24T13:00:00Z") - 1);
       expect(due(store)).toBe(0);
       expect(list(store)).toEqual([["ann", 50]]);
-      expect(since(store)).toBe("2027-12-23T12:00:00.000Z");
-      to("2027-12-24T13:00:00Z");
+      expect(since(store)).toBe("2038-12-23T12:00:00.000Z");
+      to("2038-12-24T13:00:00Z");
       expect(due(store)).toBe(1);
       expect([list(store), recent(store), timers(store), store.all("SELECT * FROM tally")]).toEqual([[], [], [], []]);
-      expect(since(store)).toBe("2027-12-23T13:00:00.000Z");
+      expect(since(store)).toBe("2038-12-23T13:00:00.000Z");
     }));
 
   it("seven days move on every six hours, UTC", () =>
     inside("week", (store) => {
       made(store, { period: "last_7_days" });
       send(store, "ann", 50); // 12:20, in the slot of 12:00 to 18:00.
-      expect(since(store)).toBe("2027-12-16T12:00:00.000Z");
-      expect(timers(store)).toEqual(["2027-12-30T18:00:00.000Z"]);
-      to(Date.parse("2027-12-30T18:00:00Z") - 1);
+      expect(since(store)).toBe("2038-12-16T12:00:00.000Z");
+      expect(timers(store)).toEqual(["2038-12-30T18:00:00.000Z"]);
+      to(Date.parse("2038-12-30T18:00:00Z") - 1);
       due(store);
       expect(list(store)).toEqual([["ann", 50]]);
-      to("2027-12-30T18:00:00Z");
+      to("2038-12-30T18:00:00Z");
       due(store);
       expect(list(store)).toEqual([]);
-      expect(since(store)).toBe("2027-12-23T18:00:00.000Z");
+      expect(since(store)).toBe("2038-12-23T18:00:00.000Z");
       // Every event that we accept is in time.
       expect(result(store, "bob", 1, { at: Date.now() - 7 * DAY })).toBe("counted");
     }));
@@ -139,7 +139,7 @@ describe("time", () => {
       send(store, "bob", 60, { tiebreak: 0, segment: "FR" });
       const entry = () => store.all("SELECT score, tiebreak, segment, show_json, occurred, version FROM entry WHERE player = 1");
       expect(entry()).toEqual([{ score: 90, tiebreak: 1, segment: "PT", show_json: '{"level":"a"}', occurred: NOW, version: null }]);
-      to("2027-12-24T13:00:00Z");
+      to("2038-12-24T13:00:00Z");
       due(store);
       expect(entry()).toEqual([{ score: 40, tiebreak: 5, segment: "FR", show_json: '{"level":"b"}', occurred: NOW + 2 * HOUR, version: null }]);
       expect(list(store)).toEqual([["bob", 60], ["ann", 40]]);
@@ -165,7 +165,7 @@ describe("time", () => {
         // The first one leaves: the sum is exact, though its parts are large.
         const left = steps.map((_, i) => steps.slice(i + 1).reduce((all, score) => all + score, 0));
         for (const [i, sum] of left.entries()) {
-          to(Date.parse("2027-12-24T13:00:00Z") + i * HOUR);
+          to(Date.parse("2038-12-24T13:00:00Z") + i * HOUR);
           due(store);
           expect(total()).toEqual(i < 4 ? [sum] : []);
         }
@@ -176,10 +176,10 @@ describe("time", () => {
     inside("clamp", (store) => {
       made(store, { mode: "total" });
       for (const [i, score] of [-MOST, MOST, MOST].entries()) (to(NOW + i * HOUR), expect(result(store, "ann", score)).toBe("counted"));
-      to("2027-12-24T13:00:00Z");
+      to("2038-12-24T13:00:00Z");
       due(store);
       expect(list(store)).toEqual([["ann", MOST]]);
-      to("2027-12-24T14:00:00Z");
+      to("2038-12-24T14:00:00Z");
       due(store);
       expect(list(store)).toEqual([["ann", MOST]]);
       whole(store);
@@ -215,21 +215,21 @@ describe("time", () => {
     inside("late", (store) => {
       made(store, {}, { key: "all", period: "all" });
       expect(result(store, "ann", 5, { at: NOW - 20 * HOUR })).toBe("counted");
-      expect(timers(store)).toEqual(["2027-12-23T17:00:00.000Z"]); // 16:20 the day before.
-      const at = Date.parse("2027-12-22T12:00:00Z");
+      expect(timers(store)).toEqual(["2038-12-23T17:00:00.000Z"]); // 16:20 the day before.
+      const at = Date.parse("2038-12-22T12:00:00Z");
       expect(result(store, "bob", 5, { at })).toBe("counted"); // The first moment of the first slot.
       const both = [{ board: "hot", score: 9 }, { board: "all", score: 9 }];
       const event = { player: "cid", key: "old", at: at - 1, scores: both };
       expect(countEvent(store, event, LOTS, NOW)).toEqual({ duplicate: false, scores: [{ board: "hot", period: "", result: "refused", reason: "not_recent" }, { board: "all", period: "", result: "counted" }] });
       expect(countEvent(store, event, LOTS, NOW)).toEqual({ duplicate: true }); // It has used its key.
       expect(store.told(NOW).refused).toEqual({ not_recent: 1 });
-      to("2027-12-23T12:58:00Z");
+      to("2038-12-23T12:58:00Z");
       expect(result(store, "dan", 8, { at: Date.now() + 5 * MINUTE })).toBe("counted"); // 13:03.
       expect(list(store)[0]).toEqual(["dan", 8]);
-      to("2027-12-24T13:59:59Z");
+      to("2038-12-24T13:59:59Z");
       due(store);
       expect(list(store)).toEqual([["dan", 8]]);
-      to("2027-12-24T14:00:00Z");
+      to("2038-12-24T14:00:00Z");
       due(store);
       expect(list(store)).toEqual([]);
     }));
@@ -306,12 +306,12 @@ describe("the settings", () => {
   it("a named period is bad_period", async () => {
     await inside("named", (store) => {
       made(store);
-      expect(countEvent(store, { player: "ann", key: "k", at: NOW, scores: [{ board: "hot", score: 1, period: "2027-12-23" }] }, LOTS, NOW)).toEqual({ refused: "bad_period", board: "hot" });
-      expect(load(store, { player: "ann", score: 1, at: NOW, period: "2027-12-23" })).toEqual({ refused: "bad_period", board: "hot", line: 0 });
+      expect(countEvent(store, { player: "ann", key: "k", at: NOW, scores: [{ board: "hot", score: 1, period: "2038-12-23" }] }, LOTS, NOW)).toEqual({ refused: "bad_period", board: "hot" });
+      expect(load(store, { player: "ann", score: 1, at: NOW, period: "2038-12-23" })).toEqual({ refused: "bad_period", board: "hot", line: 0 });
     });
-    const said = await runInDurableObject(appObject(env, { id: "window named", jurisdiction: "eu" }), (app) => [app.top("hot", { period: ["2027-12-23"] }, 10), app.top("hot", {}, 10)]);
+    const said = await runInDurableObject(appObject(env, { id: "window named", jurisdiction: "eu" }), (app) => [app.top("hot", { period: ["2038-12-23"] }, 10), app.top("hot", {}, 10)]);
     expect(said[0]).toEqual({ refused: "bad_period", board: "hot" });
-    expect(said[1]).toMatchObject({ board: "hot", period: [""], since: "2027-12-22T12:00:00.000Z", of: 0, list: [] });
+    expect(said[1]).toMatchObject({ board: "hot", period: [""], since: "2038-12-22T12:00:00.000Z", of: 0, list: [] });
   });
 
   it("only such a board says `since`, in every read", async () => {
@@ -320,7 +320,7 @@ describe("the settings", () => {
       send(app.store, "ann", 5);
       return ["hot", "all"].map((key) => [app.top(key, {}, 5), app.view(key, {}, "ann"), app.buckets(key, {}), app.among(key, {}, ["ann"]), app.publicTop(key, {}, 5), app.publicView(key, {}), app.publicBuckets(key, {}), app.publicEmbed(key, {}, 5)].map((said) => (said as { since?: string }).since));
     });
-    expect(read).toEqual([Array(8).fill("2027-12-22T12:00:00.000Z"), Array(8).fill(undefined)]);
+    expect(read).toEqual([Array(8).fill("2038-12-22T12:00:00.000Z"), Array(8).fill(undefined)]);
   });
 
   it("a board can't change its rules while a slot is left", () =>
@@ -373,17 +373,17 @@ describe("the alarm", () => {
     inside("pieces", (store) => {
       made(store);
       fill(store, 1200);
-      to("2027-12-24T13:00:00Z");
+      to("2038-12-24T13:00:00Z");
       const round = () => store.change(Date.now(), () => runDue(store, Date.now()));
       expect(round()).toBe(501); // The timer and 500 rows.
-      expect([recent(store).length, list(store).length, since(store)]).toEqual([700, 100, "2027-12-23T12:00:00.000Z"]);
-      expect(timers(store)).toEqual(["2027-12-24T13:00:00.000Z"]); // Still due.
+      expect([recent(store).length, list(store).length, since(store)]).toEqual([700, 100, "2038-12-23T12:00:00.000Z"]);
+      expect(timers(store)).toEqual(["2038-12-24T13:00:00.000Z"]); // Still due.
       // An event between two pieces, of somebody who still has an old row.
       expect(result(store, "f1100", 3)).toBe("counted");
       expect(store.all("SELECT score FROM entry WHERE player = 1100")).toEqual([{ score: 3 }]);
       expect([round(), round(), round()]).toEqual([501, 201, 0]);
       expect(list(store)).toEqual([["f1100", 3]]);
-      expect(timers(store)).toEqual(["2027-12-25T14:00:00.000Z"]);
+      expect(timers(store)).toEqual(["2038-12-25T14:00:00.000Z"]);
       whole(store);
     }));
 
@@ -392,13 +392,13 @@ describe("the alarm", () => {
       made(store);
       for (const [i, score] of [90, 80, 70].entries()) (to(NOW + i * HOUR), send(store, "ann", score), send(store, "bob", score));
       to(NOW + 26 * HOUR); // 14:20: two slots are too old, and nobody took them out.
-      expect(since(store)).toBe("2027-12-23T12:00:00.000Z");
+      expect(since(store)).toBe("2038-12-23T12:00:00.000Z");
       expect(list(store)).toEqual([["ann", 90], ["bob", 90]]);
       expect(result(store, "ann", 10)).toBe("kept"); // 70 still stands.
       expect(list(store)).toEqual([["bob", 90], ["ann", 70]]);
       expect(due(store)).toBe(1); // Both slots at once.
       expect(list(store)).toEqual([["ann", 70], ["bob", 70]]);
-      expect(since(store)).toBe("2027-12-23T14:00:00.000Z");
+      expect(since(store)).toBe("2038-12-23T14:00:00.000Z");
       whole(store);
     }));
 
@@ -423,7 +423,7 @@ describe("the alarm", () => {
     const { app } = await liveApp({ user: "owner of window-full", workspace: "window-full", role: "owner" });
     const object = appObject(env, app);
     await runInDurableObject(object, ({ store }) => (made(store), fill(store, 1200)));
-    to("2027-12-24T13:00:00Z");
+    to("2038-12-24T13:00:00Z");
     await limitRows(app.id, 1);
     await runInDurableObject(object, (_, { storage }) => storage.setAlarm(Date.now()));
     await runDurableObjectAlarm(object);
@@ -431,11 +431,11 @@ describe("the alarm", () => {
     // The day was not full when it woke, so it looks once more.
     expect(await look()).toMatchObject({ left: 700 });
     await runDurableObjectAlarm(object);
-    expect(await look()).toEqual({ left: 200, since: "2027-12-23T12:00:00.000Z", next: "2027-12-25T00:00:00.000Z" });
+    expect(await look()).toEqual({ left: 200, since: "2038-12-23T12:00:00.000Z", next: "2038-12-25T00:00:00.000Z" });
     expect(await runInDurableObject(object, ({ store }) => list(store).length)).toBe(100); // The old scores still stand, and `since` says so.
-    to("2027-12-25T00:00:00Z");
+    to("2038-12-25T00:00:00Z");
     await runDurableObjectAlarm(object);
-    expect(await look()).toMatchObject({ left: 0, since: "2027-12-24T00:00:00.000Z" });
+    expect(await look()).toMatchObject({ left: 0, since: "2038-12-24T00:00:00.000Z" });
   });
 
   it("500 streaks, a period and a window that are due all run in one wake", async () => {
@@ -448,10 +448,10 @@ describe("the alarm", () => {
       fill(store, 600);
       send(store, "ann", 5, { board: "daily" });
       store.change(NOW, () => {
-        for (let i = 1; i <= 500; i++) store.all("INSERT INTO timer (kind, ref, due, day) VALUES ('streak', ?, ?, '2027-12-23')", `1:${i}`, NOW);
+        for (let i = 1; i <= 500; i++) store.all("INSERT INTO timer (kind, ref, due, day) VALUES ('streak', ?, ?, '2038-12-23')", `1:${i}`, NOW);
       });
     });
-    to("2027-12-24T13:00:00Z");
+    to("2038-12-24T13:00:00Z");
     await runInDurableObject(object, (_, { storage }) => storage.setAlarm(Date.now()));
     await runDurableObjectAlarm(object);
     const left = await runInDurableObject(object, ({ store }) => [store.all<{ n: number }>("SELECT count(*) AS n FROM timer WHERE due <= ?", Date.now())[0]!.n, recent(store).length, list(store).length]);
@@ -495,7 +495,7 @@ describe("a player", () => {
       hidePlayer(store, "ann", "everyone", LOTS, Date.now());
       whole(store);
       expect([list(store), recent(store).filter(({ player }) => player === 1).length]).toEqual([[["bob", 50]], 4]);
-      to("2027-12-24T13:00:00Z");
+      to("2038-12-24T13:00:00Z");
       due(store);
       whole(store);
       both("ann", 10); // Still in the second pool.
@@ -525,7 +525,7 @@ describe("a player", () => {
       send(store, "ann", 7, { board: "sum" });
       const all = recent(store).length;
       // A named period is on no such board.
-      expect(removeEntry(store, "ann", "hot", "2027-12-23", Date.now())).toEqual({ removed: 0 });
+      expect(removeEntry(store, "ann", "hot", "2038-12-23", Date.now())).toEqual({ removed: 0 });
       expect(recent(store)).toHaveLength(all);
       expect(removeEntry(store, "ann", "hot", "", Date.now())).toEqual({ removed: 1 });
       expect([list(store), list(store, "sum")]).toEqual([[], [["ann", 7]]]);
@@ -577,7 +577,7 @@ describe("a merge", () => {
       expect(merge(store, "ann", "guest")).toMatchObject({ duplicate: false });
       expect([rows(store), list(store)]).toEqual([[[1, 80], [1, 50]], [["ann", 80]]]);
       whole(store);
-      to("2027-12-24T12:00:00Z");
+      to("2038-12-24T12:00:00Z");
       due(store);
       expect(list(store)).toEqual([["ann", 50]]);
     }));
@@ -696,10 +696,10 @@ describe("an unusual mark", () => {
       expect(send(store, "cheat", 9500).scores[0]).toMatchObject({ unusual: true });
       expect(marks(store)).toEqual([["cheat", 9500, iso(NOW)]]);
       send(store, "cheat", 120, { at: Date.now() + 5 * MINUTE });
-      to("2027-12-24T13:00:00Z");
+      to("2038-12-24T13:00:00Z");
       due(store);
       expect(marks(store)).toEqual([["cheat", 9500, iso(NOW)]]); // Only the 9000 left.
-      to("2027-12-24T14:00:00Z");
+      to("2038-12-24T14:00:00Z");
       due(store);
       expect([marks(store), countUnusual(store)]).toEqual([[], {}]);
     }));
@@ -711,7 +711,7 @@ describe("an unusual mark", () => {
       to(NOW + HOUR);
       for (let i = 0; i < 30; i++) load(store, { player: `p${i}`, score: 100 + i, at: Date.now() });
       expect(send(store, "cheat", 100_000).scores[0]).toMatchObject({ unusual: true });
-      to("2027-12-24T13:00:00Z");
+      to("2038-12-24T13:00:00Z");
       due(store);
       expect([list(store)[0], marks(store), countUnusual(store)]).toEqual([["cheat", 100_000], [["cheat", 100_000, iso(NOW + HOUR)]], { hot: 1 }]);
     }));
@@ -725,7 +725,7 @@ describe("an unusual mark", () => {
       for (let i = 0; i < 30; i++) load(store, { player: `p${i}`, score: 100 + i, at: Date.now() });
       expect(result(store, "cheat", 8990)).toBe("kept");
       load(store, { player: "brought", score: 8980, at: Date.now() });
-      to("2027-12-24T13:00:00Z");
+      to("2038-12-24T13:00:00Z");
       due(store);
       expect([list(store).slice(0, 2), marks(store)]).toEqual([[["cheat", 8990], ["brought", 8980]], [["cheat", 8990, iso(NOW)]]]);
     }));
@@ -812,7 +812,7 @@ describe("the cost", () => {
         let came = 0;
         for (let i = 1; i <= N; i++) came += put(store, i, 100 + i).written;
         if (later) for (let i = 2; i <= N; i += 2) came += put(store, i, i % 50, NOW + HOUR).written; // Half have a later one, which is worse.
-        to("2027-12-24T13:00:00Z");
+        to("2038-12-24T13:00:00Z");
         let [left, read, rounds] = [0, 0, 0];
         while ((firstTimer(store) ?? Infinity) <= Date.now()) {
           const one = cost(store, () => runDue(store, Date.now()));

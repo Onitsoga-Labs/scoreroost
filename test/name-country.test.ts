@@ -39,7 +39,7 @@ const run = vi.fn(async (_model: string, { state, questions }: Asked, _options: 
 const theirs = (env as { AI?: unknown }).AI;
 const model = (value: unknown) => void Object.defineProperty(env, "AI", { configurable: true, enumerable: true, writable: true, value });
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2027-02-01T12:00:00Z") });
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2038-02-01T12:00:00Z") });
   says = {};
   run.mockClear();
   model({ run });
@@ -88,7 +88,7 @@ describe("the countries", () => {
   });
 
   it("never cost a call: an unknown one counts as none", () => {
-    const at = "2027-02-01T12:00:00Z";
+    const at = "2038-02-01T12:00:00Z";
     for (const country of ["PT", "XX", "T1", "nowhere", "", null, undefined]) {
       expect(event.safeParse({ player: "p", occurred_at: at, name: "Ann", country, scores: [{ board: "b", score: 1 }] }).success, String(country)).toBe(true);
       expect(lookChange.safeParse({ name: "Ann", country, occurred_at: at }).success, String(country)).toBe(true);

@@ -366,7 +366,7 @@ node examples/read-board.mjs
 
 ## Fresh out of the egg
 
-**ScoreRoost is young, and this is v1.238.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
+**ScoreRoost is young, and this is v1.239.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
 
 ## Help out
 

@@ -28,11 +28,11 @@ import { room } from "./room";
 
 /* The AI check of names, with a pretended model. Nothing here reaches a real one. All names and ids are made up. */
 
-const NOON = Date.parse("2027-02-01T12:00:00Z");
+const NOON = Date.parse("2038-02-01T12:00:00Z");
 const HOUR = 3_600_000;
 const LOTS = room(1e9);
 const FLASH = "@cf/cloudflare/clef-flash";
-const MIDNIGHT = Date.parse("2027-02-02T00:00:00Z");
+const MIDNIGHT = Date.parse("2038-02-02T00:00:00Z");
 
 /** What the pretended model says of a name: the number of the small one and of the large one, or an error that it throws. */
 type Said = [small: number, large?: number] | Error | "nothing";
@@ -287,7 +287,7 @@ describe("a limit", () => {
     const { app } = await newApp();
     await env.DB.prepare("UPDATE app SET limits_json = ? WHERE id = ?").bind(JSON.stringify({ neurons: { n: 1000, per: "day" } }), app.id).run();
     const at = async (hour: string, share: number, n: number) => {
-      const now = Date.parse(`2027-02-01T${hour}:30:00Z`);
+      const now = Date.parse(`2038-02-01T${hour}:30:00Z`);
       await env.DB.prepare("DELETE FROM usage_day").run();
       const said = [await reserveNeurons(env.DB, app.id, n, now, share), await reserveNeurons(env.DB, app.id, 1, now, share)].map(Boolean);
       return said;
@@ -299,7 +299,7 @@ describe("a limit", () => {
     expect(SHARES).toEqual([90, 70, 50]);
     // Two at once cannot both have the last ones, and all shares count against the same total.
     await env.DB.prepare("DELETE FROM usage_day").run();
-    const late = Date.parse("2027-02-01T23:30:00Z");
+    const late = Date.parse("2038-02-01T23:30:00Z");
     const both = await Promise.all([300, 300].map((n) => reserveNeurons(env.DB, app.id, n, late, 50)));
     expect(both.filter(Boolean)).toHaveLength(1);
     expect(await reserveNeurons(env.DB, app.id, 201, late, 50)).toBe(false);

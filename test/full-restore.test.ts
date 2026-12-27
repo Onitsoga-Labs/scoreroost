@@ -28,7 +28,7 @@ import { appNow, room } from "./room";
  * Each table of an app has an answer in ANSWERS. A new table fails here until somebody says what a restore does with it. All people, ids and keys are made up.
  */
 
-const NOW = Date.parse("2027-01-06T12:00:00Z"); // A Wednesday. The clock stands still, so no alarm runs in between.
+const NOW = Date.parse("2038-01-06T12:00:00Z"); // A Wednesday, far ahead. The clock stands still, so no alarm runs in between.
 const HOUR = 3_600_000;
 const LOTS = room(1e9);
 const STEAM = "https://partner.steam-api.com/";
@@ -799,7 +799,7 @@ it("seats a player who was hidden from everyone after the copy apart from the ot
     const league = '{"league":{"key":"week","title":"Week","off":false,"on":"won","tiers":["Bronze"],"size":10,"up":1,"down":1,"public":true}}';
     const at = new Date(NOW).toISOString();
     const player = (id: string, more = {}) =>
-      JSON.stringify({ player: id, handle: `h-${id}`, look: null, look_changed_at: null, first_event_at: at, last_day: null, ...more, ranks: [{ league: "week", tier: 1, week: "2027-01-04", group: 2e9 + 1 }], seats: [{ league: "week", week: "2027-01-04", group: 2e9 + 1, score: 5 }], entries: [] });
+      JSON.stringify({ player: id, handle: `h-${id}`, look: null, look_changed_at: null, first_event_at: at, last_day: null, ...more, ranks: [{ league: "week", tier: 1, week: "2038-01-04", group: 2e9 + 1 }], seats: [{ league: "week", week: "2038-01-04", group: 2e9 + 1, score: 5 }], entries: [] });
     const lines = [league, player("a"), player("b", { hidden: "everyone" }), player("c", { hidden: "public" })];
     for (const part of [lines, ['{"sweep":true}'], ['{"sweep":true}']]) restorePart(store, part, NOW); // Twice is once.
     const seats = (table: string) => store.all(`SELECT external_id AS id, grp FROM ${table} JOIN player ON number = player ORDER BY id`);

@@ -20,7 +20,7 @@ import { room } from "./room";
 
 /* The wording of the AI checks, with a pretended model. Nothing here reaches a real one. All names, texts and ids are made up. */
 
-const NOON = Date.parse("2027-02-01T12:00:00Z");
+const NOON = Date.parse("2038-02-01T12:00:00Z");
 const LOTS = room(1e9);
 const FLASH = "@cf/cloudflare/clef-flash";
 

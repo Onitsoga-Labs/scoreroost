@@ -14,7 +14,7 @@ import { room } from "./room";
 
 /* Who hears what on a device, and when. */
 
-const NOW = Date.parse("2027-01-06T12:01:00Z"); // A Wednesday.
+const NOW = Date.parse("2038-01-06T12:01:00Z"); // A Wednesday, far ahead, because an alarm in the past runs at once.
 const [MINUTE, HOUR] = [60_000, 3_600_000];
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOW }));
 afterEach(() => (vi.useRealTimers(), vi.restoreAllMocks()));
@@ -27,24 +27,24 @@ describe("the clock of a player", () => {
   });
   it("knows when the quiet hours end", () => {
     const end = (zone: string, now: string, quiet = NIGHT) => { const is = quietEnd(quiet, zone, at(now)); return is === null ? null : iso(is); };
-    expect(end("Asia/Kolkata", "2027-01-06T15:30:00Z")).toBe("2027-01-07T04:30:00.000Z"); // 21:00 there.
-    expect(end("Asia/Kolkata", "2027-01-06T15:29:00Z")).toBeNull();
-    expect(end("Pacific/Auckland", "2027-01-06T20:59:00Z")).toBe("2027-01-06T21:00:00.000Z"); // 09:59 on the 7th.
-    expect(end("Pacific/Auckland", "2027-01-06T21:00:00Z")).toBeNull();
-    expect(end("UTC", "2027-01-06T13:30:00Z", { from: "13:00", to: "15:00" })).toBe("2027-01-06T15:00:00.000Z");
+    expect(end("Asia/Kolkata", "2038-01-06T15:30:00Z")).toBe("2038-01-07T04:30:00.000Z"); // 21:00 there.
+    expect(end("Asia/Kolkata", "2038-01-06T15:29:00Z")).toBeNull();
+    expect(end("Pacific/Auckland", "2038-01-06T20:59:00Z")).toBe("2038-01-06T21:00:00.000Z"); // 09:59 on the 7th.
+    expect(end("Pacific/Auckland", "2038-01-06T21:00:00Z")).toBeNull();
+    expect(end("UTC", "2038-01-06T13:30:00Z", { from: "13:00", to: "15:00" })).toBe("2038-01-06T15:00:00.000Z");
     // The nights in which the clock changes in Berlin.
-    expect(end("Europe/Berlin", "2027-03-27T22:00:00Z")).toBe("2027-03-28T08:00:00.000Z");
-    expect(end("Europe/Berlin", "2027-10-30T21:00:00Z")).toBe("2027-10-31T09:00:00.000Z");
+    expect(end("Europe/Berlin", "2038-03-27T22:00:00Z")).toBe("2038-03-28T08:00:00.000Z");
+    expect(end("Europe/Berlin", "2038-10-30T21:00:00Z")).toBe("2038-10-31T09:00:00.000Z");
   });
   it("takes the next minute that exists for one that summer time skips, and the first of two", () => {
     const moment = (zone: string, local: string) => iso(momentOf(zone, at(`${local}Z`)));
-    expect(moment("Europe/Berlin", "2027-03-28T02:30")).toBe("2027-03-28T01:00:00.000Z"); // 03:00.
-    expect(moment("Europe/Berlin", "2027-03-28T03:30")).toBe("2027-03-28T01:30:00.000Z");
-    expect(moment("Europe/Berlin", "2027-10-31T02:30")).toBe("2027-10-31T00:30:00.000Z");
-    expect(moment("Europe/Berlin", "2027-10-31T03:30")).toBe("2027-10-31T02:30:00.000Z");
-    expect(moment("America/New_York", "2027-07-01T18:00")).toBe("2027-07-01T22:00:00.000Z");
-    expect(moment("Pacific/Kiritimati", "2027-07-01T18:00")).toBe("2027-07-01T04:00:00.000Z");
-    expect(quietEnd({ from: "01:00", to: "02:30" }, "Europe/Berlin", at("2027-10-31T01:10:00Z"))).toBeNull(); // The second 02:10 that night.
+    expect(moment("Europe/Berlin", "2038-03-28T02:30")).toBe("2038-03-28T01:00:00.000Z"); // 03:00.
+    expect(moment("Europe/Berlin", "2038-03-28T03:30")).toBe("2038-03-28T01:30:00.000Z");
+    expect(moment("Europe/Berlin", "2038-10-31T02:30")).toBe("2038-10-31T00:30:00.000Z");
+    expect(moment("Europe/Berlin", "2038-10-31T03:30")).toBe("2038-10-31T02:30:00.000Z");
+    expect(moment("America/New_York", "2038-07-01T18:00")).toBe("2038-07-01T22:00:00.000Z");
+    expect(moment("Pacific/Kiritimati", "2038-07-01T18:00")).toBe("2038-07-01T04:00:00.000Z");
+    expect(quietEnd({ from: "01:00", to: "02:30" }, "Europe/Berlin", at("2038-10-31T01:10:00Z"))).toBeNull(); // The second 02:10 that night.
     for (const zone of ["Europe/Berlin", "Australia/Lord_Howe", "Asia/Kathmandu", "America/St_Johns"]) for (let day = 0; day < 365; day += 7) { const when = NOW + day * DAY - (NOW % MINUTE); expect(localOf(zone, momentOf(zone, localOf(zone, when)))).toBe(localOf(zone, when)); }
   });
 });
@@ -225,7 +225,7 @@ describe("what somebody waits for", () => {
       const keys = await pushKeys(env.DB, at.id);
       const { jobs } = store.change(store.now(), () => planRound(store, keys, 40, Date.now()), "messages");
       expect(jobs.map(({ row }) => row.player)).toEqual([at.number("p1")]);
-      expect(pushDue(store, Date.now())).toBe(Date.parse("2027-01-07T00:00:00Z"));
+      expect(pushDue(store, Date.now())).toBe(Date.parse("2038-01-07T00:00:00Z"));
       expect(waits()).toMatchObject([{ player: at.number("p0") }]); // It keeps its place.
       used((small.rows * PART_SHARES.messages.server) / 100);
       expect(await say({ players: ["p1"], awaited: true }, "four")).toEqual({ refused: "share_used", part: "messages" });
@@ -255,7 +255,7 @@ describe("what waits", () => {
       score("ann");
       await device("ann");
       score("ann", 1, done);
-      expect(waits()).toMatchObject([{ kind: "goal.done", key: "goal ten", template: "ten", due: Date.parse("2027-01-06T12:05:00Z"), tries: 0 }]);
+      expect(waits()).toMatchObject([{ kind: "goal.done", key: "goal ten", template: "ten", due: Date.parse("2038-01-06T12:05:00Z"), tries: 0 }]);
       await send({ awaited: true, key: "game 41" });
       expect(waits()[0]).toMatchObject({ kind: "direct", key: "own game 41", due: NOW });
       const asked = outside();
@@ -269,7 +269,7 @@ describe("what waits", () => {
       expect(asked).toHaveLength(2);
       expect(waits()).toEqual([]);
       expect(pushDue(store, Date.now())).toBeNull();
-      expect(pushStats(store, 1)).toEqual({ days: [{ day: "2027-01-06", kind: "direct", sent: 1, failed: 0, dropped: 0, opened: 0 }, { day: "2027-01-06", kind: "goal.done", sent: 1, failed: 0, dropped: 0, opened: 0 }] });
+      expect(pushStats(store, 1)).toEqual({ days: [{ day: "2038-01-06", kind: "direct", sent: 1, failed: 0, dropped: 0, opened: 0 }, { day: "2038-01-06", kind: "goal.done", sent: 1, failed: 0, dropped: 0, opened: 0 }] });
     }, TEN));
 
   it("needs a yes and a device, and a player who is not in the game", () =>
@@ -317,7 +317,7 @@ describe("what waits", () => {
       const asked = outside();
       await send({ key: "game", at: NOW + HOUR });
       await send({ key: "game", at: NOW + 3 * DAY, message: { title: "Hello", text: "In 3 days." } });
-      expect(waits()).toMatchObject([{ due: Date.parse("2027-01-09T12:05:00Z") }]);
+      expect(waits()).toMatchObject([{ due: Date.parse("2038-01-09T12:05:00Z") }]);
       vi.setSystemTime(NOW + 2 * HOUR);
       await app.alarm();
       expect(asked).toHaveLength(0);
@@ -383,22 +383,22 @@ describe("what waits", () => {
     withPush(async ({ app, score, device, send, waits }) => {
       score("ann");
       await device("ann", { zone: "Asia/Kolkata" });
-      vi.setSystemTime(Date.parse("2027-01-06T16:00:00Z")); // 21:30 there.
+      vi.setSystemTime(Date.parse("2038-01-06T16:00:00Z")); // 21:30 there.
       const asked = outside();
       await send({ awaited: true, ends: Date.now() + HOUR });
       expect(waits()).toEqual([]);
       await send({ awaited: true });
-      expect(waits()).toMatchObject([{ due: Date.parse("2027-01-07T04:30:00Z") }]);
-      vi.setSystemTime(Date.parse("2027-01-07T04:29:00Z"));
+      expect(waits()).toMatchObject([{ due: Date.parse("2038-01-07T04:30:00Z") }]);
+      vi.setSystemTime(Date.parse("2038-01-07T04:29:00Z"));
       await app.alarm();
       expect(asked).toHaveLength(0);
       // The player flew on, and it is night again where they are now.
       await device("ann", { zone: "America/Los_Angeles" });
-      vi.setSystemTime(Date.parse("2027-01-07T05:30:00Z"));
+      vi.setSystemTime(Date.parse("2038-01-07T05:30:00Z"));
       await app.alarm();
       expect(asked).toHaveLength(0);
-      expect(waits()).toMatchObject([{ due: Date.parse("2027-01-07T18:00:00Z") }]);
-      vi.setSystemTime(Date.parse("2027-01-07T18:00:00Z"));
+      expect(waits()).toMatchObject([{ due: Date.parse("2038-01-07T18:00:00Z") }]);
+      vi.setSystemTime(Date.parse("2038-01-07T18:00:00Z"));
       await app.alarm();
       expect(asked).toHaveLength(1);
     }, { push: { quiet: { from: "21:00", to: "10:00" } } }));
@@ -413,7 +413,7 @@ describe("what waits", () => {
       vi.setSystemTime(NOW + 5 * MINUTE);
       await app.alarm();
       expect([asked.length, waits().length]).toEqual([1, 0]);
-      expect(store.all("SELECT said_json FROM told")).toEqual([{ said_json: JSON.stringify({ first: Date.parse("2027-01-06T12:05:00Z") }) }]);
+      expect(store.all("SELECT said_json FROM told")).toEqual([{ said_json: JSON.stringify({ first: Date.parse("2038-01-06T12:05:00Z") }) }]);
       expect(store.all("SELECT count(*) AS n FROM inbox")).toEqual([{ n: 2 }]);
     }, {
       templates: [{ key: "first", on: "goal.done", of: "win", title: "A win", text: "Good.", to: ["inbox", "push"] }, { key: "second", on: "goal.done", title: "Done", text: "{title}", to: ["inbox", "push"] }],
@@ -427,8 +427,8 @@ describe("what waits", () => {
       const asked = outside();
       const go = async (more: object) => { await send({ at: Date.now() + MINUTE, ...more }); vi.setSystemTime(Math.ceil((Date.now() + MINUTE) / (5 * MINUTE)) * 5 * MINUTE); await app.alarm(); return asked.length; };
       expect([await go({}), await go({}), await go({ awaited: true }), await go({ awaited: true })]).toEqual([1, 1, 2, 2]);
-      expect(store.all("SELECT day, sent, awaited FROM told")).toEqual([{ day: "2027-01-07", sent: 1, awaited: 1 }]);
-      vi.setSystemTime(Date.parse("2027-01-07T11:01:00Z")); // 00:01 on the 8th.
+      expect(store.all("SELECT day, sent, awaited FROM told")).toEqual([{ day: "2038-01-07", sent: 1, awaited: 1 }]);
+      vi.setSystemTime(Date.parse("2038-01-07T11:01:00Z")); // 00:01 on the 8th.
       expect(await go({})).toBe(3);
     }, { push: { a_day: 1, awaited_a_day: 1 } }));
 
@@ -440,17 +440,17 @@ describe("what waits", () => {
       await device("ann", { zone: "Europe/Berlin" });
       let heard = 0;
       for (let day = 1; day <= 3; day++) {
-        vi.setSystemTime(Date.parse("2027-01-06T19:00:00Z") + day * DAY); // 4 hours before the day ends there.
+        vi.setSystemTime(Date.parse("2038-01-06T19:00:00Z") + day * DAY); // 4 hours before the day ends there.
         await app.alarm();
         expect(asked.length, `day ${day}`).toBe(++heard);
         play();
       }
       // The warning waits for the next 5 minutes, and the player comes first.
-      vi.setSystemTime(Date.parse("2027-01-06T19:01:00Z") + 4 * DAY);
+      vi.setSystemTime(Date.parse("2038-01-06T19:01:00Z") + 4 * DAY);
       await app.alarm();
       expect(waits()).toHaveLength(1);
       play();
-      vi.setSystemTime(Date.parse("2027-01-06T19:05:00Z") + 4 * DAY);
+      vi.setSystemTime(Date.parse("2038-01-06T19:05:00Z") + 4 * DAY);
       await app.alarm();
       expect([asked.length, waits().length]).toEqual([heard, 0]);
       expect(store.all("SELECT count(*) AS n FROM inbox WHERE kind = 'streak.ends'")).toEqual([{ n: 1 }]);
@@ -463,15 +463,15 @@ describe("what waits", () => {
       const asked = outside();
       const take = () => score("ann", 1, { actions: [{ name: "use", amount: 1 }] });
       take();
-      expect(waits()).toMatchObject([{ kind: "counter.full", due: Date.parse("2027-01-06T12:15:00Z") }]);
+      expect(waits()).toMatchObject([{ kind: "counter.full", due: Date.parse("2038-01-06T12:15:00Z") }]);
       vi.setSystemTime(NOW + 5 * MINUTE);
       take();
-      expect(waits()).toMatchObject([{ due: Date.parse("2027-01-06T12:15:00Z") }]); // Looked at then, and moved.
-      vi.setSystemTime(Date.parse("2027-01-06T12:15:00Z"));
+      expect(waits()).toMatchObject([{ due: Date.parse("2038-01-06T12:15:00Z") }]); // Looked at then, and moved.
+      vi.setSystemTime(Date.parse("2038-01-06T12:15:00Z"));
       await app.alarm();
       expect(asked).toHaveLength(0);
-      expect(waits()).toMatchObject([{ due: Date.parse("2027-01-06T12:25:00Z") }]);
-      vi.setSystemTime(Date.parse("2027-01-06T12:25:00Z"));
+      expect(waits()).toMatchObject([{ due: Date.parse("2038-01-06T12:25:00Z") }]);
+      vi.setSystemTime(Date.parse("2038-01-06T12:25:00Z"));
       await app.alarm();
       expect(asked).toHaveLength(1);
     }, { templates: [{ key: "full", on: "counter.full", title: "Full", text: "{title} is full.", to: ["inbox", "push"] }], more: { counters: [{ key: "energy", title: "Energy", start: 5, least: 0, most: 5, refill: { amount: 1, every_seconds: 600 } }], rules: [{ key: "use", title: "Use", on: "use", do: [{ add: "energy", amount: -1 }] }] } }));
@@ -482,7 +482,7 @@ describe("what waits", () => {
       await choose("ann", { news: true });
       const asked = outside();
       for (let day = 1; day <= 5; day++) {
-        for (const time of ["00:10", "00:20"]) { vi.setSystemTime(Date.parse(`2027-01-06T${time}:00Z`) + day * DAY); await app.alarm(); }
+        for (const time of ["00:10", "00:20"]) { vi.setSystemTime(Date.parse(`2038-01-06T${time}:00Z`) + day * DAY); await app.alarm(); }
       }
       expect(waits()).toEqual([]);
       expect(asked.map(({ url }) => url.slice(-3))).toEqual(["ann"]);

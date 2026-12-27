@@ -32,7 +32,7 @@ import { appNow, room } from "./room";
 
 /* Scores of a game that wait for the yes of the developer's server: worker/app-object/waiting.ts. The clock stands still until a test moves it. All players and proofs are made up. */
 
-const NOW = Date.parse("2027-12-23T12:20:00Z"); // In the future, because no real alarm can be set in the past.
+const NOW = Date.parse("2038-12-23T12:20:00Z"); // In the future, because no real alarm can be set in the past.
 const LOTS = room(1e9);
 const ALL = { periods: [""] };
 beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: NOW }));
@@ -96,14 +96,14 @@ describe("a score that waits", () => {
     inside("yes", (store) => {
       game(store, { period: "day" });
       const id = guest(store);
-      expect(play(store, id, 700)).toMatchObject({ duplicate: false, scores: [{ board: "g", period: "2027-12-23", result: "waiting" }] });
-      expect(list(store, "g", "2027-12-23")).toEqual([]);
+      expect(play(store, id, 700)).toMatchObject({ duplicate: false, scores: [{ board: "g", period: "2038-12-23", result: "waiting" }] });
+      expect(list(store, "g", "2038-12-23")).toEqual([]);
       const sent = Date.now();
-      expect(waiting(store)).toEqual([{ id: expect.stringMatching(/^[A-Za-z0-9_-]{16}$/), player: id, board: "g", period: "2027-12-23", score: 700, bytes: 9, occurred_at: new Date(sent).toISOString(), ends_at: new Date(sent + 7 * DAY).toISOString() }]);
+      expect(waiting(store)).toEqual([{ id: expect.stringMatching(/^[A-Za-z0-9_-]{16}$/), player: id, board: "g", period: "2038-12-23", score: 700, bytes: 9, occurred_at: new Date(sent).toISOString(), ends_at: new Date(sent + 7 * DAY).toISOString() }]);
       pass(DAY);
-      expect(yes(store, 700)).toEqual({ board: "g", period: "2027-12-23", result: "counted" });
-      expect(list(store, "g", "2027-12-23")).toEqual([700]);
-      expect(store.all("SELECT period, occurred FROM entry")).toEqual([{ period: "2027-12-23", occurred: sent }]);
+      expect(yes(store, 700)).toEqual({ board: "g", period: "2038-12-23", result: "counted" });
+      expect(list(store, "g", "2038-12-23")).toEqual([700]);
+      expect(store.all("SELECT period, occurred FROM entry")).toEqual([{ period: "2038-12-23", occurred: sent }]);
       expect(count(store)).toBe(0);
     }));
 
@@ -150,14 +150,14 @@ describe("a score that waits", () => {
       const id = guest(store);
       for (const score of [5, 9]) play(store, id, score);
       yes(store, 5);
-      vi.setSystemTime(Date.parse("2027-12-24T12:00:00Z"));
+      vi.setSystemTime(Date.parse("2038-12-24T12:00:00Z"));
       due(store);
-      expect(messages(store, "period.closed")).toMatchObject([{ period: "2027-12-23", top: [{ score: 5 }] }]);
+      expect(messages(store, "period.closed")).toMatchObject([{ period: "2038-12-23", top: [{ score: 5 }] }]);
       expect(yes(store, 9)).toMatchObject({ result: "counted" });
       pass(DAY);
       due(store);
       expect(messages(store, "period.closed")).toHaveLength(1);
-      expect(list(store, "g", "2027-12-23")).toEqual([9]);
+      expect(list(store, "g", "2038-12-23")).toEqual([9]);
     }));
 
   for (const mode of ["best", "first"] as const)
@@ -493,7 +493,7 @@ describe("what a yes does", () => {
     inside("steam", (store) => {
       game(store, { steam: 7001 });
       const id = guest(store);
-      store.all("INSERT INTO steam_player (player, steam, sign_in, yes, day, sends) VALUES (?, '76561197960287930', 'pl_a', 0, '2027-12-23', 0)", numberOf(store, id)!);
+      store.all("INSERT INTO steam_player (player, steam, sign_in, yes, day, sends) VALUES (?, '76561197960287930', 'pl_a', 0, '2038-12-23', 0)", numberOf(store, id)!);
       store.all("UPDATE steam_player SET due = NULL");
       const waits = () => store.all<{ due: number | null }>("SELECT due FROM steam_player")[0]!.due !== null;
       play(store, id, 5);

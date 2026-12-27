@@ -23,7 +23,7 @@ import { room } from "./room";
 
 /* The AI checks of messages, of what a server sends, and of uploads, with a pretended model. Nothing here reaches a real one. All texts and ids are made up. */
 
-const NOON = Date.parse("2027-02-01T12:00:00Z");
+const NOON = Date.parse("2038-02-01T12:00:00Z");
 const HOUR = 3_600_000;
 const LOTS = room(1e9);
 const FLASH = "@cf/cloudflare/clef-flash";

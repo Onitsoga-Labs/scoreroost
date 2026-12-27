@@ -51,7 +51,7 @@ export const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toStr
 const DAY = 86_400_000;
 type Wrong = { from?: number; to?: number; leafMark?: string | null; middleMark?: string | null; middleCa?: boolean; leafCa?: boolean };
 /** Three certificates, the SHA-256 of the root, and a way to sign with them. What a test leaves out is as Apple does it. */
-export async function madeChain({ from = Date.parse("2026-01-01T00:00:00Z"), to = from + 700 * DAY, leafMark = LEAF_MARK, middleMark = MIDDLE_MARK, middleCa = true, leafCa = false }: Wrong = {}) {
+export async function madeChain({ from = Date.now() - 300 * DAY, to = from + 700 * DAY, leafMark = LEAF_MARK, middleMark = MIDDLE_MARK, middleCa = true, leafCa = false }: Wrong = {}) {
   const top = await certificate("Made-up Root", null, { from: from - 900 * DAY, to: to + 900 * DAY });
   const middle = await certificate("Made-up Authority", top, { ca: middleCa, mark: middleMark, from, to });
   const leaf = await certificate("Made-up Signing", middle, { ca: leafCa, mark: leafMark, from, to, curve: "P-256" });
