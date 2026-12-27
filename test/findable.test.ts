@@ -190,6 +190,10 @@ describe("the samples for a terminal", () => {
     expect(curlOf(`await fetch("${SITE}/v1/x"); await fetch("${SITE}/v1/y");`)).toBeNull();
     expect(curlOf(`await fetch("${SITE}/v1/boards");`)).toBe(`curl "${SITE}/v1/boards"`);
   });
+
+  it("delete a player with the time of now, not the date of an example", () => {
+    for (const page of ["players", "reference"]) expect(files[`docs/${page}.md`], page).toContain('?occurred_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"');
+  });
 });
 
 describe("the streak to try", () => {
@@ -247,7 +251,7 @@ describe("an address that has nothing", () => {
   });
 
   it("is not a page of the app: public/_redirects names every page of src/main.tsx", () => {
-    const pages = [...main.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!.replace("/*", ""));
+    const pages = [...main.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!.replace("/*", "")).filter((path) => path !== "/kit"); // Only vite dev has /kit.
     expect(pages).toEqual(expect.arrayContaining(["/signin", "/connect", "/invite", "/app", "/ops"]));
     for (const page of pages) expect(isApp(page), page).toBe(true);
     for (const address of ["/app/x", "/app/x/boards/+new", "/ops/apps/x"]) expect(isApp(address), address).toBe(true);

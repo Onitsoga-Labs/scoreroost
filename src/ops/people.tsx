@@ -1,59 +1,96 @@
+import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { OpsPeople, OpsPerson, OpsPersonInfo } from "../../worker/contract";
-import { api, useData } from "../api";
-import { Button, Empty, Id, Loaded, Page, Part, Signed, State, When, count, useTell } from "../ui";
+import { api, useCheck, useData } from "../api";
+import { Button, Empty, Field, Id, Loaded, Page, Part, Signed, State, When, Wrong, count, useTell } from "../ui";
 import { AppTable, AuditTable, Risk, Scroll, StudioStatus, num, useSend } from "./kit";
 
 const Frozen = ({ is }: { is: boolean }) => (is ? <State is="bad">frozen</State> : <State is="good">open</State>);
 
+const Developers = ({ people }: { people: OpsPerson[] }) => (
+  <Scroll label="Developers">
+    <table className="table">
+      <thead>
+        <tr>
+          <th scope="col">Email</th>
+          <th scope="col">State</th>
+          <th scope="col" className="n">Apps</th>
+          <th scope="col" className="n">Agents</th>
+          <th scope="col">Last seen</th>
+          <th scope="col">Signed up</th>
+        </tr>
+      </thead>
+      <tbody>
+        {people.map((person) => (
+          <tr key={person.user}>
+            <td data-name="Email"><Link className="whole long" to={`/ops/developers/${encodeURIComponent(person.user)}`}>{person.email}</Link></td>
+            <td data-name="State"><Frozen is={person.frozen} /></td>
+            {num("Apps", person.apps)}
+            {num("Agents", person.agents)}
+            <td data-name="Last seen"><When time={person.last_seen} /></td>
+            <td data-name="Signed up"><When time={person.created} /></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </Scroll>
+);
+
 export function People() {
   const [query] = useSearchParams();
   const before = query.get("before");
-  const people = useData<OpsPeople>(`/api/ops/people${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+  // What was typed stays out of the page's address, because it can be an email.
+  const [find, setFind] = useState("");
+  const [older, setOlder] = useState<number>();
+  const want = find.trim();
+  const people = useData<OpsPeople>(want ? null : `/api/ops/people${before ? `?before=${encodeURIComponent(before)}` : ""}`);
+  const found = useCheck<OpsPeople>("/api/ops/people/find", want && JSON.stringify({ find: want, before: older }));
   return (
     <Page title="Developers" about="People and their studios.">
-      <Loaded from={people}>
-        {({ people, next }) => (
+      <Field
+        label="Find a developer"
+        hint="Part of an email address, or a user id."
+        type="search"
+        value={find}
+        onChange={(text) => (setFind(text), setOlder(undefined))}
+        maxLength={254}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <p className="sr" role="status">{want && found.said && `${found.said.people.length}${found.said.next === null ? "" : " or more"} found`}</p>
+      {want ? (
+        found.said ? (
           <>
-            {people.length ? (
-              <Scroll label="Developers">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th scope="col">Email</th>
-                      <th scope="col">State</th>
-                      <th scope="col" className="n">Apps</th>
-                      <th scope="col" className="n">Agents</th>
-                      <th scope="col">Last seen</th>
-                      <th scope="col">Signed up</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {people.map((person: OpsPerson) => (
-                      <tr key={person.user}>
-                        <td data-name="Email"><Link className="whole long" to={`/ops/developers/${encodeURIComponent(person.user)}`}>{person.email}</Link></td>
-                        <td data-name="State"><Frozen is={person.frozen} /></td>
-                        {num("Apps", person.apps)}
-                        {num("Agents", person.agents)}
-                        <td data-name="Last seen"><When time={person.last_seen} /></td>
-                        <td data-name="Signed up"><When time={person.created} /></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </Scroll>
-            ) : (
-              <Empty sign="players" title={before ? "No older developer" : "No developer yet"}>
-                <p className="quiet">A person shows here after their first sign-in.</p>
-              </Empty>
-            )}
+            {found.said.people.length ? <Developers people={found.said.people} /> : <p className="quiet">No developer matches. Try part of the email address, or the whole user id.</p>}
             <div className="row">
-              {before && <Link to="/ops/developers">Back to the newest</Link>}
-              {next !== null && <Link to={`/ops/developers?before=${next}`}>Older</Link>}
+              {older !== undefined && <Button kind="plain" onClick={() => setOlder(undefined)}>Back to the newest</Button>}
+              {found.said.next !== null && <Button kind="plain" onClick={() => setOlder(found.said!.next!)}>Older</Button>}
             </div>
           </>
-        )}
-      </Loaded>
+        ) : found.wrong ? (
+          <Wrong>{found.wrong}</Wrong>
+        ) : (
+          <p className="quiet">Searching.</p>
+        )
+      ) : (
+        <Loaded from={people}>
+          {({ people, next }) => (
+            <>
+              {people.length ? (
+                <Developers people={people} />
+              ) : (
+                <Empty sign="players" title={before ? "No older developer" : "No developer yet"}>
+                  <p className="quiet">A person shows here after their first sign-in.</p>
+                </Empty>
+              )}
+              <div className="row">
+                {before && <Link to="/ops/developers">Back to the newest</Link>}
+                {next !== null && <Link to={`/ops/developers?before=${next}`}>Older</Link>}
+              </div>
+            </>
+          )}
+        </Loaded>
+      )}
     </Page>
   );
 }

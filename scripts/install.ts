@@ -99,6 +99,7 @@ export const NOT_KNOWN = "https://not-known-yet.invalid";
 /** The settings of the copy: ours, with everything that belongs to one account from install.json. Before it has a name they name no Worker, database or bucket, because Wrangler refuses the whole file for one wrong name. */
 export function merged(jsonc: string, install: Install) {
   const { routes: _, ...ours } = readJsonc(jsonc); // The domain in our settings is ours.
+  const { AUTO_UPDATE: __, ...vars } = ours.vars; // For copies from the deploy button: here `update` is a command.
   const { name, domain, aud } = install;
   const guarded = install.sign_in === "cloudflare" && !!aud;
   const site = siteOf(install) ?? NOT_KNOWN;
@@ -110,7 +111,7 @@ export function merged(jsonc: string, install: Install) {
     ...(domain && { routes: [{ pattern: domain, custom_domain: true }] }),
     d1_databases: name ? [{ ...ours.d1_databases[0], database_name: `${name}-db`, database_id: install.made[`database ${name}-db`] || undefined }] : [],
     r2_buckets: name ? ours.r2_buckets.map((bucket: { binding: string }) => ({ ...bucket, bucket_name: `${name}-${bucket.binding.toLowerCase()}` })) : [],
-    vars: { ...ours.vars, AUTH_ORIGIN: site, MCP_URL: `${site}/mcp`, MAIL_FROM: install.from ?? "", PLAYER_MAIL_FROM: install.player_from ?? "", SIGN_IN: guarded ? "cloudflare" : "codes", ACCESS_TEAM: (guarded && install.team) || "", ACCESS_AUD: guarded ? aud : "" },
+    vars: { ...vars, AUTH_ORIGIN: site, MCP_URL: `${site}/mcp`, MAIL_FROM: install.from ?? "", PLAYER_MAIL_FROM: install.player_from ?? "", SIGN_IN: guarded ? "cloudflare" : "codes", ACCESS_TEAM: (guarded && install.team) || "", ACCESS_AUD: guarded ? aud : "" },
   };
 }
 

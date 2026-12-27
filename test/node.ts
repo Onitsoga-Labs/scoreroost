@@ -90,6 +90,29 @@ async function settingsRead(texts: string[]) {
   }
 }
 
+/** What the script of the guide printed in each of its ways, and the key that it stored. */
+export type Made = Record<"file" | "run", { said: string; key: string }>;
+
+/** The script of the guide that makes a key, run as a reader would: by Node, in a new folder where git ignores .env. */
+async function makeKey(script: string): Promise<Made> {
+  const folder = await mkdtemp(join(tmpdir(), "scoreroost-"));
+  const node = async (...args: string[]) => {
+    const { stdout, stderr } = await run("node", ["make-key.mjs", ...args], { cwd: folder });
+    return stdout + stderr;
+  };
+  try {
+    await Promise.all([writeFile(join(folder, "make-key.mjs"), script), writeFile(join(folder, ".gitignore"), ".env\n")]);
+    await run("git", ["init", "-q"], { cwd: folder });
+    const file = await node("file", ".env", "SCOREROOST_KEY");
+    // The command of a secret store reads the key from its input. This one writes it into a file.
+    const piped = await node("run", "node", "-e", "process.stdin.pipe(require('node:fs').createWriteStream('stored'))");
+    const stored = /^SCOREROOST_KEY=(.*)$/m.exec(await readFile(join(folder, ".env"), "utf8"))![1]!;
+    return { file: { said: file, key: stored }, run: { said: piped, key: await readFile(join(folder, "stored"), "utf8") } };
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+}
+
 /** The paths of a small repo with one file that git has, one that git does not know, one that it ignores, and one that was deleted without a word to git. */
 async function smallRepo() {
   const folder = await mkdtemp(join(tmpdir(), "scoreroost-"));
@@ -168,6 +191,7 @@ export default async function setup({ provide }: TestProject) {
     const parts: Buffer[] = [];
     for await (const part of request) parts.push(part);
     const text = Buffer.concat(parts).toString();
+    if (request.url === "/make-key") return void answer.end(JSON.stringify(await makeKey(text).catch((error) => ({ failed: String(error) }))));
     if (request.url === "/seller") return void answer.end(JSON.stringify(await sell().catch((error) => ({ failed: String(error) }))));
     if (request.url === "/settings") return void answer.end(JSON.stringify(await settingsRead(JSON.parse(text)).catch((error) => [String(error)])));
     answer.end(JSON.stringify(await load(text).catch((error) => ({ failed: String(error), tables: {} }))));

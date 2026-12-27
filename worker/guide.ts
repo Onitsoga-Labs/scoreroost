@@ -1,4 +1,4 @@
-import { APP_TABLES, CARD_DAYS, EMPTY_MADE_DAYS, EMPTY_TEAM_DAYS, FEEDBACK_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, SAVES_OFF_DAYS } from "./end-dates";
+import { APP_TABLES, CARD_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, EMPTY_TEAM_DAYS, FEEDBACK_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, SAVES_OFF_DAYS } from "./end-dates";
 import { childrenInWords, forAdults } from "./children";
 import { listed } from "./app-object/format";
 import { ABOUT, FEATURES, REFUSED_ONCE, lineOf, needLine, noticeText } from "./consent";
@@ -41,7 +41,7 @@ console.log(JSON.stringify({ prefix: key.slice(0, 12), hash: createHash("sha256"
 export const WEBHOOK_KINDS: Record<(typeof WEBHOOK_EVENTS)[number], { when: string; data: string }> = {
   "period.closed": { when: "A board's period ended, and its `closes_after` plus 5 more minutes passed", data: "`board`, `title`, `period`, `of`, and `top`: the first 10 lines, each with `place`, `player`, `handle`, `score` and `tiebreak`. A line with `hidden` is of a player who isn't on public lists, so don't show it to others. A board with `unchecked` adds `unchecked: true`" },
   "streak.at_risk": { when: "A streak's day or week ends in `warn_before` minutes, for players who haven't done the action yet", data: "`streak`, `title`, `ends_at`, `unchecked: true` if the game itself can send the action, and up to 100 ids as `players`" },
-  "goal.done": { when: "A player reached a level of a goal, or everyone or a team reached one together", data: "`goal`, `title`, `level`, `player` (`null` for a goal for everyone or a team), `team` (your id for the team, only for a team goal), `unchecked: true` if the player could have faked it, and `occurred_at`" },
+  "goal.done": { when: "A player reached a level of an achievement or a quest, or everyone or a team reached a shared one", data: "`goal`, `title`, `level`, `player` (`null` for a shared one), `team` (your id for the team, only when a team shares it), `unchecked: true` if the player could have faked it, and `occurred_at`" },
   "level.up": { when: "A player reached a new level of a currency", data: "`currency`, `title`, `player` and `level`" },
   "league.moved": { when: "A player moved up or down a tier, at their first counted action of a new week", data: "`league`, `title`, `player`, `from` and `to`, where 1 is the lowest tier" },
   "rule.tell": { when: "A rule with a `tell` effect ran", data: "`rule`, `title`, `tell`, `player`, and the `amount` of the action that triggered the rule" },
@@ -86,7 +86,7 @@ const NAME_WORDS: Record<(typeof NAMES)[number], string> = {
   balance: "The player's balance in a currency",
   level: "The player's level in a currency with `levels`",
   streak: "The length of the current streak",
-  goal: "The level reached in a goal, 0 for none. With `resets`, the level in the day, week or month of the event",
+  goal: "The level reached in an achievement or a quest, 0 for none. With `resets`, the level in the day, week or month of the event",
   tier: "The player's tier in a league, where 1 is the lowest",
   segment: "1 if the player is in the player segment, 0 if not",
 };
@@ -102,9 +102,16 @@ export const EFFECTS: [string, string][] = [
   ["{ add, amount }", "Adds to a counter, or subtracts with a number below 0. `amount` is a whole number, or the text `amount` to use the action's own."],
   ["{ set, to }", "Sets a counter to a number."],
   ["{ points, amount }", "Gives points in the currency `points`. A number below 0 takes them away, and the balance stops at 0. `amount` is a whole number from -1,000,000 to 1,000,000, except 0."],
-  ["{ act, amount }", "Counts an action toward streaks, points, goals and leagues, as if it came with the event. It doesn't trigger any rules. With `app`, it goes to another of your games: see the guide on one player in several games."],
+  ["{ act, amount }", "Counts an action toward streaks, points, achievements, quests and leagues, as if it came with the event. It doesn't trigger any rules. With `app`, it goes to another of your games: see the guide on one player in several games."],
   ["{ tell }", "Sends your server a `rule.tell` webhook with this code."],
 ];
+
+/** How a developer with a login of their own names a player, for the guide `events` and the page about sending scores. */
+export const OWN_LOGIN = {
+  send: "Send the stable user id of your own login as `player`, and the same person is the same player on every device.",
+  ids: ["Firebase: the `uid` that `verifyIdToken` returns on your server.", "Your own login: the id of the user row, from the server session."],
+  never: ["Never send an email address or a hash of one.", "Never take the id from what the browser or game sends. Read it from the verified session."],
+};
 
 /** What each of the newer things does not do. */
 export const CANNOT = {
@@ -129,7 +136,7 @@ export const CANNOT = {
     "It doesn't run timers, so you won't see `period.closed` or `streak.at_risk`.",
     "It plays actions, not scores, so boards don't change.",
     "Nothing in it is random, so it leaves out your own draws: send `draw_won` or `draw_lost` yourself.",
-    "The response has balances, levels, goals and streaks, but leaves out counters and league tiers.",
+    "The response has balances, levels, streaks, achievements and quests, but leaves out counters and league tiers.",
     "If a rule sends an action to another of your apps, the simulator doesn't count it there.",
     "A replay uses the newest events that counted in one app: up to 100, and up to 7 days old. It counts streaks in UTC.",
   ],
@@ -198,7 +205,7 @@ export const CANNOT = {
   saves: [
     "It can't merge two saves. The player chooses which one to keep.",
     "It can't look into a save, so it can't check one or tell you that something private is in it.",
-    "A save proves nothing about a score or a purchase. No board, rule or goal reads one.",
+    "A save proves nothing about a score or a purchase. No board, rule, achievement or quest reads one.",
     "There's no history: a slot has the newest save only.",
     "The pages of your copy don't show what's in a save, and your agent can't read one. Your server can, and it's in the file when an owner or an admin exports a player's data or the whole studio.",
     "Anyone who has a player's secret can read that player's saves.",
@@ -210,7 +217,7 @@ export const CANNOT = {
     "A stolen player secret works until your server ends that player's secrets, or an owner or an admin does it on the Players page.",
     "A player who loses the secret starts as a new player. There's no recovery code.",
     "A score needs a run code from the start of its round, so a round that starts offline doesn't count.",
-    "The game only sends scores, plus messages to you, game saves, friends and online status if you turn those on, names that players choose, and actions for streaks and goals with `unchecked`: no points, counters, leagues or rules.",
+    "The game only sends scores, plus messages to you, game saves, friends and online status if you turn those on, names that players choose, and actions for streaks, achievements and quests with `unchecked`: no points, counters, leagues or rules.",
     "A signing key stops edited requests only. It's in the game, so someone who takes the game apart can find it and sign a false score.",
     "With `proof`, your own server checks each round. ScoreRoost doesn't read the recording and can't say if it's right.",
     "The Events page and score cards leave out these boards and their scores.",
@@ -426,6 +433,16 @@ An arcade high score, where the faster player wins a tie:
 
 {"key":"high-score","title":"High score","mode":"best","ties":"tiebreak"}
 
+Days in a row, when your server counts them: send the number of days as the score. The list of a day has only the players who sent one for that day. ScoreRoost can count the days itself: guide \`streaks\`.
+
+{"key":"in-a-row","title":"Days in a row","mode":"latest","period":"day","one_period":true}
+
+A rating, which can also go down:
+
+{"key":"rating","title":"Rating","mode":"latest"}
+
+Each result of these two needs \`version\`, a number that rises, such as the number of games played.
+
 A weekly race for the shortest time:
 
 {"key":"weekly-sprint","title":"Weekly sprint","mode":"best","order":"low","period":"week"}
@@ -459,6 +476,8 @@ ${MAKE_KEY}${"```"}
    For this machine, name a file that git ignores. The script refuses any other file:
 
    node make-key.mjs file .env SCOREROOST_KEY
+
+   This stops the key from landing in the chat by mistake. It does not stop an agent that can run commands on this machine from reading it.
 
 3. Call \`add_key\` with a name such as "live server", the prefix, the hash and the \`kind\` from the list below. It works from the next request on.
 4. Delete the script.
@@ -523,6 +542,14 @@ ${"```"}
 - Each board in the response says \`counted\`, \`kept\` (an earlier or better result still counts) or \`refused\` with a reason.
 - To show the place right after a game, add \`places: true\` to the event. Each board in the response then also has \`place\` and \`of\`, such as \`{ "board": "daily", "result": "counted", "place": 3, "of": 120, … }\`. A retry with the same key returns no places, and a batch does not take the setting. For the players around this one, use the view below.
 
+Use your own login
+
+${OWN_LOGIN.send}
+
+${OWN_LOGIN.ids.map((line) => `- ${line}`).join("\n")}
+- If your players only have an account at Google, Apple, Steam or another store or platform, ScoreRoost can sign them in and make the id itself: guide \`sign_in\`.
+${OWN_LOGIN.never.map((line) => `- ${line}`).join("\n")}
+
 Show a player's place
 
 ${"```"}js
@@ -547,6 +574,8 @@ await fetch(\`{api}/v1/players/\${encodeURIComponent(user.id)}?occurred_at=\${en
   headers: { Authorization: \`Bearer \${process.env.SCOREROOST_KEY}\` },
 });
 ${"```"}
+
+${DELETE_AT_SOURCE}
 
 The call only deletes the player in this app. If the player had joined sign-ins, the response has their ids in \`sign_ins\`, once: delete each of them in your other games too. For someone who plays several of your games, see the guide \`studio\`.
 
@@ -581,7 +610,7 @@ At a peak
 - A limit that is reached can be raised. Tell the person which one (\`get_limits\`). On Cloudflare's Free plan they need the paid plan for more.
 - An app takes one call at a time, and a busy one returns 503 \`busy\`. If batches aren't enough, an app for each mode helps, but streaks, points, achievements, friends, saves and names don't carry over, and the daily limits stay the same. Ask the person first.
 
-Compare some players, such as friends from a list of your own: \`POST {api}/v1/boards/:board/among\` takes \`{ players: [...] }\`, up to 100 ids, and ranks them among themselves. If ScoreRoost keeps the friends, see the guide \`friends\`.
+Compare some players, such as friends from a list of your own: \`POST {api}/v1/boards/:board/among\` takes \`{ players: [...] }\`, up to 100 ids, and ranks them among themselves. \`board_place\` is their place on the whole board. If ScoreRoost keeps the friends, see the guide \`friends\`.
 
 Import old results: \`POST {api}/v1/import\` takes \`{ board, entries: [{ player, occurred_at, score, ... }] }\`, up to 100 at a time. Here \`segment\` goes in each entry. Sending a batch twice changes nothing.
 
@@ -1158,7 +1187,7 @@ const { player } = await fetch("{api}/v1/move-code", {
 // Sign the new device in as \`player\`. A wrong, used or old code returns wrong_move_code.
 ${"```"}
 
-- \`move\`: 8 characters for 10 minutes. \`recovery\`: 26 characters that do not expire, to write down. Each works once.
+- \`move\`: 8 characters for 10 minutes. \`recovery\`: 26 characters that do not expire, to write down. Each works once. After a player used a recovery code, make a new one for them.
 - Anyone who has a code can become that player. Only show it to that player.
 - An app can try 60 codes a minute. Limit the tries of a single player in your own server.
 

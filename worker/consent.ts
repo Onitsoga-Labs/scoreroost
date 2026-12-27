@@ -391,7 +391,7 @@ export const NEEDS = {
     told: "tick",
   },
   scores: {
-    name: "Scores, streaks, points, goals, counters and teams",
+    name: "Scores, streaks, points, achievements, quests, counters and teams",
     needs: "notice",
     who: PLAYERS,
     why: "They are what your game runs on.",
@@ -401,12 +401,12 @@ export const NEEDS = {
     told: "always",
   },
   stats: {
-    name: "Active players, goals and action counts",
+    name: "Active players, achievements, quests and action counts",
     needs: "notice",
     who: PLAYERS,
     why: "They are totals from the events that you send anyway. Nothing is added to the game for them.",
     todo: "Say it in your notice. Does the game send an action only to count it, and no reward uses it? Then ask players first.",
-    notice: "We count how many people play and come back, and which goals they reach. We use totals only.",
+    notice: "We count how many people play and come back, and which achievements and quests they reach. We use totals only.",
     open: "Whether scores that were sent for the game can also be used for statistics.",
     docs: "/docs/stats",
     told: "always",
@@ -488,7 +488,7 @@ export const NEEDS = {
       "[Company, address, email] runs this copy and decides how your data is used. We keep your email address for your account, to sign you in and to send you mails about it and your studios. We ask for no password and no name. We can see your address, and so can the owners and admins of your studios. Somebody whom you invite to a studio sees it too. " +
       "One cookie keeps you signed in, for up to 7 days. We keep when you signed in, what you changed and what we did to your account, for up to a year. We also keep the month of your last sign-in. [If the copy can send mail: If nobody uses your account for 24 months, we delete it, after a mail at least 30 days before. Some accounts stay, such as that of a studio's owner.] " +
       "Our servers run at Cloudflare, which handles the data for us, also your IP address at each request. We don't store your IP address. Databases and backups are stored in the EU. Requests, logs and email can be handled elsewhere. To limit how many codes one address gets, we keep a hash made from it until the next day at the latest. Cloudflare sends our mails and keeps your address and the subject in a log for 31 days. If a mail bounced or you marked it as spam, it can keep the address longer. [If the preview is on: It also keeps each sent mail for about 7 days.] [If you use Cloudflare's login: Cloudflare gets your address when you sign in and keeps its own log of sign-ins.] " +
-      "You can download a copy of your data and delete your account on the account page. After a deletion, lists of changes can keep a random ID of your account for up to a year, and a note with that ID stays for 60 days. If we stopped your account, a code made from your address stays for a year after the deletion, so that nobody opens a new account with it. Backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer if a new backup can't be made or a restore hasn't finished. " +
+      "You can download a copy of your data and delete your account on the account page. After a deletion, lists of changes keep a random ID of your account for up to a year, and a note with that ID stays for 60 days. If we stopped your account, a code made from your address stays for a year after the deletion, so that nobody opens a new account with it. Backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer if a new backup can't be made or a restore hasn't finished. " +
       "You can ask for a copy, a correction or deletion at [email]. You can also complain to your data protection authority. Legal grounds: [Your choice. Ask a lawyer.]",
     docs: "/docs/your-own-copy",
     told: "team",

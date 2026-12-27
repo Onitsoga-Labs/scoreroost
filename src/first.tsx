@@ -75,7 +75,7 @@ export function FirstSteps({ none, board, action }: { none: boolean; board?: Boa
                   <>
                     <p>Paste this into your terminal. It holds the key, and we cannot show it again.</p>
                     <Shell windows={windows} onChange={setWindows} />
-                    <Code what="the line with the key" wrap>{windows ? `$env:SCOREROOST_KEY = "${key}"` : `export SCOREROOST_KEY="${key}"`}</Code>
+                    <Code what="the line with the key" wrap>{keyLine(key, windows)}</Code>
                     <p className="quiet small">A terminal can keep this line in its history. Use this key for tries, and <Link to="keys">make another one</Link> for your live server.</p>
                   </>
                 ) : may.manage ? (
@@ -134,7 +134,9 @@ export function FirstSteps({ none, board, action }: { none: boolean; board?: Boa
   );
 }
 
+/** What puts the key where our calls look for it. */
+export const keyLine = (key: string, windows: boolean) => (windows ? `$env:SCOREROOST_KEY = "${key}"` : `export SCOREROOST_KEY="${key}"`);
 /** The two kinds of terminal read a line in their own way. We do not look at the computer to guess which one it is. */
-const Shell = ({ windows, onChange }: { windows: boolean; onChange: (windows: boolean) => void }) => (
+export const Shell = ({ windows, onChange }: { windows: boolean; onChange: (windows: boolean) => void }) => (
   <Pick label="Your terminal" hideLabel value={windows ? "windows" : "unix"} onChange={(value) => onChange(value === "windows")} options={[{ value: "unix", label: "macOS and Linux" }, { value: "windows", label: "Windows PowerShell" }]} />
 );

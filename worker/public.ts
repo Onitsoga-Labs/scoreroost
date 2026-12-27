@@ -35,7 +35,7 @@ type What = keyof typeof PARTS;
 /** Enough of an app to reach its object. */
 type Place = Pick<App, "id" | "jurisdiction">;
 
-/** The player of a token, or why not. The object has the last word: a token that is older than the end of the player's secrets opens nothing. The player is counted first, then the address, because one person can have many guests, and the app last, so that one who asks too often does not use up what the app has. */
+/** The player of a token, or why not. The object has the last word: a token that is older than the end of the player's secrets, or than their deletion, opens nothing. The player is counted first, then the address, because one person can have many guests, and the app last, so that one who asks too often does not use up what the app has. */
 export async function playerIn(env: Env, { id }: Place, request: Request): Promise<Pass | { no: "bad_player_token" | "slow_down" }> {
   const pass = playerOfToken(id, /^Bearer (\S+)$/.exec(request.headers.get("Authorization") ?? "")?.[1] ?? "");
   if (pass === null) return { no: "bad_player_token" };

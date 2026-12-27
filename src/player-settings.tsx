@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { Rewards, SavesSetup } from "../worker/contract";
 import { SAVES_OFF_DAYS } from "../worker/end-dates";
 import { useApp } from "./app";
-import { api, useAct } from "./api";
+import { api, follow, useAct } from "./api";
 import { type Feature, lineOf } from "../worker/consent";
 import { FRIENDS, MB, NAME_DEFAULTS, NAME_LENGTH, NAME_WAIT, NAME_WORDS, SAVES_ROOM, TEAM_SIZE } from "../worker/numbers";
 import { wrongNotice } from "./notice";
@@ -254,8 +254,7 @@ function Friends({ now, ending, online, reload, live }: Works & { now: Rewards["
   useEffect(() => setWant(is), [is]);
   useEffect(() => {
     if (!ending) return;
-    const timer = setInterval(() => document.visibilityState === "visible" && void reload(), 20_000);
-    return () => clearInterval(timer);
+    return follow(() => document.visibilityState === "visible" && void reload(), 20_000);
   }, [ending]);
   const save = useAct(async (friends: Rewards["friends"]) => {
     try {

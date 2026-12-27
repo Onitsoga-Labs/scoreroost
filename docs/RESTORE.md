@@ -21,6 +21,7 @@ How to get data back. There are two tools: our own copies, and Cloudflare's hist
 - An app that is being restored is not copied, also not after a restore that stopped half way, when the app is suspended.
 - No copy holds a picture file. D1 and its copy hold the rows, and a picture whose file is missing shows as the default.
 - A copy goes on its 30th day. The newest copy of an app stays, also when newer ones fail. So does the `before-restore` copy of a restore that has not finished, for 60 days. After that no copy of the app can be restored any more.
+- As a second guard you can add a lifecycle rule in R2 that deletes every file in the backups bucket after 60 days. ScoreRoost does not add one by itself.
 - **When the file storage is at its limit, an app can have fewer copies.** The largest apps lose their oldest nightly copies first. The newest 7 of each app stay. The owner of the copy can choose 1 to 30 on the desk, or turn this off. When that is not enough, the largest apps get no new copy, and a mail goes out. The desk says which apps it touched.
 - That never takes a copy of D1, a `before-restore` copy, or a copy of an app that is suspended or being restored.
 - A copy of a chosen minute (`at-...`) counts as neither a nightly one nor one from before a restore. It holds the same as a nightly one.

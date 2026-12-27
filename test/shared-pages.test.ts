@@ -188,7 +188,7 @@ describe("friends in the settings", () => {
     return { friends, reload, pick, save, closed, asks: () => all(friends.out, ({ type }) => type?.name === "Ask") };
   };
   beforeEach(() => {
-    vi.stubGlobal("document", { visibilityState: "visible" });
+    vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {} });
     answer = () => ({ saved: true });
   });
 

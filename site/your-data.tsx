@@ -28,7 +28,7 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
       ["open_period", "A board period that is open now."],
       ["streak", "The settings of one streak."],
       ["currency", "The settings of one currency."],
-      ["goal", "The settings of one goal."],
+      ["goal", "The settings of one achievement or quest."],
       ["counter", "The settings of one counter."],
       ["league", "The settings of one league."],
       ["rule", "One rule of the app."],
@@ -59,8 +59,8 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
     "Players",
     "players",
     [
-      ["player", "One player, by your own id. `handle` is the id that public pages show. `entries` has each score they have on a board, with its period. `recent` has what counts toward a board for the last 24 hours or 7 days: their best score or their sum for each hour, or for each 6 hours. `hidden` says who you hid them from, and `hidden_by_player` that they hid themself from public lists. `no_segments` means that they said no to player segments, and `studio` that they said yes to your other games. `restricted_since` means that you only keep this player. `no_name` and `no_feedback` mean that you stopped their name or their messages. `reserved_name` is their last name, while it's still reserved for them. `signed_in_with` is the provider they first signed in with. `sign_ins` lists the sign-ins they joined, each with an `id`, a `provider` and a date, and for email also with `used_at`, roughly when it was last used (on a Steam sign-in, `used_at` means that the Steam account was deleted), and `joins` counts how often their game brought in the progress of another account. `secrets_ended` is how often their secrets were ended, by you or by removing a sign-in. `has_block` means that they blocked someone or someone blocked them. If they have any, the line also has their look and public name, a name that waits for the AI check in `waiting_name`, the names that you or the check refused in `refused_names`, streaks, balances, goals, counters, places in leagues, `passkeys`, their `team`, and `team_parts`, which is what they contributed to each team."],
-      ["team", "One team, by your own id. `handle` is the id that public pages show. The line has its public name, with `waiting_name` and `refused_names` as for a player, and its progress on goals. It doesn't list players."],
+      ["player", "One player, by your own id. `handle` is the id that public pages show. `entries` has each score they have on a board, with its period. `recent` has what counts toward a board for the last 24 hours or 7 days: their best score or their sum for each hour, or for each 6 hours. `hidden` says who you hid them from, and `hidden_by_player` that they hid themself from public lists. `no_segments` means that they said no to player segments, and `studio` that they said yes to your other games. `restricted_since` means that you only keep this player. `no_name` and `no_feedback` mean that you stopped their name or their messages. `reserved_name` is their last name, while it's still reserved for them. `signed_in_with` is the provider they first signed in with. `sign_ins` lists the sign-ins they joined, each with an `id`, a `provider` and a date, and for email also with `used_at`, roughly when it was last used (on a Steam sign-in, `used_at` means that the Steam account was deleted), and `joins` counts how often their game brought in the progress of another account. `secrets_ended` is how often their secrets were ended, by you or by removing a sign-in. `has_block` means that they blocked someone or someone blocked them. If they have any, the line also has their look and public name, a name that waits for the AI check in `waiting_name`, the names that you or the check refused in `refused_names`, streaks, balances, achievements, quests, counters, places in leagues, `passkeys`, their `team`, and `team_parts`, which is what they contributed to each team."],
+      ["team", "One team, by your own id. `handle` is the id that public pages show. The line has its public name, with `waiting_name` and `refused_names` as for a player, and its progress on shared achievements and quests. It doesn't list players."],
       ["keys_of", `The ids of this player's events from the last ${daysOf("event_key")} days, so a late retry can be recognized.`],
       ["ledger_of", `The changes to this player's points in the last ${daysOf("ledger")} days. What one action earned on one UTC day is one line.`],
       ["feedback_of", "One message that this player sent you, with its `kind`, `text` and `version`, when it was sent, when you marked it as done, and when it is deleted. `marked` means that the AI check took it for rude or spam. Players can write anything in it, so treat it as private."],
@@ -73,7 +73,7 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
     "The app as a whole",
     "whole",
     [
-      ["shared", "The players' combined progress on a goal for everyone."],
+      ["shared", "The players' combined progress on an achievement or a quest that everyone shares."],
       ["everyone_counter", "A counter that all players share."],
       ["trial", "How many times a rule on trial would have run."],
       ["flow", "How much of a currency was given out and how much was spent or taken on one day, by source."],
@@ -207,6 +207,17 @@ u_1002,2026-12-01`}</Code>
         </li>
         <li>If you move to a different domain, players have to create new passkeys.</li>
       </ul>
+
+      <h2 id="signed-in">Players who sign in</h2>
+      <p>
+        A player who signed in with Google, Apple, Game Center, Play Games, Steam or a code by email has an id that starts with <code>pl_</code>. Your copy makes it from the studio, the provider and the player's account there, with its secret <code>PLAYER_HASH_KEY</code>. The file has that id, and no email address or account id. A sign-in that a player joined later has an id like it, in <code>sign_ins</code>.
+      </p>
+      <p>
+        So without that key, another server can't tell which player is signing in. A copy that you set up from a terminal has the key in <code>secrets.env</code>. Keep that line safe along with your exports, and never put it in the export file or in your game. A copy from the deploy button only has it as a secret of its Worker, and Cloudflare doesn't show a secret again.
+      </p>
+      <p>
+        If you write your own server, the function <code>signedInId</code> in the ScoreRoost code has the exact steps. We haven't tried to move signed-in players to another server.
+      </p>
 
       <h2 id="weekly">Export automatically every week</h2>
       <p>

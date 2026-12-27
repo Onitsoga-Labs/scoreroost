@@ -270,11 +270,11 @@ export const goal = z
   })
   .refine((goal) => !goal.levels || (goal.steps.length === 1 && goal.steps[0]!.count === goal.levels.at(-1)), { message: "`levels` needs one step, and its `count` is the last level." })
   .refine((goal) => goal.starts === null || goal.ends === null || goal.starts < goal.ends, { message: "`ends` must be after `starts`." })
-  .refine((goal) => goal.for === "player" || !goal.after.length, { message: "A goal for everyone or for a team cannot wait for the goals of one player." })
-  .refine((goal) => goal.for === "player" || goal.resets === "never", { path: ["resets"], message: "A goal for everyone or for a team does not start again. Leave `resets` out." })
+  .refine((goal) => goal.for === "player" || !goal.after.length, { message: "A shared achievement or quest cannot wait for one that each player reaches alone." })
+  .refine((goal) => goal.for === "player" || goal.resets === "never", { path: ["resets"], message: "A shared achievement or quest does not start again. Leave `resets` out." })
   .refine((goal) => goal.for === "player" || !goal.unchecked, { path: ["unchecked"], message: "Only an achievement or a quest of one player can have `unchecked`." })
   .refine((goal) => !goal.daily_draw || (goal.for === "player" && goal.resets === "day" && !goal.secret), { path: ["daily_draw"], message: "The daily draw takes quests of one player that reset each day and are not secret." })
-  .refine((goal) => !goal.steam || goal.for === "player", { path: ["steam"], message: "Only a goal of one player can have `steam`." })
+  .refine((goal) => !goal.steam || goal.for === "player", { path: ["steam"], message: "Only an achievement or a quest of one player can have `steam`." })
   .refine((goal) => !goal.steam || goal.steam.length <= (goal.levels?.length ?? 1), { path: ["steam"], message: "`steam` takes one API name, or one for each level." })
   .refine((goal) => !goal.steam || unique(goal.steam, (name) => name), { path: ["steam"], message: "Name each achievement at Steam once." });
 export type StreakInput = z.infer<typeof streak>;

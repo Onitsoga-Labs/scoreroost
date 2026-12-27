@@ -1,5 +1,5 @@
 -- The start: every table of the control data. worker/end-dates.ts has the end date of each, and test/person.test.ts holds the two equal.
--- Until the first deploy, change this file itself, and make your local database again: README.md says how. From then on each change is a new file with the next number, which only adds.
+-- Version 0.1.0 is public, and a copy may have run this file, so only its comments can change (test/steps.test.ts). Each change is a new file with the next number, which only adds.
 -- Times are in milliseconds, except in the tables of Better Auth. A column without a CHECK for its list has none on purpose: SQLite cannot change one.
 -- Rollback: delete the whole database. Only while there is no real data in it.
 

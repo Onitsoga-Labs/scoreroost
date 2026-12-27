@@ -334,6 +334,41 @@ describe("an agent connects", () => {
     expect(await sealed()).toBe(0);
   });
 
+  it("tells the person once when an old token comes back late, and at no other refusal", async () => {
+    const eve = new Person("eve-old-token@scoreroost.test");
+    await eve.signIn();
+    const mails: { to: string; subject: string; text: string }[] = [];
+    const before = { MAIL_FROM: env.MAIL_FROM, EMAIL: env.EMAIL };
+    Object.assign(env, { MAIL_FROM: "sign-in@scoreroost.test", EMAIL: { send: async (mail: (typeof mails)[number]) => void mails.push(mail) } });
+    try {
+      const [agent, other] = [new Agent(), new Agent("other")];
+      await agent.ask(eve);
+      await other.ask(eve);
+      await vi.waitFor(() => expect(mails).toHaveLength(2)); // The two approvals.
+      mails.length = 0;
+      const old = agent.store.tokens.refresh_token;
+      const { access_token } = await (await agent.renew(old)).json<{ access_token: string }>();
+      expect((await agent.renew(old)).status).toBe(200); // Within 30 seconds: another window.
+      await env.DB.prepare("UPDATE oauthRefreshToken SET rotationReplayExpiresAt = '2026-01-01T00:00:00.000Z', rotationReplayResponse = NULL WHERE rotationReplayExpiresAt IS NOT NULL AND clientId = ?").bind(agent.store.client.client_id).run();
+      expect((await other.renew(old)).status).toBe(400); // Another agent.
+      expect((await agent.renew("A".repeat(32))).status).toBe(400); // No token of ours.
+      await new Promise((done) => setTimeout(done, 100));
+      expect(mails).toEqual([]);
+      expect((await call(access_token)).status).toBe(200);
+
+      expect((await agent.renew(old)).status).toBe(400);
+      expect((await call(access_token)).status).toBe(401);
+      await vi.waitFor(() => expect(mails.map(({ to, subject }) => [to, subject])).toEqual([[eve.email, "An agent lost its access"]]));
+      expect(mails[0]!.text).not.toMatch(/https?:/);
+      expect(mails[0]!.text).not.toContain(old);
+      expect((await agent.renew(old)).status).toBe(400);
+      await new Promise((done) => setTimeout(done, 100));
+      expect(mails).toHaveLength(1);
+    } finally {
+      Object.assign(env, before);
+    }
+  });
+
   it("refuses a token of another kind, a web page, and a person who left", async () => {
     const dan = new Person("dan@scoreroost.test");
     const agent = new Agent();

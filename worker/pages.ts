@@ -162,12 +162,18 @@ pages.use("/:app/*", async (c, next) => {
   await next();
 });
 
+/** Who made each key, by its first characters, while that person is in the studio. Only for who may manage it: they see these addresses under People too. */
+const makersOf = async (db: D1Database, app: App, studio: string) =>
+  new Map((await db.prepare("SELECT k.prefix, u.email FROM api_key k JOIN member m ON m.user = k.created_by AND m.workspace = ?2 JOIN user u ON u.id = m.user WHERE k.app = ?1").bind(app.id, studio).all<{ prefix: string; email: string }>()).results.map(({ prefix, email }) => [prefix, email]));
+
 pages.get("/:app", can("read"), async (c) => {
   const { app, place } = c.var;
-  const [{ boards, today, last, hooks, ahead, feedback }, used, keys, other, reported, for_children] = await Promise.all([
+  const may = mayOf(place.role, place.state, place);
+  const [{ boards, today, last, hooks, ahead, feedback }, used, keys, makers, other, reported, for_children] = await Promise.all([
     object(c).status(app.room),
     object(c).usage(DAYS + 1), // One more, so that a month of 31 days is whole.
     keysOf(c.env.DB, app),
+    may.manage ? makersOf(c.env.DB, app, place.id) : undefined,
     // The other one of the two: the live app of a test app, or the test app of a live one.
     c.env.DB.prepare(`SELECT id, name FROM app WHERE ${app.test_of === null ? "test_of" : "id"} = ? AND status <> 'deleting'`)
       .bind(app.test_of ?? app.id)
@@ -184,12 +190,12 @@ pages.get("/:app", can("read"), async (c) => {
     logo: logoOf(app.logo),
     banner: app.banner && `/picture/${app.banner}`,
     workspace: { id: place.id, name: place.name },
-    may: mayOf(place.role, place.state, place),
+    may,
     status: app.status,
     created: app.created,
     ...(stop && { full: { product: stop.product, level: stop.level } }),
     boards: boards.map((board) => ({ ...board, reads: inWords(board) })),
-    keys,
+    keys: keys.map((key) => ({ ...key, ...(makers?.has(key.prefix) && { made_by: makers.get(key.prefix) }) })),
     today,
     month_players: used.filter(({ day }) => day.startsWith(month)).reduce((all, day) => all + day.month_players, 0),
     days: used
@@ -909,7 +915,9 @@ pages.post("/:app/keys/rotate", can("manage"), live, small, async (c) => {
 pages.post("/:app/keys/revoke", can("clear"), small, async (c) => {
   const asked = await body(c, z.strictObject({ name, prefix }));
   if ("no" in asked) return asked.no;
-  return (await revokeKey(c.env.DB, c.var.actor, c.var.app, asked.ok)) ? c.json({ revoked: true }) : refuse(c, "no_key");
+  if (!(await revokeKey(c.env.DB, c.var.actor, c.var.app, asked.ok))) return refuse(c, "no_key");
+  c.executionCtx.waitUntil(notify(c.env, c.var.actor.user, "key_revoked"));
+  return c.json({ revoked: true });
 });
 
 /* Public keys. They are no secret, so we make them and show them at any time. */

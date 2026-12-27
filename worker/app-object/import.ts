@@ -129,7 +129,7 @@ function loadProgress(store: Store, { players }: ImportProgress, now: number): L
       const goal = on(goals, key);
       if (!goal) return no("unknown_goal");
       if (goal.for !== "player") return no("goal_for_everyone");
-      if (counts.length !== goal.steps.length) return bad(`goals.${i}.counts`, `Send one count for each step of this goal. It has ${goal.steps.length}.`);
+      if (counts.length !== goal.steps.length) return bad(`goals.${i}.counts`, `Send one count for each step of this achievement or quest. It has ${goal.steps.length}.`);
       // A count stops at its target, as an event's does, and the level is ours to work out.
       const stopped = goal.steps.map((step, one) => Math.min(step.count, counts[one]!));
       const level = levelAt(goal, stopped);

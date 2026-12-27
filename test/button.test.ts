@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it } from "vitest";
-import { deploy, kept, updateLink, updateWorkflow } from "../scripts/button";
+import { type Repo, deploy, kept, update, updateLink, updateWorkflow } from "../scripts/button";
 import { BUILT, CONFIG, GUARDED, type Hands, OPEN, SECRETS, Stop } from "../scripts/install";
 import { readJsonc } from "../scripts/scan-build";
 import { ownCopy, ownCopyBody } from "../site/own-copy";
@@ -414,5 +414,84 @@ describe("new versions", () => {
     expect(updateLink(at("git@github.com:me/my-scores.git"), "main", REPO)).toBeTruthy();
     for (const hands of [at("https://gitlab.com/me/my-scores.git"), at(`${REPO}.git`), at("https://github.com/me/my-scores.git", "name: x")]) expect(updateLink(hands, "main", REPO)).toBeUndefined();
     expect(updateLink(at("https://github.com/me/my-scores.git"), "main", "")).toBeUndefined();
+  });
+
+  it("come by themselves only after the person turned that on, and only to a version with a tag", () => {
+    const file = updateWorkflow(REPO);
+    expect(file).toContain(`= schedule ] && ! grep -qiE '^ *"AUTO_UPDATE": *"(on|yes|true)"' wrangler.jsonc; then`);
+    expect(file.indexOf("exit 0")).toBeLessThan(file.indexOf("git ls-remote"));
+    expect(file).toContain(`git ls-remote --tags --refs --sort=-v:refname ${REPO}.git | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+$'`);
+    expect(file).toContain("could break your copy"); // The owner asked for a warning beside the switch (2026-12-26).
+    const docs = renderToStaticMarkup(ownCopyBody("https://deploy.example.com"));
+    expect(docs).toContain('id="auto-update">Automatic updates (off by default)');
+    expect(docs.split('id="auto-update"')[1]!.split("AUTO_UPDATE")[0]).toContain("an automatic update can break your copy");
+    expect(file).not.toMatch(/secrets\.|pull_request|FETCH_HEAD/);
+  });
+
+  const DAY = 86_400_000;
+  /** Runs an update against a pretended repo. */
+  async function night({ was = "0.1.0", now = "0.2.0", days = 3, event = "schedule", changed = "", before = raw, build = ["success"] as (string | undefined)[], new: fresh = raw } = {}) {
+    const [did, said]: [string[], string[]] = [[], []];
+    const repo: Repo = {
+      git(...args) {
+        const line = args.join(" ");
+        if (args.includes("commit") || args[0] === "push" || args[0] === "add") did.push(args.includes("commit") ? args.at(-1)! : args[0]!);
+        if (line === "show HEAD:package.json") return JSON.stringify({ version: was });
+        if (line === "show HEAD:wrangler.jsonc") return before;
+        if (line === "show first:wrangler.jsonc") return raw;
+        if (args[0] === "rev-list") return "first\n";
+        if (line.startsWith("diff --name-only first HEAD")) return changed;
+        return line.startsWith("diff --cached") ? (now === was ? "" : "package.json\n") : "";
+      },
+      fresh: (file) => (file === "package.json" ? JSON.stringify({ version: now }) : fresh),
+      replace: () => void did.push("replace"),
+      write: (file, text) => void did.push(`write ${file} ${readJsonc(text).name}`),
+      say: (line) => void said.push(line),
+      wait: async () => {},
+      made: Date.now() - days * DAY,
+      fetch: async () => {
+        const conclusion = build.length > 1 ? build.shift() : build[0];
+        return Response.json({ check_runs: conclusion === undefined ? [] : [{ name: "check", status: "completed", conclusion: "success" }, { name: "Workers Builds: my-scores", status: conclusion === "" ? "in_progress" : "completed", conclusion: conclusion || null, html_url: "https://dash.example/build" }] });
+      },
+    };
+    await update(repo, { GITHUB_EVENT_NAME: event, GITHUB_REPOSITORY: "me/my-scores", GITHUB_TOKEN: TOKEN }).catch((error) => {
+      if (!(error instanceof Stop)) throw error;
+      said.push(`STOP ${error.message}`);
+    });
+    return { did, said: said.join("\n") };
+  }
+  const mine = raw.replace(/"name": "[^"]*"/, '"name": "my-scores"');
+
+  it("go in at night with the settings of the copy, and wait for the build", async () => {
+    const { did, said } = await night({ before: mine, build: [undefined, "", "success"] });
+    expect(did).toEqual(["replace", "write wrangler.jsonc my-scores", "add", "Update ScoreRoost to 0.2.0", "push"]);
+    expect(said).toContain("your copy runs it");
+    expect(said).not.toContain(TOKEN);
+  });
+
+  it("leave a copy alone at night that has the newest one, or whose person has to look first", async () => {
+    for (const [how, why] of [
+      [{ now: "0.1.0" }, "has the newest version"],
+      [{ was: "0.10.0", now: "0.9.0" }, "This copy is newer"],
+      [{ days: 1 }, "so it waits"],
+      [{ now: "1.0.0" }, "STOP Version 1.0.0 is a big one"],
+      [{ changed: "src/app.tsx\nworker/api.ts\n" }, "STOP You changed src/app.tsx, worker/api.ts, and"],
+      [{ before: mine.replace('"name"', '"placement": { "mode": "smart" },\n  "name"') }, "STOP You changed wrangler.jsonc, and"],
+    ] as const) {
+      const { did, said } = await night(how);
+      expect([did, said]).toEqual([[], expect.stringContaining(why)]);
+    }
+  });
+
+  it("go in when the person starts them, whatever they changed and however new it is", async () => {
+    const { did } = await night({ event: "workflow_dispatch", days: 0, changed: "src/app.tsx\n", now: "1.0.0" });
+    expect(did).toContain("push");
+    expect((await night({ event: "workflow_dispatch", now: "0.1.0" })).did).not.toContain("push");
+    expect((await night({ event: "workflow_dispatch", now: "0.0.9" })).did).toEqual([]);
+  });
+
+  it("end with an error when Cloudflare does not build them, because GitHub then sends a mail", async () => {
+    expect((await night({ build: ["failure"] })).said).toMatch(/STOP Cloudflare did not finish the build of version 0\.2\.0.*https:\/\/dash\.example\/build/);
+    expect((await night({ build: [undefined] })).said).toContain("STOP Cloudflare started no build");
   });
 });

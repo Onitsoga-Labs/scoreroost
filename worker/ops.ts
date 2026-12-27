@@ -45,7 +45,7 @@ import { SETTINGS, type Setting, settings, uploadWords } from "./settings";
 import { US } from "./studio-state";
 import { read, refuse } from "./wire";
 import { mayEnd, waitsNow } from "./waits";
-import { backupState, errorHours, jobStates, nearSize } from "./watch";
+import { backupState, errorHours, jobStates, jumps, nearSize } from "./watch";
 
 /* The verified address of one person opens the desk. There is no admin flag in the database, and no second admin. */
 
@@ -168,7 +168,7 @@ async function auditLines(db: D1Database, asked: { before?: number; app?: string
   const { results } = await db
     .prepare(
       `WITH asked AS (SELECT value FROM json_each(?3)), every AS (
-         SELECT time, 'owner' AS "by", NULL AS who, what, target, detail FROM ops_audit
+         SELECT time, iif(what = 'person.left', 'developer', 'owner') AS "by", NULL AS who, what, target, detail FROM ops_audit
          WHERE time < ?1 AND (?2 IS NULL OR target = ?2)
            AND (?3 IS NULL OR target IN (SELECT value FROM asked) OR target IN (SELECT id FROM app WHERE workspace IN (SELECT value FROM asked)) OR target IN (SELECT user FROM member WHERE workspace IN (SELECT value FROM asked) AND role = 'owner'))
          UNION ALL
@@ -223,7 +223,7 @@ const WAITS: Record<Waits, string> = {
 
 /** What needs the owner, the worst first. Nothing to say is an empty list. */
 async function needs(env: Env, now: number): Promise<Need[]> {
-  const [errors, limits, jobs, backup, { alerts }, { places, left, open }, listings, agentsFull, studios, large, mail, { rules }] = await Promise.all([
+  const [errors, limits, jobs, backup, { alerts }, { places, left, open }, listings, agentsFull, studios, large, jumped, mail, { rules }] = await Promise.all([
     env.DB.prepare("SELECT cause, place, name, times, first FROM ops_error WHERE solved IS NULL ORDER BY last DESC LIMIT 20").all<Pick<OpsError, "cause" | "place" | "name" | "times" | "first">>(),
     near(env.DB, now),
     jobStates(env.DB, now),
@@ -236,6 +236,7 @@ async function needs(env: Env, now: number): Promise<Need[]> {
     env.DB.prepare(`SELECT id, name, waits, iif(waits = 'played', state_until, ifnull((SELECT max(time) FROM trail WHERE workspace = s.id), created)) AS since FROM (SELECT w.*, ${waitsNow(now)} AS waits FROM workspace w) s WHERE waits IS NOT NULL ORDER BY since LIMIT 20`)
       .all<{ id: string; name: string; waits: Waits; since: number }>(),
     nearSize(env.DB, now),
+    jumps(env.DB, now),
     mailNow(env),
     alertRules(env.DB),
   ]);
@@ -255,6 +256,7 @@ async function needs(env: Env, now: number): Promise<Need[]> {
     ...errors.results.map(({ cause, place, name, times, first }): Need => ({ kind: "error", text: `${name || "A failure"} in ${place}, ${times} ${times === 1 ? "time" : "times"}.`, to: "/ops/errors", since: first, act: cause })),
     ...budgets.filter(spent).map(budget),
     ...large.map(({ id, name, says }): Need => ({ kind: "size", text: `${name} stores ${says}. A full app refuses scores.`, to: `/ops/apps/${id}`, since: Date.parse(dateOf(now)) })),
+    ...jumped.map(({ app, name, rows }): Need => ({ kind: "jump", text: `${name} wrote ${rows.toLocaleString("en-US")} rows today, far more than on its usual day.`, to: `/ops/apps/${app}`, since: Date.parse(dateOf(now)) })),
     ...(backup.old ? [{ kind: "backup", text: backup.last ? "The newest backup is older than 26 hours." : "There is no backup yet.", to: "/ops/errors", since: backup.since, act: "backup" } satisfies Need] : []),
     ...jobs.filter(({ failed, late }) => failed && !late).map(job),
     ...jobs.filter(({ late }) => late).map(job),
@@ -289,15 +291,23 @@ ops.get("/overview", async (c) => {
 /* ---- Developers ---- */
 
 const PAGE = 50;
-ops.get("/people", async (c) => {
-  const asked = read(c, z.strictObject({ before }), c.req.query());
-  if ("no" in asked) return asked.no;
+/** The newest first. `find`: part of the email, without case, or the whole user id. instr() takes % and _ as they are. */
+async function peopleFrom(db: D1Database, before = 1e13, find = ""): Promise<OpsPeople> {
   // Better Auth writes a date as a text.
-  const { results } = await c.env.DB.prepare(`${PEOPLE} WHERE createdAt < ? ORDER BY createdAt DESC LIMIT ${PAGE}`)
-    .bind(new Date(asked.ok.before ?? 1e13).toISOString())
+  const { results } = await db.prepare(`${PEOPLE} WHERE createdAt < ?1 AND (?2 = '' OR instr(lower(email), lower(?2)) OR id = ?2) ORDER BY createdAt DESC LIMIT ${PAGE}`)
+    .bind(new Date(before).toISOString(), find)
     .all<PersonRow>();
   const people = results.map(person);
-  return c.json({ people, next: people.length === PAGE ? people.at(-1)!.created : null } satisfies OpsPeople);
+  return { people, next: people.length === PAGE ? people.at(-1)!.created : null };
+}
+ops.get("/people", async (c) => {
+  const asked = read(c, z.strictObject({ before }), c.req.query());
+  return "no" in asked ? asked.no : c.json(await peopleFrom(c.env.DB, asked.ok.before));
+});
+/** A POST, so that no address holds what was typed, which can be an email. It changes nothing. */
+ops.post("/people/find", async (c) => {
+  const asked = read(c, z.strictObject({ before, find: z.string().trim().min(1).max(254) }), await json(c));
+  return "no" in asked ? asked.no : c.json(await peopleFrom(c.env.DB, asked.ok.before, asked.ok.find));
 });
 
 ops.get("/people/:user", async (c) => {
@@ -552,7 +562,15 @@ ops.delete("/studios/:workspace", freshSignIn, async (c) => {
 
 /* ---- Apps ---- */
 
-ops.get("/apps", async (c) => c.json({ apps: (await appsNow(c.env.DB, Date.now())).map(({ app }) => app) } satisfies OpsApps));
+/** `key`: the start of a secret or a public key, also of a stopped one. The desk cuts a secret key to its prefix before it asks, and no key is longer than a public one. */
+ops.get("/apps", async (c) => {
+  const asked = read(c, z.strictObject({ key: z.string().min(1).max(38).optional() }), c.req.query());
+  if ("no" in asked) return asked.no;
+  const { key } = asked.ok;
+  const where = "WHERE app.id IN (SELECT app FROM api_key WHERE instr(prefix, ?3) = 1 UNION SELECT app FROM public_key WHERE instr(key, ?3) = 1)";
+  const apps = await appsNow(c.env.DB, Date.now(), ...(key === undefined ? [] : [where, key]));
+  return c.json({ apps: apps.map(({ app }) => app) } satisfies OpsApps);
+});
 
 type Live = OpsAppInfo["live"];
 /** The one question that wakes an app. An app that cannot answer must not close its own page: that is when the owner needs it. */
@@ -634,7 +652,11 @@ ops.post("/apps/:app/keys/revoke", async (c) => {
     c.env.DB.prepare(`INSERT INTO ops_audit (what, target, detail, time) SELECT 'key.revoke', app, kind || ' key ' || prefix || ' live to revoked', ? ${live}`).bind(now, app.id, name, prefix, now),
     c.env.DB.prepare(`UPDATE api_key SET revoked = ? WHERE app = ? AND name = ? AND prefix = ? AND ${WORKS}`).bind(now, app.id, name, prefix, now),
   ]);
-  return revoked!.meta.changes ? c.json({ revoked: true }) : refuse(c, "no_key");
+  if (!revoked!.meta.changes) return refuse(c, "no_key");
+  // The owner, or the admins of a studio that has none.
+  const { results: readers } = await c.env.DB.prepare("SELECT m.user FROM app a JOIN member m ON m.workspace = a.workspace WHERE a.id = ? AND m.role = iif(EXISTS (SELECT 1 FROM member WHERE workspace = a.workspace AND role = 'owner'), 'owner', 'admin')").bind(app.id).all<{ user: string }>();
+  for (const { user } of readers) c.executionCtx.waitUntil(notify(c.env, user, "key_down"));
+  return c.json({ revoked: true });
 });
 
 ops.post("/apps/:app/restore", async (c) => {
@@ -665,7 +687,9 @@ ops.post("/apps/:app/restore", async (c) => {
 
 ops.get("/usage", async (c) => {
   const now = Date.now();
-  const apps = (await appsNow(c.env.DB, now)).map(({ app, month }) => ({ ...app, ...month })).sort((a, b) => b.cost_month - a.cost_month);
+  const [all, jumped] = await Promise.all([appsNow(c.env.DB, now), jumps(c.env.DB, now)]);
+  const jump = new Set(jumped.map(({ app }) => app));
+  const apps = all.map(({ app, month }) => ({ ...app, ...month, jump: jump.has(app.id) })).sort((a, b) => b.cost_month - a.cost_month);
   return c.json({ month: dateOf(now).slice(0, 7), apps, total: sum(apps.map((app) => app.cost_month)), prices: PRICE_LIST, read_on: READ_ON } satisfies OpsUsage);
 });
 
@@ -805,7 +829,10 @@ ops.post("/mail/test", async (c) => {
   if ("no" in asked) return asked.no;
   const user = c.var.user;
   const went = await testMail(c.env, user, asked.ok.to ?? c.env.OPS_ROOT_EMAIL.trim());
-  return typeof went === "string" ? refuse(c, went) : c.json({ ...went, now: await opsMail(c.env, user) } satisfies TestMail);
+  if (typeof went === "string") return refuse(c, went);
+  // A mail was tried. The line has no address and no code.
+  await audit(c.env.DB, "mail.test", null, went.sent ? "sent" : "failed").run();
+  return c.json({ ...went, now: await opsMail(c.env, user) } satisfies TestMail);
 });
 ops.post("/mail/confirm", async (c) => {
   const asked = read(c, z.strictObject({ to: inbox.optional(), code: z.string().trim().regex(/^\d{6}$/, "Send the 6 digits of the code.") }), await json(c));

@@ -177,7 +177,7 @@ v1.post("/boards/:board/among", upTo(16 * 1024), async (c) => {
   return answer(c, await object(c).among(board.ok, part, players));
 });
 
-/** For a page of the game that shows a player their own place. We store nothing, and this never says whether we know the player. The app is asked only how often their secrets were ended. */
+/** For a page of the game that shows a player their own place. We store nothing, and this never says whether we know the player. The app is asked only which older tokens have ended. */
 v1.post("/player-tokens", small, async (c) => {
   const body = read(c, playerPass, await json(c));
   return "no" in body ? body.no : c.json(sealPlayer(c.var.app.id, body.ok.player, body.ok.minutes, await object(c).endedOf(body.ok.player)));

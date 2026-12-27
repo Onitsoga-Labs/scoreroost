@@ -68,8 +68,9 @@ function readRules(store: Store): Rules {
     "SELECT id, kind, key, title, settings_json FROM rule UNION ALL SELECT id, kind, key, title, settings_json FROM mechanic UNION ALL SELECT id, kind, key, title, settings_json FROM extra ORDER BY id",
   );
   for (const { id, kind, key, title, settings_json } of rows) {
-    const list = LISTS.find((name) => KIND[name] === kind)!;
-    (rules[list] as object[]).push({ id, key, title, ...JSON.parse(settings_json) });
+    const list = LISTS.find((name) => KIND[name] === kind);
+    // A kind that a newer version made. Whoever goes back to this one must still open their app.
+    if (list) (rules[list] as object[]).push({ id, key, title, ...JSON.parse(settings_json) });
   }
   return rules;
 }
@@ -465,7 +466,7 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
     if (goal.freeze !== null && !has("streaks", goal.freeze)) return { refused: "unknown_streak", goal: goal.key };
   }
   const twice = (sent.goals ?? []).map(({ key }) => after.goals.find((one) => one.key === key)!).find(({ key, steam }) => steam?.some((name) => after.goals.some((other) => other.key !== key && other.steam?.includes(name))));
-  if (twice) return { refused: "bad_request", goal: twice.key, issues: [{ field: "goals.steam", message: "Another goal already unlocks this achievement at Steam. Each achievement takes one goal." }] };
+  if (twice) return { refused: "bad_request", goal: twice.key, issues: [{ field: "goals.steam", message: "Something else already unlocks this Steam achievement. Each one can be unlocked by one achievement or quest only." }] };
   if (circle(after.goals)) return { refused: "goals_in_a_circle" };
   let pays = paysFaked(after);
   if (pays) {
@@ -706,7 +707,7 @@ const appInWords = (id: string, apps?: Map<string, string> | null) => `the app \
 
 export const teamsInWords = (size: number) =>
   size
-    ? `Your server can make teams of up to ${size} players, and a player is in one team at a time. A team that is already larger keeps its members. A board counts for teams with \`teams: true\`, and a goal with \`for: "team"\`.`
+    ? `Your server can make teams of up to ${size} players, and a player is in one team at a time. A team that is already larger keeps its members. A board counts for teams with \`teams: true\`, and so does an achievement or a quest with \`for: "team"\`.`
     : "Teams are off: nothing counts for a team, and no team can be created or joined. Existing teams and their scores are kept until your server deletes them.";
 
 export const studioInWords = (from: string[], apps?: Map<string, string> | null) =>
@@ -729,7 +730,7 @@ function conditionInWords(when: Condition, counters: CounterInput[], segments: O
       const shared = counters.some((one) => one.key === key && one.for === "everyone");
       return `the counter \`${key}\`${offCounter(key) ? " (it's off and keeps its last value)" : shared ? " (shared by all players)" : ""}`;
     }
-    const names = { balance: "the balance of", level: "the level in", streak: "the current length of the streak", goal: "the level of the goal", tier: "the tier in the league", segment: "whether the player is in (1 or 0) the segment" };
+    const names = { balance: "the balance of", level: "the level in", streak: "the current length of the streak", goal: "the level of the achievement or quest", tier: "the tier in the league", segment: "whether the player is in (1 or 0) the segment" };
     return `${names[kind as keyof typeof names]} \`${key}\``;
   };
   // Brackets around a part that has parts of its own, so that "and" and "or" cannot be read two ways.

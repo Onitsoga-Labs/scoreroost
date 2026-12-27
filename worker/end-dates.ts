@@ -34,6 +34,8 @@ export const STEAM_GONE_DAYS = 2;
 /** How long the page of a score card answers. We store no card: the date is sealed into its address. Never longer than `deleted_player` below, which ends the cards of a player who was deleted. */
 export const CARD_DAYS = 60;
 
+/** How long we remember that a player was deleted. */
+export const DELETED_DAYS = 60;
 /** An event can come 7 days late. For a day longer we know its key, and its period stays, so that it never counts twice or on an emptied list. */
 export const LATE_DAYS = 8;
 
@@ -41,7 +43,7 @@ export const LATE_DAYS = 8;
 export const APP_TABLES: Record<string, End> = {
   event_key: { column: "received", days: LATE_DAYS },
   event_log: { column: "time", days: TIMES.log_days.most, time: "log_days" },
-  deleted: { column: "received", days: 60 }, // Longer than any backup, so that a restore cannot bring a player back.
+  deleted: { column: "received", days: DELETED_DAYS }, // Longer than any backup, so that a restore cannot bring a player back.
   usage_day: { column: "day", days: 760 }, // With how often each action was done. It names nobody.
   key_day: { column: "day", days: 90 }, // How much each secret key read, listed, wrote and deleted, so that a developer can say what a stolen one did. It names nobody.
   open_day: { column: "day", days: 760 }, // How often the game was opened, by day, country and platform. It names nobody.
@@ -96,6 +98,9 @@ export const APP_TABLES: Record<string, End> = {
   team_goal: "goes with its team",
   name_check: { column: "ends", days: 0 }, // Names that wait for a check, and names that were refused, REFUSED_NAME_DAYS after that. Sooner with the player or the team, or when names are turned off.
 };
+
+/** What the docs, the reference and the guide all say after a deletion: we remember it only that long. */
+export const DELETE_AT_SOURCE = `Delete the player in your own data too. After ${DELETED_DAYS} days, an import of an old export can bring them back.`;
 
 /** In D1. */
 export const D1_TABLES: Record<string, End> = {

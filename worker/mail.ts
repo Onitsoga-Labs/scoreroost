@@ -65,9 +65,12 @@ const UNDO = "If this was you, there is nothing to do. If it was not,";
 const NOTICES = {
   key: ["A new secret key for your app", `A new secret key was added to one of your apps.\n\n${UNDO} sign in the way you always do and stop the key.`],
   key_rotated: ["A secret key of your app was changed", `A secret key of one of your apps got a new secret, and the old one stops.\n\n${UNDO} sign in the way you always do and stop the key.`],
+  key_revoked: ["A secret key of your app was stopped", `A secret key of one of your apps was stopped. A server that still has it is refused.\n\n${UNDO} sign in the way you always do and look at the keys and the people of your studio.`],
+  key_down: ["We stopped a secret key of your app", "We stopped a secret key of one of your apps, because the person who runs this copy decided so. A server that still has it is refused.\n\nThe app and its other keys go on as they were."],
   copy_key: ["A new copy key for your studio", "The owner of the studio {studio} made a copy key. Whoever has it can fetch everything in the studio, with all its players.\n\nIf the owner meant to do this, there is nothing to do. If not, sign in the way you always do and stop the key in the settings of the studio."],
   agent: ["An agent can now change your apps", `An agent was allowed to set up and change your apps.\n\n${UNDO} sign in the way you always do and stop it under Agents.`],
   agent_key: ["A new agent key for your studio", `An agent key was made for you in the studio {studio}. An agent that has it works there without a sign-in.\n\n${UNDO} sign in the way you always do and stop it under Agents.`],
+  agent_ended: ["An agent lost its access", "An agent sent an old sign-in that was used before. Somebody may have copied it, so we ended the access of this agent. It can also happen when an agent goes back to old data.\n\nIf you still use the agent, let it in again. If you do not know what happened, sign in the way you always do and stop it under Agents."],
   joined: ["Somebody joined your studio", `A person accepted an invite to your studio.\n\nIf you did not expect this, sign in the way you always do and remove them under People.`],
   removed: ["You were removed from a studio", "You were removed from a studio that somebody shared with you. You can no longer open its apps, and an agent that you let into it has stopped.\n\nYour other studios stay as they were."],
   offer: ["You can become the owner of a studio", "The owner of the studio {studio} wants to make you its owner.\n\nTo answer, sign in the way you always do and open the studio. The offer ends on {until}."],
@@ -85,8 +88,11 @@ const NOTICES = {
 } as const;
 
 /** What opens a studio to a key, or takes one away. Such a notice goes on when strangers have used up their part of the mails, or a stranger could keep it from arriving. So whatever a stranger can cause has the rank `last`, the codes of worker/code.ts too. */
-const LASTING = new Set<keyof typeof NOTICES>(["key", "key_rotated", "copy_key", "agent", "agent_key", "handed_over", "studio_deleted", "no_owner", "new_email", "deleted"]);
+const LASTING = new Set<keyof typeof NOTICES>(["key", "key_rotated", "key_revoked", "key_down", "copy_key", "agent", "agent_key", "agent_ended", "handed_over", "studio_deleted", "no_owner", "new_email", "deleted"]);
 const NOTICES_AN_HOUR = 5; // For one person. An agent that makes and stops keys in a loop must not use up the mails that sign-in needs.
+
+/** Each of these has a count of its own, so that no other notice uses up its place, and it takes none from the mails about new keys. */
+const OWN_COUNT = new Set<keyof typeof NOTICES>(["copy_key", "agent_key", "key_revoked", "key_down", "agent_ended"]);
 
 /** What stands in a notice. The studio is named only to somebody who is in it, or was. A date is in milliseconds. */
 type Words = { studio?: string; from?: number; until?: number };
@@ -99,8 +105,7 @@ const fill = (text: string, { studio = "", from = 0, until = 0 }: Words) => text
 export async function notify(env: Env, user: string | { email: string }, what: keyof typeof NOTICES, words: Words = {}): Promise<boolean> {
   if (!canMail(env)) return false;
   try {
-    // A copy key opens every player of a studio, and an agent key works for up to a year. So no other notice may use up the place of these.
-    if (typeof user === "string" && !(await takeOne(`notice:${what === "copy_key" || what === "agent_key" ? `${what}:` : ""}${user}`, NOTICES_AN_HOUR, Date.now() + 3_600_000))) return false;
+    if (typeof user === "string" && !(await takeOne(`notice:${OWN_COUNT.has(what) ? `${what}:` : ""}${user}`, NOTICES_AN_HOUR, Date.now() + 3_600_000))) return false;
     const to = typeof user === "string" ? await env.DB.prepare('SELECT email FROM "user" WHERE id = ?').bind(user).first<string>("email") : user.email;
     return !!to && (await sendMail(env, { to, subject: NOTICES[what][0], text: `${fill(NOTICES[what][1], words)}\n`, rank: LASTING.has(what) ? "usual" : "last" }));
   } catch (error) {

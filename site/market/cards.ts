@@ -4,7 +4,7 @@
  */
 
 import { nth } from "../../worker/app-object/format";
-import { SIZES, type Size, eggAt, standsAt, wideOf, wireOf } from "../../worker/card-shape";
+import { SIZES, type Size, brandOf, eggAt, standsAt, wideOf, wireOf } from "../../worker/card-shape";
 
 export type { Size };
 export const CARD_SIZES = Object.keys(SIZES) as Size[];
@@ -16,6 +16,7 @@ export type Said = { title: string; period: string; place: number; of: number; s
 export function card(size: Size, { title, period, place, of, score, name }: Said) {
   const p = SIZES[size];
   const [low, , high] = p.wire;
+  const brand = brandOf(p);
   const fit = (text: string, size: number, room: number) => (wideOf(text) * size <= room ? size : Math.floor(room / wideOf(text)));
   const word = (kind: string, x: number, y: number, text: string, size: number, room: number, anchor = "start") => ({ kind, x, y, text, size: fit(text, size, room), anchor });
   const at = (kind: string, { x, y, size, end, room = 300 }: { x: number; y: number; size: number; end: boolean; room?: number }, text: string) => word(kind, x, y, text, size, room, end ? "end" : "start");
@@ -25,17 +26,18 @@ export function card(size: Size, { title, period, place, of, score, name }: Said
     wire: wireOf(p),
     egg: eggAt(p.egg),
     stands: standsAt(p, place, of),
+    mark: brand.mark,
     words: [
       word("", p.pad, low + p.under, "Last place", p.small, 300),
       word("", p.w - p.pad, high + p.under, "First place", p.small, 300, "end"),
-      word("title", p.pad, p.title.one, title, p.title.size, p.w - 2 * p.pad - (size === "wide" ? 190 : 0)),
+      word("title", p.pad, p.title.one, title, p.title.size, p.w - 2 * p.pad - (size === "wide" ? brand.room : 0)),
       word("", p.pad, p.title.one + p.title.gap, period, p.period, p.w - 2 * p.pad),
       word("place", p.pad - Math.round(p.place[1] * 0.04), p.place[0], nth(place), p.place[1], p.place[2]),
       word("", p.pad, p.of[0], `of ${of.toLocaleString("en-US")} players`, p.of[1], p.place[2]),
       at("who", p.name, name),
       at("score", p.score, score),
       at("", p.label, "Score"),
-      word("brand", p.brand[0], p.brand[1], "ScoreRoost", p.small, 400, p.brand[2]),
+      word("brand", brand.x, p.brand[1], "ScoreRoost", p.small, 400, p.brand[2]),
     ],
   };
 }

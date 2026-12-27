@@ -3,12 +3,13 @@ import { html } from "hono/html";
 import type { App } from "./apps";
 import { DAY } from "./app-object/day";
 import { formatScore, nth } from "./app-object/format";
-import { SIZES, type Size, eggAt, round, standsAt, wideOf, wireOf } from "./card-shape";
+import { SIZES, type Size, brandOf, eggAt, round, standsAt, wideOf, wireOf } from "./card-shape";
 import { CARD_DAYS } from "./end-dates";
 import { full, guards, roomOf } from "./guard";
 import { isOver } from "./last-day";
 import { LICENSE, showsName, showsNameNow } from "./license";
 import { visitorOf } from "./limit";
+import { MARK } from "./mark";
 import { NOTICE, cachedRead, roomFor } from "./public";
 import { type Card, openCard } from "./public-keys";
 import { LAST_DAY } from "./settings";
@@ -94,8 +95,9 @@ function picture(key: Size, { title, period, place, of, score, name, test, label
   const [low, , high] = p.wire;
   const end = (at: number, height: number) => html`<line x1="${at}" y1="${height - 14}" x2="${at}" y2="${height + 14}" stroke="${at > pad ? WIRE_LIT : WIRE}" stroke-width="4" stroke-linecap="round"></line>`;
 
-  // TEST stands on the first line at the right, or left of our name where that is at the top. A story has room for it above.
-  const ours = named && key === "wide" ? 190 : 0;
+  // TEST stands on the first line at the right, or left of our mark and name where those are at the top. A story has room for it above.
+  const brand = brandOf(p);
+  const ours = named && key === "wide" ? brand.room : 0;
   const [tagW, tagH] = [p.small * 3.6, p.small * 1.7];
   const tagX = w - pad - tagW - ours;
   const beside = ours + (test && key !== "tall" ? tagW + 32 : 0);
@@ -105,7 +107,7 @@ function picture(key: Size, { title, period, place, of, score, name, test, label
   const below = top + (head.lines.length - 1) * p.title.step + p.title.gap;
   const [placeY, placeSize, placeRoom] = p.place;
   const [ofY, ofSize] = p.of;
-  const [brandX, brandY, brandAt] = p.brand;
+  const [, brandY, brandAt] = p.brand;
 
   return html`<svg class="card ${key}" data-size="${key}" data-file="${named ? "scoreroost-" : ""}card-${key}.png" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">
 <defs>
@@ -132,7 +134,12 @@ ${
 <text x="${tagX + tagW / 2}" y="${round(tagY + tagH / 2 + p.small * 0.36)}" font-size="${p.small}" font-weight="750" font-family="Atkinson Next, sans-serif" fill="${WARN}" text-anchor="middle" letter-spacing="0">TEST</text>`
     : ""
 }
-${named ? html`<text x="${brandX}" y="${brandY}" font-size="${p.small}" font-weight="700" font-family="Atkinson Next, sans-serif" fill="${INK}" text-anchor="${brandAt}" letter-spacing="0">ScoreRoost</text>` : ""}
+${
+  named
+    ? html`<path d="${MARK.egg}" transform="${brand.mark}" fill="${EGG[1]}"></path><path d="${MARK.cup}" transform="${brand.mark}" fill="${INK}"></path>
+<text x="${brand.x}" y="${brandY}" font-size="${p.small}" font-weight="700" font-family="Atkinson Next, sans-serif" fill="${INK}" text-anchor="${brandAt}" letter-spacing="0">ScoreRoost</text>`
+    : ""
+}
 </svg>`;
 }
 

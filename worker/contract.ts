@@ -511,7 +511,7 @@ export type EventLine = {
  * POST …/keys/rotate { name, prefix, new_prefix, hash, overlap } answers { name, prefix, old_stops }, with null when the old one has stopped. `revoked` is when a key stops: after a rotation with an overlap it is ahead, and the key still `works`. */
 /** Why a key deserves a look: `old` was made more than a year ago, `unused` did nothing for 90 days. Missing when neither is so. We never stop one for it. */
 export type KeyHint = { hint?: "old" | "unused" };
-export type KeyLine = KeyHint & { name: string; prefix: string; kind: SecretKind; created: number; last_used: number | null; revoked: number | null; works: boolean };
+export type KeyLine = KeyHint & { name: string; prefix: string; kind: SecretKind; created: number; last_used: number | null; revoked: number | null; works: boolean; made_by?: string }; // `made_by`: the address of who made it, in GET /api/apps/:app for who may `manage`, while that person is in the studio.
 
 /** GET /api/apps/:app/public-keys → { keys }. POST { name, origins } answers the new PublicKeyLine. PATCH { key, name?, origins? } answers it changed. POST …/public-keys/revoke { key } answers { revoked: true }. A public key is no secret, so we make it and show it at any time. */
 export type PublicKeyLine = { key: string; name: string; origins: string[]; created: number; revoked: number | null };
@@ -580,7 +580,7 @@ export type CodeSent = { sent: true; throwaway: boolean };
 /** GET /overview?days=30 */
 export type OpsOverview = { needs: Need[]; today: OpsDay; days: OpsDay[]; apps: number; people: number; many_players: number | null };
 /** What needs the owner first, the worst at the top. `to` is a page of the desk. `act` is what its fix acts on: the cause of an error, or the name of a job. */
-export type Need = { kind: "error" | "job" | "backup" | "budget" | "size" | "listing" | "alerts" | "sign_ups" | "studio"; text: string; to: string; since: number; act?: string };
+export type Need = { kind: "error" | "job" | "backup" | "budget" | "size" | "jump" | "listing" | "alerts" | "sign_ups" | "studio"; text: string; to: string; since: number; act?: string };
 export type OpsDay = { day: string; sign_ups: number; apps: number; events: number; players: number; refused: number; rows: number; errors: number; cost: number };
 
 /** GET /people?before= . One person: GET /people/:user . POST /people/:user/freeze { frozen } , POST /people/:user/sign-out → { ended }, DELETE /people/:user { email }. */
@@ -631,7 +631,7 @@ export type OpsAppInfo = OpsApp & {
 };
 
 /** GET /usage: this month, the most expensive app first. Prices are Cloudflare's, with the date when we read them. */
-export type OpsUsage = { month: string; apps: (OpsApp & { events_month: number; requests_month: number; rows_month: number; cost_month: number })[]; total: number; prices: { what: string; price: string }[]; read_on: string };
+export type OpsUsage = { month: string; apps: (OpsApp & { events_month: number; requests_month: number; rows_month: number; cost_month: number; jump: boolean })[]; total: number; prices: { what: string; price: string }[]; read_on: string };
 
 /** GET /usage/:day, such as 2026-12-22: each app of that day, the most expensive first. `name` is null for an app that is gone. */
 export type OpsUsageDay = { day: string; errors: number; sign_ups: number; apps: { id: string; name: string | null; events: number; players: number; refused: number; rows: number; cost: number }[] };

@@ -44,10 +44,11 @@ export function pretty(value: unknown, indent = ""): string {
 }
 
 export type Request = { method: string; url: string; headers: string[]; body?: unknown };
-/** A request for a terminal. */
+/** A request for a terminal. A deletion gets the time of now: with the date of an example, nobody who played since is deleted. */
 export function terminal({ method, url, headers, body }: Request) {
   const how = method === "GET" || (method === "POST" && body) ? "" : `-X ${method} `;
-  return [`curl ${how}"${url}"`, ...headers.map((header) => `-H "${header}"`), ...(body ? [`-d '${pretty(body)}'`] : [])].join(" \\\n  ");
+  const address = url.replace(/(?<=[?&]occurred_at=)[^&]+/, "$(date -u +%Y-%m-%dT%H:%M:%SZ)");
+  return [`curl ${how}"${address}"`, ...headers.map((header) => `-H "${header}"`), ...(body ? [`-d '${pretty(body)}'`] : [])].join(" \\\n  ");
 }
 
 const NOW = new Date(EXAMPLE_NOW);

@@ -91,7 +91,8 @@ afterEach(async () => {
 describe("what an error means", () => {
   it("has words for every event that the code reports, and for no other", () => {
     const files = import.meta.glob<string>("../worker/**/*.ts", { query: "?raw", import: "default", eager: true });
-    const used = new Set(Object.values(files).flatMap((text) => [...text.matchAll(/\bevent: "(\w+)"/g)].map(([, event]) => event!)));
+    // A plain line of the log, such as the one for each call of an agent, is no error.
+    const used = new Set(Object.values(files).flatMap((text) => [...text.matchAll(/(?<!console\.log\(JSON\.stringify\(\{ )\bevent: "(\w+)"/g)].map(([, event]) => event!)));
     expect([...used].sort()).toEqual(Object.keys(EVENTS).sort());
     expect(used.size).toBeGreaterThan(25);
   });
@@ -674,7 +675,7 @@ describe("a page that breaks", () => {
     expect(["/app", "/app/", "/app/account", "/app/s/+new", "/app/s/x1/people", "/app/x1", "/app/x1/boards/+new", "/app/x1/boards/daily", "/app/x1/rewards/goal/first", "/app/x1/players/segments/rich", "/ops/people/u1", "/nowhere/eve"].map(pageOf)).toEqual(["/app", "/app", "/app/account", "/app/s/+new", "/app/s/:studio/people", "/app/:app", "/app/:app/boards/+new", "/app/:app/boards/:board", "/app/:app/rewards/:kind/:key", "/app/:app/players/segments/:key", "/ops/*", "other"]);
     // Each route of the app is the end of one of our names. A new page fails here until it is on the list.
     const [main] = Object.values(import.meta.glob<string>("../src/main.tsx", { query: "?raw", import: "default", eager: true }));
-    const routes = [...main!.matchAll(/<Route path="([^"]+)"/g)].map(([, path]) => path!).filter((path) => path !== "*" && path !== "/");
+    const routes = [...main!.matchAll(/<Route path="([^"]+)"/g)].map(([, path]) => path!).filter((path) => path !== "*" && path !== "/" && path !== "/kit"); // The page of all controls is in no build.
     expect(routes.length).toBeGreaterThan(30);
     for (const route of routes) expect(PAGE_NAMES.some((name) => name === route || name.endsWith(`/${route}`)), route).toBe(true);
   });

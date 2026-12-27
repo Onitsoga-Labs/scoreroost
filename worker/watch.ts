@@ -72,14 +72,14 @@ export async function nearSize(db: D1Database, now: number) {
 }
 
 /** Apps that write far more today than in the 7 days before. A day without a line counts as nothing. */
-async function jumps(db: D1Database, now: number) {
+export async function jumps(db: D1Database, now: number) {
   const { results } = await db
     .prepare(
-      `SELECT app, rows_written AS rows FROM app CROSS JOIN usage_day AS today ON today.app = app.id AND today.day = ?1 WHERE rows_written > ?3
+      `SELECT app, app.name, rows_written AS rows FROM app CROSS JOIN usage_day AS today ON today.app = app.id AND today.day = ?1 WHERE rows_written > ?3 AND app.status <> 'deleting'
        AND rows_written >= 5 * (SELECT ifnull(sum(rows_written), 0) / 7.0 FROM usage_day WHERE app = today.app AND day >= ?2 AND day < ?1)`,
     )
     .bind(dateOf(now), dateOf(now - 7 * DAY), JUMP_ROWS)
-    .all<{ app: string; rows: number }>();
+    .all<{ app: string; name: string; rows: number }>();
   return results;
 }
 

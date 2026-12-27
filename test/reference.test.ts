@@ -15,6 +15,7 @@ import { AppObject, appObject } from "../worker/app-object";
 import { queue } from "../worker/app-object/outbox";
 import { saveSetup } from "../worker/app-object/setup";
 import { type Actor, type App, PREFIX, addKey, createApp, createTestApp, hashOfKey } from "../worker/apps";
+import { APP_TABLES } from "../worker/end-dates";
 import { CANNOT, CONDITION_NAMES, EFFECTS, guide } from "../worker/guide";
 import { addPublicKey, sealNonce, sealSteamKey } from "../worker/public-keys";
 import { solve } from "../worker/puzzle";
@@ -385,6 +386,9 @@ describe("the refusals of the reference", () => {
     const pass = async () => ({ Authorization: `Bearer ${(await send(made, "POST", "/v1/player-tokens", { player: "u_1" })).body.token}` });
 
     const [testing, hooks] = [await testAppOf("refusals", made), await newApp("hooks")];
+    // The apps of this test write about 68,000 rows together. A free copy stops its test apps at 70,000, and a slow run gets there.
+    await env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES ('limits', '{\"plan\":\"paid\"}')").run();
+    await limitRows(testing.app.id, 1e9);
     const options = (player: string, app = made) => send(app, "POST", `/v1/players/${player}/passkey-options`, { site: "https://game.example" });
     const savePasskey = (player: string, credential: object, app = made) => send(app, "POST", `/v1/players/${player}/passkeys`, { credential });
     /** A credential for options that we never gave. */
@@ -2271,6 +2275,20 @@ describe("the docs site", () => {
       expect(html(path), path).not.toMatch(/<script(?! type="application\/ld\+json">| type="module" src="\/docs\.js" blocking="render"><\/script>)|<style| style="/);
     }
     for (const [name, text] of Object.entries(files)) expect(text, name).not.toContain("\u2014");
+  });
+
+  it("says after a deletion to delete at the source too, for as long as we remember one", () => {
+    const { days } = APP_TABLES.deleted as { days: number };
+    const sentence = `Delete the player in your own data too. After ${days} days, an import of an old export can bring them back.`;
+    expect(html("/docs/players").replace(/<[^>]+>/g, "")).toContain(sentence);
+    expect(ALL_CALLS.find(({ id }) => id === "delete-player")!.does).toContain(sentence);
+  });
+
+  it("says in the copy of the page and in the guide which id of a login of your own to send", () => {
+    for (const text of [files["docs/results.md"]!, guide("events", SITE)]) {
+      expect(text).toContain("Never send an email address or a hash of one.");
+      expect(text).toContain("Never take the id from what the browser or game sends. Read it from the verified session.");
+    }
   });
 
   it("finds a dead link and a dead anchor", () => {

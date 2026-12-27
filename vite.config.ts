@@ -8,6 +8,7 @@ const appPages: Plugin = {
   name: "app-pages",
   configureServer({ middlewares }) {
     const pages = readFileSync("public/_redirects", "utf8").split("\n").flatMap((line) => (line.endsWith(" / 200") ? [new RegExp(`^${line.split(" ")[0]!.replace("*", "[^?]*")}(\\?|$)`)] : []));
+    pages.push(/^\/kit(\?|$)/); // Every control side by side, src/kit-page.tsx. Only here: no build holds it, so _redirects does not name it.
     middlewares.use((req, _res, next) => {
       if (pages.some((page) => page.test(req.url!))) req.url = req.originalUrl = "/";
       next();

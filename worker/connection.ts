@@ -3,6 +3,7 @@ import { agentKeyIn } from "./agent-keys";
 import { HOUR } from "./app-object/day";
 import { type Actor, trail } from "./apps";
 import { READ, WRITE } from "./auth";
+import { notify } from "./mail";
 
 /** An agent that a person let in: the person, the one studio that they picked for it, with its name and state, and what the agent may do. `key`: it has an agent key, and did not sign in. */
 export type Connection = Actor & { via: string; studio: string; state: string; state_until: number | null; write: boolean; key: boolean };
@@ -93,14 +94,22 @@ export function askEachTime(env: Env, request: Request) {
 /**
  * Two windows of one agent often renew at the same moment. Better Auth refuses the second one until it has stored the answer of the first,
  * and the agent then throws its sign-in away. So we wait for that answer and ask once more, and both get the same tokens.
+ * An old token that comes back later may be stolen. Better Auth then deletes all tokens of that agent and says nothing, so we tell the person. The row goes too, so it is told once.
  */
-export async function renew(db: D1Database, request: Request, handler: (request: Request) => Promise<Response>) {
+export async function renew(env: Env, request: Request, handler: (request: Request) => Promise<Response>) {
+  const db = env.DB;
   const again = request.clone();
+  const token = new URLSearchParams(await again.clone().text()).get("refresh_token");
+  if (!token) return handler(request);
+  const hash = await hashOfToken(token);
+  const row = (which: string) => db.prepare(`SELECT userId FROM oauthRefreshToken WHERE token = ? ${which}`).bind(hash).first<string>("userId");
+  const user = await row("AND revoked IS NOT NULL"); // Read before, because the row says whose it was.
   const response = await handler(request);
   if (response.status !== 400) return response;
-  const token = new URLSearchParams(await again.clone().text()).get("refresh_token");
-  if (!token) return response;
-  const hash = await hashOfToken(token);
+  if (user && !(await row(""))) {
+    waitUntil(notify(env, user, "agent_ended"));
+    return response;
+  }
   for (let i = 0; i < 8; i++) {
     const row = await db
       .prepare("SELECT rotationReplayResponse IS NOT NULL AS ready FROM oauthRefreshToken WHERE token = ? AND rotationReplayExpiresAt > ?")

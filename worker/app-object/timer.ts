@@ -14,12 +14,16 @@ import { passOut } from "./window";
  * Work that is due at a moment. The object has one alarm, and it wakes for the first timer that is due.
  * Call these only inside `store.change`. The same timer again moves it, so a caller need not know whether it is there.
  */
-export type TimerKind =
-  | "period"
-  | "streak"
-  | "window" // A slot of a board for the last 24 hours or 7 days leaves: window.ts.
-  | "prize" // A period of a copy that closed before the restore. The developer has had its news, so only its prizes are due.
-  | "hold"; // No work. While it is there nothing runs, because a restore is not done. Its `due` is when that began.
+const KINDS = [
+  "period",
+  "streak",
+  "window", // A slot of a board for the last 24 hours or 7 days leaves: window.ts.
+  "prize", // A period of a copy that closed before the restore. The developer has had its news, so only its prizes are due.
+  "hold", // No work. While it is there nothing runs, because a restore is not done. Its `due` is when that began.
+] as const;
+export type TimerKind = (typeof KINDS)[number];
+/** A timer that a newer version set stays, and wakes nobody: somebody can go back to this version and forward again. */
+const KNOWN = `kind IN ('${KINDS.join("', '")}')`;
 
 export function setTimer(store: Store, kind: TimerKind, ref: string, due: number, day: string | null = null) {
   store.all("INSERT INTO timer (kind, ref, due, day) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET due = excluded.due, day = excluded.day WHERE due <> excluded.due OR day IS NOT excluded.day", kind, ref, due, day);
@@ -35,7 +39,7 @@ export const hold = (store: Store, now: number) => setTimer(store, "hold", "", n
 export const release = (store: Store) => dropTimer(store, "hold", "");
 
 /** When the first one is due, or null when nothing waits. */
-export const firstTimer = (store: Store) => (heldSince(store) === undefined ? store.all<{ due: number | null }>("SELECT min(due) AS due FROM timer")[0]!.due : null);
+export const firstTimer = (store: Store) => (heldSince(store) === undefined ? store.all<{ due: number | null }>(`SELECT min(due) AS due FROM timer WHERE ${KNOWN}`)[0]!.due : null);
 
 /** The news of a closed period waits this long, for results from its last minutes that are still on their way. */
 const LATE = 5 * MINUTE;
@@ -127,7 +131,7 @@ function closed(store: Store, ref: string, now: number) {
 /** Runs what is due at `now`, the object's time, earliest first. Call it only inside `store.change`. Says how many timers it ran, and how many rows it took out of `recent`. */
 export function runDue(store: Store, now: number) {
   if (heldSince(store) !== undefined) return 0;
-  const due = store.all<{ kind: TimerKind; ref: string; due: number }>("SELECT kind, ref, due FROM timer WHERE due <= ? ORDER BY due, kind, ref LIMIT ?", now, TIMERS_AT_ONCE);
+  const due = store.all<{ kind: TimerKind; ref: string; due: number }>(`SELECT kind, ref, due FROM timer WHERE due <= ? AND ${KNOWN} ORDER BY due, kind, ref LIMIT ?`, now, TIMERS_AT_ONCE);
   const streaks = due.filter(({ kind }) => kind === "streak").map(({ ref }) => ref);
   // This also gives each of these timers its next moment, or takes it away.
   if (streaks.length) for (const line of atRisk(store, streaks, now)) queue(store, "streak.at_risk", line, now);

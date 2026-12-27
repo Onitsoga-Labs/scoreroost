@@ -171,6 +171,7 @@ export function Events() {
       <details>
         <summary>What stands here, and for how long</summary>
         <p className="quiet">The last {MOST_KEPT} events that we took and the last {MOST_KEPT} refused ones, for 7 days at most. An event that only some of its boards refused stands with the refused ones. A request that we answered with 400 or 429 is not here. An event that was refused as a whole stands here without its player. Scores and actions that a game sends itself are not here, so that many of them can't push out the events of your server.</p>
+        <p className="quiet">New events show within a few seconds. If you don't touch this page for 10 minutes, it looks for them once a minute until you're back.</p>
       </details>
     </Page>
   );

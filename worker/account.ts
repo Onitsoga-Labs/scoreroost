@@ -168,6 +168,8 @@ account.delete("/", small, freshSignIn, async (c) => {
   const asked = read(c, z.strictObject({ email: z.string().max(320) }), await c.req.json().catch(() => undefined));
   if ("no" in asked) return asked.no;
   if (asked.ok.email.trim().toLowerCase() !== c.var.email.toLowerCase()) return refuse(c, "confirm_mismatch");
+  // Written first, and once: a deletion that stopped half way is asked for again. The line has the id and never the address.
+  await c.env.DB.prepare("INSERT INTO ops_audit (what, target, detail, time) SELECT 'person.left', ?1, 'account to deleted', ?2 WHERE NOT EXISTS (SELECT 1 FROM ops_audit WHERE what = 'person.left' AND target = ?1)").bind(c.var.user, Date.now()).run();
   await countJob(c.env, (env) => deletePerson(env, c.var.user));
   c.executionCtx.waitUntil(notify(c.env, { email: c.var.email }, "deleted"));
   // Nothing of ours stays in the browser either.

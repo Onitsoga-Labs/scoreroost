@@ -66,7 +66,8 @@ guests.post("/:key/player-tokens", small, async (c) => {
   if ("no" in who) return who.no;
   const body = read(c, nothingSent, await json(c));
   if ("no" in body) return body.no;
-  return (await object(c).hasGuest(who.who)) ? c.json(sealPlayer(c.var.app.id, who.player, 60, typeof who.who === "string" ? 0 : who.who.ended)) : refuse(c, "bad_player_secret");
+  const ended = await object(c).endedOfGuest(who.who);
+  return ended === null ? refuse(c, "bad_player_secret") : c.json(sealPlayer(c.var.app.id, who.player, 60, ended));
 });
 
 guests.post("/:key/runs", small, async (c) => {

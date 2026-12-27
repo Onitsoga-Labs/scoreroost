@@ -6,6 +6,8 @@ import { type AppObject, appObject } from "../worker/app-object";
 import type { BoardInput } from "../worker/schemas";
 import { board } from "../worker/schemas";
 import { STEPS, migrate, stepOf, stored } from "../worker/app-object/schema";
+import { rulesOf } from "../worker/app-object/setup";
+import { firstTimer, runDue, setTimer } from "../worker/app-object/timer";
 import { room } from "./room";
 
 afterEach(() => vi.unstubAllEnvs());
@@ -154,6 +156,21 @@ it("adds what an older app misses, once, and keeps its data", () =>
     expect(version(storage)).toBe(STEPS.length + 2);
   }));
 
+it("still opens an app that a newer version set up, and leaves what it does not know", () =>
+  inside("newer", ({ store }) => {
+    const settings = rulesOf(store);
+    store.change(NOW, () => {
+      for (const kind of ["part", "item", "made up"]) store.all("INSERT INTO extra (kind, key, title, settings_json) VALUES (?, 'one', 'One', ?)", kind, kind === "part" ? "true" : "{}");
+      for (const kind of ["soon", "made up"]) store.all("INSERT INTO timer (kind, ref, due) VALUES (?, 'one', ?)", kind, NOW - 1000);
+    });
+    store.rules = undefined;
+    expect(rulesOf(store)).toEqual(settings);
+    expect(firstTimer(store)).toBeNull(); // Or the object would wake again and again.
+    store.change(NOW, () => setTimer(store, "streak", "9:9", NOW - 500));
+    expect(store.change(NOW, () => runDue(store, NOW))).toBe(1);
+    expect(store.all("SELECT kind FROM timer WHERE kind <> 'streak' ORDER BY kind")).toEqual([{ kind: "made up" }, { kind: "soon" }]);
+  }));
+
 it("adds nothing when one step fails", () =>
   inside("broken", (_, storage) => {
     const before = tables(storage);
@@ -274,11 +291,11 @@ it("ranks chosen players among themselves", async () => {
   const ids = ["c", "a", "nobody", "b", "a", "below", ...Array.from({ length: 94 }, (_, i) => `x${i}`)];
   const places = async (key: string, asked = {}) => {
     const said = await app.among(key, asked, ids);
-    return "refused" in said ? said.refused : [said.of, ...said.list.map(({ place, player }) => `${place} ${player}`)];
+    return "refused" in said ? said.refused : [said.of, ...said.list.map(({ place, player, board_place }) => `${place} ${player}, ${board_place} of ${said.board_of}`)];
   };
-  expect(await places("b")).toEqual([3, "1 a", "1 b", "3 c"]);
-  expect(await places("race")).toEqual([4, "1 b", "2 a", "3 c", "4 below"]);
-  expect(await places("b", { segment: "PT" })).toEqual([2, "1 a", "2 c"]);
+  expect(await places("b")).toEqual([3, "1 a, 2 of 4", "1 b, 2 of 4", "3 c, 4 of 4"]);
+  expect(await places("race")).toEqual([4, "1 b, 2 of 5", "2 a, 3 of 5", "3 c, 4 of 5", "4 below, 5 of 5"]);
+  expect(await places("b", { segment: "PT" })).toEqual([2, "1 a, 2 of 3", "2 c, 3 of 3"]);
   expect(await places("race", { segment: "PT" })).toBe("no_segments");
   expect(await places("nope")).toBe("unknown_board");
   expect(await places("plain")).toEqual([0]);
@@ -293,7 +310,7 @@ it("answers with an empty list before the first season, and with the current per
   const none = { board: "later", ...looks, shown, period: [], of: 0, list: [] };
   expect(await app.top("later", {}, 10)).toEqual({ ...none, next: null });
   expect(await app.view("later", {}, "p")).toEqual({ ...none, place: null, better: null });
-  expect(await app.among("later", {}, ["p"])).toEqual(none);
+  expect(await app.among("later", {}, ["p"])).toEqual({ ...none, board_of: 0 });
   expect(await app.buckets("later", {})).toEqual({ board: "later", ...looks, shown, period: [], buckets: [] });
   expect(await app.publicTop("later", {}, 10)).toEqual({ ...none, next: null });
   expect(await app.publicView("later", {}, "p")).toEqual({ ...none, place: null, better: null });

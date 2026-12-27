@@ -11,6 +11,7 @@ import { isQuest } from "./goal-words";
 import type { ListingInfo, ListingState, OpsDirectory, OpsListing, WholeProfile } from "./contract";
 import { embed } from "./embed";
 import { takeOne, visitorOf } from "./limit";
+import { MARK } from "./mark";
 import { CATEGORY_WORDS, PLATFORMS, PLAY_MODES, PRICES, REFUSALS, REPORTS, SHOTS, STATUSES, TYPES, languageName, plain } from "./listing-words";
 import { OWN, drawingAt } from "./looks";
 import { SLUG, WHOLE, missingIn, profileOf, slugOf } from "./profile";
@@ -382,7 +383,7 @@ function page(c: Context, { title, description, top, main }: Content, status: 20
 <a class="skip" href="#content">Go to the content</a>
 <header class="sky">
 <div class="wrap">
-<nav class="bar" aria-label="Site"><a class="brand" href="${WEBSITE}"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path d="M3 27h26M3 20.5h18M3 14h10" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><ellipse cx="8" cy="7.2" rx="4" ry="5.2" fill="var(--egg)"/></svg>ScoreRoost</a><a href="/docs">Docs</a><a href="/signin">Sign in</a></nav>
+<nav class="bar" aria-label="Site"><a class="brand" href="${WEBSITE}"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path fill="var(--egg)" d="${MARK.egg}"/><path fill="var(--ink)" d="${MARK.cup}"/></svg>ScoreRoost</a><a href="/docs">Docs</a><a href="/signin">Sign in</a></nav>
 ${top}
 </div>
 </header>

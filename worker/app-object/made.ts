@@ -82,10 +82,16 @@ export function endAll(store: Store, player: number) {
   store.all("DELETE FROM player_code WHERE player = ?", player);
 }
 
-/** Who a player token names, and how often their secrets had been ended when it was made. */
+/** Who a player token names, and what `endedOf` said when it was made. */
 export type Pass = { player: string; ended: number };
-/** How often the secrets of this player were ended, for a new token. A player who is not here has 0. */
-export const endedOf = (store: Store, id: string) => store.all<{ ended: number }>("SELECT secrets_ended AS ended FROM player WHERE external_id = ?", id)[0]?.ended ?? 0;
+/**
+ * What is sealed into a new token of this player, and a token with another number opens nothing: how often their secrets were ended, plus the moment we heard of their last deletion.
+ * So a token from before a deletion stays worth nothing, also when the same id comes back. When the line of the deletion ends after 60 days, a token of a day at most ends early, and none from before opens again.
+ */
+export const endedOf = (store: Store, id: string) =>
+  store.all<{ ended: number }>("SELECT ifnull((SELECT secrets_ended FROM player WHERE external_id = ?), 0) + ifnull((SELECT received FROM deleted WHERE hash = ?), 0) AS ended", id, store.hash(id))[0]!.ended;
+/** The same for whoever holds this secret, or null when it opens nothing. */
+export const endedOfGuest = (store: Store, who: Holder) => (hasGuest(store, who) ? endedOf(store, idOf(who)) : null);
 
 export function no(store: Store, refused: Refusal) {
   store.refuse(refused.refused);

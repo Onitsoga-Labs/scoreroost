@@ -67,14 +67,23 @@ function serve(who: Connection) {
   const closing = who.state === "closing" && `This studio is closing${who.state_until ? `, on ${new Date(who.state_until).toISOString().slice(0, 10)}` : ""}. You can only read here, and stop keys.`;
   const studio = { name: who.studio, role: who.role, ...(closing && { closing }) }; // `role`: of the person.
 
-  /** One tool. A failure says nothing about its cause to the agent, and our log gets no input. */
+  const request = crypto.randomUUID(); // The Worker takes one call in each request, so this names the call.
+  /** The app that the gate found, for our lines in the log: any other id is only what somebody typed. */
+  let found: string | undefined;
+  /** An answer about an app also says which app of which studio it is about, after what was asked for. */
+  const about = (app: App, said: ReturnType<typeof say>) => {
+    said.content.push(...say({ studio: who.studio, app: app.id, name: app.name }).content);
+    return said;
+  };
+
+  /** One tool. A failure says nothing about its cause to the agent, and our log gets one line for each call, without what was sent or answered. */
   function tool<Input extends z.ZodObject>(
     id: string,
     { title, does, input, ...kind }: { title: string; does: string; input: Input; needs?: Right; destructive?: true },
     run: (input: z.output<Input>) => Promise<ReturnType<typeof say>>,
   ) {
     const annotations = { title, readOnlyHint: !kind.needs, destructiveHint: !!kind.destructive, idempotentHint: true, openWorldHint: false };
-    server.registerTool(id, { title, description: does, inputSchema: input as z.ZodObject, annotations }, async (given) => {
+    const call = async (given: unknown) => {
       if (who.key && NOT_WITH_A_KEY.has(id)) return no("not_with_a_key");
       if (kind.needs && !who.write) return no("read_only");
       const why = kind.needs && whyNot(who.role, kind.needs, who.state);
@@ -85,9 +94,15 @@ function serve(who: Connection) {
         if (stop) return no("over_budget", stop);
         return await run(given as z.output<Input>);
       } catch (error) {
-        report({ event: "tool_failed", tool: id, name: (error as Error).name, message: (error as Error).message });
+        report({ event: "tool_failed", tool: id, name: (error as Error).name, message: (error as Error).message, app: found, request });
         return no("internal");
       }
+    };
+    server.registerTool(id, { title, description: does, inputSchema: input as z.ZodObject, annotations }, async (given) => {
+      const said = await call(given);
+      const result = "isError" in said ? (JSON.parse(said.content[0]!.text) as { error: string }).error : "ok";
+      console.log(JSON.stringify({ event: "tool_call", tool: id, app: found, connection: who.via, result, request }));
+      return said;
     });
   }
 
@@ -95,9 +110,10 @@ function serve(who: Connection) {
   async function inApp(id: string, run: (app: App, object: ReturnType<typeof appObject>) => Promise<ReturnType<typeof say>>, takes = false) {
     const app = await appIn(env.DB, who, id);
     if (!app) return no("no_app");
+    found = app.id;
     const closed = takes ? null : shut(app);
     const stop = takes ? null : full(app, { writes: false, stranger: false });
-    return closed ? no(closed) : stop ? no("over_budget", { product: stop.product, level: stop.level }) : run(app, appObject(env, app));
+    return about(app, closed ? no(closed) : stop ? no("over_budget", { product: stop.product, level: stop.level }) : await run(app, appObject(env, app)));
   }
 
   tool(
@@ -203,9 +219,12 @@ function serve(who: Connection) {
       input: z.strictObject({ app: app.optional() }),
     },
     async ({ app: id }) => {
-      if (id && !(await appIn(env.DB, who, id))) return no("no_app");
+      const app = id ? await appIn(env.DB, who, id) : null;
+      if (id && !app) return no("no_app");
+      found = app?.id;
       const { settings: _, lines, ...said } = await limitsOfLevel(env.DB, id ? { app: id } : { studio: who.workspace });
-      return say({ ...(id ? { app: id } : { studio }), ...said, limits: lines });
+      const answer = say({ ...(id ? { app: id } : { studio }), ...said, limits: lines });
+      return app ? about(app, answer) : answer;
     },
   );
 
@@ -214,7 +233,7 @@ function serve(who: Connection) {
     { title: "Create an app", does: `Creates an app for one game, in the studio of this connection. The same name again returns the app that exists. A studio has room for ${STUDIO_LIMITS.apps} apps, unless the operator of this service set another number. For an app to try things in, call create_test_app instead.`, input: z.strictObject({ name }), needs: "manage" },
     async ({ name }) => {
       const app = await createApp(env.DB, who, name);
-      return app ? say({ app: app.id, name: app.name, studio, next: "Read the guide `boards`, then call save_boards with check: true." }) : no(await whyNoApp(env.DB));
+      return app ? say({ app: app.id, name: app.name, studio, next: "Note this app id in your project notes. Then read the guide `boards`, and call save_boards with check: true." }) : no(await whyNoApp(env.DB));
     },
   );
 
@@ -464,7 +483,16 @@ function serve(who: Connection) {
       needs: "clear",
       destructive: true,
     },
-    async ({ app: id, ...key }) => inApp(id, async (app) => ((await revokeKey(env.DB, who, app, key)) ? say({ revoked: true, ...key }) : no("no_key")), true),
+    async ({ app: id, ...key }) =>
+      inApp(
+        id,
+        async (app) => {
+          if (!(await revokeKey(env.DB, who, app, key))) return no("no_key");
+          waitUntil(notify(env, who.user, "key_revoked"));
+          return say({ revoked: true, ...key });
+        },
+        true,
+      ),
   );
 
   tool(

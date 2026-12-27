@@ -1,8 +1,10 @@
-import { exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
 import { afterEach, expect, it, vi } from "vitest";
 import { app, onError } from "../worker/app";
+import { AppObject, appObject } from "../worker/app-object";
 import { REASONS } from "../worker/reasons";
 
 const ORIGIN = "https://scoreroost.test";
@@ -69,6 +71,26 @@ it("answers a failure without its cause, and logs the cause", async () => {
   const line = JSON.parse(logged());
   expect(line).toMatchObject({ event: "request_failed", method: "GET", route: "/health", name: "TypeError", message: expect.stringContaining("prepare") });
   expect(line.stack[0]).toContain("app.ts");
+});
+
+it("says not ok when the app object does not answer, and nothing about which part failed", async () => {
+  watchConsole();
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11_000); // The last good answer is over.
+  const ping = vi.spyOn(AppObject.prototype, "ping").mockImplementation(() => {
+    throw new Error("no object");
+  });
+  const res = await send("/health");
+  expect(ping).toHaveBeenCalled();
+  expect(res.status).toBe(500);
+  expect(await res.json()).toEqual({ error: "internal", message: REASONS.internal });
+});
+
+it("asks an object of its own for the health check, which sets no timer", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11_000);
+  const ping = vi.spyOn(AppObject.prototype, "ping");
+  expect((await send("/health")).status).toBe(200);
+  expect(ping).toHaveBeenCalledOnce();
+  expect(await runInDurableObject(appObject(env, { id: "health", jurisdiction: "eu" }), (_, { storage }) => storage.getAlarm())).toBeNull();
 });
 
 it("answers 503 with a short wait when an app or the database has too many calls at once, and logs it", async () => {

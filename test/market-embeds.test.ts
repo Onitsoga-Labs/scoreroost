@@ -81,6 +81,7 @@ it("draws a score card as the real one, in each size and for each kind of place"
       expect(real).toContain(`viewBox="0 0 ${mine.w} ${mine.h}"`);
       expect(real).toContain(`d="${mine.wire}"`);
       expect(real).toContain(`d="${mine.egg}" transform="${mine.stands}"`);
+      expect(real.split(`transform="${mine.mark}"`)).toHaveLength(3); // Both shapes of our mark.
       const words = [...real.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="([\d.]+)"[^>]*text-anchor="(\w+)"[^>]*>([^<]+)<\/text>/g)].map(([, x, y, size, anchor, text]) => ({ x: Number(x), y: Number(y), size: Number(size), anchor, text }));
       expect(words).toEqual(mine.words.map(({ x, y, size, anchor, text }) => ({ x, y, size, anchor, text })));
     }

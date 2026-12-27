@@ -1,7 +1,7 @@
 import { ONLINE } from "../numbers";
 import type { Reason } from "../reasons";
 import { onlineOn, onlineSide } from "./friends";
-import type { Pass } from "./made";
+import { type Pass, endedOf } from "./made";
 import type { Store } from "./store";
 import { MINUTE } from "./day";
 
@@ -42,8 +42,8 @@ export type Connect = Pass & { key: string };
 export function connect(ctx: DurableObjectState, store: Store, { player, ended, key }: Connect): { refused: Reason } | { client: WebSocket } {
   const refused = (reason: Reason) => (store.refuse(reason), { refused: reason });
   if (!onlineOn(store)) return refused("online_off");
+  if (endedOf(store, player) !== ended) return refused("bad_player_token");
   const me = onlineSide(store, player);
-  if (me && me.ended !== ended) return refused("bad_player_token");
   if (!me?.shows) return refused("not_shown");
   if (me.restricted) return refused("player_restricted");
   if (!me.friend) return refused("no_friends_yet");

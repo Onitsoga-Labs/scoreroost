@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto";
 import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, inject, it, vi } from "vitest";
 import { appObject } from "../worker/app-object";
 import { LIVE } from "../worker/app-object/board";
 import type { App } from "../worker/apps";
+import { APP_TABLES } from "../worker/end-dates";
 import type { Role } from "../worker/gate";
-import { GUIDE, guide } from "../worker/guide";
+import { GUIDE, MAKE_KEY, guide } from "../worker/guide";
 import { mcpHandler } from "../worker/mcp";
 import { REASONS } from "../worker/reasons";
 import { board } from "../worker/schemas";
 import { Agent, MCP, Person, SITE, call, countingLimit, forgetKeys, worker } from "./agent";
 import { authenticator } from "./authenticator";
+import type { Made } from "./node";
 import { room } from "./room";
 
 const ann = new Agent("Ann's agent");
@@ -473,14 +475,50 @@ it("lets an agent do no more than its person may", async () => {
   await role("owner");
 });
 
+it("names the studio and the app of each answer about one, and writes one line for each call without what was sent", async () => {
+  const app = ((await ann.use("get_status")).body.apps as { app: string; name: string }[]).find(({ name }) => name === "Puzzle")!.app;
+  const lines = vi.spyOn(console, "log").mockImplementation(() => {});
+  /** What the answer says about the app, after what was asked for. */
+  const about = async (name: string, input: Record<string, unknown>) => {
+    const { content } = await ann.client!.callTool({ name, arguments: input });
+    const second = (content as { text: string }[])[1];
+    return second && JSON.parse(second.text);
+  };
+  const named = { studio: "My studio", app, name: "Puzzle" };
+  expect(await about("read_board", { app, board: "daily" })).toEqual(named);
+  expect(await about("list_events", { app })).toEqual(named);
+  expect(await about("get_limits", { app })).toEqual(named);
+  expect(await about("read_board", { app, board: "nowhere" })).toEqual(named);
+  expect(await about("get_status", { app: "A".repeat(16) })).toBeUndefined();
+  expect(await about("create_app", { name: `sr_sk_${"SeCrEt".repeat(5)}` })).toBeUndefined(); // Refused before it ran.
+  const said = lines.mock.calls.map(([line]) => JSON.parse(String(line))).filter(({ event }) => event === "tool_call");
+  const line = (tool: string, result: string, of?: string) => ({ event: "tool_call", tool, ...(of && { app: of }), connection: expect.any(String), result, request: expect.any(String) });
+  expect(said).toEqual([
+    line("read_board", "ok", app),
+    line("list_events", "ok", app),
+    line("get_limits", "ok", app),
+    line("read_board", "unknown_board", app),
+    line("get_status", "no_app"),
+    line("create_app", "key_in_chat"),
+  ]);
+  expect(new Set(said.map(({ request }) => request)).size).toBe(said.length);
+  expect(JSON.stringify(lines.mock.calls)).not.toMatch(/daily|nowhere|SeCrEt|AAAAAAAA|Puzzle/);
+  lines.mockRestore();
+});
+
 it("answers a broken call without its cause", async () => {
   expect((await ann.use("read_board", { app: "../../etc", board: "b" })).isError).toBe(true);
   const said = vi.spyOn(console, "error").mockImplementation(() => {});
   await env.DB.exec("ALTER TABLE api_key RENAME TO away");
-  const { body } = await ann.use("get_status", { app: (await ann.use("get_status")).body.apps[0].app });
+  const { app } = (await ann.use("get_status")).body.apps[0];
+  const lines = vi.spyOn(console, "log").mockImplementation(() => {});
+  const { body } = await ann.use("get_status", { app });
+  const line = JSON.parse(String(lines.mock.calls.at(-1)));
+  lines.mockRestore();
   await env.DB.exec("ALTER TABLE away RENAME TO api_key");
   expect(body).toEqual({ error: "internal", message: REASONS.internal });
-  expect(said.mock.calls.flat().join()).toContain('"tool":"get_status"');
+  expect(line).toMatchObject({ event: "tool_call", app, result: "internal" });
+  expect(said.mock.calls.map(([text]) => JSON.parse(String(text)))).toContainEqual(expect.objectContaining({ event: "tool_failed", tool: "get_status", app, request: line.request })); // The same id leads from one line to the other.
   said.mockRestore();
   const token = ann.store.tokens.access_token;
   expect((await call(token, "tools/call", { name: "guide", arguments: { topic: "x".repeat(70_000) } })).status).toBe(413);
@@ -702,9 +740,24 @@ describe("the guide", () => {
     expect(said.at(-1)).toEqual({ removed: 1 });
   });
 
+  it("has a script for a key that stores it and never prints it", async () => {
+    const made = await (await fetch(`${inject("loader")}make-key`, { method: "POST", body: MAKE_KEY })).json<Made>();
+    for (const [how, { said, key }] of Object.entries(made)) {
+      expect(key, how).toMatch(/^sr_sk_[A-Za-z0-9_-]{43}$/);
+      expect(JSON.parse(said), how).toEqual({ prefix: key.slice(0, 12), hash: createHash("sha256").update(key).digest("hex") });
+      expect(said, how).not.toContain(key.slice(12));
+    }
+    expect(made.file.key).not.toBe(made.run.key);
+  });
+
+  it("says after the sample that deletes to delete at the source too", () => {
+    const { days } = APP_TABLES.deleted as { days: number };
+    expect(guide("events", SITE)).toContain(`Delete the player in your own data too. After ${days} days, an import of an old export can bring them back.`);
+  });
+
   it("shows only settings that work, and every reason", () => {
     const examples = GUIDE.boards.split("\n").filter((line) => line.startsWith('{"key"'));
-    expect(examples.length).toBe(6);
+    expect(examples.length).toBe(8);
     for (const line of examples) expect(board.safeParse(JSON.parse(line)).error, line).toBe(undefined);
     for (const code of Object.keys(REASONS)) expect(GUIDE.errors).toContain(`| \`${code}\` |`);
     for (const setting of Object.keys(board.shape).filter((name) => !["key", "title"].includes(name))) expect(GUIDE.boards, setting).toContain(`\`${setting}\``);

@@ -46,7 +46,13 @@ export function Usage() {
                   <tbody>
                     {apps.map((app) => (
                       <tr key={app.id}>
-                        <td data-name="App"><Link className="whole long" to={`/ops/apps/${encodeURIComponent(app.id)}`}>{app.name}</Link></td>
+                        <td data-name="App">
+                          {/* One block, so that the mark stays beside the name also on a phone. */}
+                          <div>
+                            <Link className="whole long" to={`/ops/apps/${encodeURIComponent(app.id)}`}>{app.name}</Link>
+                            {app.jump && <> <State is="warn">far more rows today</State></>}
+                          </div>
+                        </td>
                         <td className="n" data-name="Cost">{about(app.cost_month)}</td>
                         {num("Events", app.events_month)}
                         {num("Requests", app.requests_month)}

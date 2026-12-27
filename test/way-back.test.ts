@@ -159,12 +159,12 @@ describe("a code that came back from the browser", () => {
     expect((await move(game, { code: typed })).status).toBe(200);
   });
 
-  it("is won by one of two that ask at once", async () => {
+  it("is won by one of 20 that ask at once", async () => {
     const game = await newGame();
     const { verifier, challenge } = start();
     const code = await codeOf(game, await enter(game, "ann"), challenge);
-    const both = await Promise.all([move(game, { code, verifier }), move(game, { code, verifier })]);
-    expect(both.map(({ status }) => status).sort()).toEqual([200, 404]);
+    const said = await Promise.all(Array.from({ length: 20 }, () => move(game, { code, verifier })));
+    expect(said.map(({ status }) => status).sort()).toEqual([200, ...Array(19).fill(404)]);
   });
 
   it("ends after 10 minutes, with the secrets of the player, with a removed sign-in, a join and the player", async () => {
@@ -201,6 +201,22 @@ describe("a code that came back from the browser", () => {
     expect((await pub(game, "DELETE", "/player", undefined, dan.secret)).body).toEqual({ deleted: true });
     await gone(code);
     expect(await codes(game)).toEqual([]);
+  });
+
+  it("leaves no old player token to who was deleted and signs in again", async () => {
+    const game = await newGame();
+    const tokenOf = async ({ secret }: Player) => (await pub(game, "POST", "/player-tokens", {}, secret)).body.token as string;
+    const reads = async (token: string) => (await pub(game, "GET", "/progress", undefined, token)).status;
+    const ann = await enter(game, "ann");
+    const old = await tokenOf(ann);
+    expect(await reads(old)).toBe(200);
+    expect((await pub(game, "DELETE", "/player", undefined, ann.secret)).body).toEqual({ deleted: true });
+    expect(await reads(old)).toBe(401);
+    const again = await enter(game, "ann");
+    expect(again.player).toBe(ann.player);
+    expect(await reads(old)).toBe(401);
+    expect(await reads(await tokenOf(again))).toBe(200);
+    expect(why(await pub(game, "POST", "/player-tokens", {}, ann.secret))).toEqual([401, "bad_player_secret"]);
   });
 
   it("opens nothing in another app of the studio", async () => {

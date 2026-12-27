@@ -311,7 +311,7 @@ describe("apps", () => {
       last_event_at: expect.any(String),
     });
     expect(info.boards[1]).toMatchObject({ key: "best", title: "Best", locked: true, mode: "best", list_from: 5, reads: expect.stringContaining("Their best score counts") });
-    expect(info.keys).toEqual([{ name: "server", prefix: app.prefix, kind: "full", created: expect.any(Number), last_used: expect.any(Number), revoked: null, works: true }]);
+    expect(info.keys).toEqual([{ name: "server", prefix: app.prefix, kind: "full", created: expect.any(Number), last_used: expect.any(Number), revoked: null, works: true, made_by: ann.email }]);
     expect(JSON.stringify(info)).not.toContain(app.hash);
     for (const id of [app.id, two, three]) await drop(ann, id);
     await allow(null);
@@ -326,8 +326,59 @@ describe("apps", () => {
     expect(await changes()).toBe(0);
     expect((await api(ann, "PATCH", `/${app.id}`, { name: "New name" })).body).toEqual({ id: app.id, name: "New name" });
     expect(await changes()).toBe(1);
+    // Its key goes on, and opens the same app.
+    const boards = await v1(app.key, "GET", "/boards");
+    expect([boards.status, (await boards.json<{ boards: { key: string }[] }>()).boards.map(({ key }) => key)]).toEqual([200, ["daily", "best"]]);
+    expect((await api(ann, "GET", `/${app.id}`)).body).toMatchObject({ id: app.id, name: "New name", keys: [{ prefix: app.prefix, last_used: expect.any(Number) }] });
     expect((await api(ann, "PATCH", `/${app.id}`, "x".repeat(5000))).body.error).toBe("too_large");
     for (const id of [app.id, other]) await drop(ann, id);
+  });
+
+  it("says who made each key to who may manage it, while that person is in the studio", async () => {
+    const app = await newApp(ann, "Makers", false);
+    const workspace = studio.get(ann)!;
+    const role = (name: Role) => env.DB.prepare("INSERT INTO member SELECT ?, id, ?, ? FROM user WHERE email = ? ON CONFLICT DO UPDATE SET role = excluded.role").bind(workspace, name, Date.now(), bob.email).run();
+    const makers = async (who: Person) => (await api(who, "GET", `/${app.id}`)).body.keys.map(({ name, made_by }: { name: string; made_by?: string }) => [name, made_by]);
+    await role("admin");
+    const his = newKey();
+    expect((await api(bob, "POST", `/${app.id}/keys`, { name: "his", prefix: his.prefix, hash: his.hash })).status).toBe(200);
+    const both = [["server", ann.email], ["his", bob.email]];
+    expect([await makers(ann), await makers(bob)]).toEqual([both, both]);
+    for (const name of ["member", "viewer"] as const) {
+      await role(name);
+      expect(await makers(bob), name).toEqual([["server", undefined], ["his", undefined]]);
+    }
+    await env.DB.prepare("DELETE FROM member WHERE workspace = ? AND user = (SELECT id FROM user WHERE email = ?)").bind(workspace, bob.email).run();
+    expect(await makers(ann)).toEqual([["server", ann.email], ["his", undefined]]);
+    await drop(ann, app.id);
+  });
+
+  it("tells whoever changed or stopped a key, once, without the key", async () => {
+    const app = await newApp(ann, "Mails", false);
+    const mails: { to: string; subject: string; text: string }[] = [];
+    const before = { MAIL_FROM: env.MAIL_FROM, EMAIL: env.EMAIL };
+    Object.assign(env, { MAIL_FROM: "sign-in@scoreroost.test", EMAIL: { send: async (mail: (typeof mails)[number]) => void mails.push(mail) } });
+    try {
+      await env.DB.prepare("DELETE FROM verification WHERE identifier LIKE 'notice:%'").run();
+      const next = newKey();
+      const change = { name: "server", prefix: app.prefix, new_prefix: next.prefix, hash: next.hash, overlap: false };
+      const rotated = [ann.email, "A secret key of your app was changed"];
+      const stopped = [ann.email, "A secret key of your app was stopped"];
+      const told = () => mails.map(({ to, subject }) => [to, subject]);
+      expect((await api(ann, "POST", `/${app.id}/keys/rotate`, change)).status).toBe(200);
+      await vi.waitFor(() => expect(told()).toEqual([rotated]));
+      expect((await api(ann, "POST", `/${app.id}/keys/rotate`, change)).status).toBe(200); // The same call again, after a lost answer.
+      const stop = { name: "server", prefix: next.prefix };
+      expect((await api(ann, "POST", `/${app.id}/keys/revoke`, stop)).status).toBe(200);
+      await vi.waitFor(() => expect(told()).toEqual([rotated, stopped]));
+      expect((await api(ann, "POST", `/${app.id}/keys/revoke`, stop)).body.error).toBe("no_key");
+      await new Promise((done) => setTimeout(done, 100));
+      expect(told()).toEqual([rotated, stopped]);
+      for (const { text } of mails) expect(text).not.toMatch(/https?:|sr_sk_/);
+    } finally {
+      Object.assign(env, before);
+    }
+    await drop(ann, app.id);
   });
 
   it("lets a suspended app be read, exported and emptied, but not changed", async () => {

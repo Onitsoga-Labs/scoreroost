@@ -46,6 +46,7 @@
   // The settings of a copy from the deploy button. To use one, take the two slashes in front of it away, write your value and commit the file.
   // For `bun run setup` they stand in install.json, and for this machine in .dev.vars.
   "vars": {
+    "AUTO_UPDATE": "off", // "on": new versions go in by themselves at night. Careful: one could break your copy while nobody watches.
     // "AUTH_ORIGIN": "https://scores.example.com", // The address, on a domain that you gave the Worker in the dashboard. Without this line it is the one on workers.dev.
     // "MAIL_FROM": "codes@example.com", // The sender of the sign-in codes, on a domain with Email Sending. Sending to any address also needs the paid Workers plan.
     // "PLAYER_MAIL_FROM": "code@example.com", // Another sender for the codes that players of your games get. Without this line it is the one above.

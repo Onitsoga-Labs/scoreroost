@@ -1,7 +1,7 @@
 /**
  * The tables of one app: `META` and the first step are the whole start. Each step runs once in each app, in this order.
- * Until the first deploy, change the start itself. From then on add a step at the end that only adds to the tables, and never change
- * `META` or a step: live apps have already run them. SQL that ends with a comment is refused, so a comment about the last line stands before it.
+ * Version 0.1.0 is public, so never change `META` or a step: apps in the copies of others have already run them (test/steps.test.ts).
+ * Add a step at the end that only adds to the tables. SQL that ends with a comment is refused, so a comment about the last line stands before it.
  *
  * WITHOUT ROWID where the key is the row, because every index is another billed write.
  * Every number is whole. Times are in milliseconds.

@@ -2,8 +2,9 @@ import { useLayoutEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { AppInfo, KeyLine, KeyUses, PublicKeyLine, SigningKeyLine, SigningKeys as Signing } from "../worker/contract";
 import { SIGNING_KEYS } from "../worker/numbers";
-import { troubleOf, useApp } from "./app";
+import { Sample, SendAction, troubleOf, useApp, useFirst } from "./app";
 import { api, useAct, useData } from "./api";
+import { Shell, keyLine } from "./first";
 import type { Thing } from "./signs";
 import "./live.css";
 import { Webhooks } from "./webhooks";
@@ -118,6 +119,32 @@ function KeyUse() {
   );
 }
 
+/** A new key at work: a line that sets it, and one call that it may make. */
+export function TryKey({ value, kind }: { value: string; kind: SecretKind }) {
+  const first = useFirst();
+  const [windows, setWindows] = useState(false);
+  const url = `${location.origin}/v1/boards`;
+  return (
+    <>
+      <h3>Try it in a terminal</h3>
+      <Shell windows={windows} onChange={setWindows} />
+      <Code what="the line with the key" wrap>{keyLine(value, windows)}</Code>
+      <p className="quiet small">A terminal can keep this line in its history.</p>
+      {kind === "read" ? (
+        <>
+          <p>This call lists the app's boards.</p>
+          <Code what="the call">{windows ? `Invoke-RestMethod ${url} \`\n  -Headers @{ Authorization = "Bearer $env:SCOREROOST_KEY" }` : `curl ${url} \\\n  -H "Authorization: Bearer $SCOREROOST_KEY"`}</Code>
+        </>
+      ) : first.board || first.action ? (
+        <>
+          <p>This call sends one event, and it counts.</p>
+          {first.board ? <Sample board={first.board} windows={windows} /> : <SendAction action={first.action!} windows={windows} />}
+        </>
+      ) : null}
+    </>
+  );
+}
+
 const MOST_NAME = 60;
 function SecretKeys() {
   const { app, at, reload } = useApp();
@@ -163,6 +190,7 @@ function SecretKeys() {
           {made.kind !== "full" && <p><b>{made.kind === "send" ? "This key only sends." : "This key only reads."}</b> {opens(made.kind).about}</p>}
           <p>We keep its first 12 characters and a hash, so nobody can show it again. Put it where your server keeps its secrets.</p>
           <Code what="the key" wrap>{made.key}</Code>
+          <TryKey value={made.key} kind={made.kind} />
         </Fresh>
       )}
       {live.length ? (
@@ -181,7 +209,7 @@ function SecretKeys() {
           <tbody>
             {live.map((key) => (
               <tr key={`${key.prefix} ${key.name}`}>
-                <td data-name="Name"><div><b className="long">{key.name}</b><KeyHint of={key} /></div></td>
+                <td data-name="Name"><div><b className="long">{key.name}</b>{key.made_by && <p className="quiet small">Made by <span className="long">{key.made_by}</span></p>}<KeyHint of={key} /></div></td>
                 <td data-name="For"><KeyFor kind={key.kind} /></td>
                 <td data-name="Starts with"><code>{key.prefix}</code></td>
                 <td data-name="State">{key.revoked ? <State is="warn">old, stops <When time={key.revoked} /></State> : <State is="good">works</State>}</td>
@@ -212,7 +240,7 @@ function SecretKeys() {
               <li key={`${key.prefix} ${key.name}`}>
                 <div className="stack tight">
                   <div className="row"><h3 className="long">{key.name}</h3><span className="quiet small"><KeyFor kind={key.kind} /></span></div>
-                  <p className="quiet small"><code>{key.prefix}</code>, made <When time={key.created} />, last used <When time={key.last_used} />, stopped <When time={key.revoked} /></p>
+                  <p className="quiet small"><code>{key.prefix}</code>, made <When time={key.created} />{key.made_by && ` by ${key.made_by}`}, last used <When time={key.last_used} />, stopped <When time={key.revoked} /></p>
                 </div>
               </li>
             ))}

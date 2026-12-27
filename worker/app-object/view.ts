@@ -232,11 +232,13 @@ export const publicView = viewWith(open, listed);
 /** Whether two entries share a place. */
 const equal = ({ settings }: Board, a: Spot, b: Spot) => a.score === b.score && (settings.ties === "shared" || a.tiebreak === b.tiebreak);
 
-/** The entries of chosen players in the order of the board, with places among themselves. */
+/** The entries of chosen players in the order of the board, with places among themselves, and the place of each on the whole board. */
 export function among(store: Store, board: Board, part: Part, players: string[]) {
   const lines = reader(store, board, part).of(players).sort(inOrder);
   const all = allNumbered(store, lines);
-  return { of: lines.length, list: lines.map((line) => shown(board, line, 1 + lines.findIndex((other) => equal(board, other, line)), false, all)) };
+  const count = counter(store, board, part);
+  // From the top down, which is the cheapest order to count in.
+  return { of: lines.length, board_of: count.total, list: lines.map((line) => ({ ...shown(board, line, 1 + lines.findIndex((other) => equal(board, other, line)), false, all), board_place: count.place(line) })) };
 }
 
 /** The board of one player and those they chose: `onBoardOf` in friends.ts. The player is always there with an entry, also when only they see it. `open`: as a public board writes its lines, without the developer's ids. */

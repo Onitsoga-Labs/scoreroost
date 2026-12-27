@@ -12,6 +12,7 @@ import { cost } from "../worker/cost";
 import { limitsOfLevel, near, reserveNeurons } from "../worker/guard";
 import { runJob } from "../worker/jobs";
 import { sendMail } from "../worker/mail";
+import { ops } from "../worker/ops";
 import { report } from "../worker/report";
 import { setup } from "../worker/schemas";
 import { watch } from "../worker/watch";
@@ -121,6 +122,10 @@ it("says to who is signed out only that, answers 404 to everybody but the owner,
     // A body that does not fit says nothing either.
     ["PATCH", "/settings", { nonsense: "x".repeat(10_000) }],
   ];
+  // Every route that the desk has, so that a new one is asked too. A made-up id stands in the place of each part.
+  calls.push(...ops.routes.filter(({ method }) => method !== "ALL").map(({ method, path }): [string, string, unknown?] => [method, path.replace(/:\w+/g, "x"), method === "GET" ? undefined : {}]));
+  // And nothing answers below /api/ops but the desk, which has the gate.
+  expect(routes.routes.filter((route) => route.path.startsWith("/api/ops") && !ops.routes.some((own) => own.handler === route.handler)).map(({ method, path }) => `${method} ${path}`)).toEqual([]);
   const strangers: [string, (path: string, init: RequestInit & { headers: Record<string, string> }) => Promise<Response>][] = [
     ["signed out", (path, init) => worker(SITE + path, init)],
     ["ann", (path, init) => ann.open(path, init)],
@@ -320,9 +325,14 @@ it("shows one app with its days, keys and the object's answer, and stops a key",
   // Also one on its last day after a rotation.
   await env.DB.prepare("UPDATE api_key SET revoked = ? WHERE app = ?").bind(Date.now() + HOUR, anns.app).run();
   expect((await v1(anns.key, "/boards")).status).toBe(200);
+  mail(true);
+  post.sent = [];
   expect((await revoke("server")).body).toEqual({ revoked: true });
   expect((await v1(anns.key, "/boards")).status).toBe(401);
   expect((await revoke("server")).body.error).toBe("no_key");
+  await vi.waitFor(() => expect(post.sent.map(({ to, subject }) => [to, subject])).toEqual([[ann.email, "We stopped a secret key of your app"]]));
+  expect(post.sent[0]!.text).not.toMatch(/https?:|sr_sk_/);
+  mail(false);
   expect(await audited()).toEqual([{ what: "key.revoke", target: anns.app, detail: `full key ${anns.prefix} live to revoked` }]);
 });
 
@@ -942,4 +952,56 @@ it("keeps the other addresses of a frozen person out, and lifts only what that f
   expect(await all("SELECT w.id, w.frozen FROM workspace w JOIN member m ON m.workspace = w.id WHERE m.user = ? AND m.role = 'owner' ORDER BY w.frozen", actor.user)).toEqual([{ id: actor.workspace, frozen: null }, { id: "stopped", frozen: 5 }]);
   expect(await all("SELECT * FROM barred")).toEqual([]);
   expect((await new Person("eve+2@scoreroost.test").signIn()).error).toBeUndefined();
+});
+
+it("writes a line for a test mail, without the address or the code", async () => {
+  await owner.signIn();
+  mail(true);
+  await clear("ops_audit");
+  expect((await desk("/mail/test", "POST", { to: "inbox@scoreroost.test" })).status).toBe(200);
+  post.fails = true;
+  expect((await desk("/mail/test", "POST", {})).status).toBe(200);
+  // The line is the whole of it: no address, and no code.
+  expect(await audited()).toEqual(["sent", "failed"].map((detail) => ({ what: "mail.test", target: null, detail })));
+  mail(false);
+  expect((await desk("/mail/test", "POST", {})).status).toBe(409); // Nothing was tried.
+  expect(await audited()).toHaveLength(2);
+  await clear("ops_setting");
+});
+
+it("finds a developer by email or user id, and an app by the start of one of its keys", async () => {
+  await owner.signIn();
+  const find = async (text: string) => (await desk<OpsPeople>("/people/find", "POST", { find: text })).body.people.map(({ email }) => email);
+  expect(await find("ANN@score")).toEqual([ann.email]);
+  expect(await find(bobs.actor.user)).toEqual([bob.email]);
+  expect(await find(bobs.actor.user.slice(0, -1))).toEqual([]); // The whole id only.
+  expect([await find("%"), await find("a_n")]).toEqual([[], []]);
+  expect((await desk("/people/find", "POST", { find: " " })).status).toBe(400);
+  expect((await ann.post("/api/ops/people/find", { find: "bob" })).status).toBe(404);
+
+  await env.DB.prepare("INSERT INTO public_key (key, app, name, origins_json, created) VALUES (?, ?, 'web', '[]', 1)").bind(`sr_pk_${"Qz".repeat(16)}`, bobs.app).run();
+  await env.DB.prepare("UPDATE api_key SET revoked = 1 WHERE app = ?").bind(bobs.app).run(); // A stopped key is found too.
+  const keyed = async (key: string) => (await desk<OpsApps>(`/apps?key=${key}`)).body.apps.map(({ id }) => id);
+  expect(await keyed(bobs.prefix)).toEqual([bobs.app]);
+  expect(await keyed("sr_pk_QzQz")).toEqual([bobs.app]);
+  expect(await keyed("sr_pk_zQ")).toEqual([]); // From the start only.
+  expect([await keyed("sr_sk_%25"), await keyed("%25")]).toEqual([[], []]);
+  expect((await desk(`/apps?key=${"sr_sk_".padEnd(49, "x")}`)).status).toBe(400); // No whole secret key.
+});
+
+it("marks an app whose writes jumped, on the overview and the cost table, and wakes no app for it", async () => {
+  await owner.signIn();
+  await clear("usage_day");
+  const now = Date.now();
+  const usage = (app: string, ago: number, rows: number) => env.DB.prepare("INSERT INTO usage_day VALUES (?, ?, 1, 0, 0, 0, '{}', ?, 0, 0, 0, 0)").bind(app, dateOf(now - ago * DAY), rows);
+  await env.DB.batch([anns.app, bobs.app].flatMap((app) => [1, 2, 3, 4, 5, 6, 7].map((ago) => usage(app, ago, 40_000))));
+  await env.DB.batch([usage(anns.app, 0, 200_000), usage(bobs.app, 0, 150_000)]); // Five times a usual day, and not.
+  const woke = vi.spyOn(env.APPS, "getByName");
+  const { needs } = (await desk<OpsOverview>("/overview")).body;
+  expect(needs.filter(({ kind }) => kind === "jump")).toEqual([{ kind: "jump", text: "anns-game wrote 200,000 rows today, far more than on its usual day.", to: `/ops/apps/${anns.app}`, since: Date.parse(dateOf(now)) }]);
+  const marks = Object.fromEntries((await desk<OpsUsage>("/usage")).body.apps.map(({ id, jump }) => [id, jump]));
+  expect([marks[anns.app], marks[bobs.app]]).toEqual([true, false]);
+  expect(woke).not.toHaveBeenCalled();
+  await desk(`/apps/${anns.app}`); // The one page that asks an app, so the watch above can see it.
+  expect(woke).toHaveBeenCalled();
 });

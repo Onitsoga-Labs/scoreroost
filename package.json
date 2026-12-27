@@ -1,6 +1,6 @@
 {
   "name": "scoreroost",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "dependencies": {
@@ -48,13 +48,16 @@
         "description": "Make up a password for your first sign-in, with 12 characters or more. It works once."
       },
       "DB": {
-        "description": "The accounts, the studios and the keys. If Cloudflare makes this one outside the EU, the copy makes a second one in the EU and uses that. This one then stays empty."
+        "description": "**The main database (D1).** Your accounts, studios and keys are in here. **Leave the location and read replication as they are.** The location is only a wish and doesn't guarantee a place in the EU. For the GDPR, your copy uses a database that is locked to the EU. If this one isn't, your copy makes a second one with \"-eu\" in its name, and this one stays empty. [More about privacy](https://scoreroost.com/docs/privacy)"
       },
       "BACKUPS": {
-        "description": "Each night, a copy of the boards, the players and the accounts, in the EU. Keys and pictures are not in it."
+        "description": "**File storage for backups (R2).** Every night, your copy saves its boards, players and accounts here, so you can restore them if something goes wrong. Keys and pictures aren't backed up. **You can leave the location empty.** Your copy uses storage that is locked to the EU, and makes it if this one isn't."
+      },
+      "AUTO_UPDATE": {
+        "description": "**Automatic updates: type `on`, or leave `off`.** With `on`, your copy installs new versions by itself at night. **Careful: a new version can break your copy while nobody is watching.** With `off`, you start each update yourself. Either way, open the link at the end of the build log once. You can change this later in `wrangler.jsonc`."
       },
       "PICTURES": {
-        "description": "Logos, icons and screenshots, in the EU."
+        "description": "**File storage for pictures (R2).** The logos, icons and screenshots that you and your team upload go here. It's separate from the backups. **You can leave the location empty** here too."
       }
     }
   }

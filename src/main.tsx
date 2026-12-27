@@ -41,6 +41,9 @@ const Desk = lazy(() =>
 /** The ready setups name their badges. No list of names is in the first file. */
 const Templates = lazy(() => import("./templates"));
 
+/** Every control side by side, for who builds the app. In a build `DEV` is false, and the file is in no bundle. */
+const KitPage = import.meta.env.DEV ? lazy(() => import("./kit-page")) : null;
+
 /** Around the pages of one app: the rail and the search learn here what it has. */
 function Opened() {
   const { app } = useApp();
@@ -108,6 +111,7 @@ createRoot(document.getElementById("root")!).render(
               <Route path="*" element={<NoPage />} />
             </Route>
             <Route path="/ops/*" element={<Suspense><Desk /></Suspense>} />
+            {KitPage && <Route path="/kit" element={<Suspense><KitPage /></Suspense>} />}
             <Route path="*" element={<Lost />} />
           </Pages>
         </Teller>

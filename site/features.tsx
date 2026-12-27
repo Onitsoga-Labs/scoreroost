@@ -285,7 +285,7 @@ const goals: Page = {
         <code>goals</code>.
       </p>
       <p>
-        A goal can also be shared, so that a team or all your players work on it together. Goals count the actions that your server sends. A game without a server can send them itself for <a href="/docs/no-server#streaks">achievements with <code>unchecked</code></a>, but those can't give rewards.
+        An achievement or a quest can also be shared, so that a team or all your players work on it together. Both count the actions that your server sends. A game without a server can send them itself for <a href="/docs/no-server#streaks">achievements with <code>unchecked</code></a>, but those can't give rewards.
       </p>
 
       <h2 id="set-up">Set up achievements and quests</h2>
@@ -312,7 +312,7 @@ const goals: Page = {
         Send <code>actions</code> with an event, the same way as for a <a href="/docs/streaks#send">streak</a>. <code>goals</code> in the response lists what the player reached with this event, so you can celebrate it right away.
       </p>
       <p>
-        <Ref id="get-progress">The player's progress</Ref> has every goal with its steps and level. It also has <code>rare</code>, the number of players who have it.
+        <Ref id="get-progress">The player's progress</Ref> has every achievement and quest with its steps and level. It also has <code>rare</code>, the number of players who have it.
       </p>
       <p>
         To get a <a href="/docs/webhooks">webhook</a> each time a player reaches one, add <code>goal.done</code>.
@@ -326,7 +326,7 @@ const goals: Page = {
         An action counts for the day, week or month of its <code>occurred_at</code>. Once a player has moved on to a new one, late actions from an earlier one no longer count for this quest.
       </p>
       <p>
-        A shared quest can't have <code>resets</code>, and no other goal can wait for a resetting one with <code>after</code>. <code>rare</code> counts each player once per level, however often they repeat the quest.
+        A shared quest can't have <code>resets</code>, and nothing can wait for a resetting quest with <code>after</code>. <code>rare</code> counts each player once per level, however often they repeat the quest.
       </p>
 
       <h2 id="daily-draw">Quests that change each day</h2>
@@ -374,7 +374,7 @@ const goals: Page = {
           <dt>
             <code>starts</code>, <code>ends</code> and <code>after</code>
           </dt>
-          <dd>You can give the goal anyway. Goals that wait for this one can then start.</dd>
+          <dd>You can give it anyway. Achievements and quests that wait for this one can then start.</dd>
         </div>
         <div>
           <dt>Secret</dt>
@@ -395,14 +395,14 @@ const goals: Page = {
       <Ending
         cost={["Actions are part of the event, so achievements and quests take no extra call.", `An app can have up to ${inside(s.setup, "goals").maxItems} achievements and quests.`]}
         cannot={[
-          "Goals count actions. They can't look at a player's score.",
+          "Achievements and quests count actions. They can't look at a player's score.",
           <>
             Events count in the order in which they arrive, which matters when you use <code>after</code>.
           </>,
-          "You can't give a shared goal to one player, or take it from one.",
-          "When a shared goal is reached, each player who took part is paid at their next event with actions.",
+          "You can't give a shared achievement or quest to one player, or take it from one.",
+          "When a shared achievement or quest is reached, each player who took part is paid at their next event with actions.",
           <>
-            Once a player has made progress on a goal, only <code>title</code>, <code>description</code>, <code>icon</code>, <code>banner</code>, <code>unchecked</code>, <code>daily_draw</code>, <code>steam</code> and <code>off</code> can change.
+            Once a player has made progress on an achievement or a quest, only <code>title</code>, <code>description</code>, <code>icon</code>, <code>banner</code>, <code>unchecked</code>, <code>daily_draw</code>, <code>steam</code> and <code>off</code> can change.
           </>,
         ]}
       />

@@ -6,6 +6,7 @@ import { type Element, all, mount, one, settle, words } from "./hooks";
 let app: any;
 let params: Record<string, string> = {};
 let query = "";
+let first: { board?: object; action?: string } = {};
 const setQuery = vi.fn();
 const tell = vi.fn<(text: string, action?: { label: string; run: () => void }) => void>();
 vi.mock("react", async (original) => ({ ...(await original<object>()), ...(await import("./hooks")).hooks }));
@@ -16,7 +17,7 @@ vi.mock("react-router", async (original) => ({
   useNavigate: () => () => {},
   useSearchParams: () => [new URLSearchParams(query), setQuery],
 }));
-vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => ({}), why: () => "" }));
+vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => first, why: () => "" }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
 vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
 vi.mock("../src/picture", () => ({ redraw: async () => ({ fill: new Blob(["x"]), shape: "wide" }) }));
@@ -69,6 +70,7 @@ beforeEach(() => {
   app = { id: "a1", name: "Nest", status: "live", test_of: null, ahead: 0, for_children: false, workspace: { id: "w", name: "Night Owl" }, may: { boards: true, manage: true, clear: true, messages: true }, boards: [] };
   params = {};
   query = "";
+  first = {};
   setQuery.mockClear();
   calls = [];
   tell.mockClear();
@@ -301,6 +303,62 @@ describe("a read that nobody needs any more", () => {
     view.draw();
     await settle();
     expect(ended).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a page that reads by a timer", () => {
+  it("reads once a minute after 10 minutes without a person, and at once when they are back", async () => {
+    const { useData } = await page("api");
+    const heard: Record<string, () => void> = {};
+    Object.assign((globalThis as any).document, { addEventListener: (kind: string, run: () => void) => (heard[kind] = run), removeEventListener: (kind: string) => delete heard[kind] });
+    vi.useFakeTimers();
+    try {
+      answer = () => ({ events: [] });
+      const view = show<any>(() => useData("/api/apps/a1/events", 4000));
+      const slow = show<any>(() => useData("/api/me", 300_000));
+      const during = async (ms: number, url = "/api/apps/a1/events") => {
+        const before = calls.filter((call) => call.url === url).length;
+        await vi.advanceTimersByTimeAsync(ms);
+        return calls.filter((call) => call.url === url).length - before;
+      };
+      await during(0);
+      expect(await during(60_000)).toBe(15);
+      await during(9 * 60_000);
+      expect(await during(10 * 60_000)).toBe(10);
+      expect(await during(10 * 60_000, "/api/me")).toBe(2); // Slower than that anyway.
+      await during(30_000);
+      heard.pointermove!();
+      expect(await during(0)).toBe(1);
+      expect(await during(60_000)).toBe(15);
+      view.end();
+      expect(heard.keydown).toBeDefined(); // One listener for all, until the last one goes.
+      slow.end();
+      expect(heard).toEqual({});
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("a new secret key", () => {
+  it("comes with the line that sets it and a call that it may make", async () => {
+    const { TryKey } = await page("keys");
+    vi.stubGlobal("location", { origin: "https://scores.test" });
+    const key = `sr_sk_${"k".repeat(43)}`;
+    const names = (tree: unknown) => all(tree, ({ type }) => ["Code", "Sample", "SendAction"].includes(type?.name)).map(({ type, props }) => (type.name === "Code" ? props.children : type.name));
+    const drawn = (kind: string) => show<any>(() => TryKey({ value: key, kind }));
+    const line = `export SCOREROOST_KEY="${key}"`;
+    first = {};
+    for (const kind of ["full", "send"]) expect(names(drawn(kind).out)).toEqual([line]); // Nothing takes an event yet.
+    first = { action: "win" };
+    expect(names(drawn("send").out)).toEqual([line, "SendAction"]);
+    first = { board: { key: "daily" } };
+    for (const kind of ["full", "send"]) expect(names(drawn(kind).out)).toEqual([line, "Sample"]);
+    const read = drawn("read");
+    expect(names(read.out)).toEqual([line, 'curl https://scores.test/v1/boards \\\n  -H "Authorization: Bearer $SCOREROOST_KEY"']);
+    one(read.out, "Shell").props.onChange(true);
+    await settle();
+    expect(names(read.out)).toEqual([`$env:SCOREROOST_KEY = "${key}"`, 'Invoke-RestMethod https://scores.test/v1/boards `\n  -Headers @{ Authorization = "Bearer $env:SCOREROOST_KEY" }']);
   });
 });
 

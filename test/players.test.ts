@@ -977,6 +977,18 @@ describe("the calls", () => {
     expect((await mine.call("GET", "/boards/r/top")).body).toMatchObject({ of: 0, list: [] });
   });
 
+  it("give a code of each kind to one of 20 that ask at once", async () => {
+    const { call } = await newApp("players-at-once");
+    expect((await call("POST", "/boards", { boards: [{ key: "r", title: "R", mode: "best" }] })).status).toBe(200);
+    expect((await call("POST", "/events", event("user-1"), { "Idempotency-Key": "1" })).status).toBe(200);
+    for (const kind of ["move", "recovery"]) {
+      const { code } = (await call("POST", "/players/user-1/move-code", { kind })).body;
+      const said = await Promise.all(Array.from({ length: 20 }, () => call("POST", "/move-code", { code })));
+      expect(said.filter(({ status }) => status === 200)).toEqual([{ status: 200, body: { player: "user-1" } }]);
+      expect(said.filter(({ status, body }) => status === 404 && body.error === "wrong_move_code")).toHaveLength(19);
+    }
+  });
+
   it("slows down an app that tries many codes, before the code is read", async () => {
     const { app, call } = await newApp("players-slow");
     const limit = vi.spyOn(env.LIMIT_MOVE, "limit").mockResolvedValue({ success: false });

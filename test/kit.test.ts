@@ -1,6 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { MemoryRouter } from "react-router";
+import { describe, expect, it, vi } from "vitest";
 
 /* The controls that every page of the app shares. What moves needs a browser. What they say and what they are is checked here. */
 
@@ -72,5 +73,46 @@ describe("the kit", () => {
     const many = html("Steps", { done: 20, of: 100 });
     expect(many).toContain("--at:0.2");
     expect(many).not.toContain("did");
+  });
+});
+
+describe("the page of every control", () => {
+  it("has each control, in its states", async () => {
+    const { default: KitPage } = await Object.values(import.meta.glob<Record<string, any>>("../src/kit-page.tsx"))[0]!();
+    vi.stubGlobal("document", { activeElement: null }); // A question looks up where the keyboard is.
+    const page = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/kit?ask"] }, createElement(KitPage)));
+    vi.unstubAllGlobals();
+    const controls: Record<string, RegExp> = {
+      "a button": /class="button  /, "the main button": /class="button main /, "a plain button": /class="button plain /, "a button that removes": /class="button danger /,
+      "a busy button": /data-is="busy"/, "a failed button": /data-is="failed"/, "a disabled button": /class="button [^>]*disabled=""/,
+      "an empty field": /<input[^>]*class="input [^>]*value=""/, "a filled field": /value="Night of the owls"/, "a wrong field": /aria-invalid="true"/, "a disabled field": /<input[^>]*disabled=""[^>]*class="input /,
+      "one of a few in a row": /class="seg"/, "one of a few in a list": /class="choice"/, "any of a few": /class="seg many"/, "a box": /class="choice many"/, "a switch": /role="switch"/,
+      "a list of what fits": /role="combobox"/, "a question": /<dialog/, "the menu": /aria-label="Open the menu"/, "a table": /<table class="table"/, "a message": />Show a message</,
+      "an empty part": /class="empty"/, "a part that loads": /class="loading"/, "a part in trouble": /class="note bad"/, "bars and lines": /class="chart"[\s\S]*class="chart"/,
+      "a state": /class="state good"/, "an id": /class="id"/, "a code": /class="code"/, "a tag": /class="tag"/, "a wire": /class="wire /, "steps": /class="eggs/, "a meter": /class="meter"/,
+      "a logo": /class="logo"/, "a figure": /class="figure"/, "the Stage": /class="stage /, "a new key": /class="fresh /,
+    };
+    expect(Object.keys(controls).filter((name) => !controls[name]!.test(page))).toEqual([]);
+  });
+});
+
+describe("the style of the app", () => {
+  const sheets = import.meta.glob<string>("../src/**/*.css", { query: "?raw", import: "default", eager: true });
+  /** What a sheet says outside its notes, its typefaces and the block of tokens. */
+  const rules = (css: string) => css.replace(/\/\*[\s\S]*?\*\/|@font-face\s*\{[^}]*\}|:root\s*\{(?:[^{}]|\{[^{}]*\})*\}/g, "");
+  const COLOR = /#[\da-f]{3,8}\b|(?<![\w-])(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|(?<![\w-])(?:white|black|red|green|blue|gr[ae]y|yellow|orange|purple|pink|brown)(?![\w-])/i;
+  const literal = (name: string, value: string) =>
+    COLOR.test(value) ||
+    (name.endsWith("radius") && /[1-9]/.test(value.replace(/calc\(var\(--r-\d\) - \d+px\)|var\([^)]*\)|(?<![\d.])50%/g, ""))) ||
+    /\bround\s+[1-9]/.test(value) ||
+    (name === "font-family" && !/^(var\(--(sans|mono)\)|inherit)$/.test(value)) ||
+    (name === "font" && value !== "inherit" && !/var\(--(sans|mono)\)/.test(value));
+
+  it("takes every color, corner and typeface from a token", () => {
+    expect(Object.keys(sheets).length).toBeGreaterThan(9);
+    const found = Object.entries(sheets).flatMap(([file, css]) =>
+      [...rules(css).matchAll(/(?<![\w-])([a-z-]+)\s*:\s*([^;{}]+?)\s*(?=[;}])/g)].filter(([, name, value]) => literal(name!, value!)).map(([line]) => `${file}  ${line}`),
+    );
+    expect(found).toEqual([]);
   });
 });

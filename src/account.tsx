@@ -100,7 +100,7 @@ export function AccountPage() {
             </Part>
             <Part sign="delete" title="Delete your account">
               <p className="quiet">It goes at once.{agents > 0 && (agents === 1 ? " Your agent stops." : ` Your ${count(agents)} agents stop.`)} Nightly backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer while a backup or a restore is failing, or while the storage is full.</p>
-              <p className="quiet">In studios of other people, the list of changes keeps a random id of your account for up to a year. It has no address. The list of the person who runs this copy can keep that id for up to a year too. A note with only the id stays for 60 days, so that a repaired database deletes the account again. If this account was stopped, a code made from your address stays for a year, so that nobody opens a new account with it.</p>
+              <p className="quiet">In studios of other people, the list of changes keeps a random id of your account for up to a year. It has no address. The list of the person who runs this copy keeps that id for up to a year too. A note with only the id stays for 60 days, so that a repaired database deletes the account again. If this account was stopped, a code made from your address stays for a year, so that nobody opens a new account with it.</p>
               {studios.length > 0 && (
                 <ul className="holds">
                   {studios.map((studio) => (

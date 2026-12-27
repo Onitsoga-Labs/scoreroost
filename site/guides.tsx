@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 import type { z } from "zod";
 import { inWords } from "../worker/app-object/board";
 import { MOST_WEBHOOKS } from "../worker/app-object/outbox";
-import { CARD_DAYS, EMPTY_MADE_DAYS, FEEDBACK_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, SAVES_OFF_DAYS } from "../worker/end-dates";
-import { CANNOT, FEEDBACK_NOTICE, SIGNED_EXAMPLES } from "../worker/guide";
+import { CARD_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, FEEDBACK_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, SAVES_OFF_DAYS } from "../worker/end-dates";
+import { CANNOT, FEEDBACK_NOTICE, OWN_LOGIN, SIGNED_EXAMPLES } from "../worker/guide";
 import { REASONS, type Reason, statusOf } from "../worker/reasons";
 import { AGENT_KEY_DAYS, MOST_AGENT_KEYS } from "../worker/plan-words";
 import { ALL_CALLS, ALWAYS, EXAMPLE_BOARDS, LIMITS, APP, MCP, ON_WEBSITE, settingsOf } from "../worker/reference";
@@ -356,7 +356,7 @@ const boards: Page = {
       <Setting name="one_period">
         <Says of={says({ ...DAILY, one_period: true }, DAILY)} />
         <p>
-          Each player keeps one entry, whichever day it's from. With <code>latest</code>, a new score always replaces it. With <code>best</code>, only a better one does. Use it for a “days in a row” board that shows each player's current streak. It needs a <code>period</code>, and doesn't work with <code>total</code>.
+          Each player keeps one entry, whichever day it's from. With <code>latest</code>, a new score always replaces it. With <code>best</code>, only a better one does. For a “days in a row” board that shows each player's current streak, use <code>latest</code>. It needs a <code>period</code>, and doesn't work with <code>total</code>.
         </p>
       </Setting>
       <Setting name="ties">
@@ -504,6 +504,26 @@ const results: Page = {
       <p>
         Make this call from your server only. With your secret key in a web page or an app, anyone could send scores. If your game has no server, use <a href="/docs/no-server">a leaderboard without a backend</a>.
       </p>
+
+      <h2 id="your-login">Use your own login</h2>
+      <p>
+        <T>{OWN_LOGIN.send}</T>
+      </p>
+      <ul className="points">
+        {OWN_LOGIN.ids.map((line) => (
+          <li key={line}>
+            <T>{line}</T>
+          </li>
+        ))}
+        <li>
+          If your players only have an account at Google, Apple, Steam or another store or platform, <a href="/docs/sign-in">ScoreRoost can sign them in</a> and make the id itself.
+        </li>
+        {OWN_LOGIN.never.map((line) => (
+          <li key={line}>
+            <T>{line}</T>
+          </li>
+        ))}
+      </ul>
 
       <h2 id="once">Retries are safe</h2>
       <p>
@@ -679,7 +699,7 @@ const reading: Page = {
           <Ref id="top">The top of the board</Ref>, up to 100 rows at a time. Use <code>limit=10</code> for a top 10. For the next page, pass <code>next</code> back as <code>from</code>.
         </li>
         <li>
-          <Ref id="among">A leaderboard of friends</Ref>. Send up to 100 player ids, and they're ranked among themselves. If ScoreRoost keeps your players' friends, <Ref id="friends-board">this call</Ref> needs only the player's id. See <a href="/docs/friends">friends</a>.
+          <Ref id="among">A leaderboard of friends</Ref>. Send up to 100 player ids, and they're ranked among themselves. <code>board_place</code> is their rank on the whole board. If ScoreRoost keeps your players' friends, <Ref id="friends-board">this call</Ref> needs only the player's id. See <a href="/docs/friends">friends</a>.
         </li>
         <li>
           <Ref id="list-periods">Past periods with entries</Ref>, newest first. Pass one as <code>period</code> to show last week's board, for example.
@@ -802,6 +822,7 @@ const players: Page = {
         <li>
           For 60 days, anything that happened before <code>occurred_at</code> is refused or skipped for that id, so a late retry can't bring the player back.
         </li>
+        <li>{DELETE_AT_SOURCE}</li>
         <li>You can always delete a player, even when a spending limit is reached, the studio is suspended or the service has ended. Only while a backup is being loaded do you have to try again later.</li>
         <li>If the call fails, send it again. Wait for a response before you reuse the id for someone new.</li>
         <li>
@@ -1936,7 +1957,7 @@ const stats: Page = {
       </p>
       <ul className="points">
         <li>A quest with several steps that resets has no <code>steps</code>, because only a player's latest round is kept.</li>
-        <li>Goals for everyone or for a team are left out, since no single player stops in them.</li>
+        <li>Shared achievements and quests are left out, since no single player stops in them.</li>
         <li>Deleted players and guests who have expired are no longer counted. The numbers can be an hour old.</li>
       </ul>
 

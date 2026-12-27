@@ -206,8 +206,9 @@ describe("keys", () => {
     const { app } = await newApp("three");
     await env.DB.prepare("UPDATE workspace SET limits_json = ? WHERE id = ?").bind(JSON.stringify({ apps: 3 }), actor("three").workspace).run();
     expect((await createApp(env.DB, actor("three"), "Game"))!.id).toBe(app.id);
-    expect(await Promise.all(["B", "C", "D", "E"].map((name) => createApp(env.DB, actor("three"), name)))).toMatchObject([{ name: "B" }, { name: "C" }, null, null]);
-    expect((await appsOf(env.DB, actor("three"))).map(({ name }) => name)).toEqual(["Game", "B", "C"]);
+    const made = await Promise.all(Array.from({ length: 20 }, (_, i) => createApp(env.DB, actor("three"), `Game ${i + 2}`)));
+    expect(made.filter((one) => one)).toHaveLength(2);
+    expect((await appsOf(env.DB, actor("three"))).map(({ name }) => name).sort()).toEqual(["Game", ...made.flatMap((one) => (one ? [one.name] : []))].sort());
     expect(await appIn(env.DB, actor("three"), mine.app.id)).toBe(null);
     expect(await appIn(env.DB, actor("three"), app.id)).toMatchObject({ id: app.id, jurisdiction: "eu" });
   });

@@ -6,6 +6,7 @@ import { type Actor, type App, createApp, createTestApp } from "../worker/apps";
 import type { ListingInfo, ProfilePage, OpsAudit, OpsOverview, OpsDirectory } from "../worker/contract";
 import { deleteApp } from "../worker/deletion";
 import { summarize } from "../worker/directory";
+import { MARK } from "../worker/mark";
 import { runJob } from "../worker/jobs";
 import { plain } from "../worker/listing-words";
 import { checkProofs, proofValue } from "../worker/proof";
@@ -411,6 +412,9 @@ describe("the list", () => {
     expect(got.status).toBe(200);
     expect(got.headers.get("Cache-Control")).toBe("public, max-age=300");
     expect(got.text).toContain("No app is listed yet.");
+    // The head of every page has our mark, the egg in its cup, and no longer the three wires.
+    expect(got.text).toContain(`d="${MARK.egg}"/><path fill="var(--ink)" d="${MARK.cup}"`);
+    expect(got.text).not.toContain("M3 27h26");
     expect(got.text).not.toMatch(/<script(?! type="application\/ld\+json">)/);
   });
 

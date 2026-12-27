@@ -25,7 +25,7 @@ import type { Proof } from "./app-object/sign-ins";
 import { codeFits, forMail, mailText, setCode } from "./app-object/mail-code";
 import { signInChanges, signInNow } from "./app-object/sign-in-setup";
 import { link, linkCode, serverJoin, serverUnlink, unlink } from "./app-object/join";
-import { type Holder, endSecrets, endedOf, eraseGuest, guestCode, guestChoice, guestHides, guestName, guestRun, guestScores, hasGuest, readSteam, removeGuests, setGuestName, startGuest, stopSteam } from "./app-object/made";
+import { type Holder, endSecrets, endedOf, endedOfGuest, eraseGuest, guestCode, guestChoice, guestHides, guestName, guestRun, guestScores, hasGuest, readSteam, removeGuests, setGuestName, startGuest, stopSteam } from "./app-object/made";
 import { type MergeInput, mergePlayers } from "./app-object/merge";
 import { type CodeKind, makeCode, useCode } from "./app-object/move";
 import { passkeyOptions, removePasskey, savePasskey, signInOptions, usePasskey } from "./app-object/passkey";
@@ -138,6 +138,12 @@ export class AppObject extends DurableObject<Env> {
     store.left = (who) => closePlayers(this.ctx, who);
     store.away = () => this.#past !== undefined || this.#armed;
     return store;
+  }
+
+  /** For `/health`: this object starts, and its database reads. It writes nothing, sets no alarm and counts no use. */
+  ping() {
+    this.ctx.storage.sql.exec("SELECT schema_version FROM meta").one();
+    return true;
   }
 
   /** With `places` the answer also says where the player stands now. It is read after the change, so the log and the rows written stay as they are. */
@@ -401,12 +407,17 @@ export class AppObject extends DurableObject<Env> {
     return this.#write(() => eraseGuest(this.store, id, budget, this.store.now()), undefined, strangersOut(budget));
   }
 
-  /** How often this player's secrets were ended, for a new player token. */
+  /** For a new player token: which older ones have ended. */
   endedOf(id: string) {
     this.store.call();
     return endedOf(this.store, id);
   }
-  /** Runs a read for a player token, unless the player's secrets were ended after it was made. `ended` is missing where no token asks. */
+  /** The same for the holder of a player secret, in one look, so that a secret that ends in between makes no token. */
+  endedOfGuest(id: Holder) {
+    this.store.call();
+    return endedOfGuest(this.store, id);
+  }
+  /** Runs a read for a player token, unless the player was deleted or their secrets were ended after it was made. `ended` is missing where no token asks. */
   #asPlayer<Result>(player: string | undefined, ended: number | undefined, run: () => Result): Result | { refused: "bad_player_token" } {
     if (player === undefined || ended === undefined || endedOf(this.store, player) === ended) return run();
     this.store.call();

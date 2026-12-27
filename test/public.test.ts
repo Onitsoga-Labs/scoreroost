@@ -303,12 +303,25 @@ describe("player tokens", () => {
     expect((await send(await tokenFor(mine, "p"), "POST", "/player-tokens", { player: "p" })).status).toBe(401);
   });
 
-  it("shows no place to a player who was deleted", async () => {
+  it("ends with the deletion of the player, also when the same id comes back", async () => {
     const token = await tokenFor(theirs, "private-theirs-0");
     expect((await view(token, theirs)).body.place).toBe(1);
     expect((await ask(`/players/private-theirs-0?occurred_at=${now()}`, { method: "DELETE", ...bearer(theirs.secret) })).body).toEqual({ deleted: true, receipt: expect.any(String) });
-    const { status, body } = await view(token, theirs);
+    const progress = async (value: string) => (await ask(`/public/${theirs.key}/progress`, bearer(value))).status;
+    const old = async () => {
+      expect(await view(token, theirs)).toMatchObject({ status: 401, body: { error: "bad_player_token" } });
+      expect(await progress(token)).toBe(401);
+    };
+    await old();
+    // A token that is made after the deletion shows an empty place, and stays good when they come back.
+    const next = await tokenFor(theirs, "private-theirs-0");
+    const { status, body } = await view(next, theirs);
     expect([status, body.place, body.of, body.list.some((line: { me?: true }) => line.me)]).toEqual([200, null, 24, false]);
+    await new Promise((done) => setTimeout(done, 5)); // An event from the moment of the deletion would stay out.
+    expect((await send(theirs.secret, "POST", "/events", { player: "private-theirs-0", occurred_at: now(), scores: [{ board: "open", score: 200 }] }, { "Idempotency-Key": "back" })).body.scores[0].result).toBe("counted");
+    await old();
+    expect((await view(next, theirs)).body.place).toBe(1);
+    expect(await progress(next)).toBe(200);
   });
 
   it("never writes the token or the player to the log", async () => {

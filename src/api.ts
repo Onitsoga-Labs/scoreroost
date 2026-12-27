@@ -74,7 +74,36 @@ export const tellBroken = (error: unknown) => {
   if (body) api("/api/broken", { method: "POST", body }).catch(() => {}); // The person can do nothing about it.
 };
 
-/** Reads one address. The old data stays on screen while it reads again. `every` reads again after so many milliseconds, while the page is in view. */
+const IDLE = 10 * 60_000;
+const IDLE_PACE = 60_000;
+const INPUTS = ["keydown", "pointerdown", "pointermove", "wheel", "touchmove", "visibilitychange"];
+/** What reads by a timer now. They share one listener for each kind of input. */
+const readers = new Set<() => void>();
+let touched = 0;
+const isIdle = () => Date.now() - touched >= IDLE;
+function onInput() {
+  const back = isIdle();
+  touched = Date.now();
+  if (back) for (const read of readers) read();
+}
+/** Reads every so often. After 10 minutes without a person it reads once a minute, so that an app nobody looks at can sleep. The next input reads at once. */
+export function follow(read: () => void, every: number) {
+  if (!readers.size) {
+    touched = Date.now();
+    for (const kind of INPUTS) document.addEventListener(kind, onInput, { capture: true, passive: true });
+  }
+  let last = Date.now();
+  const now = () => ((last = Date.now()), read());
+  readers.add(now);
+  const timer = setInterval(() => (every >= IDLE_PACE || !isIdle() || Date.now() - last >= IDLE_PACE) && now(), every);
+  return () => {
+    clearInterval(timer);
+    readers.delete(now);
+    if (!readers.size) for (const kind of INPUTS) document.removeEventListener(kind, onInput, { capture: true });
+  };
+}
+
+/** Reads one address. The old data stays on screen while it reads again. `every` reads again after so many milliseconds, while the page is in view, and less often while nobody is there. */
 export function useData<T>(path: string | null, every?: number) {
   const [state, setState] = useState<{ path: string | null; data?: T; problem?: Problem }>({ path });
   const [turn, setTurn] = useState(0);
@@ -117,8 +146,7 @@ export function useData<T>(path: string | null, every?: number) {
   useEffect(() => {
     if (!every) return;
     // A slow answer is waited for. A new read would stop it, and then none would ever arrive.
-    const timer = setInterval(() => document.visibilityState === "visible" && !reading.current && reload(), every);
-    return () => clearInterval(timer);
+    return follow(() => document.visibilityState === "visible" && !reading.current && reload(), every);
   }, [every, reload]);
   const now = state.path === path ? state : { path };
   return { data: now.data as T | undefined, problem: now.problem as Problem | undefined, reload };

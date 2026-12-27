@@ -110,7 +110,7 @@ export async function sendCode(env: Env, email: string) {
     if (!place) return void (await giveBack(codesTo(email)));
     const { code, minutes } = await newCode(email);
     // The code is not in the subject: mail services keep subjects in their logs.
-    const sent = await sendMail(env, { to: email, placed: true, subject: "Your ScoreRoost sign-in code", text: `${code}\n\nThis is your code to sign in. It works once, for ${minutes} minutes. Type it on the page where you asked for it.\n\nIf you did not ask for it, there is nothing to do.\n` });
+    const sent = await sendMail(env, { to: email, placed: true, subject: "Your ScoreRoost sign-in code", text: `${code}\n\nThis is your code to sign in. It works once, for ${minutes} minutes. Type it only on the page where you asked for it. Never give it to anyone, not even to a coding agent.\n\nIf you did not ask for it, there is nothing to do.\n` });
     if (!sent) await Promise.all([codesTo(email), place].map(giveBack)); // The new code took the place of the old one, so they must be able to ask again.
   } catch (error) {
     report({ event: "code_not_sent", name: (error as Error).name });

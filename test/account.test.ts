@@ -269,7 +269,8 @@ describe("deleting an account", () => {
     // We had stopped her, so a keyed hash keeps her address out.
     // One of the day's places for new people was taken, and one for new agents. Her new apps and studios of today count on, under a keyed hash, so that a new account gives no fresh day. All of it ends at midnight.
     expect(kept.filter(([table]) => table === "verification").map(([, row]) => [row.identifier, row.value]).sort()).toEqual([["agents registered", "1"], [`apps:${placeHash(email)}`, "2"], ["sign-up", "1"], [`studios:${placeHash(email)}`, "1"]]);
-    expect(kept.map(([table]) => table).sort()).toEqual(["api_key", "barred", "copy_key", "ops_audit", "public_key", "trail", "verification", "verification", "verification", "verification"]);
+    expect(kept.map(([table]) => table).sort()).toEqual(["api_key", "barred", "copy_key", "ops_audit", "ops_audit", "public_key", "trail", "verification", "verification", "verification", "verification"]);
+    expect(kept.filter(([table]) => table === "ops_audit").map(([, { what, target, detail }]) => [what, target, detail]).sort()).toEqual([["person.freeze", ann.actor.user, null], ["person.left", ann.actor.user, "account to deleted"]]);
     expect(kept.find(([table]) => table === "api_key")![1]).toMatchObject({ app: bobsApp.app.id, created_by: null });
     expect(kept.find(([table]) => table === "public_key")![1]).toMatchObject({ created_by: null });
     expect(kept.find(([table]) => table === "copy_key")![1]).toMatchObject({ workspace: bob.actor.workspace, created_by: "" });
@@ -298,5 +299,6 @@ describe("deleting an account", () => {
     await dan.person.signIn();
     expect((await api(dan.person, "DELETE", "", { email: dan.person.email })).body).toEqual({ deleted: true });
     expect(JSON.stringify(await dump())).not.toMatch(/dan@scoreroost|Dan's game/);
+    expect((await env.DB.prepare("SELECT detail FROM ops_audit WHERE what = 'person.left' AND target = ?").bind(dan.actor.user).all()).results).toEqual([{ detail: "account to deleted" }]);
   });
 });

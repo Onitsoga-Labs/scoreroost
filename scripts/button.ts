@@ -3,12 +3,13 @@
  * A copy from a terminal is made by scripts/install.ts, and the page about both is site/own-copy.tsx.
  *
  *   bun scripts/button.ts               builds, brings the database up to date and deploys
- *   bun scripts/button.ts keep <file>   after new code came in: puts the settings of this copy, from the wrangler.jsonc before it in that file, into the new one
+ *   bun scripts/button.ts update <dir>  brings this version into the repo of a copy in that folder. The workflow of that repo runs it
  *
  * The form of Cloudflare asks for names, makes a database and buckets, and writes both into wrangler.jsonc. Nothing says that it makes them in the EU, and a place cannot be changed later. So this looks, and makes its own where one is elsewhere.
  * It makes the three keys of the copy when the Worker has none, and never replaces one. No line of the log holds a secret.
  */
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { REPO } from "../worker/website";
 import { APPLICATIONS, API, CONFIG, GUARDED, type Hands, SECRETS, Stop, buildFor, guardOf, look, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
@@ -138,7 +139,8 @@ export async function deploy(hands: Hands, env: Env) {
   }
 
   /* The address. */
-  const vars = { MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "codes", ...ours.vars } as Record<string, string>;
+  // AUTO_UPDATE is for the workflow in the repo, and the Worker never reads it.
+  const { AUTO_UPDATE = "off", ...vars } = { MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "codes", ...ours.vars } as Record<string, string>;
   const own = vars.AUTH_ORIGIN;
   if (own && !(URL.canParse(own) && new URL(own).origin === own && own.startsWith("https://"))) stop(`AUTH_ORIGIN in ${SETTINGS} must be the whole address of your copy and nothing after it, such as https://scores.example.com.`);
   const part = !own && (await call("The address", "workers/subdomain", z.object({ subdomain: z.string().regex(/^[a-z0-9-]+$/) }), { none: [10007] }))?.subdomain;
@@ -173,6 +175,8 @@ export async function deploy(hands: Hands, env: Env) {
   const config = await buildFor(hands, site, { name, account }, AGAIN);
 
   const said = `Read what Wrangler says above, then ${AGAIN}.`;
+  // Cloudflare keeps the way back. Nobody should have to work out the minute from a log.
+  if (!first) hands.say(`If this version breaks the database ${db.name}, Cloudflare can take it back to ${new Date().toISOString()}: https://developers.cloudflare.com/d1/reference/time-travel/`);
   if (!(await hands.wrangler(["d1", "migrations", "apply", "DB", "--remote", "-c", CONFIG], { account, show: true })).ok) stop(`The database did not get its tables, and nothing was deployed. ${said}`);
   try {
     if (Object.keys(added).length) hands.write(SECRETS, JSON.stringify(added));
@@ -188,35 +192,132 @@ export async function deploy(hands: Hands, env: Env) {
   if (missing.length) hands.say(`Nobody can sign in yet. Open Workers & Pages > ${name} > Settings > Variables and Secrets, and add ${missing.join(" and ")} as secrets. The page ${site}/docs/your-own-copy#button says what they are.`);
   else if (first) hands.say(`Sign in at ${site}/signin with the email address and the setup password that you gave Cloudflare. The password works once.`);
   const link = updateLink(hands, env.WORKERS_CI_BRANCH);
-  if (link) hands.say(`\nThis copy cannot get new versions yet. To add that, open this link and press Commit changes. Then you start each update yourself, under Actions in your repo.\n${link}`);
+  const auto = new RegExp(`^(?:${YES})$`, "i").test(AUTO_UPDATE);
+  if (link) hands.say(`\nThis copy cannot get new versions yet. To add that, open this link and press Commit changes:\n${link}`);
+  const change = `You can change that with AUTO_UPDATE in ${SETTINGS}: ${site}/docs/your-own-copy#auto-update`;
+  hands.say(auto ? `Automatic updates are on${link ? ", and start once you did that" : ""}. A new version could break your copy while nobody watches. ${change}` : `Automatic updates are off, so you start each one yourself, under Actions in your repo. ${change}`);
 }
 
 /* ---- New versions. The button makes a repo with one commit and no .github folder, so GitHub offers no "Sync fork" there. ---- */
 
 const WORKFLOW = ".github/workflows/update.yml";
-/** What the person adds to their repo once. It runs only when they press the button of it, and touches everything but their own .github folder. */
+/** The commits of an update, so that the next one can tell what the person changed since. */
+const BY = "update@scoreroost.example";
+/** A new version waits this long before it goes into a copy by itself. In that time we can take a bad one back. */
+const WAITS_DAYS = 2;
+/** What AUTO_UPDATE may say to turn updates on. Everything else is off. */
+const YES = "on|yes|true";
+/** What an update may overwrite without a word: we ask people to put a space into the README to start a build. */
+const FREE = [":!.github", ":!README.md"];
+
+/**
+ * What the person adds to their repo once. GitHub lets no workflow change a workflow, so this one stays as it is for years. It holds as little as it can: the steps are `update` in the newest version.
+ * By itself it does nothing until AUTO_UPDATE in wrangler.jsonc is on. The form of Cloudflare asks for that, and it is off by default (owner).
+ */
 export const updateWorkflow = (repo: string) => `name: Update ScoreRoost
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  # Does nothing until AUTO_UPDATE in wrangler.jsonc is "on". Careful: a new version could break your copy while nobody watches.
+  schedule:
+    - cron: "23 4 * * *"
 permissions:
   contents: write
+  checks: read
+concurrency: update
 jobs:
   update:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-      - run: |
-          cp ${SETTINGS} "$RUNNER_TEMP/before.jsonc"
-          git fetch --depth 1 ${repo}.git main
-          git rm -rq -- . ':!.github'
-          git checkout FETCH_HEAD -- . ':!.github'
+      - env:
+          GITHUB_TOKEN: \${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && ! grep -qiE '^ *"AUTO_UPDATE": *"(${YES})"' ${SETTINGS}; then echo "Automatic updates are off."; exit 0; fi
+          tag=$(git ls-remote --tags --refs --sort=-v:refname ${repo}.git | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+$' | head -n 1)
+          git clone -q --depth 1 --branch "$tag" ${repo}.git "$RUNNER_TEMP/new"
+          cd "$RUNNER_TEMP/new"
           bun install --frozen-lockfile --ignore-scripts
-          bun scripts/button.ts keep "$RUNNER_TEMP/before.jsonc"
-          git add -A
-          git diff --cached --quiet && exit 0
-          git -c user.name="ScoreRoost update" -c user.email="update@scoreroost.example" commit -qm "Update ScoreRoost"
-          git push
+          bun scripts/button.ts update "$GITHUB_WORKSPACE"
 `;
+
+/** The repo of the copy, as `update` sees it. `git` throws when Git fails. */
+export type Repo = Pick<Hands, "fetch" | "say" | "wait"> & {
+  git(...args: string[]): string;
+  /** A file of the new version. */
+  fresh(file: string): string;
+  /** Puts the files of the new version in place of the old ones. The .github folder belongs to the person. */
+  replace(): void;
+  write(file: string, text: string): void;
+  /** When the new version was made, in milliseconds. */
+  made: number;
+};
+const partsOf = (json: string) => z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }).parse(JSON.parse(json)).version.split(".").map(Number) as [number, number, number];
+
+/** Brings the newest version into the repo of a copy, and waits until Cloudflare has built it. `env` is that of GitHub. */
+export async function update(repo: Repo, env: Env) {
+  const { git, say } = repo;
+  const [now, was] = [partsOf(repo.fresh("package.json")), partsOf(git("show", "HEAD:package.json"))];
+  const before = git("show", `HEAD:${SETTINGS}`);
+  const version = now.join(".");
+  const step = now.map((part, i) => part - was[i]!).find((part) => part !== 0) ?? 0;
+  if (step < 0) return say(`This copy is newer than version ${version}. Nothing to do.`);
+  if (env.GITHUB_EVENT_NAME === "schedule") {
+    const byHand = 'Open Actions in this repo, choose "Update ScoreRoost" and press Run workflow. To stop the updates at night, set AUTO_UPDATE in wrangler.jsonc to "off".';
+    if (step === 0) return say(`This copy has the newest version, ${version}.`);
+    if (Date.now() < repo.made + WAITS_DAYS * 86_400_000) return say(`Version ${version} is newer. It is less than ${WAITS_DAYS} days old, so it waits.`);
+    if (now[0] > was[0]) stop(`Version ${version} is a big one, and it can need something from you. Nothing was changed. Read what is new at ${REPO}, then start it yourself. ${byHand}`);
+    // The first commit is that of Cloudflare's form.
+    const since = git("log", "-1", "--format=%H", "--fixed-strings", `--author=<${BY}>`).trim() || git("rev-list", "--max-parents=0", "HEAD").trim().split("\n").at(-1)!;
+    const changed = git("diff", "--name-only", since, "HEAD", "--", ".", ...FREE, `:!${SETTINGS}`).trim().split("\n").filter(Boolean);
+    // Only what `kept` takes along survives.
+    if (!isDeepStrictEqual(readJsonc(kept(git("show", `${since}:${SETTINGS}`), before)), readJsonc(before))) changed.push(SETTINGS);
+    if (changed.length) stop(`You changed ${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""}, and an update would overwrite that. So version ${version} was not put in. If you don't need the change, start the update yourself. ${byHand}`);
+  }
+  repo.replace();
+  repo.write(SETTINGS, kept(repo.fresh(SETTINGS), before));
+  git("add", "-A");
+  if (!git("diff", "--cached", "--name-only").trim()) return say(`This copy has the newest version, ${version}.`);
+  git("-c", "user.name=ScoreRoost update", "-c", `user.email=${BY}`, "commit", "-qm", `Update ScoreRoost to ${version}`);
+  git("push", "-q");
+  say(`Version ${version} is in your repo. Cloudflare builds it now.`);
+
+  // Without this, a build that stops at night would tell nobody. A run that fails makes GitHub send a mail.
+  const runs = z.object({ check_runs: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable(), html_url: z.string().nullish() })) });
+  const url = `https://api.github.com/repos/${env.GITHUB_REPOSITORY}/commits/${git("rev-parse", "HEAD").trim()}/check-runs`;
+  let build: z.infer<typeof runs>["check_runs"][number] | undefined;
+  for (let i = 0; i < 80 && build?.status !== "completed"; i++) {
+    await repo.wait(30_000);
+    const res = await repo.fetch(url, { headers: { Authorization: `Bearer ${env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "ScoreRoost-update" } });
+    build = runs.safeParse(await res?.json().catch(() => null)).data?.check_runs.find(({ name }) => /cloudflare|workers builds/i.test(name)) ?? build;
+    if (!build && i >= 30) break; // 15 minutes without a sign of it.
+  }
+  if (!build) stop("Cloudflare started no build that GitHub knows of. Look under Settings > Build of your Worker whether it is still connected to this repo.");
+  if (build!.conclusion !== "success") stop(`Cloudflare did not finish the build of version ${version}. When it stops before the deploy, your copy goes on with the version before. The log says why: ${build!.html_url ?? "open your Worker and then Deployments"}`);
+  say(`Cloudflare has built version ${version}, and your copy runs it.`);
+}
+
+/** The repo of a copy in this folder, with this code as the new version. */
+export async function repoIn(folder: string, hands: Hands): Promise<Repo> {
+  const [{ execFileSync }, { cpSync, writeFileSync }] = await Promise.all([import("node:child_process"), import("node:fs")]);
+  const root = join(import.meta.dirname, "..");
+  const git = (cwd: string) => (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 1e8, stdio: ["ignore", "pipe", "inherit"] });
+  const [own, ours] = [git(folder), git(root)];
+  return {
+    ...hands,
+    git: own,
+    fresh: (file) => hands.read(file) ?? stop(`${file} is not in the new version.`),
+    replace() {
+      own("rm", "-rq", "--", ".", ":!.github");
+      for (const file of ours("ls-files", "-z", "--", ".", ":!.github").split("\0").filter(Boolean)) cpSync(join(root, file), join(folder, file));
+    },
+    write: (file, text) => writeFileSync(join(folder, file), text),
+    made: Number(ours("log", "-1", "--format=%ct")) * 1000,
+  };
+}
 
 /** The page of GitHub that adds this file. Nothing for a copy that has it, for a repo elsewhere, and as long as our own code has no public address. */
 export function updateLink(hands: Pick<Hands, "read">, branch = "main", repo: string = REPO) {
@@ -240,7 +341,7 @@ export function kept(fresh: string, before: string) {
   for (const key of ["database_name", "database_id"]) put(new RegExp(`("${key}": )"[^"]*"`), old.d1_databases?.[0]?.[key]);
   for (const { binding, bucket_name } of old.r2_buckets ?? []) if (/^\w+$/.test(binding)) put(new RegExp(`("binding": "${binding}", "bucket_name": )"[^"]*"`), bucket_name);
   // In the public copy these stand behind two slashes until somebody uses one.
-  for (const key of ["AUTH_ORIGIN", "MAIL_FROM", "PLAYER_MAIL_FROM", "SIGN_IN"]) put(new RegExp(`(?:// )?("${key}": )"[^"]*"`), old.vars?.[key]);
+  for (const key of ["AUTO_UPDATE", "AUTH_ORIGIN", "MAIL_FROM", "PLAYER_MAIL_FROM", "SIGN_IN"]) put(new RegExp(`(?:// )?("${key}": )"[^"]*"`), old.vars?.[key]);
   return text;
 }
 
@@ -249,10 +350,13 @@ if (import.meta.main) {
   const [command, file] = process.argv.slice(2);
   try {
     if (command === undefined) await deploy(hands, process.env);
-    else if (command === "keep" && file) {
+    else if (command === "update" && file) {
+      await update(await repoIn(file, hands), process.env);
+    } else if (command === "keep" && file) {
+      // The workflow of version 0.1.0 brings the files in by itself and then calls this. It stays, because no update can change a workflow.
       const { readFileSync, writeFileSync } = await import("node:fs");
       writeFileSync(join(import.meta.dirname, "..", SETTINGS), kept(hands.read(SETTINGS) ?? stop(`${SETTINGS} is gone.`), readFileSync(file, "utf8")));
-    } else stop("Use `bun scripts/button.ts`, or `bun scripts/button.ts keep <file>`.");
+    } else stop("Use `bun scripts/button.ts`, or `bun scripts/button.ts update <folder>`.");
   } catch (error) {
     console.error(error instanceof Stop ? `\n${error.message}` : `\nThis stopped at something unexpected: ${(error as Error).message.split("\n")[0]}`);
     process.exit(1);

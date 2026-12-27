@@ -37,7 +37,7 @@ export const TEMPLATES: Template[] = [
     key: "login-calendar",
     title: "7-day login calendar",
     says: "Players get seven rewards, one for each day they open the game. A day counts once, in UTC, and a player who skips a day picks up where they left off.",
-    needs: "Send `app_opened` whenever a player opens the game. The goals `day-1` to `day-7` show which days a player has reached, and each one pays `coins` once.",
+    needs: "Send `app_opened` whenever a player opens the game. The achievements `day-1` to `day-7` show which days a player has reached, and each one pays `coins` once.",
     setup: {
       currencies: [COINS],
       // One `calendar_day` for each day with an `app_opened`, however often the game was opened.
@@ -56,7 +56,7 @@ export const TEMPLATES: Template[] = [
     key: "season-pass",
     title: "Season pass with 10 levels",
     says: "Players climb 10 levels of 100 points each, and every level pays 50 coins. The tenth level completes the pass.",
-    needs: "Send `pass_points` with the `amount` that a match or quest is worth. For a season with dates, set `starts` and `ends` on the goal. For the next season, add a goal with a new key.",
+    needs: "Send `pass_points` with the `amount` that a match or quest is worth. For a season with dates, set `starts` and `ends` on the pass, which makes it a quest. For the next season, add one with a new key.",
     setup: {
       currencies: [COINS],
       goals: [

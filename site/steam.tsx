@@ -53,7 +53,7 @@ export const steam: Page = {
         </li>
         <li>
           <p>
-            For an achievement or a quest, put the API name in <code>steam</code>, or one name for each level in the same order. It only works for goals that each player reaches alone.
+            For an achievement or a quest, put the API name in <code>steam</code>, or one name for each level in the same order. It doesn't work for shared ones.
           </p>
         </li>
       </ol>

@@ -551,12 +551,16 @@ it("gives a new player with an old id nothing of the one before", async () => {
   const game = await newGame();
   await pair(game);
   await online(game, "ann");
+  const old = await tokenOf(game, "ann");
   await server(game, "DELETE", `/players/ann?occurred_at=${encodeURIComponent(new Date(Date.now() + 1).toISOString())}`);
+  expect((await connect(game, old)).body?.error).toBe("bad_player_token");
   later(5 * SECOND); // An event from before the deletion brings nobody back.
   await event(game, "ann");
   await befriend(game, "ann", "bob");
   await show(game, "ann");
   expect(await seen(game, "bob")).toEqual({ ann: false });
+  expect((await connect(game, old)).body?.error).toBe("bad_player_token");
+  expect((await connect(game, await tokenOf(game, "ann"))).status).toBe(101);
 });
 
 /* ---- The setting, a copy, a restore. ---- */

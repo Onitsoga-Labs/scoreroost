@@ -325,6 +325,31 @@ it("takes a picture down and tells the owner, or the admins when there is none",
   expect(JSON.stringify(sent)).not.toMatch(/pic-/);
   expect([await audited(id), await audited(game.id)]).toEqual([["picture.take_down: logo pic-studio to none"], ["picture.take_down: logo pic-app to none"]]);
   expect((await page(id)).pictures).toEqual([]);
+  // A picture of a board or a reward is no logo.
+  const third = await made();
+  await env.PICTURES.put(`${third.id}/icon/pic-icon.png`, "x");
+  await run("INSERT INTO picture VALUES ('pic-icon', ?, ?, 'icon', 'image/png', 1, 'x', 1, NULL)", third.id, (await app(third.id)).id);
+  expect((await desk(`/studios/${third.id}/pictures/pic-icon`, "DELETE")).body).toEqual({ mailed: true });
+  expect(to(third.email)).toEqual(["We took a picture of your studio down"]);
+  await run("DELETE FROM member WHERE workspace = ?", id);
+});
+
+it("tells the owner that we stopped a key, or the admins when there is none", async () => {
+  const { id, email } = await made();
+  const admin = await person("key-admin");
+  await put(id, "key-admin", "admin");
+  const game = await app(id);
+  const stop = async (name: string) => {
+    await run("INSERT INTO api_key (hash, app, prefix, name, kind, created) VALUES (?, ?, ?, ?, 'full', 1)", `hash-${name}`, game.id, `sr_sk_${name}`, name);
+    expect((await desk(`/apps/${game.id}/keys/revoke`, "POST", { name, prefix: `sr_sk_${name}` })).body).toEqual({ revoked: true });
+  };
+  const words = "We stopped a secret key of your app";
+  await stop("one");
+  await vi.waitFor(() => expect(to(email)).toEqual([words]));
+  expect(to(admin)).toEqual([]);
+  await alone(id);
+  await stop("two");
+  await vi.waitFor(() => expect(to(admin)).toEqual([words]));
   await run("DELETE FROM member WHERE workspace = ?", id);
 });
 
@@ -338,6 +363,9 @@ it("shows our own lines as ours, filters by who, and marks the studios", async (
   expect(await by("&by=scoreroost")).toEqual([["scoreroost", "studio.warn", 1]]);
   expect(await by("&by=owner")).toEqual([["owner", "workspace.limits", 1]]);
   expect(await by("&by=developer")).toEqual([["developer", "app.create", 0]]);
+  // The person did this, and not the owner of the copy.
+  await run("INSERT INTO ops_audit (what, target, detail, time) VALUES ('person.left', 'somebody', 'account to deleted', 1)");
+  expect((await desk<OpsAudit>("/audit?by=developer")).body.lines).toContainEqual({ time: 1, by: "developer", who: null, what: "person.left", target: "somebody", studio: 0, detail: "account to deleted" });
   expect(await said("/audit?by=nobody")).toEqual([400, "bad_request"]);
 });
 

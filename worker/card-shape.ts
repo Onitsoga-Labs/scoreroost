@@ -34,6 +34,18 @@ export const SIZES = {
 } as const;
 export type Size = keyof typeof SIZES;
 
+/**
+ * Our mark and name. The mark stands left of the name, and the two together stand where the name alone would: at the right of the
+ * wide card, in the middle of the others. `x` is for the name, `mark` moves the shapes of worker/mark.ts, and `room` is what both take from a title.
+ */
+export function brandOf({ brand: [x, y, anchor], small }: (typeof SIZES)[Size]) {
+  const scale = (small * 1.5) / 32;
+  const [name, gap, ink] = [small * 5.27, small * 0.35, scale * 21]; // "ScoreRoost" in Atkinson Next at 700 is 5.27 times as wide as its size.
+  const at = anchor === "middle" ? x + (ink + gap) / 2 : x;
+  const starts = at - name / (anchor === "middle" ? 2 : 1);
+  return { x: round(at), mark: `translate(${round(starts - gap - scale * 26.5)} ${round(y - small * 0.335 - scale * 16)}) scale(${round(scale)})`, room: round(ink + gap + name + 32) };
+}
+
 /** An egg that stands on 0,0, so wide and 1.3 times as high. */
 export const eggAt = (w: number) => {
   const [a, h] = [w / 2, w * 1.3];

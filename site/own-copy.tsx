@@ -1,4 +1,5 @@
 import { ABOUT, lineOf } from "../worker/consent";
+import { D1_TABLES } from "../worker/end-dates";
 import { BUTTON, REPO } from "../worker/website";
 import { Code, Deploy, type Page } from "./layout";
 
@@ -171,15 +172,35 @@ export const ownCopyBody = (button: string) => (
         </ol>
         <p>If you change the application or the domain later, your copy needs a new build. Commit a small change in your repo to start one.</p>
         <h3>Where the data is stored</h3>
-        <p>Cloudflare's form doesn't promise to create the database and the buckets in the EU, so the first build checks. If one is somewhere else, the build creates another in the EU and names it in the log. You can delete the empty one.</p>
+        <p>Cloudflare's form has a location for the database and for each bucket. You can leave them as they are: a location there is a wish and doesn't guarantee the EU, so the first build checks. If the database or a bucket is somewhere else, the build creates another in the EU and names it in the log. You can delete the empty one.</p>
+        <p>Leave read replication off. It keeps extra copies of a database for faster reading, and ScoreRoost doesn't use them.</p>
         <p>For a second copy in the same account, give its Worker, its database and both buckets different names.</p>
         <h3>Get new versions</h3>
         <p>
           The repo from the button can't update itself at first. With GitHub, the build log ends with a link that adds an update workflow. If the first log doesn't have the link, the next one does. Open it once and press Commit changes. After that, open Actions in your repo whenever you want to update, choose “Update ScoreRoost” and run it.
         </p>
         <p>
-          An update keeps the names and these four settings in <code>wrangler.jsonc</code>. It also keeps <code>account_id</code> if you added it. It overwrites any other change you made to the code.
+          An update keeps the names, the four settings above and <code>AUTO_UPDATE</code> in <code>wrangler.jsonc</code>. It also keeps <code>account_id</code> if you added it. It overwrites any other change you made to the code.
         </p>
+        <h3 id="auto-update">Automatic updates (off by default)</h3>
+        <p>
+          Your copy can also install new versions by itself at night. This is off until you turn it on.
+        </p>
+        <p>
+          <b>Careful: an automatic update can break your copy.</b> A new version can have a bug or change how something works, and it goes live at night while nobody is watching. If your game is live and you'd rather look first, leave this off and start updates yourself.
+        </p>
+        <p>
+          The form of the deploy button asks for this, with <code>off</code> already filled in. To change it later, open <code>wrangler.jsonc</code> in your repo on GitHub, set <code>AUTO_UPDATE</code> to <code>on</code> or <code>off</code>, and commit. It works after you add the update workflow from the link described above.
+        </p>
+        <p>These things lower the risk, but they don't remove it:</p>
+        <ul>
+          <li>A new version waits 2 days first, so we can withdraw one that has a problem.</li>
+          <li>Every build updates the database before the new version starts. If a build stops before the deploy, your copy keeps running the version it has.</li>
+          <li>If you changed the code, nothing is overwritten at night. The run stops with an error that names the files, and you decide. A change in <code>README.md</code> doesn't count.</li>
+          <li>A big version that needs something from you waits until you start it yourself.</li>
+          <li>GitHub can email you when a run fails, if its notifications for Actions are on. In a public repo, GitHub pauses nightly runs after 60 days without activity.</li>
+        </ul>
+        <p>We tested this with Git, but not on a real copy on GitHub and Cloudflare yet.</p>
       </>
     )}
 
@@ -221,6 +242,12 @@ export const ownCopyBody = (button: string) => (
     </p>
     <p>This is a first text for the notice to the people who sign in. Fill in the square brackets.</p>
     <Code what="Your privacy notice" prose>{lineOf("team_login").notice!}</Code>
+
+    <h3 id="changes">See who changed what</h3>
+    <p>
+      The Changes page of a studio lists who changed its apps, keys and people in the last {(D1_TABLES.trail as { days: number }).days} days. Changes by a coding agent or a secret key are there too. Only owners and admins can read it.
+    </p>
+
     <h2 id="cloudflare">Cloudflare's login</h2>
     <p>
       This login is part of Cloudflare's Zero Trust. You turn it on once, with a team name, a plan and a payment method. The free plan asks for a payment method too, and it covers 50 people across your whole Cloudflare account.
@@ -299,6 +326,7 @@ export const ownCopyBody = (button: string) => (
       <li>A short hiccup at Cloudflare, such as a dropped connection, only emails you from the third time within an hour.</li>
       <li>If a page breaks in the browser of someone who is signed in, your copy records the kind of error, the place in our code and which page it was. It doesn't record who it was, the address of the page or what they typed. Pages for your players don't report anything.</li>
       <li>Errors are kept in your own database until 90 days after the last time they happened. Cloudflare's log also has them for up to 7 days, and it can be stored outside the EU. Anything in the text that looks like an email address, an IP address or a key is removed first.</li>
+      <li>A tool call by a coding agent writes one line to Cloudflare's log: the tool, the app, the connection and whether it worked. The line never has what the agent sent or read.</li>
     </ul>
 
     <h2 id="beside">Fix error 1042 for a game in the same account</h2>

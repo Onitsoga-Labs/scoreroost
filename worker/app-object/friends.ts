@@ -72,9 +72,9 @@ export function endFriends(store: Store, now: number, piece = PIECE) {
 
 /* ---- Two players. ---- */
 
-type Side = NameRow & { number: number; id: string; look_json: string | null; hidden: number; made: number; restricted: number; requests: number; followers: number; shows: number; ended: number };
+type Side = NameRow & { number: number; id: string; look_json: string | null; hidden: number; made: number; restricted: number; requests: number; followers: number; shows: number };
 const SIDE = `number, external_id AS id, handle, name, name_tag, name_late, look_json, hidden, device = 1 AND guest = 1 AS made, restricted IS NOT NULL AS restricted,
-  takes_requests = friends_round AS requests, takes_followers = friends_round AS followers, show_online = online_round AS shows, secrets_ended AS ended FROM player CROSS JOIN meta`;
+  takes_requests = friends_round AS requests, takes_followers = friends_round AS followers, show_online = online_round AS shows FROM player CROSS JOIN meta`;
 const sideOf = (store: Store, number: number) => store.all<Side>(`SELECT ${SIDE} WHERE number = ?`, number)[0]!;
 const findOther = (store: Store, other: Other) => ("id" in other ? store.all<Side>(`SELECT ${SIDE} WHERE external_id = ?`, other.id) : store.all<Side>(`SELECT ${SIDE} WHERE handle = ?`, other.handle))[0];
 const isGame = (who: FriendsOf): who is { holder: Holder } => "holder" in who;

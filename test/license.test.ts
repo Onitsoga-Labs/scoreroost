@@ -14,6 +14,7 @@ import { runJob } from "../worker/jobs";
 import { RENEW_DAYS } from "../worker/license-words";
 import { hidesName, nameUntil, readLicense, showsName } from "../worker/license";
 import { LICENSE_KEYS } from "../worker/license-keys";
+import { MARK } from "../worker/mark";
 import { addPublicKey, sealCard, sealPlayer } from "../worker/public-keys";
 import { report } from "../worker/report";
 import { settings } from "../worker/settings";
@@ -384,6 +385,7 @@ describe("our name", () => {
     const { text } = await ask(card());
     for (const part of ["<title>Place 1 of 2 on Best · ScoreRoost</title>", 'data-file="scoreroost-card-wide.png"', "/mark.svg"]) expect(text).toContain(part);
     expect(text.match(/>ScoreRoost<\/text>/g)).toHaveLength(3);
+    expect(text.split(MARK.cup)).toHaveLength(4); // Our mark, once on each of the three sizes.
     for (const key of ["broken", signed(order, "t9"), signed({ ...order, from: day(1) }), signed({ ...order, from: day(-400), until: day(-31) })]) {
       await put(key);
       for (const path of [`/embed/${open}/best`, `/b/${app.id}/best`, card()]) expect((await ask(path)).text, path).toMatch(OURS);
@@ -402,6 +404,7 @@ describe("our name", () => {
     const { text } = await ask(card());
     expect(text).toContain("<title>Place 1 of 2 on Best</title>");
     expect(text).toContain('data-file="card-tall.png"');
+    expect(text).not.toContain(MARK.cup);
     // A player with their own pass, which no cache holds.
     const token = sealPlayer(app.id, "p-1", 5).token;
     for (const path of ["best", "+me"]) expect((await ask(`/embed/${open}/${path}`, { headers: { Authorization: `Bearer ${token}` } })).text).not.toMatch(OURS);

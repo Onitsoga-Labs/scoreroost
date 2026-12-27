@@ -544,8 +544,9 @@ describe("score cards", () => {
       expect(Object.keys(all)).toEqual(["wide", "square", "tall"]);
       for (const [size, picture] of Object.entries(all)) {
         const [last, first] = ends(picture) as [number, number];
-        // One egg, and nothing else that is shaped like one.
-        expect([size, eggAt(picture), picture.match(/<(path|ellipse|circle)\b/g)]).toEqual([size, [of > 1 ? last + ((first - last) * (of - place)) / (of - 1) : first], ["<path", "<path"]]);
+        // One egg, and nothing else that is shaped like one. Our mark beside our name is no egg of a player.
+        const drawn = picture.replace(/<path d="[^"]*" transform="[^"]* scale\([^>]*>/g, "");
+        expect([size, eggAt(picture), drawn.match(/<(path|ellipse|circle)\b/g)]).toEqual([size, [of > 1 ? last + ((first - last) * (of - place)) / (of - 1) : first], ["<path", "<path"]]);
         expect(said(picture)).toContain("First place");
         expect(said(picture).includes("Last place")).toBe(of > 1);
         expect(said(picture)).toContain(of === 1 ? "of 1 player" : `of ${of.toLocaleString("en-US")} players`);

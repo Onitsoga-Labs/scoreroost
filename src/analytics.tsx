@@ -350,7 +350,7 @@ function Stops({ goals }: { goals: Stats["goals"] }) {
       <tbody>
         {part.map(({ goal, title, started, finished, stopped, unchecked, daily_draw }) => (
           <tr key={goal}>
-            <td data-name="Goal"><Link to={`/app/${app.id}/rewards/goals/${goal}`} className="long">{title}</Link>{(unchecked || daily_draw) && <p className="row small quiet">{unchecked && <State is="warn">not checked</State>}{daily_draw && <Signed of="dates">in the daily draw</Signed>}</p>}</td>
+            <td data-name="Achievement or quest"><Link to={`/app/${app.id}/rewards/goals/${goal}`} className="long">{title}</Link>{(unchecked || daily_draw) && <p className="row small quiet">{unchecked && <State is="warn">not checked</State>}{daily_draw && <Signed of="dates">in the daily draw</Signed>}</p>}</td>
             <td data-name="Started" className="n">{count(started)}</td>
             <td data-name="Finished" className="n">{count(finished)} ({percent(finished, started)})</td>
             <td data-name="Stopped" className="n">{count(stopped)} ({percent(stopped, started)})</td>

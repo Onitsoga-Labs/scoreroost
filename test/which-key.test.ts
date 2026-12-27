@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import { appObject } from "../worker/app-object";
 import { type Actor, type App, PREFIX, addKey, hashOfKey, keysOf, revokeKey, rotateKey } from "../worker/apps";
 import { GUIDE, guide } from "../worker/guide";
+import { addPublicKey, sealGuest, sealPlayer } from "../worker/public-keys";
 import { REASONS } from "../worker/reasons";
 import { ALL_CALLS, alwaysOf, keyOfCall } from "../worker/reference";
 import { CALLS, SECRET_KINDS, callsFor, callsOf, needsKey } from "../worker/which-key";
@@ -79,6 +80,15 @@ describe("the kinds of a secret key", () => {
     // The other gate, and an address that is not there, stay as they were.
     for (const kind of SECRET_KINDS) expect((await ask(keys[kind], "GET", "/nothing")).body.error).toBe("not_found");
     expect((await worker(`${SITE}/v1/webhooks`, { method: "HEAD", headers: { Authorization: `Bearer ${keys.read}` } })).status).toBe(403);
+  });
+
+  it("are the only ones: no other key opens such a call", async () => {
+    const { key } = (await addPublicKey(env.DB, actor, app, { name: "page", origins: [] })) as { key: string };
+    const others = [key, sealPlayer(app.id, "u_other", 60).token, sealGuest(app.id, "u_other")];
+    for (const call of opened.full) {
+      const [method, path] = call.split(" ") as [string, string];
+      for (const other of others) expect([call, other.slice(0, 5), await ask(other, method, path.slice("/v1".length).replace(/:\w+/g, "nothing"), method === "GET" || method === "DELETE" ? undefined : {})]).toMatchObject([call, other.slice(0, 5), { status: 401, body: { error: "bad_key" } }]);
+    }
   });
 
   it("say what a key for sending still sees and changes of a player whose id it knows", async () => {

@@ -53,7 +53,7 @@ const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]
       ["Achievements", "Badges with up to ten levels. You can keep some secret until a player earns them.", "/achievements"],
       ["Quests", "Achievements that reset every day, week or month, or run between two dates.", "/achievements"],
       ["Quests that change each day", "Write a list of quests, and every player gets the same few from it each day.", "/docs/goals"],
-      ["Shared achievements", "One goal that all your players, or one team, work toward together.", "/achievements"],
+      ["Shared achievements", "One achievement or quest that all your players, or one team, work toward together.", "/achievements"],
       ["Streaks", "Days or weeks in a row, in each player's own time zone if you send it.", "/streaks"],
       ["Streak freezes and days off", "A freeze saves the streak when someone misses a day. A day off doesn't need one.", "/streaks"],
       ["In-game currencies", "Players earn and spend coins, and every change is logged with its reason.", "/currencies"],

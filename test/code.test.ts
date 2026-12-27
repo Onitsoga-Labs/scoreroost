@@ -153,6 +153,7 @@ describe("a code by email", () => {
     expect(code).toMatch(/^[A-HJ-NP-Z2-9]{8}$/);
     expect(mail).toMatchObject({ from: { email: "sign-in@scoreroost.test", name: "ScoreRoost" }, to: ann.email, subject: "Your ScoreRoost sign-in code" });
     expect(mail!.text).not.toMatch(/https?:/);
+    expect(mail!.text).toContain("Type it only on the page where you asked for it. Never give it to anyone, not even to a coding agent.");
 
     // Neither the code nor the address is in its row, and it lasts 10 minutes.
     const { results } = await env.DB.prepare("SELECT identifier, value, expiresAt, createdAt FROM verification").all<{ identifier: string; value: string; expiresAt: string; createdAt: string }>();
@@ -629,9 +630,12 @@ describe("an agent and the security mails", () => {
     // A loop that makes and stops keys sends 5 mails an hour at most.
     for (let i = 0; i < 6; i++) await notify(env, (await userOf("dan@scoreroost.test"))!, "key");
     expect(mails.filter((mail) => mail.to === "dan@scoreroost.test").length).toBe(5);
+    // Those took nothing from the mails about stopped keys and ended agents.
+    for (const what of ["key_revoked", "key_down", "agent_ended"] as const) expect(await notify(env, (await userOf("dan@scoreroost.test"))!, what), what).toBe(true);
+    expect(mails.map((mail) => mail.text).join()).not.toMatch(/https?:/);
     Object.assign(env, { MAIL_FROM: "" });
     await notify(env, { email: "ann@scoreroost.test" }, "key");
-    expect(mails.length).toBe(7);
+    expect(mails.length).toBe(10);
   });
 });
 

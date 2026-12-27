@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 import { DAY, HISTORY_DAYS, MINUTE, minuteName } from "../../worker/app-object/day";
 import type { KeyLine, OpsApp, OpsAppInfo, OpsApps } from "../../worker/contract";
 import { api, useData } from "../api";
-import { Button, Empty, Field, Id, Loaded, Meter, Page, Part, Pick, State, When, LastCame, count, useTell } from "../ui";
+import { Button, Empty, Field, Id, Loaded, Meter, Page, Part, Pick, State, When, Wrong, LastCame, count, useTell } from "../ui";
 import { KeyFor } from "../keys";
 import "./desk.css";
 import { AuditTable, Behind, Risk, Scroll, Status, StudioId, about, bytes, num, useSend } from "./kit";
@@ -89,12 +89,16 @@ export function AppList() {
   const apps = useData<OpsApps>("/api/ops/apps", 60_000);
   const [find, setFind] = useState("");
   const [sort, setSort] = useState<Sort>("busy");
+  // The server looks for a key. Of a secret one the field keeps the first 12 characters only, so the rest is never sent.
+  const key = /^sr_[sp]k_/.test(find.trim()) ? find.trim() : "";
+  const keyed = useData<OpsApps>(key ? `/api/ops/apps?key=${encodeURIComponent(key)}` : null);
   return (
     <Page title="Apps">
       <Loaded from={apps}>
         {({ apps }) => {
           const want = find.trim().toLowerCase();
-          const found = apps.filter((app) => app.name.toLowerCase().includes(want) || app.id.toLowerCase().includes(want) || app.workspace.toLowerCase().includes(want)).sort(SORTS[sort][1]);
+          const match = key ? keyed.data?.apps : apps.filter((app) => app.name.toLowerCase().includes(want) || app.id.toLowerCase().includes(want) || app.workspace.toLowerCase().includes(want));
+          const found = [...(match ?? [])].sort(SORTS[sort][1]);
           if (!apps.length)
             return (
               <Empty sign="app" title="No app yet">
@@ -103,10 +107,20 @@ export function AppList() {
             );
           return (
             <>
-              <Field label="Find an app" hint="A name, an app id or a studio id." type="search" value={find} onChange={setFind} />
+              <Field
+                label="Find an app"
+                hint="A name, an app id, a studio id or the start of a key."
+                type="search"
+                value={find}
+                onChange={(text) => setFind(/^\s*sr_sk_/.test(text) ? text.trim().slice(0, 12) : text)}
+                autoComplete="off"
+                spellCheck={false}
+              />
               <Pick label="First in the list" value={sort} onChange={setSort} options={(Object.keys(SORTS) as Sort[]).map((value) => ({ value, label: SORTS[value][0] }))} />
-              <p className="sr" role="status">{want && `${found.length} found`}</p>
-              {found.length ? (
+              <p className="sr" role="status">{want && match && `${found.length} found`}</p>
+              {!match ? (
+                keyed.problem ? <Wrong>{keyed.problem.message}</Wrong> : <p className="quiet">Searching.</p>
+              ) : found.length ? (
                 <Scroll label="Apps">
                   <table className="table">
                     <thead>
@@ -134,7 +148,7 @@ export function AppList() {
                   </table>
                 </Scroll>
               ) : (
-                <p className="quiet">No app matches. Try part of the name or the id.</p>
+                <p className="quiet">{key ? "No app has a key that starts like this." : "No app matches. Try part of the name or the id."}</p>
               )}
             </>
           );

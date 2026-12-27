@@ -32,7 +32,11 @@ export const hooks = {
   useRef,
   useEffect,
   useLayoutEffect: useEffect,
-  useCallback: <T>(run: T) => run,
+  useCallback: <T>(run: T, deps: unknown[]) => {
+    const own = slot(() => run);
+    if (!own.deps || !deps.every((one, i) => Object.is(one, own.deps![i]))) [own.value, own.deps] = [run, deps];
+    return own.value as T;
+  },
   useMemo: <T>(make: () => T) => make(),
   useDeferredValue: <T>(value: T) => value,
   useContext: (context: { _currentValue: unknown }) => context._currentValue,

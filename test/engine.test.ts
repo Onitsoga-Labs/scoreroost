@@ -651,6 +651,8 @@ describe("where a player stands", () => {
             const few = plain(all.filter((e) => some.includes(e.id)), board, part).whole;
             const chosen = among(store, board, part, [...some, "nobody", ...some]);
             expect([chosen.of, chosen.list.map((l) => [l.place, l.player, l.score, l.tiebreak])]).toEqual([few.length, few]);
+            // The place on the whole board, beside the one among themselves.
+            expect([chosen.board_of, chosen.list.map((l) => [l.board_place, l.player, l.score, l.tiebreak])]).toEqual([want.of, whole.filter(([, id]) => some.includes(id as string))]);
             // The plain list, page by page, is the whole board.
             const pages: unknown[] = [];
             for (let page = top(store, board, part, 7); ; page = top(store, board, part, 7, page.next!)) {
@@ -664,6 +666,27 @@ describe("where a player stands", () => {
     }
     expect(views).toBeGreaterThan(2000);
   });
+
+  it("skips nobody whose own score stays, when others move between two pages", () =>
+    inside("moving", (store) => {
+      const board = addBoard(store, "b", { mode: "latest" });
+      let version = 0;
+      const score = (player: string, n: number) => send(store, "b", player, n, { version: ++version });
+      for (let i = 0; i < 10; i++) score(`p${i}`, 100 - 10 * i);
+      const page = top(store, board, { periods: [""] }, 3);
+      expect(page.list.map(({ player }) => player)).toEqual(["p0", "p1", "p2"]);
+      score("p1", 35); // From the first page to a later one.
+      score("new", 500);
+      score("p2", 1); // The line that the next page starts below.
+      score("p8", 400); // The known limit: who climbs past the reader is on no later page.
+      const later: string[] = [];
+      for (let from = page.next; from; ) {
+        const next = top(store, board, { periods: [""] }, 3, from);
+        later.push(...next.list.map(({ player }) => player));
+        from = next.next;
+      }
+      expect(later).toEqual(["p3", "p4", "p5", "p6", "p1", "p7", "p9", "p2"]);
+    }));
 
   it("does not go on with a page below list_from when that went up in between", () =>
     inside("raised", (store) => {
@@ -748,13 +771,14 @@ describe("where a player stands", () => {
         }
       }
       expect(reads(() => view(store, equal, { periods: [""] }))).toBeLessThan(20);
-      // A hundred chosen players: their own rows, and nothing of the other 19,900.
+      // A hundred chosen players: their own rows, and for their places on the whole board the tallies and the few scores that share a step with one of theirs. Measured: 345, 300 and 1,438.
       const friends = Array.from({ length: 100 }, (_, i) => `p${1 + i * 200}`);
       for (const board of [few, equal, spread]) {
         for (const segment of [undefined, "PT"]) {
           const part = { periods: [""], segment };
           expect(among(store, board, part, friends).of).toBe(100);
-          expect(reads(() => among(store, board, part, friends)), `${board.key} ${segment}`).toBeLessThanOrEqual(300);
+          const read = reads(() => among(store, board, part, friends));
+          expect(read, `${board.key} ${segment}: ${read} rows`).toBeLessThanOrEqual(board === spread ? 1500 : 350);
         }
       }
       expect(reads(() => top(store, few, { periods: [""] }, 100))).toBeLessThan(8000);

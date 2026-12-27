@@ -142,7 +142,7 @@ function unseal(key: Buffer, text: string) {
   }
 }
 
-/** `ended`: how often the player's secrets were ended by then. When they are ended once more, the token stops with them. */
+/** `ended`: `endedOf` of the player by then. When their secrets are ended once more, or they are deleted, the token stops. */
 export function sealPlayer(app: string, player: string, minutes: number, ended = 0) {
   const expires = Date.now() + minutes * 60_000;
   return { token: `sr_pt_${seal(tokens(), JSON.stringify([app, player, expires, ended]), randomBytes(NONCE))}`, expires_at: new Date(expires).toISOString() };

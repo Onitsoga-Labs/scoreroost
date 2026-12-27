@@ -5,6 +5,7 @@ import { routePath } from "hono/route";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
 import { api } from "./api";
+import { appObject } from "./app-object";
 import { AWAY } from "./app-object/store";
 import { runBy } from "./settings";
 import { WRITE, auth, newPeople } from "./auth";
@@ -98,7 +99,12 @@ app.get("/assets/:desk{ops-.+}", async (c) => {
 
 let healthy = 0; // Until when the last good answer stands, so that a flood of this call reads nothing.
 app.get("/health", async (c) => {
-  if (healthy < Date.now()) await c.env.DB.prepare("SELECT 1").run().then(() => (healthy = Date.now() + 10_000));
+  if (healthy < Date.now()) {
+    await c.env.DB.prepare("SELECT 1").run();
+    // The database, and one app object. No app has a name this short, because an app id has 16 characters.
+    await appObject(c.env, { id: "health", jurisdiction: "eu" }).ping();
+    healthy = Date.now() + 10_000;
+  }
   return c.json({ ok: true });
 });
 
@@ -194,7 +200,7 @@ app.get("/auth/oauth2/authorize", slowly, async (c) => {
 app.post("/auth/oauth2/register", bodyLimit({ maxSize: 16 * 1024 }), slowly, (c) => only(c, agent));
 // Better Auth writes what it refuses straight to the console, past our own log, so another kind of body stops here.
 const formOnly: MiddlewareHandler = async (c, next) => (c.req.header("Content-Type")?.split(";")[0]!.trim().toLowerCase() === "application/x-www-form-urlencoded" ? next() : c.json({ error: "invalid_request", error_description: "Send a form: application/x-www-form-urlencoded." }, 400));
-app.post("/auth/oauth2/token", bodyLimit({ maxSize: 16 * 1024 }), slowly, formOnly, (c) => renew(c.env.DB, c.req.raw, auth.handler));
+app.post("/auth/oauth2/token", bodyLimit({ maxSize: 16 * 1024 }), slowly, formOnly, (c) => renew(c.env, c.req.raw, auth.handler));
 app.post("/auth/oauth2/revoke", bodyLimit({ maxSize: 16 * 1024 }), slowly, formOnly, toAuth);
 app.post("/auth/oauth2/consent", bodyLimit({ maxSize: 16 * 1024 }), slowly, async (c) => {
   if (!ours(c)) return c.json({ error: "forbidden" }, 403);
