@@ -87,6 +87,10 @@ export const terms = (
     <h2 id="later">What happens to old versions</h2>
     <p>Four years after a version comes out, it switches to the GNU General Public License, version 3 or later. From then on, anyone can use that version for free.</p>
 
+    <h2 id="as-is">You run it at your own risk</h2>
+    <p>ScoreRoost comes as it is, without a warranty. It's a young product, and a lot of it has only run in our own tests. It can have bugs, and something can break at any time. Test your copy before real players use it, and keep your own backups.</p>
+    <p>Your copy runs in your own Cloudflare account. You're responsible for that account and its bills, for your games, and for your players and their data. As far as the law allows, we're not liable for any loss or damage, such as lost scores, downtime or a bill from Cloudflare. We don't owe anyone support or fixes either.</p>
+
     <h2 id="buy">Get a license for your studio</h2>
     <p>Tell us a little about what you're making, and we'll write back with a price. Asking doesn't commit you to anything.</p>
     {form}

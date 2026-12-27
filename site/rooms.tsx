@@ -2,6 +2,7 @@ import type { z } from "zod";
 import { nth } from "../worker/app-object/format";
 import { needLine, noticeOf } from "../worker/consent";
 import { CANNOT } from "../worker/guide";
+import { MOST_BEFORE, USUAL } from "../worker/messages";
 import { LADDER, MATCHMAKING, ROOMS } from "../worker/numbers";
 import { APP } from "../worker/reference";
 import * as s from "../worker/schemas";
@@ -14,6 +15,15 @@ import { Code, Json, type Page, T, sample } from "./layout";
 export const FREE_MATCHES = 100;
 /** What the example saves. */
 export const ROOMS_SETUP = { rooms: [{ key: "duel", title: "Last stick", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 30, referee: "agree" }] } satisfies z.input<typeof s.setup>;
+/** The texts of a match over days. */
+export const TURN_TEXTS = {
+  messages: {
+    templates: [
+      { key: "your-turn", on: "room", of: "your_turn", title: "It's your turn", text: "Make your move in {title}.", to: ["inbox", "push"] },
+      { key: "turn-ends", on: "room", of: "turn_ends", hours_before: 6, title: "Your turn ends soon", text: "You still have a move to make in {title}.", to: ["inbox", "push"] },
+    ],
+  },
+};
 const RANKED_SETUP = {
   boards: [{ key: "ratings", title: "Ratings", mode: "latest" }],
   ladders: [{ key: "ranked", title: "Ranked", board: "ratings", referee: "agree" }],
@@ -289,9 +299,31 @@ export const rooms: Page = {
         </li>
       </ul>
       <p>
-        For a match with a turn a day, set <code>away_seconds</code> to <code>null</code> and give each turn up to 7 days. Players can close the game between moves, and only a missed turn costs them their seat. A match like that can take {ROOMS.life.days / 24} days. Any other match ends after {ROOMS.life.usual} hours.
+        For a match over days, set <code>away_seconds</code> to <code>null</code> and give each turn up to 7 days. Players can close the game between moves, and only a missed turn costs them their seat. When two of them are there, they can play as many turns as they like. A match like that can take {ROOMS.life.days / 24} days. Any other match ends after {ROOMS.life.usual} hours.
       </p>
       <Check />
+      <h3 id="days">Remind players of their turn</h3>
+      <p>
+        In a match over days, two <a href="/docs/messages#templates">texts of yours</a> bring players back: one when their turn begins, and one before it's over. Write them under Messages in your app, or send them in the setup:
+      </p>
+      <Json what="In the body of POST /v1/setup">{TURN_TEXTS}</Json>
+      <ul className="points">
+        <li>
+          <code>your_turn</code> is sent when a turn begins and the player isn't connected. It goes away when they open the match.
+        </li>
+        <li>
+          <code>turn_ends</code> is the reminder. It's sent <code>hours_before</code> the end of the turn, from 1 to {MOST_BEFORE}, or {USUAL.hours_before} if you leave it out. In a turn shorter than twice that, it's sent when half of the time is left. A turn of less than 2 hours has no reminder.
+        </li>
+        <li>
+          Both stand in the player's inbox. With <code>push</code> they also ring for players who said yes to it, which needs <a href="/docs/push">push notifications</a>. If your quiet hours would hold the reminder back until it's too late, it's sent half an hour before they start.
+        </li>
+        <li>
+          There's one message for each match, so the reminder takes the place of the first one. Its <code>data</code> has the <code>room</code> to open and <code>turn_ends_at</code>.
+        </li>
+        <li>
+          You can turn each text off by itself with <code>"off": true</code>.
+        </li>
+      </ul>
       <h3>Settings of a room kind</h3>
       {fields(s.roomKind, "rooms")}
       <p>You can't delete a room kind, only turn it off. A match keeps the settings it started with.</p>

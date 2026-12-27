@@ -36,6 +36,9 @@ export const ownCopyBody = (button: string) => (
     <p>
       Your copy also gets a connection to Workers AI, Cloudflare's AI models. Nothing goes there until someone turns on <a href="/docs/checks">an AI check</a>. Cloudflare may bill you for what your copy uses. <a href="/docs/cost">What it can cost</a> explains the limits of your copy, and Cloudflare's own spending limit.
     </p>
+    <p>
+      You run your copy <a href="/docs/license#as-is">at your own risk</a>. The account, its bills, the backups and your players' data are your responsibility, so test it before real players use it.
+    </p>
 
     <h2 id="steps">Set it up</h2>
     <ol className="steps">

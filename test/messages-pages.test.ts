@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  EXAMPLE, MOMENTS, byMoment, idsIn, isMoment, lacksText, languagesOf, readsIn, stateOf, textsOf, thingsFor, withText, wrongNames, wrongTimes, writtenOf,
+  EXAMPLE, MOMENTS, aboutText, byMoment, idsIn, isMoment, lacksText, languagesOf, readsIn, readyFor, stateOf, textsOf, thingsFor, withText, wrongNames, wrongTimes, writtenOf,
 } from "../src/message-draft";
 import { setup as setupOf } from "../worker/schemas";
 import { TRIGGER, fillText, namesInTexts } from "../worker/messages";
@@ -125,6 +125,16 @@ describe("what the forms make of what somebody types", () => {
       if (of instanceof Array) expect(thingsFor(on, data).map(({ key }) => key).sort(), on).toEqual([...of].sort());
     }
     expect(thingsFor("sale.ends", data).map(({ key }) => key)).toEqual(["sale"]);
+  });
+
+  it("has words of its own for a reminder, and names the moment in the list", () => {
+    for (const of of ["ready", "your_turn", "turn_ends", "result"]) {
+      const ready = readyFor("room", of);
+      expect(ready).not.toBe(MOMENTS.room);
+      expect(namesInTexts(ready.title, ready.text)).toEqual(["title"]);
+    }
+    expect(readyFor("room", "")).toBe(MOMENTS.room);
+    expect([aboutText({ on: "room", of: "turn_ends" }), aboutText({ on: "room", of: null }), aboutText({ on: "goal.done", of: "first" })]).toEqual(["News about a match: their turn ends soon", "News about a match", "An achievement is done"]);
   });
 
   it("says whose place it is when a friend passed them", () => {

@@ -4,7 +4,8 @@ import type { Beginning, Entry, Use } from "./app-object/rooms";
 import type { App } from "./apps";
 import { birdName } from "./bird-name";
 import { guards, roomOf } from "./guard";
-import { type Ending, type Happening, type Line, type State, begin, nextDue, overDays, players, seenBy, staysSeated, step, toMove, turnBegan, wantsAgain, watched } from "./live-room/referee";
+import { type Ending, type Happening, type Line, type State, begin, nextDue, overDays, players, seenBy, staysSeated, step, toMove, turnBegan, turnEnds, wantsAgain, watched } from "./live-room/referee";
+import { MOST_BEFORE } from "./messages";
 import { ROOMS } from "./numbers";
 import { report } from "./report";
 import { roomMessage } from "./schemas";
@@ -45,7 +46,11 @@ type Desk = {
   free: { seat: number; ban: boolean }[]; // Seats that the app has to hear of: free again, or given up in a match.
   turns: number[]; // Seats to tell that it is their turn.
   asked: boolean; // For a rematch.
+  remind?: Remind; // Left out until the first look, and in a room from before there were reminders.
 };
+/** Who is still to be reminded of a turn in a match over days. `ends`: when that turn is over, which tells it from the next one. `at`: when to look, or null when nothing is left to do. `done`: the seats that had it. */
+type Remind = { ends: number; at: number | null; done: number[] };
+type Hurry = { began: number; ends: number; at: number; done: number[]; seats: number[] };
 type Self = { app: Place; room: string; made: Beginning };
 type Loaded = { self: Self; state: State; desk: Desk };
 /** What a connection remembers. Null once we closed it. `at`: when it last said something. */
@@ -176,6 +181,25 @@ export class LiveRoom extends DurableObject<Env> {
     const { state, desk, self } = this.#loaded!;
     const { kind } = self.made;
     if (overDays(kind) && heard < turnBegan(state, kind) && toMove(state, kind).includes(seat) && !desk.turns.includes(seat)) desk.turns.push(seat);
+  }
+
+  /** Who still has to move, and when to look at them. The app knows how early its text goes out, so the first look comes before that can be. A turn below 2 hours has no reminder. */
+  #remind(): Hurry | null {
+    const { state, desk, self } = this.#loaded!;
+    const { kind } = self.made;
+    const ends = overDays(kind) ? turnEnds(state, kind) : null;
+    const began = turnBegan(state, kind);
+    if (ends === null || ends - began < 2 * HOUR) return null;
+    const { at, done }: Omit<Remind, "ends"> = desk.remind?.ends === ends ? desk.remind : { at: ends - Math.min(MOST_BEFORE * HOUR, (ends - began) * 0.75), done: [] };
+    const seats = toMove(state, kind).filter((seat) => !done.includes(seat));
+    return at === null || !seats.length ? null : { began, ends, at, done, seats };
+  }
+  /** Asks the app to remind them. In the last hour nobody is reminded any more. */
+  async #hurry(app: ReturnType<typeof appObject>, { began, ends, done, seats }: Hurry, now: number) {
+    const { state, desk, self } = this.#loaded!;
+    // Only a message hangs on it, so after a failure it is asked once more, and later.
+    const said = await app.roomRemind(self.room, seats.map((seat) => ({ seat, here: state.seats[seat]!.status === "here" })), began, ends, now).catch(() => ({ done: [], at: now + (ends - now) / 2 }));
+    desk.remind = { ends, at: said.at !== null && said.at <= ends - HOUR ? said.at : null, done: [...done, ...said.done] };
   }
 
   #send(socket: WebSocket, message: object) {
@@ -430,7 +454,11 @@ export class LiveRoom extends DurableObject<Env> {
     const now = Date.now();
     const again = wantsAgain(state, self.made.kind) && !desk.asked && !desk.later;
     const reports = desk.rows >= desk.told + ROOMS.report || desk.requests >= ROOMS.report || (state.phase === "running" && now >= desk.told_at + DAY);
-    if (!desk.free.length && !desk.turns.length && state.phase !== "starting" && state.phase !== "ending" && !desk.later && !again && !reports) return false;
+    const hurry = () => {
+      const remind = this.#remind();
+      return remind && now >= remind.at ? remind : null;
+    };
+    if (!desk.free.length && !desk.turns.length && !hurry() && state.phase !== "starting" && state.phase !== "ending" && !desk.later && !again && !reports) return false;
     if (desk.retry !== null && now < desk.retry) return false;
 
     const known = await appNow(this.env, self.app);
@@ -449,6 +477,8 @@ export class LiveRoom extends DurableObject<Env> {
         desk.turns = [];
         // Only a message to a player hangs on it, so it is not tried again.
         await Promise.all(turns.map((seat) => app.roomTurn(self.room, seat))).catch(() => {});
+      } else if (hurry()) {
+        await this.#hurry(app, hurry()!, now);
       } else if (state.phase === "starting") {
         const met = state.seats.flatMap(({ status, computer }, seat) => (!computer && (status === "here" || status === "away" || (status === "expected" && staysSeated(state, self.made.kind))) ? [seat] : []));
         const said = await app.roomStarts(self.room, met);
@@ -542,10 +572,11 @@ export class LiveRoom extends DurableObject<Env> {
     const { self, state, desk } = this.#loaded;
     // While a report waits for its next try, that time is the one that counts: the report itself stays due.
     const reports = state.phase === "running" && desk.retry === null ? desk.told_at + DAY : null;
+    const remind = desk.retry === null ? (this.#remind()?.at ?? null) : null;
     const { kind } = self.made;
     // Over days it looks once after each turn began: for whoever has to move, and was not heard of since.
     const unheard = overDays(kind) ? toMove(state, kind).filter((seat) => state.seats[seat]!.status === "here" && this.#heard(seat) < turnBegan(state, kind)) : [];
-    const times = [nextDue(state), desk.retry, reports, ...[...watched(state, kind), ...unheard].map((seat) => this.#heard(seat) + ROOMS.late * SECOND)].filter((time) => time !== null);
+    const times = [nextDue(state), desk.retry, reports, remind, ...[...watched(state, kind), ...unheard].map((seat) => this.#heard(seat) + ROOMS.late * SECOND)].filter((time) => time !== null);
     if (!times.length) return;
     const next = Math.max(Date.now(), Math.min(...times));
     if (this.#alarm === undefined) this.#alarm = await this.ctx.storage.getAlarm();

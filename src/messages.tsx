@@ -6,7 +6,7 @@ import { MESSAGE_LIMITS, MOST_LANGUAGES, USUAL, textIn } from "../worker/message
 import { Words, useApp } from "./app";
 import { api, useAct, useData } from "./api";
 import { giftWords } from "./gift-picker";
-import { MOMENTS, byMoment, isMoment, languageName, stateOf, toSave, withText } from "./message-draft";
+import { aboutText, byMoment, isMoment, languageName, stateOf, toSave, withText } from "./message-draft";
 import "./messages.css";
 import { Need } from "./privacy";
 import { NewsRang } from "./push-fields";
@@ -223,11 +223,10 @@ function Text({ one, setup, change, reload }: { one: TemplateLine; setup: Setup;
     }
   });
   const off = wanted ?? one.off;
-  const label = isMoment(one.on) ? MOMENTS[one.on].label : one.on;
   return (
     <li id={`text-${one.key}`} ref={named ? (row) => arrive(row, place.key) : undefined} tabIndex={named ? -1 : undefined}>
       <div className="stack tight">
-        <h3>{label}</h3>
+        <h3>{aboutText(one)}</h3>
         <p className="long" dir="auto">{textIn(one.title, null, setup.languages)}</p>
         <p className="quiet small long"><code>{one.key}</code>. <Words>{one.reads}</Words></p>
         {turn.problem && <Wrong>{turn.problem.message}</Wrong>}

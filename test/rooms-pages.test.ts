@@ -112,6 +112,35 @@ it("turns a kind off as it is now, and offers the way back", async () => {
   expect([has(line().out, "Switch"), has(line().out, "Go")]).toEqual([false, false]);
 });
 
+it("says which messages about turns a match over days has, and opens the text that is missing", async () => {
+  const { RoomsPage } = await page("live-rooms");
+  const long = { ...DUEL, turn_seconds: 86_400, away_seconds: null };
+  let setup: object = { ...EMPTY, rooms: [DUEL], messages: { inbox_days: 30, push: null }, templates: [] };
+  answer = ({ url }) => (url.endsWith("/setup") ? setup : NUMBERS);
+  const turns = async () => {
+    const view = show(() => RoomsPage());
+    await settle();
+    const [part] = all(loaded(view.out), ({ type }) => type?.name === "TurnMessages");
+    return part && inside(part).out;
+  };
+  const says = (tree: unknown) => [all(tree, ({ type }) => type?.name === "State").map(({ props }) => words(props.children)), all(tree, ({ type }) => type?.name === "Go").map(({ props }) => props.to)];
+  expect(await turns()).toBeUndefined(); // Nobody closes the game in this one.
+  const has = (rooms: object[], templates: object[], more: object = {}) => (setup = { ...setup, rooms, templates, ...more });
+  has([long], []);
+  expect(says(await turns())).toEqual([["no text yet", "no text yet"], ["/app/a1/messages/text/+new?on=room&of=your_turn", "/app/a1/messages/text/+new?on=room&of=turn_ends"]]);
+  // One text for all news about a match also says that it's their turn, and never reminds.
+  has([long], [{ key: "any", on: "room", of: null, off: false }]);
+  expect(says(await turns())).toEqual([["on", "no text yet"], ["/app/a1/messages/text/any", "/app/a1/messages/text/+new?on=room&of=turn_ends"]]);
+  has([long], [{ key: "soon", on: "room", of: "turn_ends", hours_before: 6, off: true }]);
+  const off = await turns();
+  expect(says(off)[0]).toEqual(["no text yet", "off"]);
+  expect(words(off)).toContain("6 hours before the time is over");
+  has([long], [], { messages: null });
+  const none = await turns();
+  expect([says(none), words(none).includes("Messages to players are off")]).toEqual([[[], []], true]);
+  for (const rooms of [[{ ...long, off: true }], [{ ...long, turn_seconds: 3600 }]]) expect((has(rooms, []), await turns())).toBeUndefined();
+});
+
 it("makes a kind that the server takes, whatever was chosen before", async () => {
   const { EditRoomKind } = await page("room-forms");
   answer = ({ method }) => (method === "POST" ? { saved: true, rooms: [{ key: "duel", reads: "A match.", result: "created" }] } : { ...EMPTY, ladders: [{ key: "ranked", title: "Ranked", off: false, board: "ratings", referee: "agree", reads: "" }] });

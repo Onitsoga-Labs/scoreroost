@@ -941,6 +941,10 @@ export class AppObject extends DurableObject<Env> {
     return this.#write(() => rooms.roomTurn(this.store, room, seat, this.store.now()));
   }
 
+  async roomRemind(room: string, seats: { seat: number; here: boolean }[], began: number, ends: number, now: number) {
+    return this.#write(() => rooms.roomRemind(this.store, room, seats, began, ends, now));
+  }
+
   async rematch(room: string, seats: number[], budget: Room) {
     return this.#spend(budget, () => rooms.rematch(this.store, room, seats, budget, this.store.now()));
   }

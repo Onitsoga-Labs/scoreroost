@@ -8,7 +8,7 @@ import { ICONS } from "./icons";
 import { CATEGORIES, CATEGORY_WORDS, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES, TYPES, UNSEEN as HIDDEN, plain } from "./listing-words";
 import type { Looks } from "./looks";
 import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, type CreationReason, CRASHES, DAILY_DRAW, EXPERIMENTS, FIX_REASONS, GAME_VERSIONS, GIFT_CODES, GROUPS, GUEST_DAYS, ITEMS, INVITES, INVITE_LINKS, KEEP_PERIODS, MATCHMAKING, MOST_AHEAD_DAYS, MOST_COMPARED, MOST_SEGMENTS, NAME_LENGTH, NAME_WAIT, NAME_WORDS, PLAYER_CARDS, RECENT, PLAY_DATA, PLAY_STEPS, PURCHASES, ROOMS, TOURNAMENTS, SAVES_ROOM, SEASON_DAYS, SIMULATED, TEAM_SIZE, UNUSUAL, WORDING, idForm } from "./numbers";
-import { MOST_NAMES, TRIGGER, TRIGGERS, USUAL, USUAL_PUSH, namesInTexts } from "./messages";
+import { MOST_BEFORE, MOST_NAMES, TRIGGER, TRIGGERS, USUAL, USUAL_PUSH, namesInTexts, ownOf } from "./messages";
 import { PARTS } from "./puzzle";
 import { MAIL_WORDS, MOST_RETURNS, MOST_SIGN_IN_IDS, MOST_STEAM_APP, OWN_WORDS, PAGE_WORDS, PLAY_SECRET, SIGN_IN_ID, STEAM_KEY, mayReturn } from "./sign-in-words";
 import { MOST_LANGUAGES, type Texts, language, texts } from "./texts";
@@ -620,7 +620,7 @@ const messageTemplate = z
     ...messageLook,
     ends_hours: z.int().min(1).max(720).nullable().default(null), // Null: after `inbox_days`.
     top: z.int().min(1).max(1000).optional(), // For `period.closed`: how many places hear of it.
-    hours_before: z.int().min(1).max(72).optional(), // For what is about a moment that comes.
+    hours_before: z.int().min(1).max(MOST_BEFORE).optional(), // For what is about a moment that comes.
     // Push. `to` left out is the inbox only.
     to: z.array(z.enum(["inbox", "push"])).min(1).max(2).refine((all) => unique(all, (one) => one), "Name each place once.").optional(),
     friend: texts(40).optional(), // What stands for `{friend}` on a phone, such as "A friend": Apple and Google never get the name.
@@ -631,7 +631,7 @@ const messageTemplate = z
   })
   .refine(({ on, of }) => of === null || (TRIGGER[on].of !== null && (typeof TRIGGER[on].of === "string" || TRIGGER[on].of.includes(of))), { path: ["of"], message: "This `on` does not take that `of`." })
   .refine(({ on, top }) => top === undefined || TRIGGER[on].own === "top", { path: ["top"], message: "Only `period.closed` takes `top`." })
-  .refine(({ on, hours_before }) => hours_before === undefined || TRIGGER[on].own === "hours_before", { path: ["hours_before"], message: "Only `board.starts`, `board.ends` and `sale.ends` take `hours_before`." })
+  .refine(({ on, of, hours_before }) => hours_before === undefined || ownOf(on, of) === "hours_before", { path: ["hours_before"], message: "Only `board.starts`, `board.ends`, `sale.ends` and `room` with `of: \"turn_ends\"` take `hours_before`." })
   .refine(({ on, after_days }) => after_days === undefined || TRIGGER[on].own === "after_days", { path: ["after_days"], message: "Only `come_back` takes `after_days`." })
   .refine(({ on, to }) => on !== "come_back" || to?.join() === "push", { path: ["to"], message: "Who is away reads no inbox, so `come_back` needs `to: [\"push\"]`." })
   .refine(({ on, to }) => on !== "creation" || !to?.includes("push"), { path: ["to"], message: "`creation` never rings on a device. Leave `to` out." })

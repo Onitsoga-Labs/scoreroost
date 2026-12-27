@@ -40,7 +40,7 @@ Read a code out across the couch, and your friend is in. Nobody around? Matchmak
   <img src=".github/readme/match.svg" width="100%" alt="The blue egg shares a room code, and a second egg hops in. Each plays a card face down. Both cards turn over together, the blue egg wins a crown, and the other one asks for another round.">
 </p>
 
-- **Live, or over days.** You give every turn a clock, from 5 seconds to 7 days. In a long match a push can tell players when it's their turn, and when both are around they can play as many turns as they like.
+- **Live, or over days.** You give every turn a clock, from 5 seconds to 7 days. In a long match a push can tell players when it's their turn and remind them before the time runs out, and when both are around they can play as many turns as they like.
 - **Everyone at once.** Moves stay hidden until everybody has moved, so nobody can peek.
 - **Lost the signal?** They can come back to the same seat, and get every move they missed.
 - **Who won?** If both games say the same, it counts. Or let your own server decide.
@@ -284,7 +284,7 @@ Every feature is in this repo, and none is locked. Open what you're curious abou
 | **An arcade game without a server** | Scores straight from the game, signed so that edited requests are refused, and a public page for the board |
 | **A language app** | XP and levels, a few quests that change every day, and a weekly league where the top players move up |
 | **A party game** | A room code to join from the couch, moves that stay hidden until everyone's in, and a rematch |
-| **A word game for two** | A code for a friend, a day for each move, and a push when it's your turn |
+| **A word game for two** | A code for a friend, a day for each move, a push when it's your turn and a reminder before the day is over |
 | **A cozy builder** | Energy that refills, items to collect and wear, and levels that players make for each other |
 | **A game jam entry, due on Sunday** | One leaderboard. The rest can wait until people like it |
 
@@ -392,6 +392,8 @@ bun run check
 ## License
 
 ScoreRoost is source available under the [Business Source License 1.1](LICENSE), with our own terms at its top. Small studios use it for free, even in games they sell, and [this page](https://scoreroost.com/docs/license) explains it in plain words. Each version becomes free software under the GPL four years after it came out. The license file decides, not this summary.
+
+It comes as it is, without a warranty. You run your copy at your own risk, and as far as the law allows, we're not liable for what happens with it. Try it with a test game before real players use it.
 
 The files in `examples/` are under the [MIT License](examples/LICENSE). Fonts, icons and other work that we did not make keep their own terms: [THIRD-PARTY.md](THIRD-PARTY.md).
 

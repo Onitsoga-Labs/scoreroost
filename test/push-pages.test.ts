@@ -19,7 +19,7 @@ vi.mock("react", async (original) => {
   const both = Object.fromEntries(Object.entries(hooks).map(([name, stand]) => [name, (...given: unknown[]) => (drawn ? real[name] : (stand as (...all: unknown[]) => unknown))(...given)]));
   return { ...real, ...both };
 });
-vi.mock("react-router", async (original) => ({ ...(await original<object>()), useParams: () => params, useNavigate: () => go, useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }) }));
+vi.mock("react-router", async (original) => ({ ...(await original<object>()), useParams: () => params, useNavigate: () => go, useSearchParams: () => [new URLSearchParams(), () => {}], useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }) }));
 vi.mock("../src/app", () => ({ Words: ({ children }: { children: string }) => children, useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }) }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [], workspaces: [{ id: "w", role: "owner" }] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
 vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));

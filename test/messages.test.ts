@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TURN_TEXTS } from "../site/rooms";
 import { type AppObject, appObject } from "../worker/app-object";
 import { counterValue } from "../worker/app-object/counter";
 import { type Tell, inboxLife, later, readInbox, tell, tellSoon, untell } from "../worker/app-object/inbox";
@@ -629,6 +630,21 @@ describe("the setting", () => {
       const parsed = (one: object) => setup.safeParse({ messages: { templates: [one] } }).success;
       expect([parsed(text("come_back")), parsed(text("rule", { of: "x" })), parsed(text("goal.done", { top: 3 })), parsed(text("room", { of: "nope" })), parsed(text("room", { of: "ready" }))]).toEqual([false, false, false, false, true]);
       expect(namesInTexts({ en: "{a} {b}", de: "{a} { c }" })).toEqual(["a", "b"]);
+    }));
+
+  it("takes hours before the end of a turn for that reminder only, and says when it goes out", () =>
+    inside("reminder", async ({ save }) => {
+      const reads = async (more: object) => {
+        const said = await save({ messages: { templates: [text("room", more)] } });
+        return (said as unknown as { templates: { reads: string }[] }).templates[0]!.reads;
+      };
+      await expect(async () => save({ messages: { templates: [text("room", { of: "your_turn", hours_before: 6 })] } })).rejects.toThrow("hours_before");
+      await expect(async () => save({ messages: { templates: [text("room", { hours_before: 6 })] } })).rejects.toThrow("hours_before");
+      await expect(async () => save({ messages: { templates: [text("room", { of: "turn_ends", hours_before: 73 })] } })).rejects.toThrow();
+      expect(await reads({ of: "turn_ends", hours_before: 6 })).toContain("6 hours before the time for their turn is over");
+      expect(await reads({ of: "turn_ends" })).toContain("24 hours before");
+      expect(await reads({ of: "your_turn" })).not.toContain("hours before");
+      expect(() => setup.parse(TURN_TEXTS)).not.toThrow(); // What the docs show.
     }));
 
   it("refuses another moment for a text that is there, and an email address in one, also while it is off", () =>

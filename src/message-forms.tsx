@@ -1,9 +1,9 @@
 import { type FormEvent, type ReactNode, Suspense, lazy, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { MessageGift, MessagesSent, NewsLine, NewsList, Rewards, SavedRewards, TemplateLine } from "../worker/contract";
 import { INBOX_DAYS } from "../worker/end-dates";
 import { iconPath, pictureIn } from "../worker/looks";
-import { MESSAGE_LIMITS, TRIGGER, USUAL, fillText, namesInTexts, takesADay, textIn } from "../worker/messages";
+import { MESSAGE_LIMITS, MOST_BEFORE, TRIGGER, USUAL, fillText, namesInTexts, needsOwn, ownOf, takesADay, textIn } from "../worker/messages";
 import { idForm } from "../worker/numbers";
 import type { Texts } from "../worker/texts";
 import { useApp } from "./app";
@@ -14,7 +14,7 @@ import { Gifts, type Goods, draftsOf, giftWords, readGifts } from "./gift-picker
 import { useAddress } from "./logo-field";
 import { BannerField, type Chosen, useUpload } from "./looks";
 import {
-  EXAMPLE, MOMENTS, type Moment, OFFERED, idsIn, inUtc, isMoment, lacksText, languageName, languagesOf, local, readsIn, textsOf, thingsFor, withText, wrongNames, wrongText, wrongTimes, writtenOf,
+  EXAMPLE, MOMENTS, type Moment, aboutText, OFFERED, idsIn, inUtc, isMoment, lacksText, languageName, languagesOf, local, readsIn, readyFor, textsOf, thingsFor, withText, wrongNames, wrongText, wrongTimes, writtenOf,
 } from "./message-draft";
 import "./messages.css";
 import { Reach, Sound, useNewsPush, useTextPush } from "./push-fields";
@@ -297,21 +297,26 @@ function TextForm({ old, setup }: { old?: TemplateLine; setup: Rewards }) {
   const { app, at } = useApp();
   const go = useNavigate();
   const tell = useTell();
-  const [on, setOn] = useState<Moment>(old && isMoment(old.on) ? old.on : "goal.done");
-  const [of, setOf] = useState(old?.of ?? "");
+  // Another page can link to a new text for one moment, such as the rooms.
+  const [query] = useSearchParams();
+  const asked = query.get("on") ?? "";
+  const chosen = !old && isMoment(asked); // Then the long list of moments is no question any more.
+  const [on, setOn] = useState<Moment>(old && isMoment(old.on) ? old.on : isMoment(asked) ? asked : "goal.done");
+  const [of, setOf] = useState(old?.of ?? (TRIGGER[on].of instanceof Array && TRIGGER[on].of.includes(query.get("of") ?? "") ? query.get("of")! : ""));
   const [own, setOwn] = useState<string>();
   const [top, setTop] = useState(String(old?.top ?? USUAL.top));
   const [before, setBefore] = useState(String(old?.hours_before ?? USUAL.hours_before));
   const [gone, setGone] = useState(old?.ends_hours ? String(old.ends_hours) : "");
   const [off, setOff] = useState(old?.off ?? false);
   const writing = useWriting(setup.languages, old);
-  const { names, own: extra } = TRIGGER[on];
+  const { names } = TRIGGER[on];
+  const extra = ownOf(on, of);
   const moment = MOMENTS[on];
   const things = thingsFor(on, { ...setup, boards: app.boards });
   const key = old?.key ?? own ?? freeKey(on, setup.templates);
   const taken = !old && setup.templates.some((one) => one.key === key);
   const wrong = wrongNames(on, writing.written);
-  const numbers = (extra === "top" && !!wrongNumber(top, 1, 1000)) || (extra === "hours_before" && !!wrongNumber(before, 1, 72)) || !!wrongNumber(gone, 1, 720, true);
+  const numbers = (extra === "top" && !!wrongNumber(top, 1, 1000)) || (extra === "hours_before" && !!wrongNumber(before, 1, MOST_BEFORE)) || !!wrongNumber(gone, 1, 720, true);
   const push = useTextPush(setup, on, writing, old);
   const lacks = writing.lacks ?? push.lacks ?? (wrong ? "A name in the text is not right." : !key || wrongName(key) || taken ? "Write another key." : numbers || (extra === "top" && !top.trim()) || (extra === "hours_before" && !before.trim()) ? "One number is not right yet." : undefined);
   const item = (looks: { icon: string | null; picture: string | null }) => ({
@@ -356,19 +361,21 @@ function TextForm({ old, setup }: { old?: TemplateLine; setup: Rewards }) {
           <p className="quiet">{moment.about}</p>
           <p className="quiet">A change also shows in messages that players have already.{names === null && " If you add a new name in brackets, those messages show the brackets. Make a new text for that."}</p>
         </>
+      ) : chosen ? (
+        <p>{aboutText({ on, of: of || null })}</p>
       ) : (
         <Pick label="When it is sent" value={on} onChange={(to) => (setOn(to), setOf(""))} options={OFFERED.map((value) => ({ value, label: MOMENTS[value].label, about: MOMENTS[value].about }))} />
       )}
-      {moment.thing &&
+      {moment.thing && !(chosen && of) &&
         (things.length || of ? (
-          <Pick label={`For which ${moment.thing}`} hint="A text for one of them is sent before one for all." value={of} onChange={setOf} options={[{ value: "", label: "All of them" }, ...(of && !things.some(({ key }) => key === of) ? [{ value: of, label: of }] : []), ...things.map(({ key, title }) => ({ value: key, label: title }))]} />
+          <Pick label={`For which ${moment.thing}`} hint="A text for one of them is sent before one for all." value={of} onChange={setOf} options={[{ value: "", label: on === "room" ? "All but the reminder before a turn ends" : "All of them" }, ...(of && !things.some(({ key }) => key === of) ? [{ value: of, label: of }] : []), ...things.map(({ key, title }) => ({ value: key, label: title }))]} />
         ) : (
           <p className="quiet">This app has no {moment.thing} yet that fits, so nothing is sent until there is one.</p>
         ))}
-      {writing.empty && <div><Button onClick={() => writing.fill(moment)}>Start from our text</Button></div>}
+      {writing.empty && <div><Button onClick={() => writing.fill(readyFor(on, of))}>Start from our text</Button></div>}
       {writing.fields(names === null ? <>Your server fills in names in curly brackets, such as <code>{"{city}"}</code>.</> : names.length ? <>It can use {names.map((name, i) => <span key={name}>{i > 0 && " and "}<code>{`{${name}}`}</code></span>)}.</> : undefined, wrong)}
       {extra === "top" && <Num label="How many places get it" hint="From 1 to 1000." least={1} most={1000} value={top} onChange={setTop} />}
-      {extra === "hours_before" && <Num label="Hours before" hint="From 1 to 72." least={1} most={72} value={before} onChange={setBefore} />}
+      {extra === "hours_before" && <Num label="Hours before" hint={needsOwn(on, of) ? `From 1 to ${MOST_BEFORE}, before the time for the turn is over. In a turn shorter than twice that, it's sent when half the time is left.` : `From 1 to ${MOST_BEFORE}.`} least={1} most={MOST_BEFORE} value={before} onChange={setBefore} />}
       {push.fields}
       <Num label="Hours until it is deleted" hint={`Optional, from 1 to 720. Empty means after ${inbox_days} ${inbox_days === 1 ? "day" : "days"}, as in the settings.`} least={1} most={720} optional value={gone} onChange={setGone} />
       {writing.more}

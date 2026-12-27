@@ -2,6 +2,7 @@ import { type FormEvent, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { listed, nth } from "../worker/app-object/format";
 import type { LadderLine, Rewards, RoomKindLine, RoomLine, RoomList, RoomPage, RoomState, Rooms } from "../worker/contract";
+import { USUAL } from "../worker/messages";
 import { LADDER, ROOMS } from "../worker/numbers";
 import { Words, useApp } from "./app";
 import { type Problem, api, isProblem, useAct, useData } from "./api";
@@ -31,7 +32,7 @@ export function RoomsPage() {
   return (
     <Page
       title="Rooms"
-      about={<>Players meet in a room and play a match, live or a turn a day. Your game knows the rules, and the room keeps the seats, the turns and the clock. <a href="/docs/rooms">How rooms work</a></>}
+      about={<>Players meet in a room and play a match, live or over days. Your game knows the rules, and the room keeps the seats, the turns and the clock. <a href="/docs/rooms">How rooms work</a></>}
       action={may && has && setup.data!.rooms.length < ROOMS.kinds && <Go to="+new" icon="plus">New room kind</Go>}
     >
       <Loaded from={setup} height="24rem">
@@ -40,6 +41,7 @@ export function RoomsPage() {
             <>
               <Loaded from={numbers} height="8rem">{(now) => <Now now={now} />}</Loaded>
               <Kinds list={rooms} now={numbers.data} reload={setup.reload} />
+              {rooms.some(isLong) && <TurnMessages setup={setup.data!} />}
               <Ladders list={ladders} now={numbers.data} reload={setup.reload} />
               <Matches titles={Object.fromEntries(rooms.map(({ key, title }) => [key, title]))} waits={numbers.data?.waits} />
             </>
@@ -157,6 +159,41 @@ function Kind({ one, now, beside }: { one: RoomKindLine; now?: Rooms["kinds"][st
       </div>
       {beside && <div className="row">{beside.turn}<Go to={one.key}>Change<span className="sr"> {one.title}</span></Go></div>}
     </li>
+  );
+}
+
+/** Whether a turn lasts so long that nobody waits in the game for it, and somebody can be reminded. */
+const isLong = ({ away_seconds, moves, turn_seconds, round_seconds, off }: RoomKindLine) => !off && away_seconds === null && ((moves === "together" ? round_seconds : turn_seconds) ?? 0) >= 7200;
+
+/** What players hear of a match over days while the game is closed. The texts are on the page for messages, and here is what is there. */
+function TurnMessages({ setup: { messages, templates } }: { setup: Rewards }) {
+  const { app } = useApp();
+  const may = app.may.manage && app.status === "live";
+  const at = `/app/${app.id}/messages`;
+  const text = (of: string) => templates.find((one) => one.on === "room" && one.of === of && !one.off) ?? templates.find((one) => one.on === "room" && one.of === of) ?? (of === "turn_ends" ? undefined : templates.find((one) => one.on === "room" && one.of === null));
+  const line = (of: string, title: string, says: string) => {
+    const one = text(of);
+    return (
+      <li key={of}>
+        <div className="stack tight">
+          <h3>{title}</h3>
+          <p className="quiet small">{says}</p>
+          {messages && <State is={one && !one.off ? "good" : "none"} icon={one && !one.off ? undefined : "minus-circle"}>{!one ? "no text yet" : one.off ? "off" : "on"}</State>}
+        </div>
+        {messages && may && <div className="row"><Go to={one ? `${at}/text/${one.key}` : `${at}/text/+new?on=room&of=${of}`} icon={one ? undefined : "plus"}>{one ? "Change" : "Write the text"}<span className="sr"> {title}</span></Go></div>}
+      </li>
+    );
+  };
+  const soon = text("turn_ends");
+  return (
+    <Part sign="message" title="Messages about turns" id="turns">
+      <p className="quiet">In a match over days, players close the game between turns. These two texts bring them back in time. They wait in the inbox, and also ring on a phone if you choose push and the player said yes.</p>
+      {!messages && <p>Messages to players are off, so nobody hears of a turn. {may && <Link to={at}>Turn messages on</Link>}</p>}
+      <ul className="holds">
+        {line("your_turn", "It's their turn", "When a turn begins and the player isn't in the match.")}
+        {line("turn_ends", "Their turn ends soon", `${soon ? `${soon.hours_before ?? USUAL.hours_before} hours` : "Some hours"} before the time is over, if they still have to move. You choose how many.`)}
+      </ul>
+    </Part>
   );
 }
 

@@ -307,6 +307,16 @@ export function planPush(store: Store, plan: Plan, due: number, now: number) {
   );
 }
 
+/** When something has to be said so that it still rings for the player: at `at`, or half an hour before quiet hours that last until it is too late. All by our clock. */
+export function ringsAt(store: Store, player: number, at: number, ends: number) {
+  const quiet = pushOf(store)?.quiet;
+  const is = toldOf(store, player);
+  const over = quiet && is?.push === 1 ? quietEnd(quiet, is.zone, at) : null;
+  if (over === null || over <= ends - HOUR) return at;
+  const length = (minutesOf(quiet!.to) - minutesOf(quiet!.from) + 1440) % 1440;
+  return momentOf(is!.zone, localOf(is!.zone, over) - length * MINUTE) - 30 * MINUTE;
+}
+
 /* ---- News, zone by zone. ---- */
 
 /** One zone of a news that goes out: when it is due, the last player that had its turn, and how often it waited for a slow channel. */

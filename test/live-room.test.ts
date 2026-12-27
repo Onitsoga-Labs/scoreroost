@@ -2,7 +2,10 @@ import { evictDurableObject, runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppObject } from "../worker/app-object";
+import { linesOf } from "../worker/app-object/inbox";
+import { ringsAt } from "../worker/app-object/push";
 import { backUp, restoreApp } from "../worker/backup";
+import type { Store } from "../worker/app-object/store";
 import { deleteApp } from "../worker/deletion";
 import { closeOnline } from "../worker/online";
 import { liveRoom, withMoves } from "../worker/live";
@@ -660,6 +663,143 @@ it("takes the message back when they open the match, lose it, or it's over", asy
   await ring(game, third); // Their turn is over, and with it the match.
   await settle(60);
   expect([await lines("ann"), await pushes()]).toEqual([[], 0]);
+});
+
+describe("the reminder before a turn is over", () => {
+  const REMINDER = { key: "soon", on: "room" as const, of: "turn_ends", title: "Your turn ends soon", text: "Play in {title}." };
+  const TURN = { key: "turn", on: "room" as const, of: "your_turn", title: "Your turn", text: "In {title}." };
+  const over = 3 * SECOND + DAY; // The first turn begins 3 seconds after the start.
+  const inboxOf = (game: Game, player: string) => inApp(game, (store) => store.all<{ what: string }>("SELECT data_json ->> '$.what' AS what FROM inbox WHERE player = ? ORDER BY id", numberOf(store, player)).map(({ what }) => what));
+  /** A match over days that a server began, and nobody is there. */
+  const begun = async (templates: object[], kind: object = {}, push: object | null = null, first?: (store: Store) => void) => {
+    const game = await newGame({ rooms: [{ ...CHESS, ...kind }], messages: { templates, push } } as Parameters<typeof newGame>[0]);
+    await players(game, ["ann", "bob"]);
+    if (first) await inApp(game, (store) => store.change(store.now(), () => first(store)));
+    const { room } = (await inApp(game, (_, object) => object.serverRoom({ key: "one", kind: "chess", players: ["ann", "bob"] }, budgetOf(1e6)))) as { room: string };
+    await settle(80);
+    return { game, room };
+  };
+  const alarmOf = async (game: Game, room: string) => (await inRoom(game, room, (_, state) => state.storage.getAlarm()))! - start;
+
+  it("comes so many hours before as the text says, once, in the place of the first message", async () => {
+    const { game, room } = await begun([TURN, { ...REMINDER, hours_before: 3 }]);
+    expect(await inboxOf(game, "ann")).toEqual(["your_turn"]);
+    expect(await alarmOf(game, room)).toBe(over - 18 * HOUR); // The first look, before any text can be due in a day.
+    at(over - 18 * HOUR);
+    await ring(game, room);
+    expect(await inboxOf(game, "ann")).toEqual(["your_turn"]);
+    expect(await alarmOf(game, room)).toBe(over - 3 * HOUR);
+    const app = vi.spyOn(AppObject.prototype, "roomRemind");
+    at(over - 3 * HOUR);
+    await ring(game, room);
+    expect(await inApp(game, (store) => linesOf(store, numberOf(store, "ann"), null, store.now()))).toMatchObject([{ title: "Your turn ends soon", text: "Play in Chess.", data: { what: "turn_ends", room, kind: "chess", turn_ends_at: new Date(start + over).toISOString() } }]);
+    expect(await inboxOf(game, "bob")).toEqual([]);
+    expect(app).toHaveBeenCalledTimes(1);
+    at(over - 2 * HOUR);
+    await ring(game, room);
+    expect(app).toHaveBeenCalledTimes(1);
+    // It goes with the turn.
+    at(over);
+    await ring(game, room);
+    await settle(60);
+    expect(await inboxOf(game, "ann")).toEqual([]);
+  });
+
+  it("goes when they open the match, and the next turn has its own", async () => {
+    const { game, room } = await begun([REMINDER]);
+    at(over - 18 * HOUR);
+    await ring(game, room);
+    at(over - 12 * HOUR); // 24 hours is what a text says without a number, and that is more than half of this turn.
+    await ring(game, room);
+    expect(await inboxOf(game, "ann")).toEqual(["turn_ends"]);
+    const ann = await connect(game, "ann", room);
+    expect(await inboxOf(game, "ann")).toEqual([]);
+    await say(ann, secretMove(1));
+    expect(last(ann)).toMatchObject({ type: "move", turn: 1 });
+    const next = over - 12 * HOUR + DAY;
+    at(next - 18 * HOUR);
+    await ring(game, room);
+    at(next - 12 * HOUR);
+    await ring(game, room);
+    expect([await inboxOf(game, "ann"), await inboxOf(game, "bob")]).toEqual([[], ["turn_ends"]]);
+  });
+
+  it("waits while they have the match open, and still comes after they close it", async () => {
+    const { game, room } = await begun([{ ...REMINDER, hours_before: 8 }]);
+    at(over - 18 * HOUR);
+    await ring(game, room);
+    at(over - 8 * HOUR - MINUTE);
+    const ann = await connect(game, "ann", room);
+    at(over - 8 * HOUR);
+    await ring(game, room);
+    expect(await inboxOf(game, "ann")).toEqual([]);
+    expect(await alarmOf(game, room)).toBe(over - 4 * HOUR); // Half of what is left.
+    ann.socket!.close(1000);
+    await settle();
+    at(over - 4 * HOUR);
+    await ring(game, room);
+    expect(await inboxOf(game, "ann")).toEqual(["turn_ends"]);
+  });
+
+  it("goes to everybody who has not moved yet when all move together", async () => {
+    const { game, room } = await begun([{ ...REMINDER, hours_before: 2 }], { moves: "together", turn_seconds: undefined, round_seconds: 86_400 });
+    const ann = await connect(game, "ann", room);
+    at(4 * SECOND);
+    await say(ann, secretMove(1));
+    ann.socket!.close(1000);
+    await settle();
+    at(over - 18 * HOUR);
+    await ring(game, room);
+    at(over - 2 * HOUR);
+    await ring(game, room);
+    expect([await inboxOf(game, "ann"), await inboxOf(game, "bob")]).toEqual([[], ["turn_ends"]]);
+  });
+
+  it("needs a text of its own that is on, and a turn of 2 hours or more", async () => {
+    const remind = vi.spyOn(AppObject.prototype, "roomRemind");
+    for (const text of [{ ...REMINDER, of: null }, { ...REMINDER, off: true }]) {
+      const { game, room } = await begun([text]);
+      remind.mockClear();
+      const before = await inboxOf(game, "ann");
+      for (const hours of [18, 12, 1]) at(over - hours * HOUR), await ring(game, room);
+      expect(remind).toHaveBeenCalledTimes(1); // Asked once for the turn, and never again.
+      expect(await inboxOf(game, "ann")).toEqual(before);
+      at(0);
+    }
+    const { game, room } = await begun([REMINDER], { turn_seconds: 7199 });
+    remind.mockClear();
+    expect(await alarmOf(game, room)).toBe(3 * SECOND + 7199 * SECOND);
+    at(1.9 * HOUR);
+    await ring(game, room);
+    expect(remind).not.toHaveBeenCalled();
+  });
+
+  const saidYes = (store: Store) => {
+    store.all("INSERT INTO told (player, push, zone) VALUES (?, 1, 'UTC')", numberOf(store, "ann"));
+    store.all("INSERT INTO receiver (player, id, channel, app, sandbox, address, seen) VALUES (?, 'one', 'fcm', 'nest', 0, 'made-up', ?)", numberOf(store, "ann"), store.now());
+  };
+  it("rings in the place of a first push that still waits for the morning", async () => {
+    const both = ["inbox", "push"];
+    // From noon to 18:00, and quiet until 16:00.
+    const { game, room } = await begun([{ ...TURN, to: both }, { ...REMINDER, to: both }], { turn_seconds: 21_600 }, { quiet: { from: "11:00", to: "16:00" } }, saidYes);
+    const waits = () => inApp(game, (store) => store.all<{ template: string; due: number }>("SELECT template, due FROM push").map(({ template, due }) => [template, due - start]));
+    expect(await waits()).toEqual([["turn", 4 * HOUR]]);
+    at(1.6 * HOUR);
+    await ring(game, room);
+    at(3 * HOUR + 3 * SECOND);
+    await ring(game, room);
+    expect(await waits()).toEqual([["soon", 4 * HOUR]]);
+  });
+
+  it("goes out before a night that would swallow it", async () => {
+    const { game } = await begun([{ ...REMINDER, to: ["inbox", "push"] }], {}, { quiet: { from: "21:00", to: "10:00" } }, saidYes);
+    const clock = (player: string, before: string, ends: string) => inApp(game, (store) => new Date(ringsAt(store, numberOf(store, player), Date.parse(`2027-03-0${before}:00Z`), Date.parse(`2027-03-0${ends}:00Z`))).toISOString().slice(9, 16));
+    expect(await clock("ann", "2T15:00", "2T18:00")).toBe("2T15:00"); // By day.
+    expect(await clock("ann", "2T08:00", "2T20:00")).toBe("2T08:00"); // It rings at 10:00, and that is early enough.
+    expect(await clock("ann", "2T07:00", "2T09:00")).toBe("1T20:30"); // It would ring at 10:00, an hour too late.
+    expect(await clock("ann", "1T22:30", "2T10:30")).toBe("1T20:30");
+    expect(await clock("bob", "2T07:00", "2T09:00")).toBe("2T07:00"); // Nothing rings for them.
+  });
 });
 
 it("says in a player's copy which matches it did not ask for the moves", async () => {

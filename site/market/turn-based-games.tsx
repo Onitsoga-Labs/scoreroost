@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { forAdults } from "../../worker/children";
 import { type Happening, type Kind, type Line, begin as beginMatch, seenBy, step } from "../../worker/live-room/referee";
-import { USUAL_PUSH } from "../../worker/messages";
+import { MOST_BEFORE, USUAL, USUAL_PUSH } from "../../worker/messages";
 import { MATCHMAKING, ROOMS } from "../../worker/numbers";
 import { ALL_CALLS, APP } from "../../worker/reference";
 import { setup } from "../../worker/schemas";
@@ -173,7 +173,8 @@ const TELLS: [title: string, says: ReactNode][] = [
   ["When it's late or no longer true", `If a phone lost its signal just before the turn, the push can come up to ${ROOMS.late / 60} minutes later. If the player opens the match first, a push that's still waiting is dropped.`],
   ["At night", <>Quiet hours are {USUAL_PUSH.quiet.from} to {USUAL_PUSH.quiet.to} on the player's own clock, unless you change them. The push waits until they're over. The turn's clock doesn't wait, so give people enough time.</>],
   ["With many matches", <>A player gets up to {USUAL_PUSH.awaited_a_day} pushes a day about matches and invites together. You can change that too. The rest are in the inbox, with one message for each match.</>],
-  ["When it isn't sent", "It's only for players who aren't connected when their turn begins. If they see the move live and then close the game, there's no push. There's no reminder before the time runs out either."],
+  ["Before the time runs out", <>Write a second text and players who still haven't moved get a reminder. You pick how early, from 1 to {MOST_BEFORE} hours. If you don't, it's {USUAL.hours_before} hours, or half the turn if that's shorter. If quiet hours would hold it back until it's too late, it goes out before they start.</>],
+  ["When it isn't sent", "The first message is only for players who aren't connected when their turn begins. If they see the move live and then close the game, they just get the reminder. A turn of less than 2 hours has no reminder."],
 ];
 
 const LASTS: [what: string, says: string][] = [

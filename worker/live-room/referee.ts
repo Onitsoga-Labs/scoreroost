@@ -108,6 +108,8 @@ export const toMove = (state: State, { moves }: Kind) =>
   state.phase !== "running" ? [] : moves === "together" ? players(state).filter((i) => state.seats[i]!.moved < state.round && state.seats[i]!.done < state.round) : players(state).filter((i) => i === state.turn);
 /** When this turn began, or this round. */
 export const turnBegan = ({ starts, turn_ends }: State, { moves, turn_seconds }: Kind) => (moves === "turns" && turn_ends !== null && turn_seconds !== null ? turn_ends - turn_seconds * SECOND : starts);
+/** When this turn is over, or this round. */
+export const turnEnds = ({ turn_ends, round_ends }: State, { moves }: Kind) => (moves === "together" ? round_ends : turn_ends);
 /** Whoever was never connected keeps the seat when the match begins: a server named them, or they joined a match over days with the code. */
 export const staysSeated = ({ mode }: State, kind: Kind) => mode === "server" || (mode === "private" && overDays(kind));
 

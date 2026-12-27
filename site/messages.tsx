@@ -166,6 +166,9 @@ export const messages: Page = {
         ))}
       </ul>
       <p>
+        <code>turn_ends</code> is the exception. A reminder needs its own words, so it's only sent if a text names it. <a href="/docs/rooms#days">How players are reminded of a turn</a>
+      </p>
+      <p>
         For <code>rule</code>, add <code>{'{ "message": "your-key" }'}</code> to <code>do</code> of <a href="/docs/rules">a rule</a>. For <code>server</code>, send <code>template</code>, <code>values</code> for its text and, if your game needs it, <code>data</code> to <Ref id="send-messages">the same call</Ref> as above, without <code>message</code>.
       </p>
       <p>

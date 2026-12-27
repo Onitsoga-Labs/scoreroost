@@ -178,7 +178,7 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
       <fieldset className="field">
         <legend>When someone loses the connection</legend>
         <div className="stack">
-          {!free && <Check label="Players can close the game between moves" about="For a match over days. Only a missed turn or round costs a player their seat." checked={days} onChange={(days) => set({ days })} />}
+          {!free && <Check label="Players can close the game between moves" about="For a match over days. Only a missed turn or round costs a player their seat. You can write a message for their turn, and a reminder before it runs out." checked={days} onChange={(days) => set({ days })} />}
           {!days && <Num label="Seconds to come back" hint="After that, they lose their seat." least={ROOMS.away.least} most={ROOMS.away.most} value={away} onChange={(away) => set({ away })} />}
         </div>
       </fieldset>

@@ -7,7 +7,7 @@ import { REASONS } from "./reasons";
 import { ICON_WORDS } from "./icons";
 import { CATEGORIES, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES } from "./listing-words";
 import { DEFAULT_ICONS, GROW, SHOWS } from "./looks";
-import { MESSAGE_LIMITS, MOST_LANGUAGES, MOST_NAMES, type On, TRIGGER, USUAL } from "./messages";
+import { MESSAGE_LIMITS, MOST_BEFORE, MOST_LANGUAGES, MOST_NAMES, type On, TRIGGER, USUAL } from "./messages";
 import { askFirst, openLines } from "./open-lines";
 import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, MATCHMAKING, ROOMS, ROWS, SIGNING_KEYS, UNUSUAL, WORDING } from "./numbers";
 import { NAMES, PLAYER_NAMES, WEBHOOK_EVENTS, publicOpen } from "./schemas";
@@ -4538,7 +4538,7 @@ const EVENT_WORDS: Record<On, string> = {
   "friend.passed": "A friend has a better score. It comes hours later, so that it doesn't show when the friend plays. `{place}` is the place of the friend at that score",
   "friend.asked": "Somebody sent a friend request",
   "counter.full": "A refill filled a counter, such as energy",
-  room: "In a live match: it is the player's turn, the match can start, or it has a result that the player wasn't there for",
+  room: "In a match: it is the player's turn, their turn is over soon, the match can start, or it has a result that the player wasn't there for. `turn_ends` is sent only by a text with that `of`, `hours_before` the end of the turn, or 24 hours",
   invite: "A friend invited the player to play. The message ends with the invite",
   creation: "What the player built is shown to others now, or was taken down",
   rule: "A rule with the effect `{ message }` ran",
@@ -5678,6 +5678,7 @@ The reasons in \`no\`: \`not_your_turn\`, \`too_early\` (before \`starts_at\`), 
 - A game that stays silent after \`over\` accepts what the others say, and so does a player who closed the game or left. When only one player is left before that, they win, unless their own game already sent a \`result\` that says otherwise.
 - A rematch needs \`again\` from everybody who is connected, and in a match over days from everybody who is still in it. Whoever closed the game keeps a seat in the new room.
 - In a match over days, a message of the kind \`room\` with \`of: "your_turn"\` tells a player about their turn when they are not connected as it begins. After a lost signal it can come up to ${ROOMS.late / 60} minutes later. It is taken back when they open the match.
+- A text with \`of: "turn_ends"\` reminds a player who still has to move and doesn't have the match open. It goes out \`hours_before\` the end of the turn, from 1 to ${MOST_BEFORE}, or ${USUAL.hours_before} without it. In a turn shorter than twice that, it goes out when half of the time is left. If quiet hours would hold a push back until it's too late, both go out before they begin. A turn below 2 hours has no reminder. Its \`data\` has \`turn_ends_at\`. Each app writes this text itself, so without one nobody is reminded.
 - Never put a text that a player typed into a move or into \`data\`. Nobody checks it. Send the number of a ready sentence instead.
 
 ## The line

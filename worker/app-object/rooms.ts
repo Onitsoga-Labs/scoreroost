@@ -5,18 +5,20 @@ import type { Room } from "../guard";
 import { LETTERS } from "../letters";
 import { liveRoom, matchLine } from "../live";
 import { type Ending, type Mode, type Verdict, overDays } from "../live-room/referee";
+import { USUAL } from "../messages";
 import { LADDER, MATCHMAKING, ROOMS } from "../numbers";
 import type { Reason } from "../reasons";
 import type { RoomResult } from "../schemas";
 import { plainBoard } from "./board";
 import { blocksOf } from "./friends";
-import { hasTemplate, tell, untell } from "./inbox";
+import { hasTemplate, tell, templateFor, untell } from "./inbox";
 import { type Change, dispute, rate, ratingOf, resetRating } from "./ladder";
 import { HOUR } from "./day";
 import { type By, type Holder, type Pass, callerNumber, endedOf, guestNumber, isMade, isUsed, no, partCall, scoreLine } from "./made";
 import { queue } from "./outbox";
 import type { Ladder, PartLife, RoomKind, Whole } from "./parts";
 import { allNumbered, isRestricted, named, playedToday } from "./player";
+import { ringsAt } from "./push";
 import { metTogether } from "./recent";
 import { type Refusal, countAnswer, decide, oneCall, overBudget } from "./score";
 import { type Refused, type Rules, rulesOf, sentListed } from "./setup";
@@ -395,8 +397,8 @@ export function serverRoom(store: Store, { key, kind: name, players, data = null
 }
 
 /** A line for the player about a room. It never has a move or the name of another player. */
-function news(store: Store, what: "ready" | "result" | "your_turn", player: number, room: string, kind: string, more: object, now: number) {
-  if (hasTemplate(store, "room", what)) tell(store, { player, kind: "room", of: what, key: newsKey(room), data: { what, room, kind, ...more }, ends: now + 7 * DAY, loud: true }, now);
+function news(store: Store, what: "ready" | "result" | "your_turn" | "turn_ends", player: number, room: string, kind: string, more: object, now: number, ends = now + 7 * DAY) {
+  if (hasTemplate(store, "room", what)) tell(store, { player, kind: "room", of: what, key: newsKey(room), data: { what, room, kind, ...more }, ends, loud: true }, now);
 }
 const newsKey = (room: string) => `room ${room}`;
 const hasNews = (store: Store, player: number, room: string) => store.all("SELECT 1 FROM inbox WHERE player = ?1 AND key = ?2 UNION ALL SELECT 1 FROM push WHERE player = ?1 AND key = ?2", player, newsKey(room)).length > 0;
@@ -644,6 +646,29 @@ export const roomTurn = (store: Store, id: string, seat: number, now: number) =>
   const mine = seatsOf(store, id).find((one) => one.seat === seat);
   if (row?.state === "running" && kind && mine && hasTemplate(store, "room", "your_turn")) store.change(now, () => news(store, "your_turn", mine.player, id, kind.key, {}, now));
 };
+
+/**
+ * These seats still have to move in a match over days. Reminds whoever is not connected once their time is close, and says who is done and when to ask again.
+ * Whoever is connected at that moment sees the clock. They can still close the game, so they are looked at again when half of what is left is over.
+ * `began`, `ends` and `now` are by our clock. Without a text for it all are done.
+ */
+export function roomRemind(store: Store, id: string, seats: { seat: number; here: boolean }[], began: number, ends: number, now: number): { done: number[]; at: number | null } {
+  const row = liveRow(store, id);
+  const kind = row?.state === "running" ? kindOf(store, row) : null;
+  const template = kind && templateFor(store, "room", "turn_ends");
+  if (!template) return { done: seats.map(({ seat }) => seat), at: null };
+  const usual = ends - Math.min((template.hours_before ?? USUAL.hours_before) * HOUR, (ends - began) / 2);
+  const all = seatsOf(store, id).flatMap(({ seat, player }) => {
+    const one = seats.find((other) => other.seat === seat);
+    return one ? [{ ...one, player, at: template.to?.includes("push") ? ringsAt(store, player, usual, ends) : usual }] : [];
+  });
+  const due = all.filter(({ here, at }) => !here && at <= now);
+  const ours = store.now();
+  const over = ends + store.offset;
+  if (due.length) store.change(ours, () => due.forEach(({ player }) => news(store, "turn_ends", player, id, kind.key, { turn_ends_at: iso(over) }, ours, over)));
+  const next = all.filter((one) => !due.includes(one)).map(({ at }) => (at > now ? at : now + (ends - now) / 2));
+  return { done: due.map(({ seat }) => seat), at: next.length ? Math.min(...next) : null };
+}
 
 /** The ladder that a kind moves now. */
 const ladderOf = (store: Store, kind: RoomKind) => (kind.ladder ? rulesOf(store).ladders.find(({ key, off, referee }) => key === kind.ladder && !off && referee === kind.referee) : undefined);

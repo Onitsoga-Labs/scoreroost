@@ -11,7 +11,7 @@ export const TRIGGERS = [
   "friend.passed",
   "friend.asked",
   "counter.full",
-  "room", // `of`: `your_turn`, `ready` or `result`.
+  "room", // `of`: `your_turn`, `turn_ends`, `ready` or `result`.
   "invite",
   "creation", // `of`: `shown` or `taken_down`.
   "rule",
@@ -36,7 +36,7 @@ export const TRIGGER: Record<On, { of: "streaks" | "goals" | "currencies" | "boa
   "friend.passed": { of: "boards", names: ["title", "friend", "place"] },
   "friend.asked": { of: null, names: ["friend"] },
   "counter.full": { of: "counters", names: ["title"] },
-  room: { of: ["your_turn", "ready", "result"], names: ["title", "place"] },
+  room: { of: ["your_turn", "turn_ends", "ready", "result"], names: ["title", "place"] },
   invite: { of: null, names: ["friend"] },
   creation: { of: ["shown", "taken_down"], names: [] },
   rule: { of: null, names: ["title"] },
@@ -47,10 +47,16 @@ export const TRIGGER: Record<On, { of: "streaks" | "goals" | "currencies" | "boa
   "board.ends": { of: "boards", names: ["title"], own: "hours_before" },
   "sale.ends": { of: "items", names: ["title"], own: "hours_before" },
 };
+/** A reminder needs a text of its own: one for all news about a match was not written for it. */
+export const needsOwn = (kind: On, of?: string | null) => kind === "room" && of === "turn_ends";
+/** The setting that a text about this has. */
+export const ownOf = (on: On, of?: string | null) => (needsOwn(on, of) ? "hours_before" : TRIGGER[on].own);
 /** Names of its own that a text for the server can have. */
 export const MOST_NAMES = 8;
 /** Templates of one app, players in one call, gifts in one message, and messages in one inbox. */
 export const MESSAGE_LIMITS = { templates: 30, players: 100, gifts: 5, inbox: 100, title: 80, text: 500 };
+/** The most hours before something that a text about it can go out. */
+export const MOST_BEFORE = 72;
 /** What a template has when it says nothing else. */
 export const USUAL = { inbox_days: 30, top: 100, hours_before: 24, every_hours: 20, after_days: 7 };
 /** And what the setting for push has. `quiet` is by the player's own clock. */

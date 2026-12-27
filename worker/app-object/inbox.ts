@@ -2,7 +2,7 @@ import { z } from "zod";
 import { INBOX_DAYS } from "../end-dates";
 import type { InboxMessage, MessageGift, MessagesSent } from "../contract";
 import { drawingAt, pictureIn } from "../looks";
-import { MESSAGE_LIMITS, MOST_NAMES, type On, TRIGGER, USUAL, fillText, isAwaited, namesInTexts, needsNews } from "../messages";
+import { MESSAGE_LIMITS, MOST_NAMES, type On, TRIGGER, USUAL, fillText, isAwaited, namesInTexts, needsNews, needsOwn } from "../messages";
 import { type FeedbackInput, type MessageSend, NO_CONTACT, type PlayerMessage, type Setup, type TemplateInput, hasContact, moment, written } from "../schemas";
 import { type Texts, textIn } from "../texts";
 import type { Room } from "../guard";
@@ -59,7 +59,7 @@ function inOrder({ templates, parts }: Rules): Template[] {
 export const rankOf = (store: Store, key: string | null) => (key === null ? -1 : inOrder(rulesOf(store)).findIndex((one) => one.key === key));
 /** For the page of the app, which also shows them while messages are off, because the switch brings them back. */
 export const describeTemplates = (setup: Rules) => inOrder(setup).map((one) => ({ ...sentTemplate(one), reads: templateInWords(one) }));
-const fits = (one: Template, kind: On, of?: string) => !one.off && one.on === kind && (of === undefined || (kind === "rule" || kind === "server" || kind === "come_back" ? one.key === of : one.of == null || one.of === of));
+const fits = (one: Template, kind: On, of?: string) => !one.off && one.on === kind && (of === undefined || (kind === "rule" || kind === "server" || kind === "come_back" ? one.key === of : one.of === of || (one.of == null && !needsOwn(kind, of))));
 /** The template for this, or undefined. */
 export const templateFor = (store: Store, kind: On, of?: string) => (hasTemplate(store, kind, of) ? inOrder(rulesOf(store)).find((one) => fits(one, kind, of)) : undefined);
 export const lookOf = (one: Template): Look => ({ title: one.says?.title ?? one.key, text: one.says?.text ?? one.key, picture: one.banner ?? null, icon: one.icon ?? null, group: one.group ?? null, ...(one.sound === false && { sound: false }) });
@@ -481,6 +481,7 @@ function templateInWords({ on, of, top, hours_before, ends_hours, to, every_hour
     of == null ? "" : `Only for \`${of}\`.`,
     on === "period.closed" ? `The first ${top ?? USUAL.top} places hear of it. That can write ${top ?? USUAL.top} rows each time a period closes.` : "",
     TRIGGER[on].own === "hours_before" ? `It is news for everybody, ${hours_before ?? USUAL.hours_before} hours before.` : "",
+    needsOwn(on, of) ? `It reminds whoever still has to move and isn't in the match, ${hours_before ?? USUAL.hours_before} hours before the time for their turn is over. In a turn that is shorter than twice that, it goes out when half of it is left.` : "",
     on === "come_back" ? `That is ${after_days ?? USUAL.after_days} days after they last played.` : "",
     ends_hours ? `It goes ${ends_hours} hours later.` : "",
     to?.includes("push") ? `It rings on the devices of players who said yes${needsNews(on, of ?? undefined) || (on === "tournament" && of == null) ? " to news" : ""}, once push is on${to.includes("inbox") ? "" : ", and stands in no inbox"}.` : "",
