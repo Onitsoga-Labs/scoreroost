@@ -21,7 +21,7 @@ export const SECRET_REFUSED = "We cleared the field, because it held a whole sec
 const PLAYER = idForm(128);
 
 /** The refusals that an event can have, so that the list of events can show them. */
-export const OF_EVENTS = new Set<string>(["unknown_board", "version_missing", "tiebreak_missing", "bad_period", "too_old", "in_the_future", "deleted", "not_open_yet", "closed", "not_recent", "archived", "total_too_large", "out_of_range", "run_missing", "run_used", "too_fast", "not_signed_in"] satisfies Reason[]);
+export const OF_EVENTS = new Set<string>(["unknown_board", "version_missing", "tiebreak_missing", "bad_period", "too_old", "in_the_future", "deleted", "not_open_yet", "closed", "not_recent", "archived", "total_too_large", "out_of_range", "run_missing", "run_used", "too_fast", "not_signed_in", "creation_needed", "no_creation_here", "unknown_creation", "creation_changed", "creations_full"] satisfies Reason[]);
 
 /** The pages of the docs, by the words that people look for. A test holds them against the docs. */
 export const DOCS: [path: string, name: string, also: string][] = [
@@ -30,6 +30,9 @@ export const DOCS: [path: string, name: string, also: string][] = [
   ["/docs/web-game", "A web game", "javascript browser html5 example recipe complete code"],
   ["/docs/unity", "A Unity game", "c# csharp unitywebrequest engine example recipe complete code"],
   ["/docs/godot", "A Godot game", "gdscript httprequest engine example recipe complete code"],
+  ["/docs/claude-code-cursor", "Claude Code and Cursor", "coding agent mcp prompt leaderboard guide"],
+  ["/docs/streaks-time-zones", "Streaks and time zones", "sql sqlite daylight saving dst travel flight offset"],
+  ["/docs/firebase-supabase", "Firebase and Supabase", "gamification edge function cloud function uid how to"],
   ["/docs/results", "Send scores", "event score occurred_at idempotency key import duplicate"],
   ["/docs/no-server", "Scores without a server", "unchecked serverless client browser static public key faked signed signature signing hmac proof replay verify waiting live remote config values flags"],
   ["/docs/sign-in", "Google and Apple sign-in", "game center gamecenter play games gamekit pgs steam steamworks login oauth oidc account players sign in with id token nonce ios android unity godot"],
@@ -41,26 +44,35 @@ export const DOCS: [path: string, name: string, also: string][] = [
   ["/docs/reading", "Read boards", "public key cors origin website top"],
   ["/docs/player-tokens", "Player tokens", "jwt own place"],
   ["/docs/streaks", "Streaks", "freeze daily weekly run at_risk"],
-  ["/docs/points", "Currencies and XP", "currency coins experience xp balance spend"],
+  ["/docs/points", "Currencies and XP", "currency coins experience xp balance spend levels"],
   ["/docs/goals", "Achievements & quests", "goals badges challenges"],
   ["/docs/profile", "App profile", "screenshots categories platforms languages type store children"],
   ["/docs/looks", "Icons and banners", "drawing picture image description catalog menu"],
+  ["/docs/items", "Items and gift codes", "shop store inventory buy sell bundle potion wear slot price promo coupon redeem"],
   ["/docs/rules", "Counters and rules", "energy lives condition player segments groups public totals everyone"],
   ["/docs/leagues", "Leagues", "tier promotion division group"],
+  ["/docs/rooms", "Multiplayer rooms", "live match pvp turns websocket lobby code matchmaking strangers rating ladder elo referee"],
+  ["/docs/tournaments", "Tournaments", "bracket knockout swiss cup contest competition sign up entry fee prizes rounds seed fix a result"],
   ["/docs/templates", "Templates", "ready setup example"],
   ["/docs/embed", "Embed and share", "iframe score card"],
   ["/docs/webhooks", "Webhooks", "callback signature period.closed"],
   ["/docs/stats", "Player analytics", "analytics opens countries active new returning actions funnel stop quit retention"],
+  ["/docs/health", "Crashes and A/B tests", "crash report error exception stack trace experiment variant split test live config game version update force minimum"],
   ["/docs/test-app", "Test app and clock", "sandbox staging time"],
   ["/docs/simulator", "Economy simulator", "simulate simulator balance"],
   ["/docs/setup-file", "Setup in your repo", "json config schema"],
   ["/docs/guests", "Guests and new devices", "anonymous move code passkey merge"],
   ["/docs/names", "Show player names", "nickname username display report characters punctuation hyphen country"],
   ["/docs/friends", "Friends", "friend code request follow follower block social"],
+  ["/docs/social", "Invites, groups and cards", "invite link referral refer deep link join lobby room city school club local leaderboard player card recent players social"],
   ["/docs/online", "Online status", "presence websocket connected offline friends"],
   ["/docs/feedback", "Player feedback", "messages bug report idea form contact"],
+  ["/docs/messages", "Messages and news", "inbox notification announcement gift template language answer remind"],
+  ["/docs/push", "Push", "push notification notifications ring phone android ios iphone mac apns firebase fcm service worker web push quiet hours device token steam"],
   ["/docs/checks", "AI checks", "moderation model picture avatar text spam rude bad words wording prompt question"],
   ["/docs/saves", "Game saves", "cloud save progress sync device slot conflict"],
+  ["/docs/purchases", "Purchases", "in-app purchase iap apple app store google play storekit billing receipt validation refund product subscription"],
+  ["/docs/creations", "Shared levels", "creations ugc user generated content levels maps decks tracks publish share like report moderation level editor"],
   ["/docs/teams", "Teams", "guild clan group squad members"],
   ["/docs/studio", "One player, several games", "studio cross apps"],
   ["/docs/fair-play", "Anti-cheat", "cheat run code hide signature signed replay proof"],
@@ -115,6 +127,7 @@ const JOBS: [label: string, also: string, live: boolean, icon: string][] = [
   ["Repair a streak or give freezes", "restore lost broken run freeze", true, SIGN.streak],
   ["Hide or show a player", "unhide ban block cheater undo", true, SIGN.hidden],
   ["Take back an achievement", "remove reset goal quest badge undo", true, SIGN.achievement],
+  ["Give or take an item", "inventory add remove refund shop", true, SIGN.item],
   ["Change a counter", "add take away energy lives undo", true, SIGN.counter],
   ["Move a player to a new device", "move recovery code lost phone guest", true, SIGN.player],
   ["Remove a score", "delete entry result cheat", false, SIGN.delete],

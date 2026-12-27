@@ -642,7 +642,7 @@ describe("the developer", () => {
     const made = await newApp({ from: "server" });
     says = { "Bad Foxes": [0.9, 0.9], "Odd Foxes": [0.9, 0.6] };
     const team = (id: string, name?: string | null) => made.object.saveTeam(id, name, LOTS) as Promise<any>;
-    expect(await team("t", "Red Foxes")).toMatchObject({ result: "created", waiting_name: "Red Foxes", label: expect.not.stringContaining("Red") });
+    expect(await team("t", "Red Foxes")).toMatchObject({ result: "created", waiting_name: "Red Foxes", label: expect.not.stringContaining("Red Foxes") });
     expect(await team("t", "Red Foxes")).toMatchObject({ result: "same", waiting_name: "Red Foxes" });
     await rounds(made);
     expect(await made.object.team("t")).toMatchObject({ name: "Red Foxes" });

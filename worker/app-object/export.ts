@@ -10,15 +10,16 @@ import { feedbackKeys, feedbackLines, restoreFeedback } from "./feedback";
 import { friendLines, friendsMode, hasBlock, restoreFriends } from "./friends";
 import { HIDDEN, levelOf as hiddenLevel, setSelfHidden } from "./hidden";
 import { messageLines, restoreMessage, restoreWebhook, webhookLines } from "./outbox";
+import { NEW_NOES, lives } from "./parts";
 import { HELD_NAMES, heldNames, NO_NAME, playerFor, setLook } from "./player";
-import { HOLDINGS, LINES, type LedgerSpot, appLines, holdingsOf, ledgerOf, mechanicLines, oldestLine, restorer, ruleLines } from "./progress";
+import { HOLDINGS, LINES, type LedgerSpot, appLines, holdingsOf, ledgerOf, mechanicLines, oldestLine, partLines, restorer, ruleLines } from "./progress";
 import { restoreSave, sweepSaves, wholeSaves } from "./saves";
 import { stored } from "./schema";
 import { putSignIn, signInLines } from "./sign-ins";
 import { enter, entryOf } from "./score";
 import { setChoice } from "./segment";
 import { LEAGUE_HOLDINGS, leagueHoldings, moveHiddenSeats, restoreLeagues } from "./league";
-import { COUNTS, DAY, type Small, type Store, iso, numberOf } from "./store";
+import { COUNTS, type Count, DAY, type Small, type Store, iso, numberOf } from "./store";
 import { TEAM_HOLDINGS, TEAM_LINE, restoreMember, teamLines } from "./team";
 import { hold, openPeriods, release, restorePeriod, restoreWarning, runDue, warningsOf } from "./timer";
 import { allRecent, putRecent } from "./window";
@@ -45,15 +46,18 @@ export const FEEDBACK = "feedback";
 export const WROTE = "wrote";
 /** A cursor that starts here reads what players are to each other. It comes after all players, because a line names two of them. */
 const FRIENDS = "friends";
+/** A cursor that starts here reads what the parts have of the app: which one, and where it stopped in it. After all players, because these lines name them. */
+const PARTS = "parts";
+const partSpot = z.tuple([z.int().min(0), z.string().nullable()]);
 /** Where a piece stopped: the last player, the last board, where it is in a player who has more event keys or ledger lines, the last rule, the last one of `mechanic`, and the last team. */
 const spot = z.tuple([z.int(), z.int(), z.union([z.string(), z.tuple([z.int(), z.int()])]).nullable(), z.int(), z.int(), z.int()]);
 
 const parsed = (json: string | null) => (json === null ? null : (JSON.parse(json) as Small));
 const oldestKey = (now: number) => now - (APP_TABLES.event_key as { days: number }).days * DAY;
 
-export type Player = { number: number; external_id: string; handle: string; look_json: string | null; look_at: number | null; created: number; last_day: string | null; loaded: string | null; guest: number; hidden: number; hidden_dev: number; hidden_self: number; studio: number; name: string | null; name_at: number | null; name_tag: number | null; name_late: number; name_was: string | null; name_was_tag: number; name_was_until: number; no_name: number; device: number; no_feedback: number; no_segments: number; restricted: number | null; secrets_ended: number; provider: string | null; joins: number };
+export type Player = { number: number; external_id: string; handle: string; look_json: string | null; look_at: number | null; created: number; last_day: string | null; loaded: string | null; guest: number; hidden: number; hidden_dev: number; hidden_self: number; studio: number; name: string | null; name_at: number | null; name_tag: number | null; name_late: number; name_was: string | null; name_was_tag: number; name_was_until: number; no_name: number; device: number; no_feedback: number; no_segments: number; no_invites: number; no_recent: number; no_groups: number; no_creations: number; restricted: number | null; secrets_ended: number; provider: string | null; joins: number };
 /** Every column of `Player`. */
-export const PLAYER = "number, external_id, handle, look_json, look_at, created, last_day, loaded, guest, hidden, hidden_dev, hidden_self, studio, name, name_at, name_tag, name_late, name_was, name_was_tag, name_was_until, no_name, device, no_feedback, no_segments, restricted, secrets_ended, provider, joins";
+export const PLAYER = "number, external_id, handle, look_json, look_at, created, last_day, loaded, guest, hidden, hidden_dev, hidden_self, studio, name, name_at, name_tag, name_late, name_was, name_was_tag, name_was_until, no_name, device, no_feedback, no_segments, no_invites, no_recent, no_groups, no_creations, restricted, secrets_ended, provider, joins";
 type Row = { key: string; settings_json: string; period: string; segment: string | null; score: number; tiebreak: number; version: number | null; show_json: string | null; occurred: number };
 
 /** How a player came to be, where it was not by the developer's server. */
@@ -98,6 +102,7 @@ export function playerLine(store: Store, player: Player, noNames = false) {
     ...(player.no_name ? { no_name: true } : {}),
     ...(player.no_feedback ? { no_feedback: true } : {}),
     ...(player.no_segments ? { no_segments: true } : {}),
+    ...Object.fromEntries(NEW_NOES.filter((no) => player[no]).map((no) => [no, true])),
     ...(player.restricted === null ? {} : { restricted_since: iso(player.restricted) }),
     ...(player.secrets_ended ? { secrets_ended: player.secrets_ended } : {}),
     ...madeHow(player.device),
@@ -136,6 +141,7 @@ export function exportPart(store: Store, from: string | null, most = PIECE, noNa
     const { lines, next } = feedbackKeys(store, Number(from.slice(WROTE.length)));
     return { lines: lines.map((value) => JSON.stringify(value)), next: next === null ? null : WROTE + next };
   }
+  if (from?.startsWith(PARTS)) return partsPart(store, ...partSpot.parse(JSON.parse(from.slice(PARTS.length))), most.bytes, noNames);
   if (from?.startsWith(FRIENDS)) {
     const { lines, next } = friendsMode(store) ? friendLines(store, Number(from.slice(FRIENDS.length)), most.bytes, store.now()) : { lines: [], next: null }; // Off while the export ran.
     return { lines, next: next === null ? flowNext(store, noNames) : FRIENDS + next };
@@ -170,6 +176,8 @@ export function exportPart(store: Store, from: string | null, most = PIECE, noNa
     add(value);
     mechanic = id;
   }
+  // In the first piece only: what is made while the export runs is not in it.
+  if (from === null) for (const value of partLines(store)) add(value);
   // And the teams, before their members. One that is made while the export runs comes with the next piece.
   for (let teams; (teams = teamLines(store, team, most.players, noNames)).length; ) {
     for (const { value } of teams) add(value);
@@ -228,6 +236,7 @@ export function exportPart(store: Store, from: string | null, most = PIECE, noNa
     add({ ...playerLine(store, row, noNames), ...(passkeys.length ? { passkeys } : {}), ...(friends && hasBlock(store, row.number) ? { has_block: true } : {}) });
     for (const warning of warningsOf(store, row.number)) add({ warning: { player: row.external_id, ...warning } });
     for (const save of wholeSaves(store, row.number)) add({ save: { player: row.external_id, ...save } });
+    for (const life of lives()) for (const value of life.playerLines?.(store, row.number, noNames) ?? []) add(value);
     player = row.number;
     key = rest(row.number, row.external_id, "");
     if (key !== null || size >= most.bytes) return stop();
@@ -235,18 +244,38 @@ export function exportPart(store: Store, from: string | null, most = PIECE, noNa
   if (players.length === most.players) return stop();
 
   for (const value of appLines(store)) add(value);
-  lines.push(...lastLines(store));
-  return { lines, next: friends ? `${FRIENDS}0` : flowNext(store, noNames) };
+  // In this piece when they fit, so that an app without them needs no more pieces.
+  const parts = partsPart(store, 0, null, most.bytes - size, noNames);
+  lines.push(...lastLines(store), ...parts.lines);
+  return { lines, next: parts.next };
 }
 
+/** The lines of the parts, from one of them on, until the piece is full. */
+function partsPart(store: Store, from: number, after: string | null, bytes: number, noNames: boolean): { lines: string[]; next: string | null } {
+  const lines: string[] = [];
+  let size = 0;
+  for (const [i, life] of lives().entries()) {
+    if (i < from || !life.appLines) continue;
+    do {
+      if (size >= bytes) return { lines, next: PARTS + JSON.stringify([i, after]) };
+      const part = life.appLines(store, after, noNames);
+      for (const value of part.lines) size += lines[lines.push(JSON.stringify(value)) - 1]!.length;
+      after = part.next;
+    } while (after !== null);
+  }
+  return { lines, next: friendsMode(store) !== null ? `${FRIENDS}0` : flowNext(store, noNames) };
+}
+
+/** The counts that a copy has also when they are 0. */
+const ALWAYS = new Set<string>(["events", "requests", "players", "month_players", "new_players", "week_players", "rows_read", "busy_ms"] satisfies Count[]);
 function lastLines(store: Store) {
   const lines: string[] = [];
   const add = (value: object) => lines.push(JSON.stringify(value));
   for (const { day, refused_json, actions_json, rows_written, ...counts } of store.all<Record<(typeof COUNTS)[number], number | null> & { day: string; refused_json: string; actions_json: string | null; rows_written: number }>(
     `SELECT day, ${COUNTS}, refused_json, actions_json, rows_written FROM usage_day ORDER BY day`,
   )) {
-    // Left out: a count that we do not know, which is null, and one of games, of saves or of friends that did nothing.
-    const said = Object.fromEntries(Object.entries(counts).filter(([name, times]) => times !== null && (times || !(name.startsWith("open_") || name === "saves" || name === "friends"))));
+    // Left out: a count that we do not know, which is null, and one of games or of a part that did nothing.
+    const said = Object.fromEntries(Object.entries(counts).filter(([name, times]) => times !== null && (times || ALWAYS.has(name))));
     add({ usage: { day, ...said, rows_written, refused: JSON.parse(refused_json), ...(actions_json !== null && { actions: JSON.parse(actions_json) }) } });
   }
   // One line for each day. shortcut: all in one piece, about 100 bytes a day for a small game. Give them a cursor when an app has players everywhere on every platform.
@@ -310,6 +339,10 @@ export const line = z.union([
     no_name: z.literal(true).optional(),
     no_feedback: z.literal(true).optional(),
     no_segments: z.literal(true).optional(),
+    no_invites: z.literal(true).optional(),
+    no_recent: z.literal(true).optional(),
+    no_groups: z.literal(true).optional(),
+    no_creations: z.literal(true).optional(),
     restricted_since: moment.optional(),
     secrets_ended: count.optional(),
     made_by_game: z.literal(true).optional(),
@@ -323,14 +356,14 @@ export const line = z.union([
     ...LEAGUE_HOLDINGS,
     ...TEAM_HOLDINGS,
     entries: z.array(
-      z.strictObject({ board: text, period: z.iso.date().nullable(), segment: text.nullable(), score: z.int(), tiebreak: z.int(), version: z.int().nullable(), show: values, occurred_at: moment }),
+      z.strictObject({ board: text, period: z.union([z.iso.date(), text.regex(/^[A-Z0-9]{8}\.\d+$/)]).nullable(), segment: text.nullable(), score: z.int(), tiebreak: z.int(), version: z.int().nullable(), show: values, occurred_at: moment }),
     ),
     recent: z.array(z.strictObject({ board: text, segment: text.nullable(), score: z.int(), tiebreak: z.int(), show: values, occurred_at: moment })).optional(),
   }),
   z.strictObject({ keys_of: text, event_keys: z.array(z.strictObject({ key: z.string().min(1).max(160), // The key of a message, and of an event from a game, has a word of ours before the 128 of the developer.
       received_at: moment })) }),
   z.strictObject({
-    usage: z.strictObject({ day: z.iso.date(), events: count, requests: count, players: count, month_players: count, new_players: count.optional(), week_players: count.optional(), open_calls: count.optional(), open_players: count.optional(), open_month_players: count.optional(), open_saves: count.optional(), open_social: count.optional(), open_friends: count.optional(), open_taken: count.optional(), saves: count.optional(), friends: count.optional(), rows_read: count.optional(), busy_ms: count.optional(), refused: z.record(z.string(), count), actions: z.array(z.tuple([z.string().max(32), count, count])).optional(), rows_written: count }),
+    usage: z.strictObject({ day: z.iso.date(), events: count, requests: count, players: count, month_players: count, new_players: count.optional(), week_players: count.optional(), open_calls: count.optional(), open_players: count.optional(), open_month_players: count.optional(), open_saves: count.optional(), open_social: count.optional(), open_friends: count.optional(), open_taken: count.optional(), saves: count.optional(), friends: count.optional(), messages: count.optional(), open_invites: count.optional(), invites: count.optional(), open_items: count.optional(), items: count.optional(), open_rooms: count.optional(), rooms: count.optional(), open_cups: count.optional(), cups: count.optional(), open_creations: count.optional(), creations: count.optional(), open_crashes: count.optional(), rows_read: count.optional(), busy_ms: count.optional(), refused: z.record(z.string(), count), actions: z.array(z.tuple([z.string().max(32), count, count])).optional(), rows_written: count }),
   }),
   z.strictObject({ opens: z.strictObject({ day: z.iso.date(), counts: z.array(z.tuple([text, text, count])) }) }),
   z.strictObject({ visits: z.strictObject({ day: z.iso.date(), visitors: count, month_visitors: count }) }),
@@ -360,12 +393,17 @@ export const line = z.union([
   }),
 ]);
 
-function parse(value: string) {
+const NO_LINE = "The copy has a line that does not fit.";
+type Line = z.output<typeof line>;
+/** A line of ours, or one of a part, which nobody here reads. */
+function parse(value: string): { own: Line } | { part: unknown } {
   try {
-    return line.parse(JSON.parse(value));
+    const said: unknown = JSON.parse(value);
+    const own = line.safeParse(said);
+    return own.success ? { own: own.data } : { part: z.union(lives().flatMap(({ shapes }) => shapes ?? [])).parse(said) };
   } catch {
     // The cause is not passed on: it can quote the line, and a line holds a player's id.
-    throw new Error("The copy has a line that does not fit.");
+    throw new Error(NO_LINE);
   }
 }
 
@@ -389,14 +427,15 @@ function sweep(store: Store) {
  */
 export function restorePart(store: Store, lines: string[], now: number): { players: number } {
   const read = lines.map(parse);
+  const own = read.flatMap((one) => ("own" in one ? [one.own] : []));
   // Never back: a player of the copy can be from the time that its clock had, and could not be deleted before that time comes.
-  const clock = Math.max(store.offset, ...read.map((value) => ("clock" in value ? value.clock : 0)));
+  const clock = Math.max(store.offset, ...own.map((value) => ("clock" in value ? value.clock : 0)));
   if (clock > store.offset) {
     now += clock - store.offset;
     store.all("UPDATE meta SET clock = ?", clock);
     store.offset = clock;
   }
-  const boards = read.flatMap((value) => ("board" in value ? [value.board] : []));
+  const boards = own.flatMap((value) => ("board" in value ? [value.board] : []));
   if (boards.length && "refused" in saveBoards(store, boards, false, now, true)) throw new Error("The boards of the copy do not fit the boards of the app.");
 
   return store.change(now, () => {
@@ -409,7 +448,12 @@ export function restorePart(store: Store, lines: string[], now: number): { playe
     };
     let players = 0;
     const progress = restorer(store, now);
-    for (const value of read) {
+    for (const one of read) {
+      if ("part" in one) {
+        if (!lives().some((life) => life.restore?.(store, one.part, now))) throw new Error(NO_LINE);
+        continue;
+      }
+      const value = one.own;
       if ("player" in value) {
         const number = playerFor(store, value.player, value.first_event_at, "restored");
         if (number === null) continue;
@@ -431,6 +475,7 @@ export function restorePart(store: Store, lines: string[], now: number): { playe
         if (value.no_feedback) store.all("UPDATE player SET no_feedback = 1 WHERE number = ? AND no_feedback = 0", number);
         // Their no to player segments, of the copy or of now: worker/restore-rules.ts.
         if (value.no_segments) setChoice(store, number, false);
+        for (const no of NEW_NOES) if (value[no]) store.all(`UPDATE player SET ${no} = 1 WHERE number = ? AND ${no} = 0`, number);
         if (value.restricted_since !== undefined) store.all("UPDATE player SET restricted = ?1 WHERE number = ?2 AND restricted IS NULL", value.restricted_since, number);
         // The higher number of the copy and of now: worker/restore-rules.ts. A stolen secret must not work again.
         if (value.secrets_ended) store.all("UPDATE player SET secrets_ended = ?1 WHERE number = ?2 AND secrets_ended < ?1", value.secrets_ended, number);
@@ -505,6 +550,7 @@ export function restorePart(store: Store, lines: string[], now: number): { playe
         sweepSaves(store, now);
         dropLostSegments(store);
         moveHiddenSeats(store);
+        for (const life of lives()) life.sweep?.(store, now);
         // Only now is everything in, so nobody who was deleted gets a prize. Here and not in the alarm, so that these rows are not the app's either.
         release(store);
         runDue(store, now);

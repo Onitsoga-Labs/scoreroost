@@ -2,10 +2,11 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { FeedbackDone, FeedbackKind, FeedbackLine, FeedbackList, FeedbackMessage, PlayerInfo, Rewards } from "../worker/contract";
 import { FEEDBACK_DAYS } from "../worker/end-dates";
+import { MESSAGE_LIMITS } from "../worker/messages";
 import { useApp } from "./app";
 import { type Problem, api, useAct, useData } from "./api";
 import { usePaged } from "./shared";
-import { Ask, Button, Empty, Go, Icon, Loaded, Page, Part, Pick, State, Switch, When, Wrong, count, useTell } from "./ui";
+import { Ask, Button, Empty, Field, Go, Icon, Loaded, Page, Part, Pick, State, Switch, When, Wrong, count, useTell } from "./ui";
 import "./feedback.css";
 
 /*
@@ -25,6 +26,7 @@ export function Message({ one, who, children }: { one: FeedbackMessage; who?: Re
       <p className="msg-top">
         <b>{KIND[one.kind]}</b>
         {one.done_at && <State is="good">done</State>}
+        {one.answered_at && <State is="good" icon="chat-text">answered</State>}
         {one.marked && <State is="warn">may be rude or spam</State>}
         <span className="quiet"><When time={one.sent_at} ahead={app.ahead} /></span>
         {one.version && <span className="quiet long">version <span className="mono">{one.version}</span></span>}
@@ -39,13 +41,15 @@ export function Message({ one, who, children }: { one: FeedbackMessage; who?: Re
   );
 }
 
-/** What can be done with one message, for the page of all messages and for that of one player. `after` reads again. `stopped`: whether the player's messages are. */
-export function useMessages(after: () => Promise<unknown>) {
+/** What can be done with one message, for the page of all messages and for that of one player. `after` reads again. `answers`: whether the app has an inbox for an answer. */
+export function useMessages(after: () => Promise<unknown>, answers: boolean) {
   const { app, at, reload } = useApp();
   const tell = useTell();
   const live = app.status === "live";
   const [on, setOn] = useState(""); // The message that is worked on, or that the last try was about.
   const [asked, setAsked] = useState<FeedbackMessage>();
+  const [answering, setAnswering] = useState<FeedbackMessage>();
+  const [text, setText] = useState("");
   const again = async () => (await after(), void reload()); // The number in the navigation too.
   const finish = useAct(async (id: string, done: boolean) => {
     setOn(id);
@@ -69,6 +73,14 @@ export function useMessages(after: () => Promise<unknown>) {
     await after();
     tell(no ? "This player can send you nothing more." : "This player can send you messages again.", { label: "Undo", run: () => void stop.act(player, !no) });
   });
+  const long = text.trim().length > MESSAGE_LIMITS.text;
+  const answer = useAct(async (id: string) => {
+    await api(`${at}/feedback/answer`, { method: "POST", body: { id, text: text.trim() } });
+    await again();
+    setAnswering(undefined);
+    setText("");
+    tell("Your answer is in the player's inbox.");
+  });
   return {
     finish,
     stop,
@@ -80,11 +92,18 @@ export function useMessages(after: () => Promise<unknown>) {
             {one.done_at ? "Not done" : "Done"}
           </Button>
         )}
+        {app.may.boards && live && answers && !one.answered_at && <Button onClick={() => (answering?.id !== one.id && setText(""), answer.clear(), setAnswering(one))}>Answer</Button>}
         {app.may.clear && <Button kind="plain" icon="trash" onClick={() => setAsked(one)}>Delete</Button>}
         {finish.problem && on === one.id && <Wrong>{finish.problem.message}</Wrong>}
       </>
     ),
-    question: asked && (
+    question: answering ? (
+      <Ask title="Answer this player" yes="Send the answer" calm busy={answer.busy} problem={answer.problem} disabled={!text.trim() || long} onYes={() => answer.act(answering.id)} onNo={() => (setAnswering(undefined), answer.clear())}>
+        <p className="msg-text cut" dir="auto">{answering.text}</p>
+        <Field label="Your answer" hint="Plain text. The player reads it in your game and can't reply. Leave out email addresses and names." rows={4} value={text} onChange={setText} wrong={long ? `Use ${MESSAGE_LIMITS.text} characters or fewer. These are ${text.trim().length}.` : undefined} />
+        <p>Each message can have one answer, and you can't change it later.</p>
+      </Ask>
+    ) : asked && (
       <Ask sign="delete" title="Delete this message?" yes="Delete the message" busy={remove.busy} problem={remove.problem} onYes={() => remove.act(asked.id)} onNo={() => (setAsked(undefined), remove.clear())}>
         <p className="msg-text cut" dir="auto">{asked.text}</p>
         <p>The player does not see it any more either. You cannot undo it.</p>
@@ -114,7 +133,7 @@ export function Feedback() {
       </Page>
     );
   return (
-    <Page title="Feedback" about={`What players write to you from inside your game. Only the people of ${app.workspace.name} read it, and nobody can answer here.`}>
+    <Page title="Feedback" about={`What players write to you from inside your game. Only the people of ${app.workspace.name} read it.${setup?.messages ? " You can answer each message once." : ""}`}>
       <div className="msg-sift">
         <Pick label="Which messages" hideLabel value={state} onChange={(state) => show({ state })} options={(Object.keys(STATES) as State[]).map((value) => ({ value, label: STATES[value] }))} />
         <Pick label="What kind" hideLabel value={kind ?? "every"} onChange={(kind) => show({ kind: kind === "every" ? "" : kind })} options={[{ value: "every", label: "Every kind" }, { value: "bug", label: "Bugs" }, { value: "idea", label: "Ideas" }, { value: "other", label: "Other" }]} />
@@ -132,7 +151,7 @@ function Messages({ state, kind, clean, setup }: { state: State; kind?: Feedback
   const { rows } = pages;
   // A message that is done leaves the list, with the button that had the keyboard.
   const place = useRef(-1);
-  const messages = useMessages(pages.again);
+  const messages = useMessages(pages.again, !!setup?.messages);
   useEffect(() => {
     if (place.current < 0 || document.activeElement !== document.body || !rows.current?.childElementCount) return;
     const line = rows.current.children[Math.min(place.current, rows.current.childElementCount - 1)]!;
@@ -171,6 +190,7 @@ function Messages({ state, kind, clean, setup }: { state: State; kind?: Feedback
                 <p>Messages are off, so no new one arrives. These stay until their last day.{app.may.manage && <> <Link to={`/app/${app.id}/settings#feedback`}>Turn them on again</Link></>}</p>
               </div>
             )}
+            {setup && !setup.messages && app.may.boards && <p className="quiet small">To answer players, turn on <Link to={`/app/${app.id}/messages`}>messages to players</Link> first.</p>}
             <p className="quiet small" role="status">{count(data.of)} {data.of === 1 ? "message" : "messages"}, the newest first. A message is deleted {setup?.feedback_days ?? FEEDBACK_DAYS.sent} days after it was sent, and a done one after {FEEDBACK_DAYS.done} days at most.{data.marked > 0 && ` The AI check marked ${count(data.marked)}${clean ? ", and they're hidden" : ""}.`}</p>
             {messages.problem && <Wrong>{messages.problem.message}</Wrong>}
             <ul className="msgs" ref={rows} onClickCapture={(e) => (place.current = [...rows.current!.children].findIndex((line) => line.contains(e.target as Node)))}>
@@ -240,9 +260,10 @@ function Clear({ guests, after }: { guests: number; after: () => Promise<unknown
 
 /** What one player wrote, on the page of that player. It is there while there is a message, or while their messages are stopped. */
 export function MessagesOf({ player, after }: { player: PlayerInfo; after: () => Promise<unknown> }) {
-  const { app } = useApp();
-  const messages = useMessages(after);
+  const { app, at } = useApp();
   const { feedback = [], no_feedback } = player;
+  const setup = useData<Rewards>(feedback.length ? `${at}/setup` : null).data;
+  const messages = useMessages(after, !!setup?.messages);
   if (!feedback.length && !no_feedback) return null;
   return (
     <Part sign="feedback" title="Messages to you">

@@ -197,6 +197,16 @@ export const focusIt = (it: HTMLElement | null) => {
 };
 /** The same for a heading that was there before. */
 export const goTo = (heading: HTMLElement) => ((heading.tabIndex = -1), focusIt(heading));
+/** Brings something to the top, and keeps it there while what is above still loads and pushes it down: until the person does something, or for 4 seconds. */
+export function keepAtTop(it: HTMLElement) {
+  it.scrollIntoView();
+  const over = new AbortController();
+  const stays = new ResizeObserver(() => it.scrollIntoView());
+  const end = () => (stays.disconnect(), over.abort());
+  stays.observe(document.body);
+  for (const on of ["wheel", "touchstart", "pointerdown", "keydown"]) addEventListener(on, end, { signal: over.signal, passive: true });
+  setTimeout(end, 4000);
+}
 /** Brings a part of this page into view, and the keyboard to its heading. Says whether the part is there. */
 export function goToPart(id: string) {
   const part = document.getElementById(id);
@@ -204,7 +214,7 @@ export function goToPart(id: string) {
   if (!part || !heading) return false;
   heading.tabIndex = -1;
   heading.focus({ preventScroll: true });
-  part.scrollIntoView();
+  keepAtTop(part);
   return true;
 }
 /** An address with a # leads to that part of a page. Call it with the ids that it may name, in the component that draws again when the part arrives. */
@@ -373,11 +383,11 @@ export function Suggest({ choices, ...field }: FieldProps & { choices: Choice[] 
         onKeyDown={keys}
         onChange={(value) => (field.onChange(value), setOpen(true), setAt(-1))}
       />
-      <ul role="listbox" id={id} className={up ? "up" : undefined} aria-label={`What fits: ${field.label}`} hidden={!shown}>
+      {/* The press must not take the focus from the field, or the list would be gone before the click. A list that scrolls is a stop for Tab in Chrome, and it hides at that moment: the focus would be lost. */}
+      <ul role="listbox" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} id={id} className={up ? "up" : undefined} aria-label={`What fits: ${field.label}`} hidden={!shown}>
         {shown &&
           list.map(({ value, about }, i) => (
-            // The press must not take the focus from the field, or the list would be gone before the click.
-            <li key={value} id={`${id}-${i}`} role="option" aria-selected={i === at} ref={i === at ? inView : undefined} onMouseDown={(e) => e.preventDefault()} onClick={() => take(value)}>
+            <li key={value} id={`${id}-${i}`} role="option" aria-selected={i === at} ref={i === at ? inView : undefined} onClick={() => take(value)}>
               <code>{lit(value, all ? "" : typed)}</code>
               {about && <span>{lit(about, all ? "" : typed)}</span>}
             </li>

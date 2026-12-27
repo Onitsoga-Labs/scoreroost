@@ -1,5 +1,6 @@
 import type { GoalInput } from "../schemas";
 import { drawnOn } from "./draw";
+import { hasTemplate, tell } from "./inbox";
 import { queue } from "./outbox";
 import { startOf } from "./period";
 import { markGoal } from "./steam";
@@ -102,9 +103,14 @@ export function removeGoals(store: Store, player: number, only: number | null = 
 /** A level that a player got with this event. */
 export type Reached = { goal: Goal; level: number };
 
-/** The message to the developer's server. `who` is null for a goal of everyone or of a team, and `team` says which one. */
-export const tell = (store: Store, goal: Goal, level: number, who: string | null, at: number, now: number, team?: string) =>
+/** The message to the developer's server, and not to the player: that is `goalReached`. `who` is null for a goal of everyone or of a team, and `team` says which one. */
+export const tellGoal = (store: Store, goal: Goal, level: number, who: string | null, at: number, now: number, team?: string) =>
   queue(store, "goal.done", { goal: goal.key, title: goal.title, level, player: who, ...uncheckedOf(goal), ...(team !== undefined && { team }), occurred_at: new Date(at).toISOString() }, now);
+
+/** The line for the player, for the last level of several. */
+export function goalReached(store: Store, { key }: Goal, level: number, player: number, now: number) {
+  if (hasTemplate(store, "goal.done", key)) tell(store, { player, kind: "goal.done", of: key, key: `goal ${key}`, data: { goal: key, level }, ends: Infinity, loud: true }, now);
+}
 
 /**
  * Gives a player each level of a goal up to `upTo` that they do not have, as if they had done what it counts. The caller pays what each gives.
@@ -120,7 +126,8 @@ export function giveLevels(store: Store, goal: Goal, player: { number: number; i
   // An event may be some minutes ahead, so the player's period can be the next one already.
   setProgress(store, player.number, goal.id, { counts, level: upTo, done: now, period: here?.period ?? periodAt(goal, now), best: Math.max(best, upTo) }, best);
   const reached = Array.from({ length: upTo - before }, (_, i) => ({ goal, level: before + i + 1 }));
-  for (const { level } of reached) tell(store, goal, level, player.id, now, now);
+  for (const { level } of reached) tellGoal(store, goal, level, player.id, now, now);
+  goalReached(store, goal, upTo, player.number, now);
   return { level: upTo, reached };
 }
 
@@ -162,8 +169,9 @@ export function countGoals(store: Store, goals: Goal[], player: { number: number
       setProgress(store, player.number, goal.id, { counts, level, done: level > before ? at : (here?.done ?? null), period, best: Math.max(best, level) }, best);
       for (let one = before + 1; one <= level; one++) {
         reached.push({ goal, level: one });
-        tell(store, goal, one, player.id, at, now);
+        tellGoal(store, goal, one, player.id, at, now);
       }
+      if (level > before) goalReached(store, goal, level, player.number, now);
       continue;
     }
 
@@ -180,7 +188,7 @@ export function countGoals(store: Store, goals: Goal[], player: { number: number
         shared = { counts, level, done: level > was ? at : (shared?.done ?? null) };
         const group = goal.for === "team" ? team! : null;
         setShared(store, goal.id, group, shared);
-        for (let one = was + 1; one <= level; one++) tell(store, goal, one, null, at, now, group === null ? undefined : teamId(store, group));
+        for (let one = was + 1; one <= level; one++) tellGoal(store, goal, one, null, at, now, group === null ? undefined : teamId(store, group));
         own = counted(goal, own, adds) ?? own;
       }
     }
@@ -189,6 +197,7 @@ export function countGoals(store: Store, goals: Goal[], player: { number: number
     if (!own?.some(Boolean) || (own === old?.counts && level === before)) continue;
     setProgress(store, player.number, goal.id, { counts: own, level, done: level > before ? shared!.done : (old?.done ?? null) }, before);
     for (let one = before + 1; one <= level; one++) reached.push({ goal, level: one });
+    if (level > before) goalReached(store, goal, level, player.number, now);
   }
   return reached;
 }

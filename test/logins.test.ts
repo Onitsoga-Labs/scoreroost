@@ -197,8 +197,8 @@ describe("a login that nobody uses", () => {
     const user = await quiet("reached", "2026-01");
     mails = [];
     env.EMAIL.send = (async (sent: Mail) => (sent.to.endsWith("@dead.example.test") ? Promise.reject(new Error("no")) : void mails.push(sent))) as unknown as typeof env.EMAIL.send;
-    // Each day has 100 mails for 101 people, so 5 days without theirs is one chance in ten thousand million.
-    for (let day = 0; day < 5 && !told().includes("reached"); day++) {
+    // The order is by chance, and a day has mails for most of them only. 25 days without theirs is less than one chance in a million, also when a day has half.
+    for (let day = 0; day < 25 && !told().includes("reached"); day++) {
       await endQuietLogins(env, NOW + day * DAY);
       for (const table of ["verification", "spend_day"]) await run(`DELETE FROM ${table}`); // The counts of that day.
     }

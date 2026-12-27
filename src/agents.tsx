@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { MyAgents, StudioAgent, StudioAgents } from "../worker/contract";
 import { AGENT_KEY_DAYS, MOST_AGENT_KEYS } from "../worker/plan-words";
 import { type Problem, api, useAct, useData } from "./api";
-import { makeKey } from "./keys";
+import { makeKey } from "./make-key";
 import { useRows } from "./motion";
 import "./rooms.css";
 import { useMe, useStudio } from "./shell";

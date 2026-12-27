@@ -3,10 +3,12 @@ import type { ImportBatch, ImportProgress } from "../schemas";
 import { boardFor } from "./board";
 import { held } from "./counter";
 import { MOST, mondayOf, windowOf } from "./day";
+import { testsBegan } from "./experiment";
 import { levelAt, periodAt } from "./goal";
 import { outside, periodOf, staysFrom } from "./period";
 import { playerFor, whyNone } from "./player";
 import { restorer } from "./progress";
+import { isOfLadder } from "./rooms";
 import { type Refusal, enter, entryOf, overBudget, unfit, wrongTime } from "./score";
 import { rulesOf } from "./setup";
 import { DAY, type Store, dateOf } from "./store";
@@ -35,7 +37,9 @@ type Loaded = { counted: number; kept: number; deleted: number };
 function load(store: Store, { board: key, entries }: ImportBatch, now: number): Refusal | Loaded {
   const board = boardFor(store, key);
   if (!board) return { refused: "unknown_board", board: key };
+  if (isOfLadder(store, key)) return { refused: "board_of_ladder", board: key };
   if (board.settings.archived) return { refused: "archived", board: key };
+  if (board.settings.creations) return { refused: "creation_needed", board: key }; // A batch names no creation.
   const plan = [];
   const first = staysFrom(board.settings, now);
   for (const [line, sent] of entries.entries()) {
@@ -73,9 +77,10 @@ const add = (count: Counts, what: keyof Counts) => void (count[what] = (count[wh
 /**
  * Notes the day of the import, so that a player with only loaded data does not count as quiet before their time. `last_day` gets a day too, or their
  * first real event would count them as new. With one of this month or this week, that event would not count them in it.
+ * It also lies before the A/B tests that run, or they would never count as seen in one.
  */
 const loadedDay = (store: Store, player: number, now: number) =>
-  void store.all("UPDATE player SET loaded = ?1, last_day = ifnull(last_day, ?2) WHERE number = ?3 AND loaded IS NOT ?1", dateOf(now), dateOf(Math.min(Date.parse(`${dateOf(now).slice(0, 7)}-01`), mondayOf(now)) - DAY), player);
+  void store.all("UPDATE player SET loaded = ?1, last_day = ifnull(last_day, ?2) WHERE number = ?3 AND loaded IS NOT ?1", dateOf(now), dateOf(Math.min(Date.parse(`${dateOf(now).slice(0, 7)}-01`), mondayOf(now), testsBegan(store, now)) - DAY), player);
 
 /**
  * Loads what players had somewhere else besides board entries: points, streaks, goals and counters. Also a whole batch or nothing.

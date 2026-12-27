@@ -1,5 +1,7 @@
 import { COPY, FULL, OF_GAMES, ON_BILL, PRODUCTS, type Plan, type Product, dayOf, dollars, usualOf } from "../worker/guard-words";
-import { ROWS } from "../worker/numbers";
+import { TIMES } from "../worker/end-dates";
+import { MESSAGE_LIMITS } from "../worker/messages";
+import { CRASHES, CREATIONS, ROOMS, ROWS, SAVES_ROOM } from "../worker/numbers";
 import * as s from "../worker/schemas";
 import { count, inside } from "./features";
 import type { Page } from "./layout";
@@ -177,7 +179,24 @@ export const cost: Page = {
         <li>You don't get more per day, because all apps of a copy share its limits.</li>
       </ul>
       <p>
-        An app's database also has a largest size at Cloudflare: 10 GB on the paid plan and 1 GB on the Free plan, as of 24 December 2026. In a game with many players and many earning actions, the points history can take the most room. Set <code>ledger_days</code> lower then.
+        An app's database also has a largest size at Cloudflare: 10 GB on the paid plan and 1 GB on the Free plan, as of 24 December 2026. These can take the most room:
+      </p>
+      <ul className="points">
+        <li>
+          <b>The history of points and items,</b> in a game with many players and many earning actions. Each line stays up to {TIMES.ledger_days.most} days. Set <code>ledger_days</code> lower then.
+        </li>
+        <li>
+          <b>Messages to players.</b> Each player has a copy of their own, up to {MESSAGE_LIMITS.inbox} each, for <code>inbox_days</code>. News takes little room, because everyone reads the same one.
+        </li>
+        <li>
+          <b>What players build.</b> All levels together get {CREATIONS.room_mb.usual} MB, and you can set {CREATIONS.room_mb.least} to {CREATIONS.room_mb.most} MB with <code>room_mb</code>. What players liked, played and reported comes on top, up to {count(CREATIONS.all_marks)} marks, and so do up to {count(CREATIONS.entries)} scores on levels.
+        </li>
+        <li>
+          <b>Game saves.</b> They get {SAVES_ROOM.usual} MB, and their <code>room_mb</code> takes the same numbers.
+        </li>
+      </ul>
+      <p>
+        Crash reports stay small: an app keeps up to {CRASHES.groups} different crashes, with up to {CRASHES.samples} full reports of each. A <a href="/docs/rooms">live match</a> has a small database of its own. Its moves are deleted {ROOMS.record.hours} hours after the end, or after up to {ROOMS.record.days} days if your server decides the result.
       </p>
 
       <h2 id="stops">What stops at a limit</h2>

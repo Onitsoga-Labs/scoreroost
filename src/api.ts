@@ -31,10 +31,16 @@ const WORDS: Record<string, string> = {
   over_budget: "A spending limit is reached. Try again after midnight UTC, or ask an owner or an admin to raise it.",
   no_webhook: "This webhook or message is not there any more.",
   webhook_off: "This webhook is off. Turn it on, then send the message again.",
-  not_for_children: "An app made for children cannot use some features. Turn them off first. If the app is not made for children, change that in its profile.",
+  not_for_children: "An app made for children cannot use some features. Turn them off first. A tournament that is open or running has to end first, or be cancelled. If the app is not made for children, change that in its profile.",
   privacy_link_missing: "Unique visitors need the address of your privacy notice. Add it first, and keep it while they are on.",
+  share_used: "This part used up its share of what the app may write today. Scores still count. Try again tomorrow.",
+  already_answered: "This message has an answer already, and it can have only one.",
+  unknown_news: "This news is not there any more. It may have ended.",
   no_ai_checks: "This copy has no AI model, so nothing can be checked. Whoever runs it has to update it first.",
   check_unavailable: "The AI model didn't answer, so nothing was checked. Try again in a minute.",
+  creation_changed: "This changed since you opened it. Here is how it is now, so look at it again.",
+  unknown_creation: "There is no creation with this code. The maker or somebody in your studio may have deleted it.",
+  part_off: "This is turned off now. Load the page again.",
   not_a_test_app: "Only a test app has a clock that you can move, and only it runs a simulation.",
 };
 
@@ -56,8 +62,8 @@ export async function api<T>(path: string, { method = "GET", body, signal }: { m
   if (res.ok && said) return said as T;
   const { error, message, ...more } = said ?? {};
   const field = (more.issues as { message: string }[] | undefined)?.[0]?.message;
-  // The desk has words of its own for a restore that stopped half way, and they stay.
-  const words = error === "closed_for_now" && message !== REASONS.closed_for_now ? undefined : WORDS[error];
+  // The desk has words of its own for a restore that stopped half way, and a save for a copy that was just updated. They stay.
+  const words = (error === "closed_for_now" || error === "busy") && message !== REASONS[error as "busy"] ? undefined : WORDS[error];
   throw error ? { ...more, code: error, message: field ?? words ?? message ?? BROKEN.message } : BROKEN;
 }
 

@@ -7,6 +7,7 @@ import { codeOfHour, codesOfDay, codesTo, codesToInvited, tagsOf } from "./code"
 import { comeBack, forgetBackups } from "./backup";
 import { stopOldCopyKeys } from "./copies";
 import { ownedBy } from "./gate";
+import { endRecords } from "./live";
 import { isOwner, notify } from "./mail";
 import { closeOnline, closeStudios } from "./online";
 import { codesToNew } from "./new-email";
@@ -41,6 +42,7 @@ export async function deleteApp(env: Env, app: App): Promise<boolean> {
     db.prepare("UPDATE app SET status = 'deleting', name = ' ' || id WHERE id = ?").bind(app.id),
     db.prepare("DELETE FROM api_key WHERE app = ?").bind(app.id),
     db.prepare("DELETE FROM public_key WHERE app = ?").bind(app.id),
+    db.prepare("DELETE FROM outside_key WHERE app = ?").bind(app.id),
     db.prepare("DELETE FROM listing WHERE app = ?").bind(app.id),
     db.prepare("DELETE FROM profile WHERE app = ?").bind(app.id),
   ]);
@@ -59,6 +61,8 @@ export async function deleteApp(env: Env, app: App): Promise<boolean> {
   await db.batch(letGoOfSteam(db, app.id)); // The Steam app and its key belong to the studio.
   // The object counts more than it told D1. A deletion that starts again finds it empty, and then this writes nothing. A failure is no reason to keep the players.
   await appObject(env, app).tellAll().catch((error: Error) => report({ event: "usage_failed", app: app.id, name: error.name, message: error.message }));
+  // A room deletes itself by its own clock too, so a failure is no reason to keep the players.
+  await endRecords(appObject(env, app)).catch((error: Error) => report({ event: "rooms_not_ended", app: app.id, name: error.name, message: error.message }));
   await appObject(env, app).wipe(true);
   if (!back) {
     // Then its next start may still go to another moment. So it starts now, and that one is emptied as well.
@@ -86,7 +90,7 @@ export async function deleteStudio(env: Env, workspace: string): Promise<void> {
   // The apps close in the same moment, or their keys would work on after a stop half way, with nobody left who can stop them. The daily job finds the studio by its state.
   await db.batch([
     db.prepare("UPDATE workspace SET state = 'deleting' WHERE id = ?").bind(workspace),
-    ...["member", "invite", "copy_key", "play_games_client"].map((from) => db.prepare(`DELETE FROM ${from} WHERE workspace = ?`).bind(workspace)),
+    ...["member", "invite", "copy_key", "play_games_client", "outside_key"].map((from) => db.prepare(`DELETE FROM ${from} WHERE workspace = ?`).bind(workspace)),
     db.prepare("DELETE FROM steam_app WHERE workspace = ? AND (closing IS NULL OR app IS NULL)").bind(workspace),
     db.prepare("UPDATE app SET status = 'deleting' WHERE workspace = ?").bind(workspace),
   ]);

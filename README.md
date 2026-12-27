@@ -1,18 +1,20 @@
 # ScoreRoost
 
-Leaderboards, streaks, points, achievements, quests, teams, counters, rules and weekly leagues for games and apps. You run it yourself, in your own Cloudflare account.
+Leaderboards, streaks, achievements, quests, currencies, items, teams, weekly leagues, tournaments, small live matches and messages to players, for games and apps. You run it yourself, in your own Cloudflare account.
 
 Your server sends one event for each result, and reads a player's place over HTTPS. A game without a server can send its own scores.
 
 Every feature is in this repo. No key turns a game feature on or off. A license key only takes our name off.
 
-**This is 0.1.1, an early version.** Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, so start with a test game. If something stops, please open an issue.
+**This is 0.2.0, an early version.** Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, so start with a test game. No push, store purchase or live match has been tried on a real phone or store either. If something stops, please open an issue.
 
 ## Put it into your account
 
 You need a Cloudflare account with R2 turned on. Cloudflare may bill you for what your copy uses.
 
 The copy also gets a binding to Workers AI. It sends nothing there until somebody turns on an AI check.
+
+Push to phones and Macs needs keys from your own Apple and Google accounts, and checks of Google Play purchases need a key from Google. All of this is off until you set it up.
 
 ### With the button
 

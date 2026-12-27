@@ -2,6 +2,8 @@
  * When each kind of data goes. This is the only list: the cleanups follow it, and the privacy page must say the same.
  * Every table is here, with its days or with the reason why it has none. A test fails for a table that is missing.
  */
+import { CRASH_DAYS } from "./numbers";
+
 type End = { column: string; days: number; iso?: true; time?: Time } | string;
 
 /** After this long without a sign of a player, the player goes with all their entries. */
@@ -31,6 +33,17 @@ export const REFUSED_NAME_DAYS = 30;
 export const UNUSUAL_DAYS = 30;
 /** For so long we ask Steam to take a score off. Until then we hold the SteamID that it belongs to. */
 export const STEAM_GONE_DAYS = 2;
+/** Creations go this long after they were turned off: app-object/creations.ts. */
+export const CREATIONS_OFF_DAYS = 30;
+/** News go this long after their end, with the list of who took their gift. */
+export const NEWS_DAYS = 30;
+/** The longest that a message of one player stays. News is there for as long at most. */
+export const INBOX_DAYS = 90;
+/** A batch of gift codes goes this long after its end, with its codes and with the list of who used one. */
+export const CODES_DAYS = 30;
+/** One time that a tournament ran goes this long after it ended, with its players and matches. */
+export const CUP_DAYS = 90;
+
 /** How long the page of a score card answers. We store no card: the date is sealed into its address. Never longer than `deleted_player` below, which ends the cards of a player who was deleted. */
 export const CARD_DAYS = 60;
 
@@ -97,6 +110,39 @@ export const APP_TABLES: Record<string, End> = {
   team_score: "goes with its team, or with an old period",
   team_goal: "goes with its team",
   name_check: { column: "ends", days: 0 }, // Names that wait for a check, and names that were refused, REFUSED_NAME_DAYS after that. Sooner with the player or the team, or when names are turned off.
+  inbox: "goes with its player, or within 7 days after its own end, which no read shows. A line about another player goes with that one too", // app-object/inbox.ts
+  told: "goes with its player",
+  news: "NEWS_DAYS after its end", // app-object/inbox.ts
+  news_taken: "goes with its player, or with the news",
+  pushed: { column: "day", days: 90 }, // Counts only.
+  receiver: { column: "seen", days: 90 }, // The last sign of a device. Sooner with its player, or after a no to push.
+  push: { column: "ends", days: 0 }, // What waits to ring. Sooner when it rang, or with either of the two players.
+  play_invite: { column: "gone", days: 0 }, // 24 hours after it was sent, or with either of the two players.
+  invite_link: { column: "ends", days: 0 }, // Sooner with its player.
+  referral: { column: "ends", days: 0 }, // Sooner with either of the two players.
+  met: "each line goes 7 days after the two last met, or with either of them", // app-object/recent.ts.
+  grouped: "goes with its player, or when the group is turned off. One that was taken out goes the next day", // app-object/groups.ts
+  owned: "goes with its player, or at its own end when it came from a subscription", // app-object/items.ts
+  owned_log: { column: "at", days: TIMES.ledger_days.most, time: "ledger_days" }, // As the lines of `ledger`.
+  code_batch: "CODES_DAYS after its end", // app-object/gift-codes.ts
+  code_once: "goes when it is used, or with its batch",
+  code_used: "goes with its player, or with the batch",
+  purchase: "at `goes`: a kind that can be bought again after 180 days, a refund after 400. Such a row stays without its player when that one is deleted, or the same purchase would count again. The others go with their player", // app-object/purchases.ts
+  room: "at its `ends`", // app-object/rooms.ts
+  room_seat: "goes with its player, or with its room",
+  rating: "goes with its player",
+  cup: "CUP_DAYS after it ended, once all are paid", // app-object/tournament.ts
+  cup_player: "goes with its player, or with the tournament",
+  cup_match: "goes with the tournament. A player who is deleted leaves a 0",
+  crash: { column: "day", days: CRASH_DAYS.counts }, // After the last report. No player is in these three.
+  crash_day: { column: "day", days: CRASH_DAYS.counts },
+  crash_sample: { column: "at", days: CRASH_DAYS.sample },
+  experiment: { column: "ended", days: 365 },
+  experiment_day: { column: "day", days: 430 }, // Counts only. No test runs for so long that one goes before its test.
+  experiment_done: { column: "ends", days: 0 }, // When the test was planned to end. Sooner with its player, or after a no.
+  creation: "goes with its maker, when the maker deletes it, 90 days after it was taken down, or CREATIONS_OFF_DAYS after creations were turned off", // app-object/creations.ts
+  creation_mark: "goes with its player, or with the creation",
+  creation_left: "goes when its rows are gone, and holds no player",
 };
 
 /** What the docs, the reference and the guide all say after a deletion: we remember it only that long. */
@@ -129,6 +175,7 @@ export const D1_TABLES: Record<string, End> = {
   api_key: { column: "revoked", days: 365 },
   copy_key: { column: "revoked", days: 365 },
   play_games_client: "until an admin takes it away, or goes with its studio",
+  outside_key: "until an admin takes it away, or goes with its app or studio",
   steam_app: { column: "closing", days: 1 }, // Until an admin takes it away, or goes with its studio. When scores come off Steam first, 2 days after that. The day more is for an app that could not end it itself.
   agent_key: { column: "ends", days: 365 }, // Sooner when its person leaves the studio.
   public_key: { column: "revoked", days: 365 },

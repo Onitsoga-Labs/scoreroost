@@ -132,14 +132,23 @@ export const OpenContext = createContext<(app: AppInfo) => void>(() => {});
 /** The pages of an app, as [the end of its address, icon, name, other words for the search]. */
 const PAGES = [
   ["boards", SIGN.board, "Boards", "leaderboard ranking"],
+  ["rooms", SIGN.room, "Rooms", "live match matches multiplayer pvp versus turns lobby room code matchmaking strangers rating ladder elo result referee"],
+  ["tournaments", SIGN.tournament, "Tournaments", "tournament bracket knockout swiss cup contest competition edition entrants sign up prizes entry fee finals round"],
   ["rewards", SIGN.rewards, "Rewards", "streaks currencies points achievements quests badges goals leagues counters rules"],
+  ["items", SIGN.item, "Items", "new item bundle shop store inventory price buy sell hat potion wear slot"],
+  ["gift-codes", SIGN.giftCode, "Gift codes", "new gift code promo coupon voucher redeem newsletter launch batch"],
   ["config", SIGN.config, "Live config", "remote config values flags feature toggle balance event settings"],
   ["events", SIGN.event, "Events", "log refused errors last"],
   ["players", SIGN.players, "Players", "find delete hide sign-ins"],
   ["feedback", SIGN.feedback, "Feedback", "messages bugs ideas players write inbox report"],
+  ["purchases", SIGN.purchase, "Purchases", "in-app purchase iap products apple app store google play refund bought money receipt subscription bundle id package service account key"],
+  ["messages", SIGN.message, "Messages", "inbox news announcement write send gift template text language tell players"],
+  ["push", SIGN.push, "Push", "push notification notify ring phone browser device apns firebase fcm quiet hours test"],
+  ["crashes", SIGN.crash, "Crashes", "crash reports errors exceptions bugs stack trace versions fixed ignored"],
+  ["creations", SIGN.creation, "Creations", "levels maps ugc user generated content share published moderation report take down"],
   ["analytics", SIGN.stats, "Analytics", "stats numbers active new returning come back retention opens countries platforms actions funnel stop quit online now"],
   ["keys", SIGN.key, "Keys and webhooks", "secret public leaked stop revoke rotate replace signing signature"],
-  ["settings", SIGN.appSettings, "Settings", "limit spending cost money budget cloudflare quota export delete rename test app names nickname username player accounts sign-in page login email code google apple redirect return address delete account contact ai checks moderation bad words wording prompt question country characters neurons messages feedback friends followers block online status presence saves cloud save teams platforms guests privacy notice policy gdpr consent children unique visitors keep days steam leaderboards achievements steamworks sync"],
+  ["settings", SIGN.appSettings, "Settings", "limit spending cost money budget cloudflare quota export delete rename test app names nickname username player accounts sign-in page login email code google apple redirect return address delete account contact ai checks moderation bad words wording prompt question country characters neurons messages feedback friends followers block online status presence invites invite links referral groups city school player cards recent players saves cloud save teams platforms guests privacy notice policy gdpr consent children unique visitors keep days steam leaderboards achievements steamworks sync game versions oldest newest update force"],
 ] as const;
 /** The pages of a studio, in the same way. */
 const STUDIO_PAGES = [
@@ -242,7 +251,8 @@ export function Shell() {
   const pairs = paired(all.filter(({ workspace }) => workspace === studio?.id));
   const open = pairs.find(({ app, test }) => line && (app === line || test === line));
   const others = pairs.filter((pair) => pair !== open);
-  const waiting = info?.id === here ? info?.feedback : undefined;
+  /** How many things wait on a page, and the word for them. */
+  const waiting: Record<string, [n: number | undefined, is: string]> = info?.id === here ? { feedback: [info?.feedback, "new"], crashes: [info?.crashes, "open"], creations: [info?.creations, "to look at"] } : {};
   return (
     <Frame
       home={studios.length === 1 && !invites.length ? at! : "/app"}
@@ -259,7 +269,7 @@ export function Shell() {
                 <li>
                   <AppLink {...open} open={line.id}>
                     <ul className={`inside ${line.test ? "of-test" : ""}`} aria-label={`Pages of ${line.name}`}>
-                      {PAGES.map(([page, icon, name]) => <li key={page}><To to={`/app/${line.id}/${page}`} icon={icon}>{name}{page === "feedback" && !!waiting && <span className="much">{count(waiting)}<span className="sr"> new</span></span>}</To></li>)}
+                      {PAGES.map(([page, icon, name]) => <li key={page}><To to={`/app/${line.id}/${page}`} icon={icon}>{name}{!!waiting[page]?.[0] && <span className="much">{count(waiting[page][0])}<span className="sr"> {waiting[page][1]}</span></span>}</To></li>)}
                     </ul>
                   </AppLink>
                 </li>
@@ -324,6 +334,7 @@ export function placesOf({ line, info, may, all, studio, studios, ops }: { line?
       : []),
     ...(may?.boards ? [{ id: "new board", label: "New board", also: "make create add leaderboard", kind, icon: "plus", to: `${at}/boards/+new`, group: DO }, { id: "new reward", label: "New reward", also: "make create add streak achievement quest badge goal currency league counter rule", kind, icon: "plus", to: `${at}/rewards/+new`, group: DO }] : []),
     ...(may ? [{ id: "segments", label: "Player segments", also: "groups of players condition count profiling csv", kind, icon: SIGN.players, to: `${at}/players/segments`, group: DO }] : []),
+    ...(may ? [{ id: "tests", label: "A/B tests", also: "experiment variant split test live config winner", kind, icon: SIGN.test, to: `${at}/config/+tests`, group: DO }] : []),
     ...(may?.manage ? [{ id: "new key", label: "New key", also: "make create add secret public token", kind, icon: SIGN.key, to: `${at}/keys`, group: DO }] : []),
     ...(may?.boards && clock ? [{ id: "clock", label: "Move the clock of the test app", also: "time forward day week", kind: clock.name, icon: SIGN.clock, to: `/app/${clock.id}#clock`, group: DO }] : []),
     ...(may?.boards && line?.test ? [{ id: "simulate", label: "Simulate players", also: "economy balance", kind, icon: SIGN.simulate, to: `${at}/rewards/+simulate`, group: DO }] : []),

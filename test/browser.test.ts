@@ -88,9 +88,14 @@ describe("our code", () => {
   it("keeps two things in the browser's storage: the code of an invite until the tab closes, and one sign-in of a player until they are back from Google or Apple", () => {
     const uses = lines.filter(({ line }) => /localStorage|sessionStorage|indexedDB|cookieStore|document\.cookie|serviceWorker|navigator\.storage|\bcaches\.open|window\.name/.test(line));
     expect(uses.map(({ file, line }) => `${file}: ${line}`)).toEqual([
-      // Text of a sample that the docs print, for the page of a developer's own game. No page of ours runs it.
+      // Text of samples that the docs print, for a developer's own game: the player's answer about crash reports, and the game's own memory. No page of ours runs them.
+      'site/health.tsx: const ANSWER = `const saidYes = () => localStorage.getItem("crash_reports") === "yes";',
+      'site/health.tsx: const answer = (yes) => localStorage.setItem("crash_reports", yes ? "yes" : "no");`;',
       'site/recipes.tsx: return memory ?? JSON.parse(localStorage.getItem("scoreroost") ?? "{}");',
       'site/recipes.tsx: localStorage.setItem("scoreroost", JSON.stringify(next));',
+      // The same, for the example of a match.
+      'site/rooms.tsx: state = JSON.parse(localStorage.getItem("last-stick") ?? "{}");',
+      'site/rooms.tsx: localStorage.setItem("last-stick", JSON.stringify(next));',
       "src/invite.tsx: export const keptInvite = () => sessionStorage.getItem(KEPT);",
       "src/invite.tsx: const forget = () => sessionStorage.removeItem(KEPT);",
       "src/invite.tsx: sessionStorage.setItem(KEPT, hash.slice(1));",
@@ -98,6 +103,10 @@ describe("our code", () => {
       'worker/guide.ts: sessionStorage.setItem("sign-in", JSON.stringify(waits)); // It goes when the player is back.',
       'worker/guide.ts: const waits = JSON.parse(sessionStorage.getItem("sign-in"));',
       'worker/guide.ts: if (said.secret || said.error === "wrong_move_code") sessionStorage.removeItem("sign-in");',
+      // Text of the sample for push in a developer's own web game: it registers the worker below after the player's yes. No page of ours runs it.
+      'worker/guide.ts: await navigator.serviceWorker.register("/push-worker.js");',
+      "worker/guide.ts: const worker = await navigator.serviceWorker.ready;",
+      'worker/guide.ts: if (!("serviceWorker" in navigator) || !("PushManager" in window) || !state.secret) return false;',
       // The code for opens and its question, for the page of a game. test/consent.test.ts runs it: nothing is kept before an answer.
       "worker/open-lines.ts: if (yes !== true || saidNo || !UNIQUE) localStorage.removeItem(COUNTED);",
       "worker/open-lines.ts: const [today, last] = [new Date().toISOString().slice(0, 10), localStorage.getItem(COUNTED)];",
@@ -111,6 +120,8 @@ describe("our code", () => {
       'public/play.js: const kept = JSON.parse(sessionStorage.getItem(KEPT) ?? "null");',
       "public/play.js: sessionStorage.removeItem(KEPT);",
       "public/play.js: sessionStorage.removeItem(KEPT); // Of a trip that came to nothing.",
+      // Said to a developer in the file that their own web game copies. No page of ours registers it.
+      'public/push-worker.js: /* Copy this file to the root of your web game, and register it there: navigator.serviceWorker.register("/push-worker.js"). It shows each push, and opens the game on a press. */',
     ]);
   });
 

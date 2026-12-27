@@ -63,3 +63,6 @@ export const Verdicts = ({ of = NAMES }: { of?: typeof NAMES }) => (
     </ul>
   </figure>
 );
+
+/** For a page that names several of the new parts. A page about one of them has its own sentence: untried.tsx. On the day after a real test, change both. */
+export const Untested = () => <p className="untried">No live match, tournament, push or store purchase has gone through a real Cloudflare account, phone or store yet. Try yours with a test game first.</p>;

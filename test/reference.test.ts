@@ -5,31 +5,37 @@ import { Hono } from "hono";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { PAGES, build, check, fontsOf, styles } from "../scripts/site";
+import { FIRST_GOAL } from "../site/features";
 import { START, TOOLS, guides, startEvent } from "../site/guides";
 import { jsonOf } from "../site/reference";
 import { MOST_RUNS } from "../worker/app-object/custom";
 import { MOST_PASSKEYS } from "../worker/app-object/passkey";
-import { MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS } from "../worker/numbers";
+import { liveRoom } from "../worker/live";
+import { GROUPS, INVITES, INVITE_LINKS, CREATIONS, MATCHMAKING, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, ROOMS } from "../worker/numbers";
 import { MOST_ACTIONS } from "../worker/app-object/simulate";
 import { AppObject, appObject } from "../worker/app-object";
 import { queue } from "../worker/app-object/outbox";
-import { saveSetup } from "../worker/app-object/setup";
+import { saveRule, saveSetup } from "../worker/app-object/setup";
+import { addOutsideKey } from "../worker/outside-keys";
+import { runCup } from "../worker/app-object/tournament";
 import { type Actor, type App, PREFIX, addKey, createApp, createTestApp, hashOfKey } from "../worker/apps";
 import { APP_TABLES } from "../worker/end-dates";
-import { CANNOT, CONDITION_NAMES, EFFECTS, guide } from "../worker/guide";
-import { addPublicKey, sealNonce, sealSteamKey } from "../worker/public-keys";
+import { CANNOT, CONDITION_NAMES, EFFECTS, ITEMS_SETUP, guide } from "../worker/guide";
+import { addPublicKey, sealGuest, sealNonce, sealSignedIn, sealSteamKey } from "../worker/public-keys";
 import { solve } from "../worker/puzzle";
 import { savePlayClient } from "../worker/sign-in-ids";
 import { forgetRefusals } from "../worker/steam";
 import { publicReads } from "../worker/public";
 import { type Reason, statusOf } from "../worker/reasons";
-import { ALL_CALLS, type Call, EXAMPLE_BOARDS, EXAMPLE_MESSAGE, EXAMPLE_NOW, EXAMPLE_OPENS, EXAMPLE_WEBHOOK, LIMITS, APP, SITE, alwaysOf } from "../worker/reference";
+import { stopsOld } from "../worker/which-key";
+import { ALL_CALLS, type Call, EXAMPLE_BOARDS, EXAMPLE_MESSAGE, EXAMPLE_NOW, EXAMPLE_OPENS, EXAMPLE_SOCIAL, EXAMPLE_CUP, EXAMPLE_ROOM_KIND, EXAMPLE_WEBHOOK, LIMITS, APP, SITE, alwaysOf } from "../worker/reference";
 import { NAMES, WEBHOOK_EVENTS, boardPart, origins, setup as setupSchema } from "../worker/schemas";
 import { TEMPLATES } from "../worker/templates";
 import { v1 } from "../worker/v1";
 import { CALLS, refuse, topPart } from "../worker/wire";
 import { authenticator } from "./authenticator";
 import { liveApp, madeStudio, secretFor, worker } from "./agent";
+import { accountFile, askedOfGoogle, giveGoogleKey } from "./google";
 import { part, png } from "./picture-files";
 import { limitRows, room } from "./room";
 
@@ -52,7 +58,7 @@ type Made = Awaited<ReturnType<typeof newApp>>;
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(EXAMPLE_NOW));
-  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => askedOfGoogle(input as string, init) ?? (String(input).startsWith("https://fcm.") ? Response.json({ name: "made-up" }) : new Response(null, { status: 204 })));
 });
 afterAll(() => {
   vi.useRealTimers();
@@ -81,6 +87,36 @@ async function arcadeApp(workspace: string) {
   return made;
 }
 
+/** An app that counts purchases, with a key at Google: test/google.ts. */
+async function shopApp(workspace: string) {
+  const made = await newApp(workspace);
+  const setup = { currencies: [{ key: "gems", title: "Gems" }], products: [{ key: "gems-100", title: "100 gems", kind: "once", google: "gems_100", gives: [{ currency: "gems", amount: 100 }] }, { key: "hat", title: "Hat", kind: "once", google: "other", gives: [{ currency: "gems", amount: 1 }] }], purchases: { google: "com.example.game", from: "everyone" } };
+  expect((await send(made, "POST", "/v1/setup", setup)).status).toBe(200);
+  expect(await giveGoogleKey(actor(workspace), made.app)).toHaveProperty("id");
+  return made;
+}
+
+const RINGS = /\/push(-key|\/|$)/;
+/** An app with push for browsers and for the phones of one Firebase project, with a player of its server and one of its game. */
+async function pushApp(workspace: string) {
+  const made = await newApp(workspace);
+  expect((await send(made, "POST", "/v1/setup", { messages: { push: { web: true } } })).status).toBe(200);
+  expect(await addOutsideKey(env.DB, actor(workspace), { kind: "fcm", file: (await accountFile()).replaceAll("made-up-game", "my-game") })).toHaveProperty("id");
+  expect((await sendEvent(made, { player: "u_1001", occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+  const { player, secret } = (await ask(`/v1/public/${made.key}/players`, { method: "POST", body: "{}" })).body as { player: string; secret: string };
+  return { ...made, player, guest: secret };
+}
+
+const LEVELS = { from: "everyone", contact: "https://game.example/report", tags: [{ key: "hard", title: "Hard" }] };
+/** An app whose players build and share, with two players of its server and two guests of its game. */
+async function buildersApp(workspace = "builders", more: object = {}) {
+  const app = await newApp(workspace);
+  expect((await send(app, "POST", "/v1/setup", { creations: { ...LEVELS, ...more } })).status).toBe(200);
+  for (const id of ["u_1001", "u_1002"]) expect((await sendEvent(app, { player: id, occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+  const guest = async () => (await ask(`/v1/public/${app.key}/players`, { method: "POST", body: "{}" })).body.secret as string;
+  return { app, maker: await guest(), friend: await guest(), code: "" };
+}
+
 /** An app with online status, and two friends of whom the first shows themself. */
 async function onlineApp(workspace: string) {
   const made = await newApp(workspace);
@@ -89,6 +125,87 @@ async function onlineApp(workspace: string) {
   expect((await send(made, "PUT", "/v1/players/u_1/friends/u_2", { as: "friend", agreed: true })).status).toBe(200);
   expect((await send(made, "PUT", "/v1/players/u_1/friends", { show_online: true })).status).toBe(200);
   return { ...made, token: async (player: string) => (await send(made, "POST", "/v1/player-tokens", { player })).body.token as string };
+}
+
+const ofItems = ({ path }: Call) => /\/(items|gift-codes|worn|redeem)(\/|$)/.test(path);
+/** The shop of the guide, where guests may buy too, with a player of the server and one of the game. Both have 500 coins. */
+async function stallApp(workspace: string) {
+  const made = await arcadeApp(workspace);
+  expect((await send(made, "POST", "/v1/setup", { ...ITEMS_SETUP, item_use: { from: "everyone", show: true } })).status).toBe(200);
+  const { player, secret } = (await ask(`/v1/public/${made.key}/players`, { method: "POST", body: "{}" })).body as { player: string; secret: string };
+  expect((await sendEvent(made, { player: "u_1001", occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+  for (const id of ["u_1001", player]) expect((await send(made, "POST", `/v1/players/${id}/points`, { currency: "coins", amount: 500, reason: "start" }, { "Idempotency-Key": "start" })).status).toBe(200);
+  expect((await send(made, "POST", `/v1/players/${player}/items`, { item: "potion", amount: 3 }, { "Idempotency-Key": "potions" })).status).toBe(200);
+  return { ...made, player, guest: secret };
+}
+
+/** The app of the examples for invites, links, groups and cards, with two friends of a server and two of the game. */
+async function matesApp(workspace: string) {
+  const made = await arcadeApp(workspace);
+  expect((await send(made, "POST", "/v1/boards", { boards: [EXAMPLE_BOARDS.find(({ key }) => key === "high-score")!] })).status).toBe(200);
+  expect(await send(made, "POST", "/v1/setup", EXAMPLE_SOCIAL)).toMatchObject({ status: 200 });
+  for (const [player, score, done] of [["u_1001", 1500, 1], ["u_1002", 1200, 0]] as const) {
+    expect((await sendEvent(made, { player, occurred_at: EXAMPLE_NOW, scores: [{ board: "high-score", score }], ...(done && { actions: [{ name: "puzzle_done" }] }) })).status).toBe(200);
+  }
+  const guests = [];
+  for (let i = 0; i < 2; i++) guests.push((await ask(`/v1/public/${made.key}/players`, { method: "POST", body: "{}" })).body as { player: string; secret: string });
+  const [one, two] = guests as [{ player: string; secret: string }, { player: string; secret: string }];
+  for (const [id, other] of [["u_1001", "u_1002"], [one.player, two.player]] as const) expect((await send(made, "PUT", `/v1/players/${id}/friends/${other}`, { as: "friend", agreed: true })).status).toBe(200);
+  const handle = (id: string) => runInDurableObject(appObject(env, made.app), ({ store }) => store.all<{ handle: string }>("SELECT handle FROM player WHERE external_id = ?", id)[0]!.handle);
+  return { ...made, one, two, handle, token: async (player: string) => (await send(made, "POST", "/v1/player-tokens", { player })).body.token as string };
+}
+
+/** An app with live matches: two players of a server, who are guests of the game too, with their secrets and tokens. */
+async function matchApp(workspace: string) {
+  const made = await newApp(workspace);
+  const boards = [{ key: "ratings", title: "Ratings", mode: "latest" }, { key: "tournament", title: "Tournament", mode: "latest" }, { key: "arcade", title: "Arcade", mode: "best", most: 10, run_code: true, least_seconds: 10, unchecked: true }];
+  const ladders = [{ key: "ranked", title: "Ranked", board: "ratings", referee: "agree" }, { key: "judged", title: "Judged", board: "tournament", referee: "server" }];
+  const free = { title: "x", seats: { least: 2, most: 2 }, moves: "free", matchmaking: { wait_seconds: 60 } };
+  const rooms = [EXAMPLE_ROOM_KIND, { key: "judged", title: "Judged", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 30, referee: "server" }, { ...free, key: "alone", matchmaking: null }, { ...free, key: "closed", off: true }, { ...free, key: "strict", referee: "server", ladder: "judged" }];
+  const saved = await send(made, "POST", "/v1/setup", { boards, ladders, rooms });
+  expect([saved.status, saved.body.error]).toEqual([200, undefined]);
+  const people: Record<string, { player: string; secret: string; token: string }> = {};
+  const newPlayer = async (name: string) => {
+    const { player, secret } = (await ask(`/v1/public/${made.key}/players`, { method: "POST", body: "{}" })).body;
+    // As one who signed in, so that nobody has the limits of a guest. The examples show the public handles of the reference.
+    await runInDurableObject(appObject(env, made.app), ({ store }) => void store.all("UPDATE player SET guest = 0, handle = ? WHERE external_id = ?", ({ u_1001: "Tq0bXh6nRZ2a", u_1002: "m4VfLc9sKd1e" } as Record<string, string>)[name] ?? name.padEnd(12, "0"), player));
+    return (people[name] = { player, secret, token: (await ask(`/v1/public/${made.key}/player-tokens`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, body: "{}" })).body.token });
+  };
+  for (const name of ["u_1001", "u_1002"]) await newPlayer(name);
+  for (const name of ["u_1001", "u_1002"]) expect((await sendEvent(made, { player: name, occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+  const game = (method: string, path: string, body?: unknown, by = "u_1001", headers: Record<string, string> = {}) => ask(`/v1/public/${made.key}${path}`, { method, headers: { Authorization: `Bearer ${people[by]?.secret ?? by}`, ...headers }, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
+  const connect = (path: string, by = "u_1001", headers: Record<string, string> = {}) => worker(`${SITE}/v1/public/${made.key}${path}`, { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `scoreroost, ${people[by]?.token ?? by}`, ...headers } });
+  return { ...made, people, newPlayer, game, connect };
+}
+
+/** An app with a tournament that is open now, with the id of the examples. Its players signed in, and hold gold. `joined`: who is in it already. */
+async function cupApp(workspace: string, { joined = [] as string[], tournaments = [EXAMPLE_CUP] as object[], more = {} as object } = {}) {
+  const made = await newApp(workspace);
+  expect((await send(made, "POST", "/v1/setup", { currencies: [{ key: "gold", title: "Gold" }], ...more, tournaments })).body).toMatchObject({ saved: true });
+  const secrets: Record<string, string> = {};
+  const handles: Record<string, string> = { u_1001: "Tq0bXh6nRZ2a", u_1002: "m4VfLc9sKd1e", u_1003: "Zp7aWj3uYg5o" };
+  for (const [id, gold] of [["u_1001", 100], ["u_1002", 50], ["u_1003", 1]] as const) {
+    expect((await sendEvent(made, { player: id, occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+    expect((await send(made, "POST", `/v1/players/${id}/points`, { currency: "gold", amount: gold, reason: "start" }, { "Idempotency-Key": "start" })).status).toBe(200);
+    secrets[id] = sealSignedIn(made.app.id, { id, handle: handles[id]!, until: Date.parse(EXAMPLE_NOW) + 1e9 });
+  }
+  const run = <T>(go: (store: AppObject["store"]) => T) => runInDurableObject(appObject(env, made.app), ({ store }) => go(store));
+  const id = "Kq7vT2mXc9Rb";
+  await run((store) => {
+    for (const [player, handle] of Object.entries(handles)) store.all("UPDATE player SET handle = ?, device = 2 WHERE external_id = ?", handle, player);
+    for (const { ref } of store.all<{ ref: string }>("SELECT ref FROM timer WHERE kind = 'cup' AND due <= ?", store.now())) store.change(store.now(), () => runCup(store, ref, store.now(), null));
+    const [{ old }] = store.all<{ old: string }>("SELECT cup.id AS old FROM cup JOIN extra ON extra.id = tournament WHERE extra.kind = 'tournament' AND key = ?", (tournaments[0] as { key: string }).key) as [{ old: string }];
+    store.all("UPDATE cup SET id = ? WHERE id = ?", id, old);
+    store.all("UPDATE timer SET ref = ? WHERE kind = 'cup' AND ref = ?", id, old);
+    store.forget();
+  });
+  for (const player of joined) expect((await send(made, "PUT", `/v1/tournaments/${id}/players/${player}`, {})).body).toMatchObject({ in: true });
+  /** Goes on to the start of the first round. */
+  const start = () => run((store) => ((store.offset = Date.parse(EXAMPLE_CUP.starts) - Date.now()), store.change(store.now(), () => runCup(store, id, store.now(), null)), store.forget()));
+  const game = (method: string, path: string, body?: unknown, by = "u_1001") => ask(`/v1/public/${made.key}/tournaments${path}`, { method, headers: { Authorization: `Bearer ${secrets[by] ?? by}` }, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
+  const token = async (player = "u_1001") => (await send(made, "POST", "/v1/player-tokens", { player })).body.token as string;
+  const idOf = (key: string) => run((store) => store.all<{ id: string }>("SELECT cup.id FROM cup JOIN extra ON extra.id = tournament WHERE extra.kind = 'tournament' AND key = ? ORDER BY starts", key)[0]!.id);
+  return { ...made, id, secrets, run, start, game, token, idOf };
 }
 
 /** The same app with a public key too, for the sign-ins. */
@@ -115,8 +232,11 @@ let keys = 0;
 const sendEvent = (made: Made, body: unknown) => send(made, "POST", "/v1/events", body, { "Idempotency-Key": `event-${++keys}` });
 const of = (board: string, more: object = {}, player = "u_2", occurred_at = EXAMPLE_NOW) => ({ player, occurred_at, scores: [{ board, score: 1, ...more }] });
 
+const MATES = /\/invites|\/invite-links|\/referral$|\/groups|\/player-cards$|\/played-together$/;
+const LOOKS: Record<string, object> = { u_1001: { avatar: 5 } };
+
 /** What is new in each run is compared by its form. */
-const FORMS: Record<string, RegExp> = { run: /^[A-Za-z0-9_-]{24}$/, code: /^[A-HJ-NP-Z2-9]{8}(..)?$/, id: /^[A-Za-z0-9_-]{16}$/, secret: /^sr_(wh|ps)_[A-Za-z0-9_-]{43,}$/, handle: /^[A-Za-z0-9_-]{12}$/, label: /^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d$/, token: /^sr_pt_[A-Za-z0-9_-]{40,}$/, next: /^[A-Za-z0-9_.-]{5,200}$/, receipt: /^sr_rc_[A-Za-z0-9_-]{100,}$/ };
+const FORMS: Record<string, RegExp> = { room: /^[0-9a-f]{32}$/, run: /^[A-Za-z0-9_-]{24}$/, code: /^[A-HJ-NP-Z2-9]{8}(..)?$/, id: /^[A-Za-z0-9_-]{16}$/, secret: /^sr_(wh|ps)_[A-Za-z0-9_-]{43,}$/, handle: /^[A-Za-z0-9_-]{12}$/, label: /^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d$/, token: /^sr_pt_[A-Za-z0-9_-]{40,}$/, next: /^[A-Za-z0-9_.-]{5,200}$/, receipt: /^sr_rc_[A-Za-z0-9_-]{100,}$/ };
 const shape = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(shape);
   // The address of a card holds a sealed text. It starts at our own address, which a test sets.
@@ -125,8 +245,8 @@ const shape = (value: unknown): unknown => {
   if (typeof value === "string" && (value.startsWith(`${SITE}/icons/`) || value.startsWith(`${APP}/docs/`))) return value.replace(/^https:\/\/[^/]+/, env.AUTH_ORIGIN);
   if (typeof value === "string" && value.endsWith("...")) return expect.any(String);
   if (!value || typeof value !== "object") return value;
-  // An `id` with a dot is a domain, or one that is cut short: not the id of a webhook.
-  return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, FORMS[name] && typeof inner === "string" && !(name === "id" && inner.includes(".")) && !(name === "label" && inner === "Quillon") ? expect.stringMatching(FORMS[name]) : shape(inner)]));
+  // An `id` with a dot is a domain, or one that is cut short: not the id of a webhook. A `room` in capitals is what a game wrote in an invite.
+  return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, FORMS[name] && typeof inner === "string" && !(name === "id" && inner.includes(".")) && !(name === "room" && /[A-Z]/.test(inner)) && !(name === "label" && inner === "Quillon") ? expect.stringMatching(FORMS[name]) : shape(inner)]));
 };
 
 describe("the reference", () => {
@@ -136,10 +256,53 @@ describe("the reference", () => {
     let testing: Made | undefined;
     let arcade: Made | undefined;
     let signing: Made | undefined;
+    let shop: Made | undefined;
+    let matches: Awaited<ReturnType<typeof matchApp>> | undefined;
+    let [roomOfExample, roomCode] = ["", ""];
     let [guest, chooser, run, written, mate, friend, joined] = ["", "", "", "", "", "", ""];
     const device = authenticator();
     let options: any;
+    let stall: Awaited<ReturnType<typeof stallApp>> | undefined;
+    let mates: Awaited<ReturnType<typeof matesApp>> | undefined;
+    let link = "";
+    let builders: Awaited<ReturnType<typeof buildersApp>> | undefined;
+    let bells: Awaited<ReturnType<typeof pushApp>> | undefined;
+    let deviceId = "";
     for (const call of ALL_CALLS) {
+      // Push, on its own app. The id of a device and the name of the copy's own key are new in each run.
+      if (RINGS.test(call.path)) {
+        bells ??= await pushApp("bells");
+        const params = { ...call.example.params, ...(call.example.params?.device && { device: deviceId }) };
+        const { status, body } = await request({ ...call, example: { ...call.example, params } } as Call, bells, bells.guest);
+        if (body.id) deviceId = body.id;
+        expect(deviceId).toMatch(/^[\w-]{32}$/);
+        const answer = JSON.parse(JSON.stringify(call.example.answer).replaceAll((ALL_CALLS.find(({ id }) => id === "add-device")!.example.answer as { id: string }).id, deviceId));
+        for (const one of answer.devices ?? []) if (one.channel === "web") one.app = expect.stringMatching(/^[\w-]{16}$/);
+        expect([call.id, status, body]).toEqual([call.id, 200, call.id === "push-key" ? { key: expect.stringMatching(/^[\w-]{87}$/) } : answer]);
+        continue;
+      }
+      // Invites, links, groups and cards, on their own app. The second player of a side is the friend, who accepts and types the code.
+      if (MATES.test(call.path)) {
+        if (!mates) {
+          mates = await matesApp("mates");
+          for (const id of ["u_1001", "u_1002"]) if (LOOKS[id]) expect((await send(mates, "PUT", `/v1/players/${id}`, { look: LOOKS[id], occurred_at: EXAMPLE_NOW })).status).toBe(200);
+        }
+        const second = /accept|use$/.test(call.path) || call.id.endsWith("list-invites");
+        if (call.id === "group-board") expect((await send(mates, "PUT", "/v1/players/u_1002/groups", { groups: { city: "lisbon" } })).status).toBe(200);
+        const params = { ...call.example.params };
+        if (call.by.includes("guest") && params.other) params.other = await mates.handle(second ? mates.one.player : mates.two.player);
+        if (params.code) params.code = link;
+        const body = call.example.body && { ...call.example.body };
+        if (body && "code" in body) body.code = link;
+        if (body && "handles" in body) body.handles = [await mates.handle("u_1001")];
+        const bearer = call.by.includes("guest") ? (second ? mates.two : mates.one).secret : call.by.includes("player") ? await mates.token("u_1001") : "";
+        const { status, body: said } = await request({ ...call, example: { ...call.example, params, body } } as Call, mates, bearer);
+        if (said.code) link = said.code;
+        // The address has the id of the test's own app, and the code of this run.
+        const text = JSON.stringify(call.example.answer).replace(/\/i\/[^/]+\/\w{8}/, `/i/${mates.app.id}/${link}`).replaceAll(`${APP}/i/`, `${env.AUTH_ORIGIN}/i/`);
+        expect([call.id, status, said]).toEqual([call.id, 200, shape(JSON.parse(text))]);
+        continue;
+      }
       if (call.lines) continue; // A file, for a key of another kind: test/copies.test.ts.
       // An app that shows its players the platforms, and somebody who asks from Portugal.
       if (call.id === "public-platforms") {
@@ -173,6 +336,69 @@ describe("the reference", () => {
         expect([call.id, res.status, await res.json()]).toEqual([call.id, 200, call.example.answer]);
         continue;
       }
+      // An app whose game reported a crash, and one with an A/B test that runs. The rows are those of the examples.
+      if (call.id === "send-crash" || call.path.startsWith("/v1/crashes") || call.id === "list-experiments") {
+        const health = await newApp(call.id);
+        expect((await send(health, "POST", "/v1/setup", { crashes: true, config: [{ key: "enemy_speed", value: 5 }] })).status).toBe(200);
+        await runInDurableObject(appObject(env, health.app), ({ store }) => {
+          if (call.id === "send-crash") return;
+          const first = Date.parse("2026-12-20T09:00:00Z");
+          store.all("INSERT INTO crash VALUES ('9f2c41d07ab35e18', 'crash', 'NullReferenceException: at Enemy.Move () in Enemy.cs:41', ?, '2026-12-22', 2, 'open', NULL, 0)", first);
+          store.all("INSERT INTO crash_day VALUES ('9f2c41d07ab35e18', '2026-12-22', '1.4.0', 'android', 310), ('9f2c41d07ab35e18', '2026-12-20', '1.4.0', 'ios', 30)");
+          store.all("INSERT INTO crash_sample VALUES ('9f2c41d07ab35e18', '1.4.0', ?, 'android', 'Unity 6000.1', 'Object reference not set', ?)", first, "at Enemy.Move () in Enemy.cs:41\nat Level.Update ()");
+          store.all("INSERT INTO experiment (id, key, title, settings_json, starts, until) VALUES (1, 'slower_enemies', 'Slower enemies', ?, '2026-12-15', '2026-12-29')", JSON.stringify({ variants: [{ enemy_speed: 3 }], goal: { action: "level_done" }, share: 50 }));
+          store.all("INSERT INTO experiment_day VALUES (1, '2026-12-15', 0, 410, 61), (1, '2026-12-15', 1, 402, 88)");
+        });
+        const { status, body } = await request(call, health);
+        expect([call.id, status, body]).toEqual([call.id, call.example.answer === null ? 204 : 200, call.example.answer]);
+        if (call.id === "send-crash") expect((await send(health, "GET", "/v1/crashes")).body.crashes).toMatchObject([{ title: "NullReferenceException: at Enemy.Move () in Enemy.cs:41", count: 1 }]);
+        continue;
+      }
+      // A tournament with two players, in an app of its own for each call: open, or in its first round.
+      if (/\/tournaments\b/.test(call.path)) {
+        const running = ["public-tournament", "guest-ready", "list-tournaments", "get-tournament", "tournament-result"].includes(call.id);
+        const cup = await cupApp(`cups ${call.id}`, { joined: call.id === "guest-join-tournament" ? ["u_1002"] : call.id === "add-tournament-player" ? ["u_1001"] : ["u_1001", "u_1002"] });
+        if (running) await cup.start();
+        const { status, body } = await request(call, cup, call.by.includes("guest") ? cup.secrets.u_1001 : call.by.includes("player") ? await cup.token() : "");
+        expect([call.id, status, body]).toEqual([call.id, 200, JSON.parse(JSON.stringify(call.example.answer).replaceAll(`${APP}/icons/`, `${env.AUTH_ORIGIN}/icons/`))]);
+        continue;
+      }
+      // Live matches, one after the other in an app of their own.
+      if (call.path.startsWith("/v1/rooms") || /\/(rooms|matchmaking|ratings)\b/.test(call.path)) {
+        matches ??= await matchApp("matches");
+        const { example } = call;
+        // What one example answers, a later one sends: first the private room, then the one of the server.
+        const path = call.path.replace("/v1/public/:key", "").replace(":room", roomOfExample).replace(":kind", example.params?.kind ?? "").replace(":id", example.params?.id ?? "");
+        const search = new URLSearchParams(Object.entries(example.query ?? {}).map(([name, value]) => [name, String(value)])).toString();
+        const body = example.body && ("code" in example.body ? { code: roomCode } : example.body);
+        if (call.socket) {
+          const res = await matches.connect(path);
+          expect([call.id, res.status]).toEqual([call.id, 101]);
+          const first = new Promise((done) => res.webSocket!.addEventListener("message", ({ data }) => done(JSON.parse(String(data)))));
+          res.webSocket!.accept();
+          if (call.id === "connect-matchmaking") res.webSocket!.send(JSON.stringify({ join: {} }));
+          // The second player joined in the example before.
+          const answer = call.id === "connect-room" ? { ...example.answer, seats: [(example.answer as any).seats[0], { seat: 1, status: "expected", computer: false }] } : example.answer;
+          expect([call.id, await first]).toEqual([call.id, shape(answer)]);
+          res.webSocket!.close();
+          continue;
+        }
+        // Ratings come from matches: test/rooms-api.test.ts plays them. Here one stands as a match left it.
+        if (call.id === "guest-ratings" || call.id === "get-ratings") {
+          const player = call.id === "get-ratings" ? "u_1001" : matches.people.u_1001!.player;
+          await runInDurableObject(appObject(env, matches.app), ({ store }) => void store.all("INSERT INTO rating (player, ladder, rating, games, period, disputes, at) SELECT number, (SELECT id FROM extra WHERE kind = 'ladder' AND key = 'ranked'), 1020, 1, '', 0, 1 FROM player WHERE external_id = ?", player));
+        }
+        // The match is over for the games, and it waits.
+        if (call.id === "answer-room") await runInDurableObject(appObject(env, matches.app), ({ store }) => void store.all("UPDATE room SET state = 'waits', outcome_json = ? WHERE id = ?", JSON.stringify({ why: "server", counts: "later", result: null, seats: [0, 1] }), roomOfExample));
+        if (call.id === "make-room") expect((await matches.game("DELETE", `/rooms/${roomOfExample}`, undefined, "u_1002")).status).toBe(200); // So that this one is the only open room.
+        const said = call.by.includes("guest")
+          ? await matches.game(call.method, path, body, call.id === "guest-join-room" ? "u_1002" : "u_1001", example.headers)
+          : await send(matches, call.method, `${path}${search && `?${search}`}`, body);
+        expect([call.id, said.status, said.body]).toEqual([call.id, 200, shape(example.answer)]);
+        if (call.id === "guest-make-room" || call.id === "make-room") roomOfExample = said.body.room;
+        if (call.id === "guest-make-room") roomCode = said.body.code;
+        continue;
+      }
       // It opens a connection, and its first message is the example. In an app of its own, because an answer above shows a list without a status.
       if (call.socket) {
         const seen = await onlineApp("seen");
@@ -183,8 +409,44 @@ describe("the reference", () => {
         expect(await first).toEqual(call.example.answer);
         continue;
       }
+      // An app that sells at Google. The list has the purchase of the call before.
+      if (["count-purchase", "list-purchases", "guest-count-purchase"].includes(call.id)) {
+        if (call.id !== "list-purchases") shop = await shopApp(call.id);
+        const buyer = call.by.includes("guest") ? (await ask(`/v1/public/${shop!.key}/players`, { method: "POST", body: "{}" })).body.secret : "";
+        expect([call.id, await request(call, shop!, buyer)]).toEqual([call.id, { status: 200, body: call.example.answer }]);
+        continue;
+      }
+      // Nobody can make a text that Apple signed: test/apple-purchase.test.ts.
+      if (call.id === "apple-purchase-news") {
+        expect((await request(call, await signInApp(made))).body.error).toBe("bad_purchase");
+        continue;
+      }
       if (call.id === "public-online") {
         expect([call.id, await ask(`/v1/public/${(await onlineApp("count")).key}/online`)]).toEqual([call.id, { status: 200, body: call.example.answer }]);
+        continue;
+      }
+      // An app of their own, because most apps have no items.
+      if (ofItems(call)) {
+        stall ??= await stallApp("shop");
+        if (call.id === "make-gift-codes") expect((await send(stall, "PUT", "/v1/gift-codes/press", { title: "For the press", gives: [{ item: "red-hat", amount: 1 }], ends: "2027-01-31T00:00:00Z" })).status).toBe(200);
+        const { status, body } = await request(call, stall, stall.guest);
+        expect([call.id, status, body]).toEqual([call.id, 200, shape(call.example.answer)]);
+        if (call.id === "make-gift-codes") for (const code of body.codes) expect(code).toMatch(/^([A-HJ-NP-Z2-9]{4}-){2}[A-HJ-NP-Z2-9]{4}$/);
+        continue;
+      }
+      // Players who build and share, on an app of their own. The first calls are of a server, and then a game does the same.
+      if (call.path.includes("/creations")) {
+        const all = (builders ??= await buildersApp());
+        const [guests, own] = [call.by.includes("guest") && call.id !== "public-creation", all.code];
+        const { status, body } = await (async () => {
+          if (call.id.includes("change-")) vi.setSystemTime(Date.parse(EXAMPLE_NOW) + 60_000);
+          const sends = call.example.params?.code ? { ...call, example: { ...call.example, params: { ...call.example.params, code: own } } } : call;
+          return request(sends, all.app, guests ? (/play|like|report/.test(call.id) ? all.friend : all.maker) : "");
+        })();
+        vi.setSystemTime(new Date(EXAMPLE_NOW));
+        expect([call.id, status, body]).toEqual([call.id, 200, shape(call.example.answer)]);
+        if (call.id.endsWith("publish-creation")) all.code = body.code;
+        if (call.id === "guest-publish-creation") expect((await send(all.app, "POST", `/v1/creations/${body.code}/decision`, { decision: "keep", version: 1, changed_at: body.changed_at })).status).toBe(200);
         continue;
       }
       // What one example answers, a later one sends.
@@ -247,6 +509,18 @@ describe("the reference", () => {
         mate = (await ask(`/v1/public/${arcade!.key}/players`, { method: "POST", body: "{}" })).body.secret;
       }
       if (call.id.startsWith("guest-") && call.example.params?.other) sends = { ...call, example: { ...call.example, params: { other: friend } } };
+      // An inbox, in both apps. The second one has a guest from before its news, who got a message.
+      if (call.id === "send-messages") expect((await send(made, "POST", "/v1/setup", { messages: {} })).status).toBe(200);
+      if (call.id === "answer-feedback") written = (await send(made, "POST", "/v1/players/u_1001/feedback", { kind: "bug", text: "The door stays shut.", occurred_at: EXAMPLE_NOW }, { "Idempotency-Key": "to-answer" })).body.id;
+      if (call.id === "guest-list-messages") {
+        expect((await send(arcade!, "POST", "/v1/setup", { messages: {}, currencies: [{ key: "coins", title: "Coins" }] })).status).toBe(200);
+        const { player, secret } = (await ask(`/v1/public/${arcade!.key}/players`, { method: "POST", body: "{}" })).body;
+        guest = secret;
+        await runInDurableObject(appObject(env, arcade!.app), ({ store }) => void store.all("UPDATE player SET created = 0"));
+        const [letter, news] = ["send-messages", "change-news"].map((id) => ALL_CALLS.find((one) => one.id === id)!.example.body!);
+        expect((await send(arcade!, "POST", "/v1/messages", { ...letter, players: [player] }, { "Idempotency-Key": "a" })).body.sent).toBe(1);
+        expect((await send(arcade!, "POST", "/v1/news", news, { "Idempotency-Key": "b" })).body).toEqual({ id: 1 });
+      }
       if (call.example.params?.feedback) sends = { ...call, example: { ...call.example, params: { ...call.example.params, feedback: written } } };
       // A made-up token needs a test app, and each sign-in a nonce of its own.
       if (call.example.body && "token" in call.example.body) sends = { ...sends, example: { ...sends.example, body: { ...sends.example.body, nonce: await nonceOf(signing!, (call.example.body as { provider?: string }).provider) } } };
@@ -294,6 +568,7 @@ describe("the reference", () => {
 
 /** Boards that can each refuse something. */
 const BOARDS = [
+  { key: "levels", mode: "best", public: true, buckets: true, creations: true },
   { key: "plain", mode: "best", public: true },
   { key: "rolling", mode: "best", period: "last_24_hours" },
   { key: "all", mode: "best", public: true, buckets: true },
@@ -309,6 +584,7 @@ const BOARDS = [
 ].map((board) => ({ ...board, title: board.key }));
 
 type Tries = Record<string, () => ReturnType<typeof ask>>;
+type Tables = Record<string, Tries>;
 
 describe("the refusals of the reference", () => {
   it("writes the status that the API sends for each reason", async () => {
@@ -324,7 +600,10 @@ describe("the refusals of the reference", () => {
     const alarm = vi.spyOn(AppObject.prototype, "alarm").mockResolvedValue();
     onTestFinished(() => alarm.mockRestore());
     const [made, broke, stopped, restoring, closing] = [await newApp("refusals"), await newApp("broke"), await newApp("stopped"), await newApp("restoring"), await newApp("closing")];
-    for (const app of [made, broke]) expect((await send(app, "POST", "/v1/boards", { boards: BOARDS })).status).toBe(200);
+    for (const app of [made, broke]) {
+      expect((await send(app, "POST", "/v1/setup", { creations: { ...LEVELS, from: "server" } })).status).toBe(200);
+      expect((await send(app, "POST", "/v1/boards", { boards: BOARDS })).status).toBe(200);
+    }
     await limitRows(broke.app.id, 0);
     await env.DB.prepare("UPDATE app SET status = 'suspended' WHERE id = ?").bind(stopped.app.id).run();
     await env.DB.prepare("UPDATE app SET status = 'restoring' WHERE id = ?").bind(restoring.app.id).run();
@@ -344,6 +623,9 @@ describe("the refusals of the reference", () => {
       no_segments: () => go(`all/${what}?segment=fr`),
       one_period_only: () => go(`day/${what}?period=2026-12-21,2026-12-22`),
       bad_period: () => go(`all/${what}?period=2026-12-22`),
+      creation_needed: () => go(`levels/${what}`),
+      no_creation_here: () => go(`all/${what}?creation=AAAAAAAA`),
+      unknown_creation: () => go(`levels/${what}?creation=AAAAAAAA`),
     });
     const secret = (what: string) => read(what, (path) => send(made, "GET", `/v1/boards/${path}`));
     const open = (path: string, headers: Record<string, string> = {}) => ask(`/v1/public/${made.key}/boards/${path}`, { headers });
@@ -390,6 +672,170 @@ describe("the refusals of the reference", () => {
     await env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES ('limits', '{\"plan\":\"paid\"}')").run();
     await limitRows(testing.app.id, 1e9);
     const options = (player: string, app = made) => send(app, "POST", `/v1/players/${player}/passkey-options`, { site: "https://game.example" });
+    /* Players who build and share: a creation of a player of the server, and one of a guest of the game. */
+    const crew = { ...(await buildersApp("refused-builders", { show: "at_once" })), guests: "" };
+    const dark = await buildersApp("no-builders"); // It had creations, and turned them off.
+    for (const key of ["levels", "plain"]) expect((await send(crew.app, "POST", "/v1/boards", { boards: [{ key, title: key, mode: "best", public: true, unchecked: true, most: 100, run_code: true, least_seconds: 10, creations: key === "levels" }] })).status).toBe(200);
+    const level = (id: string, method: string, path = "", body?: unknown, app = crew.app) => send(app, method, `/v1/players/${id}/creations${path}`, body as object, { "Idempotency-Key": `level-${++keys}` });
+    const fromGame = (method: string, path = "", body?: unknown, secret = crew.maker, app = crew.app) =>
+      ask(`/v1/public/${app.key}${path.startsWith("/player/") ? path : `/creations${path}`}`, { method, headers: { ...(secret && { Authorization: `Bearer ${secret}` }), "Idempotency-Key": `level-${++keys}` }, ...(body !== undefined && { body: JSON.stringify(body) }) });
+    crew.code = (await level("u_1001", "POST", "", { title: "Ice cave", content: "x", occurred_at: EXAMPLE_NOW })).body.code;
+    crew.guests = (await fromGame("POST", "", { title: "Hot cave", content: "x" })).body.code;
+    expect((await send(dark.app, "POST", "/v1/setup", { creations: null })).status).toBe(200);
+    const NONE = "/AAAAAAAA";
+    /** The same call while something in the object is different. */
+    const changed = async (sql: string, back: string, go: () => ReturnType<typeof ask>) => {
+      const run = (one: string) => runInDurableObject(appObject(env, crew.app.app), ({ store }) => void store.all(one));
+      await run(sql);
+      const said = await go();
+      await run(back);
+      return said;
+    };
+    const levelScores = (go: (more: object) => ReturnType<typeof ask>): Tries => ({
+      creation_needed: () => go({ board: "levels" }),
+      no_creation_here: () => go({ board: "plain", creation: crew.code }),
+      unknown_creation: () => go({ board: "levels", creation: "AAAAAAAA" }),
+      creation_changed: () => go({ board: "levels", creation: crew.code, creation_version: 7 }),
+      creations_full: () => changed("UPDATE meta SET creation_entries = 1000000000", "UPDATE meta SET creation_entries = 0", () => go({ board: "levels", creation: crew.code })),
+    });
+    /** The calls that a server and a game both have. `go` sends one, as the maker or as somebody else. */
+    const levelsOf = (prefix: string, own: () => string, go: (method: string, path?: string, body?: unknown, by?: "friend" | "stranger" | "off") => ReturnType<typeof ask>, sent: object): Tables => {
+      const game = !!prefix;
+      const share = game ? "open_creations" : "creations";
+      const made = "UPDATE player SET creation_day = NULL, creation_writes = 0, creation_reports = 0";
+      const today = made.replace("NULL", `'${EXAMPLE_NOW.slice(0, 10)}'`).replaceAll("= 0", `= ${CREATIONS.day}`);
+      const always = (method: string, path: string, body?: unknown): Tries => ({
+        [game ? "bad_player_secret" : "no_player"]: () => go(method, path, body, "stranger"),
+        ...(game && { slow_down: () => busy("LIMIT_PLAYER", () => go(method, path, body)) }),
+      });
+      const writes = (method: string, path: string, body: unknown, by?: "friend"): Tries => ({
+        ...always(method, path, body),
+        bad_request: () => (path ? go(method, path.replace(own(), "x"), body, by) : go(method, path, {}, by)),
+        part_off: () => go(method, path, body, "off"),
+        share_used: () => usedUp(share, () => go(method, path, body, by), crew.app),
+        over_budget: () => usedUp("rows_written", () => go(method, path, body, by), crew.app),
+      });
+      const publishes = (method: string, path: string, more: object): Tries => ({
+        ...writes(method, path, { title: "New cave", content: "xx", ...more }),
+        cannot_publish: () => changed("UPDATE player SET no_creations = 1", "UPDATE player SET no_creations = 0", () => go(method, path, { title: "New cave", content: "xx", ...more })),
+        bad_title: () => go(method, path, { title: "Ice-cave", content: "xx", ...more }),
+        unknown_tag: () => go(method, path, { title: "New cave", content: "xx", tags: ["nope"], ...more }),
+        creation_too_large: () => go(method, path, { title: "New cave", content: "é".repeat(CREATIONS.bytes / 2 + 1), ...more }),
+        creations_full: () => changed("UPDATE meta SET creation_bytes = creation_bytes + 1000000000", "UPDATE meta SET creation_bytes = creation_bytes - 1000000000", () => go(method, path, { title: "New cave", content: "x".repeat(6000), ...more })),
+        creation_too_often: () => changed(today, made, () => go(method, path, { title: "New cave", content: "xx", ...more })),
+        ...(game && {
+          server_only: async () => {
+            const from = async (one: string) => expect((await send(crew.app, "POST", "/v1/setup", { creations: { ...LEVELS, show: "at_once", from: one } })).status).toBe(200);
+            await from("server");
+            const said = await go(method, path, { title: "New cave", content: "xx", ...more });
+            await from("everyone");
+            return said;
+          },
+          sign_in_first: async () => {
+            const from = async (one: string) => expect((await send(crew.app, "POST", "/v1/setup", { creations: { ...LEVELS, show: "at_once", from: one } })).status).toBe(200);
+            await from("signed_in");
+            const said = await go(method, path, { title: "New cave", content: "xx", ...more });
+            await from("everyone");
+            return said;
+          },
+        }),
+      });
+      const many = game ? CREATIONS.guest : CREATIONS.each;
+      const met = (path: string, body?: unknown): Tries => ({ ...writes("POST", `/${own()}${path}`, body, "friend"), unknown_creation: () => go("POST", `${NONE}${path}`, body, "friend") });
+      return {
+        [`${prefix}publish-creation`]: {
+          ...Object.fromEntries(Object.entries(publishes("POST", "", sent)).filter(([reason]) => reason !== "no_player")), // The server's first call makes the player.
+          too_many_creations: () =>
+            changed(
+              `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${many}) INSERT INTO creation (code, player, title, tags_json, version, state, made, changed, bytes, content) SELECT 'copy' || i, player, title, tags_json, 1, 'down', made, changed, 0, '' FROM n, creation WHERE code = '${own()}'`,
+              "DELETE FROM creation WHERE code LIKE 'copy%'",
+              () => go("POST", "", { title: "New cave", content: "xx", ...sent }),
+            ),
+          ...(!game && {
+            too_old: () => go("POST", "", { title: "New cave", content: "xx", occurred_at: LONG_AGO }),
+            in_the_future: () => go("POST", "", { title: "New cave", content: "xx", occurred_at: AHEAD }),
+            deleted: async () => {
+              expect((await send(crew.app, "DELETE", `/v1/players/gone?occurred_at=${EXAMPLE_NOW}`)).status).toBe(200);
+              return level("gone", "POST", "", { title: "New cave", content: "xx", ...sent });
+            },
+            not_signed_in: () => level("pl_nobody", "POST", "", { title: "New cave", content: "xx", ...sent }),
+          }),
+        },
+        [`${prefix}change-creation`]: {
+          ...publishes("PUT", `/${own()}`, { version: 1 }),
+          unknown_creation: () => go("PUT", NONE, { tags: [], version: 1 }),
+          creation_changed: () => go("PUT", `/${own()}`, { tags: [], version: 7 }),
+          creation_taken_down: () => changed(`UPDATE creation SET state = 'down', reason = 'other', decided = 1, ends = 9e12 WHERE code = '${own()}'`, `UPDATE creation SET state = 'shown', reason = NULL, decided = NULL, ends = NULL WHERE code = '${own()}'`, () => go("PUT", `/${own()}`, { tags: [], version: 1 })),
+        },
+        [`${prefix}hide-creation`]: {
+          ...writes("POST", `/${own()}/hidden`, { hidden: false }),
+          // To show one that is not hidden writes nothing.
+          share_used: () => changed("UPDATE creation SET hidden = 1", "UPDATE creation SET hidden = 0", () => usedUp(share, () => go("POST", `/${own()}/hidden`, { hidden: false }), crew.app)),
+          unknown_creation: () => go("POST", `${NONE}/hidden`, { hidden: true }),
+          cannot_publish: () => changed("UPDATE player SET no_creations = 1", "UPDATE player SET no_creations = 0", () => go("POST", `/${own()}/hidden`, { hidden: false })),
+        },
+        [`${prefix}play-creation`]: met("/play"),
+        [`${prefix}like-creation`]: {
+          ...met("/like", { liked: true }),
+          own_creation: () => go("POST", `/${own()}/like`, { liked: true }),
+          creations_full: () => changed("UPDATE meta SET creation_marks = creation_marks + 1000000000", "UPDATE meta SET creation_marks = creation_marks - 1000000000", () => go("POST", `/${own()}/like`, { liked: true }, "friend")),
+        },
+        [`${prefix}report-creation`]: {
+          ...met("/report", { reason: "other" }),
+          own_creation: () => go("POST", `/${own()}/report`, { reason: "other" }),
+          creation_too_often: () => changed(today, made, () => go("POST", `/${own()}/report`, { reason: "other" }, "friend")),
+        },
+      };
+    };
+    const lists = (method: string, path: string, app = crew.app) => send(app, method, `/v1/creations${path}`);
+    const verdict = (path: string, body: object = {}, app = crew.app) => send(app, "POST", `/v1/creations${path}/decision`, { decision: "keep", version: 1, changed_at: EXAMPLE_NOW, ...body });
+    const flooded = async (path: string) => {
+      const limit = vi.spyOn(env.LIMIT_PUBLIC, "limit").mockResolvedValue({ success: false });
+      const said = await fromGame("GET", path, undefined, "");
+      limit.mockRestore();
+      return said;
+    };
+    const levelTries: Tables = {
+      ...levelsOf("", () => crew.code, (method, path, body, by) => level(by === "friend" ? "u_1002" : by === "stranger" ? "nobody" : "u_1001", method, path, body, by === "off" ? dark.app : crew.app), { occurred_at: EXAMPLE_NOW }),
+      ...levelsOf("guest-", () => crew.guests, (method, path, body, by) => fromGame(method, path, body, by === "off" ? dark.maker : by === "stranger" ? "sr_ps_nothing" : by ? crew.friend : crew.maker, by === "off" ? dark.app : crew.app), {}),
+      "player-creations": { bad_request: () => level("u_1001", "GET", "?of=x"), no_player: () => level("nobody", "GET"), part_off: () => level("u_1001", "GET", "?of=friends", undefined, dark.app), key_only_reads: async () => level("u_1001", "GET", "?of=friends", undefined, { ...crew.app, secret: await secretFor(actor("refused-builders"), crew.app.app, "read") }) },
+      "guest-creations": {
+        bad_request: () => fromGame("GET", "/player/creations?of=x"),
+        bad_player_secret: () => fromGame("GET", "/player/creations", undefined, "sr_ps_nothing"),
+        part_off: () => fromGame("GET", "/player/creations?of=friends", undefined, dark.maker, dark.app),
+        slow_down: () => busy("LIMIT_OPEN", () => fromGame("GET", "/player/creations")),
+      },
+      "list-creations": { bad_request: () => lists("GET", "?state=x"), part_off: () => lists("GET", "", dark.app) },
+      "get-creation": { bad_request: () => lists("GET", "/x"), part_off: () => lists("GET", NONE, dark.app), unknown_creation: () => lists("GET", NONE) },
+      "decide-creation": {
+        bad_request: () => verdict(`/${crew.code}`, { decision: "ban" }),
+        part_off: () => verdict(NONE, {}, dark.app),
+        unknown_creation: () => verdict(NONE),
+        creation_changed: () => verdict(`/${crew.code}`, { version: 7 }),
+        share_used: () => usedUp("creations", () => verdict(`/${crew.code}`), crew.app),
+        over_budget: () => usedUp("rows_written", () => verdict(`/${crew.code}`), crew.app),
+      },
+      "stop-creations": {
+        bad_request: () => level("u_1001", "POST", "/stop", {}),
+        no_player: () => level("nobody", "POST", "/stop", { stop: true }),
+        over_budget: () => usedUp("rows_written", () => level("u_1001", "POST", "/stop", { stop: false }), crew.app),
+      },
+      "public-creations": { bad_request: () => fromGame("GET", "?sort=x", undefined, ""), unknown_tag: () => fromGame("GET", "?tag=nope", undefined, ""), part_off: () => fromGame("GET", "", undefined, "", dark.app), slow_down: () => flooded("?limit=7") },
+      "public-creation": {
+        bad_request: () => fromGame("GET", "/x", undefined, ""),
+        unknown_creation: () => fromGame("GET", NONE, undefined, ""),
+        part_off: () => fromGame("GET", NONE, undefined, "", dark.app),
+        bad_player_secret: () => fromGame("GET", NONE, undefined, "sr_ps_nothing"),
+        slow_down: () => flooded(`/${crew.guests}`),
+      },
+      "delete-creation": { bad_request: () => level("u_1001", "DELETE", "/x") },
+      "guest-delete-creation": {
+        bad_request: () => fromGame("DELETE", "/x"),
+        bad_player_secret: () => fromGame("DELETE", NONE, undefined, "sr_ps_nothing"),
+        over_budget: () => noCalls(() => fromGame("DELETE", NONE), crew.app),
+        slow_down: () => busy("LIMIT_PLAYER", () => fromGame("DELETE", NONE)),
+      },
+    };
     const savePasskey = (player: string, credential: object, app = made) => send(app, "POST", `/v1/players/${player}/passkeys`, { credential });
     /** A credential for options that we never gave. */
     const unasked = () => authenticator().create({ challenge: "AAAA", rp: { id: "game.example" }, user: { id: "AAAA" } });
@@ -426,6 +872,55 @@ describe("the refusals of the reference", () => {
         store.waiting = undefined;
         for (let i = 1; i <= many; i++) store.all("INSERT INTO waiting_score SELECT ?, (SELECT number FROM player WHERE external_id = ?), id, '', ?, ?, ?, 1, 'x' FROM board WHERE key = ?", i === many ? id : `${id}${i}`, who, score, Date.now(), Date.now() + 1e8, board);
       });
+    // Purchases. What is in a token says how the made-up Google answers.
+    const shop = await shopApp("refusals-shop");
+    await runInDurableObject(appObject(env, shop.app), ({ store }) => store.change(store.now(), () => void saveRule(store, "items", { key: "crown", title: "Crown", off: false } as never)));
+    expect((await send(shop, "POST", "/v1/setup", { products: [{ key: "plus", title: "Plus", kind: "subscription", google: "plus", gives: [{ item: "crown", amount: 1 }] }] })).status).toBe(200);
+    const bought = (token: string, product = "gems_100") => ({ store: "google", product, token });
+    const buyers = new Map<string, string>();
+    /** From a guest of its own each time, or from the one of this name. */
+    const gamePurchase = async (body: unknown, app = shop, name?: string) => {
+      const secret = (name && buyers.get(name)) || (await ask(`/v1/public/${app.key}/players`, { method: "POST", body: "{}" })).body.secret;
+      if (name) buyers.set(name, secret);
+      return ask(`/v1/public/${app.key}/purchases`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, body: JSON.stringify(body) });
+    };
+    const moved = async (go: (id: string) => ReturnType<typeof ask>) => {
+      for (const id of ["m_1", "m_2", "m_1", "m_2"]) expect((await go(id)).status).toBe(200);
+      return go("m_1");
+    };
+    /** The guest was there before the developer changed who may send one. */
+    const purchasing = async (name: string, purchases: object | null) => {
+      const app = await shopApp(`shop-${name}`);
+      expect((await gamePurchase(bought("before"), app, name)).status).toBe(200);
+      expect((await send(app, "POST", "/v1/setup", { purchases })).status).toBe(200);
+      return gamePurchase(bought("x"), app, name);
+    };
+    const purchaseTries = (go: (body: object, app?: Made) => ReturnType<typeof ask>): Tries => ({
+      bad_request: () => go({ store: "steam" }),
+      part_off: async () => go(bought("x"), await newApp(`no-shop-${++keys}`)),
+      bad_purchase: () => go(bought("unknown-1")),
+      other_store_app: async () => {
+        const app = await newApp(`apple-shop-${++keys}`);
+        expect((await send(app, "POST", "/v1/setup", { purchases: { apple: ["com.example.game"], from: "everyone" } })).status).toBe(200);
+        return go(bought("x"), app);
+      },
+      unknown_product: () => go(bought("x", "not_there")),
+      purchase_waits: () => go(bought("waits-1")),
+      purchase_refunded: () => go(bought("refunded-1")),
+      purchase_used: async () => {
+        expect((await send(shop, "POST", "/v1/players/first/purchases", bought("used-1"))).status).toBe(200);
+        return go(bought("used-1"));
+      },
+      purchase_too_old: () => go(bought("old-1")),
+      test_purchase: () => go(bought("test-1")),
+      real_purchase: async () => {
+        const live = await shopApp(`tested-${++keys}`);
+        const test = await signInApp(await testAppOf(live.app.workspace, live));
+        await giveGoogleKey(actor(live.app.workspace), test.app);
+        return go(bought("x"), test);
+      },
+      store_silent: () => go(bought("silent-1")),
+    });
     const PROOF = "AAAAAAAAAAAAAAAA";
     const proofCall = (id = PROOF, method = "GET", body?: object) => send(games, method, `/v1/proofs/${id}`, body);
     const ofProof = (go: () => ReturnType<typeof ask>) => ({
@@ -446,7 +941,7 @@ describe("the refusals of the reference", () => {
       return said;
     };
     /** The same call with one count of the day at its end. */
-    const usedUp = async (column: "rows_written" | "open_calls" | "open_social" | "open_saves" | "open_friends" | "open_taken" | "saves" | "friends" | "open_players", go: () => ReturnType<typeof ask>, { app } = games) => {
+    const usedUp = async (column: "rows_written" | "open_calls" | "open_social" | "open_saves" | "open_friends" | "open_taken" | "saves" | "friends" | "messages" | "invites" | "open_invites" | "open_players" | "items" | "open_items" | "creations" | "open_creations" | "rooms" | "open_rooms" | "cups" | "open_cups", go: () => ReturnType<typeof ask>, { app } = games) => {
       // The rows have a limit of the app. A made-up use of them would reach D1 and fill the whole copy.
       if (column === "rows_written") {
         await limitRows(app.id, 0);
@@ -463,7 +958,7 @@ describe("the refusals of the reference", () => {
       await set(0);
       return said;
     };
-    const busy = async (name: "LIMIT_OPEN" | "LIMIT_VISITOR" | "LIMIT_PLAYER", go: () => ReturnType<typeof ask>) => {
+    const busy = async (name: "LIMIT_OPEN" | "LIMIT_PUBLIC" | "LIMIT_VISITOR" | "LIMIT_PLAYER", go: () => ReturnType<typeof ask>) => {
       const limit = vi.spyOn(env[name], "limit").mockResolvedValue({ success: false });
       const said = await go();
       // This test sends more than a player or a visitor may in a minute, so the limit stays open after its first try. The end of the test closes it.
@@ -543,6 +1038,75 @@ describe("the refusals of the reference", () => {
     const seen = await onlineApp("refused-online");
     const connect = async (player = "u_1", { app = seen, path = "", headers = {} as Record<string, string> } = {}) =>
       ask(`/v1/public/${app.key}/online/connect${path}`, { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `scoreroost, ${await app.token(player)}`, ...headers } });
+    // Live matches.
+    const duels = await matchApp("refused-rooms");
+    expect((await send(duels, "POST", "/v1/setup", { rooms: [{ key: "trio", title: "Trio", seats: { least: 2, most: 3 }, moves: "free", referee: "server" }] })).status).toBe(200);
+    const NO_ROOM = "0".repeat(32);
+    /** Each time by a new player, because one has 10 open rooms at most. */
+    const makes = async (by?: string) => {
+      const name = by ?? "u_1001";
+      if (!by) await inStore(duels, "DELETE FROM room_seat WHERE player = (SELECT min(number) FROM player)");
+      return duels.game("POST", "/rooms", { kind: "duel" }, name);
+    };
+    await duels.newPlayer("host");
+    const aCode = (await duels.game("POST", "/rooms", { kind: "duel" }, "host")).body.code as string;
+    const judged = (more: object = {}) => send(duels, "POST", "/v1/rooms", { key: `room-${++keys}`, kind: "judged", players: ["u_1001", "u_1002"], ...more });
+    const decides = (room: string, body: object = { void: true }) => send(duels, "POST", `/v1/rooms/${room}/result`, body);
+    const opens = async (path: string, by?: string, headers?: Record<string, string>) => {
+      const res = await duels.connect(path, by, headers);
+      return { status: res.status, body: res.webSocket ? null : ((await res.json()) as any) };
+    };
+    const fullRooms = async (go: () => ReturnType<typeof ask>) => {
+      const most = { ...ROOMS.of_app };
+      Object.assign(ROOMS.of_app, { games: 0, server: 0 });
+      const said = await go();
+      Object.assign(ROOMS.of_app, most);
+      return said;
+    };
+    const mostRooms = async (go: () => ReturnType<typeof ask>) => {
+      const most = { ...ROOMS.open };
+      Object.assign(ROOMS.open, { usual: 0 });
+      const said = await go();
+      Object.assign(ROOMS.open, most);
+      return said;
+    };
+    const keptPlayer = async (name: string, go: () => ReturnType<typeof ask>) => {
+      const id = duels.people[name]!.player;
+      expect(await appObject(env, duels.app).restrict(id, true, room(1e9))).toEqual({ restricted: true });
+      const said = await go();
+      await appObject(env, duels.app).restrict(id, false, room(1e9));
+      return said;
+    };
+    const gameRoomTries = (go: (by?: string) => ReturnType<typeof ask>): Tries => ({
+      too_many_rooms: () => mostRooms(go),
+      share_used: () => usedUp("open_rooms", go, duels),
+      over_budget: () => usedUp("rows_written", go, duels),
+      slow_down: () => busy("LIMIT_PLAYER", go),
+      player_restricted: () => keptPlayer("u_1001", go),
+    });
+    // An app of its own, because an app remembers its rule for half a minute.
+    const oldDuels = await matchApp("refused-old-rooms");
+    expect((await send(oldDuels, "POST", "/v1/setup", { game_versions: { platforms: { ios: { oldest: "1.4.0" } }, refuse: true } })).status).toBe(200);
+    const connectTries = (path: string): Tries => ({
+      update_required: async () => {
+        const said = async (version: string) => {
+          const res = await oldDuels.connect(`${path}${path.includes("?") ? "&" : "?"}platform=ios&version=${version}`);
+          return { status: res.status, body: res.webSocket ? null : ((await res.json()) as any) };
+        };
+        expect((await said("1.4.0")).body?.error).not.toBe("update_required");
+        return said("1.3.9");
+      },
+      upgrade_needed: () => opens(path, undefined, { Upgrade: "h2c" }),
+      bad_player_token: () => opens(path, "sr_pt_nothing"),
+      slow_down: () => busy("LIMIT_OPEN", () => opens(path)),
+      over_budget: async () => {
+        const limit = (json: string) => env.DB.prepare("UPDATE app SET limits_json = ? WHERE id = ?").bind(json, duels.app.id).run();
+        await limit(JSON.stringify({ requests: { n: 0, per: "day" } }));
+        const said = await opens(path);
+        await limitRows(duels.app.id, 1e9);
+        return said;
+      },
+    });
     const friendTries = (path: string, body: object): Tries => ({
       over_budget: () => usedUp("rows_written", () => pal("POST", path, body), pals),
       friends_off: () => without(pals, 0, () => pal("POST", path, body)),
@@ -556,6 +1120,248 @@ describe("the refusals of the reference", () => {
       friends_share_used: () => usedUp("open_friends", go),
       slow_down: () => busy("LIMIT_PLAYER", go),
     });
+    /* Invites, links, groups and cards. The first guest is a friend of the second, as u_1001 is of u_1002. */
+    const mates = await matesApp("refused-mates");
+    expect((await send(mates, "POST", "/v1/boards", { boards: [{ key: "gone", title: "Gone", mode: "best", public: true, archived: true }, { key: "daily", title: "Daily", mode: "best", period: "day", public: true }] })).status).toBe(200);
+    expect((await send(mates, "POST", "/v1/setup", { groups: [{ key: "school", title: "School" }] })).status).toBe(200);
+    /** Back in both groups, whatever a try before this one did. */
+    const grouped = async <T>(run: () => Promise<T>) => {
+      expect((await send(mates, "PUT", "/v1/players/u_1001/groups", { groups: { city: "lisbon", school: "s1" } })).status).toBe(200);
+      return run();
+    };
+    const [A, B] = [mates.one, mates.two];
+    const CODE = "AAAAAAAA";
+    const mateCall = (method: string, path: string, body?: object, secret = A.secret) => ask(`/v1/public/${mates.key}${path}`, { method, headers: { Authorization: `Bearer ${secret}` }, body: body && JSON.stringify(body) });
+    const mate = (method: string, path: string, body?: object, id = "u_1001") => send(mates, method, `/v1/players/${id}${path}`, body);
+    const mateKept = (id: string, go: () => ReturnType<typeof ask>) => async () => {
+      await appObject(env, mates.app).restrict(id, true, room(1e9));
+      const said = await go();
+      await appObject(env, mates.app).restrict(id, false, room(1e9));
+      return said;
+    };
+    /** One call with a setting off, which then comes back. */
+    const switched = async (off: object, go: () => ReturnType<typeof ask>, body: object = EXAMPLE_SOCIAL) => {
+      expect((await send(mates, "POST", "/v1/setup", off)).status).toBe(200);
+      const said = await go();
+      expect((await send(mates, "POST", "/v1/setup", body)).status).toBe(200);
+      return said;
+    };
+    const fresh = () => inStore(mates, "DELETE FROM play_invite").then(() => inStore(mates, "DELETE FROM invite_link"));
+    /** The refusals that both sides of a call have. */
+    const both = (go: () => ReturnType<typeof ask>, game: boolean): Tries => ({
+      over_budget: () => usedUp("rows_written", go, mates),
+      share_used: () => usedUp(game ? "open_invites" : "invites", go, mates),
+      ...(game && { slow_down: () => busy("LIMIT_PLAYER", go) }),
+    });
+    const mateHandle = await mates.handle(B.player);
+    const mateTries = (game: boolean): Record<string, Tries> => {
+      const [call, id, other] = game ? ([mateCall, A.player, mateHandle] as const) : ([mate, "u_1001", "u_1002"] as const);
+      const name = (key: string) => (game ? `guest-${key}` : key);
+      const go = (method: string, path: string, body?: object) => () => call(method, path, body);
+      const wrong = (method: string, path: string, body?: object): Tries => (game ? { bad_player_secret: () => mateCall(method, path, body, WRONG) } : { no_player: () => mate(method, path, body, "nobody") });
+      /** After `make` on an app without invites and links. */
+      const after = (run: () => ReturnType<typeof ask>, ...make: (() => ReturnType<typeof ask>)[]) => async () => {
+        await fresh();
+        for (const one of make) expect((await one()).status).toBe(200);
+        return run();
+      };
+      const [ask_, link] = [go("PUT", `/invites/${other}`, {}), go("POST", "/invite-links", {})];
+      // The friend's invite to the one who calls.
+      const asked = async () => (game ? mateCall("PUT", `/invites/${await mates.handle(A.player)}`, {}, B.secret) : mate("PUT", "/invites/u_1001", {}, "u_1002"));
+      const accept = go("POST", `/invites/${other}/accept`, {});
+      // The code of the friend's link. It is new in each try.
+      const use = async () => {
+        await fresh();
+        const { code } = (await (game ? mateCall("POST", "/invite-links", {}, B.secret) : mate("POST", "/invite-links", {}, "u_1002"))).body;
+        await inStore(mates, "DELETE FROM referral");
+        return () => call("POST", "/invite-links/use", { code });
+      };
+      const withCode = (column: "rows_written" | "invites" | "open_invites") => async () => usedUp(column, await use(), mates);
+      const takes = (path: string): Tries => ({
+        bad_request: go("DELETE", path.replace(/[^/]+$/, "a%20b")),
+        ...wrong("DELETE", path),
+        ...(game && { over_budget: () => noCalls(go("DELETE", path), mates), slow_down: () => busy("LIMIT_PLAYER", go("DELETE", path)) }),
+      });
+      const [groups, city] = [game ? "/player/groups" : "/groups", (value: string | null) => ({ groups: { city: value } })];
+      const choose = go("PUT", groups, city("berlin"));
+      const out = () => inStore(mates, "DELETE FROM grouped WHERE player = (SELECT number FROM player WHERE external_id = '" + id + "')");
+      return {
+        [name("invite-to-play")]: {
+          bad_request: go("PUT", `/invites/${other}`, { data: { text: "come and play" } }),
+          ...wrong("PUT", `/invites/${other}`, {}),
+          ...Object.fromEntries(Object.entries(both(ask_, game)).map(([reason, run]) => [reason, after(run)])),
+          part_off: () => switched({ invites: null }, ask_),
+          cannot_invite: go("PUT", `/invites/${game ? "AAAAAAAAAAAA" : "nobody"}`, {}),
+          invited_lately: after(go("PUT", `/invites/${other}`, { data: { room: "B" } }), ask_),
+          too_many_play_invites: async () => {
+            await fresh();
+            await inStore(mates, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${INVITES.sent}) INSERT INTO play_invite (player, other, sent, ends, state, times, gone) SELECT 900000 + i, (SELECT number FROM player WHERE external_id = '${id}'), ${Date.parse(EXAMPLE_NOW)}, 1, 'open', 1, 9e15 FROM n`);
+            return ask_();
+          },
+          player_restricted: mateKept(id, ask_),
+        },
+        [name("list-invites")]: {
+          ...(!game && { bad_request: () => mate("GET", "/invites", undefined, "a%20b") }),
+          ...wrong("GET", "/invites"),
+          part_off: () => switched({ invites: null }, go("GET", "/invites")),
+          ...(game && { slow_down: () => busy("LIMIT_PLAYER", go("GET", "/invites")) }),
+        },
+        [name("accept-invite")]: {
+          bad_request: go("POST", `/invites/${other}/accept`, { x: 1 }),
+          ...wrong("POST", `/invites/${other}/accept`, {}),
+          over_budget: after(() => usedUp("rows_written", accept, mates), asked),
+          share_used: after(() => usedUp(game ? "open_invites" : "invites", accept, mates), asked),
+          ...(game && { slow_down: () => busy("LIMIT_PLAYER", accept) }),
+          part_off: () => switched({ invites: null }, accept),
+          no_play_invite: after(accept),
+          player_restricted: mateKept(id, accept),
+        },
+        [name("remove-invite")]: takes(`/invites/${other}`),
+        [name("create-invite-link")]: {
+          bad_request: go("POST", "/invite-links", { data: { "a b": 1 } }),
+          ...wrong("POST", "/invite-links", {}),
+          ...Object.fromEntries(Object.entries(both(link, game)).map(([reason, run]) => [reason, after(run)])),
+          part_off: () => switched({ invite_links: null }, link),
+          too_many_invite_links: after(link, ...Array(INVITE_LINKS.open).fill(link)),
+          player_restricted: mateKept(id, link),
+        },
+        [name("list-invite-links")]: {
+          ...(!game && { bad_request: () => mate("GET", "/invite-links", undefined, "a%20b") }),
+          ...wrong("GET", "/invite-links"),
+          ...(game && { slow_down: () => busy("LIMIT_PLAYER", go("GET", "/invite-links")) }),
+        },
+        [name("use-invite-link")]: {
+          bad_request: go("POST", "/invite-links/use", { code: "short" }),
+          ...wrong("POST", "/invite-links/use", { code: CODE }),
+          over_budget: withCode("rows_written"),
+          share_used: withCode(game ? "open_invites" : "invites"),
+          part_off: () => switched({ invite_links: null }, go("POST", "/invite-links/use", { code: CODE })),
+          wrong_invite_code: go("POST", "/invite-links/use", { code: CODE }),
+          player_restricted: mateKept(id, go("POST", "/invite-links/use", { code: CODE })),
+          slow_down: async () => {
+            if (game) return busy("LIMIT_OPEN", go("POST", "/invite-links/use", { code: CODE }));
+            const limit = vi.spyOn(env.LIMIT_PUBLIC, "limit").mockResolvedValue({ success: false });
+            const said = await go("POST", "/invite-links/use", { code: CODE })();
+            limit.mockRestore();
+            return said;
+          },
+        },
+        [name("remove-invite-link")]: takes(`/invite-links/${CODE}`),
+        [name("set-groups")]: {
+          bad_request: go("PUT", groups, {}),
+          ...wrong("PUT", groups, city("berlin")),
+          over_budget: () => out().then(() => usedUp("rows_written", choose, mates)),
+          ...(game ? { games_share_used: () => out().then(() => usedUp("open_social", choose, mates)), slow_down: () => busy("LIMIT_PLAYER", choose), server_only: go("PUT", groups, { groups: { school: "s1" } }) } : { share_used: () => out().then(() => usedUp("invites", choose, mates)) }),
+          unknown_group: go("PUT", groups, { groups: { nope: "x" } }),
+          unknown_group_value: go("PUT", groups, city("atlantis")),
+          ...(game && {
+            group_changed_twice: async () => {
+              await out();
+              for (const value of ["berlin", "lisbon"]) expect((await call("PUT", groups, city(value))).status).toBe(200);
+              return choose();
+            },
+          }),
+          groups_said_no: async () => {
+            await call("PUT", groups, { on: false });
+            const said = await choose();
+            await inStore(mates, "UPDATE player SET no_groups = 0");
+            return said;
+          },
+          player_restricted: () => out().then(mateKept(id, choose)),
+        },
+        [name("get-groups")]: {
+          ...(!game && { bad_request: () => mate("GET", "/groups", undefined, "a%20b") }),
+          ...wrong("GET", groups),
+          ...(game && { slow_down: () => busy("LIMIT_PLAYER", go("GET", groups)) }),
+        },
+      };
+    };
+    const mateToken = await mates.token("u_1001");
+    /** A ranking inside a group. The one of the game reads the group of the player. */
+    const groupTries = (go: (path: string) => ReturnType<typeof ask>, who: string): Tries => ({
+      bad_request: () => go("high-score/groups/city?limit=0"),
+      unknown_board: () => go(`nope/groups/city${who}`),
+      unknown_group: () => go(`high-score/groups/nope${who}`),
+      wrong_board: () => go(`gone/groups/city${who}`),
+      one_period_only: () => go(`daily/groups/city${who}${who ? "&" : "?"}period=2026-12-21,2026-12-22`),
+      bad_period: () => go(`high-score/groups/city${who}${who ? "&" : "?"}period=2026-12-22`),
+      group_too_large: async () => {
+        await grouped(() => inStore(mates, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${GROUPS.members}) INSERT INTO grouped (player, kind, value) SELECT 900000 + i, (SELECT kind FROM grouped WHERE value = 's1'), 's1' FROM n`));
+        const said = await go(`high-score/groups/school${who}`);
+        await inStore(mates, "DELETE FROM grouped WHERE player > 900000");
+        return said;
+      },
+    });
+    /** No rows are left today for a new ranking. */
+    const unread = async (go: () => ReturnType<typeof ask>) => {
+      const set = (rows: number) => runInDurableObject(appObject(env, mates.app), ({ store }) => {
+        store.ranked = undefined;
+        store.kv.put("group_reads", { day: Math.floor(Date.parse(EXAMPLE_NOW) / 86_400_000), rows });
+      });
+      await set(1e12);
+      const said = await go();
+      await set(0);
+      return said;
+    };
+    const withToken = (path: string, token = mateToken) => ask(`/v1/public/${mates.key}/boards/${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    const cards = (body: object, token = mateToken) => mateCall("POST", "/player-cards", body, token);
+    const HANDLE = { handles: [mateHandle] };
+    const together = () => send(mates, "POST", "/v1/played-together", { players: ["u_1001", "u_1002"] });
+    /** The same people within the hour write nothing, and what writes nothing needs no room. */
+    const met = async (column: "rows_written" | "invites") => (await inStore(mates, "DELETE FROM met"), usedUp(column, together, mates));
+    const [referred, newMate] = [
+      async (id: string) => mate("POST", "/referral", {}, id),
+      async () => {
+        await fresh();
+        const { code } = (await mate("POST", "/invite-links", {})).body;
+        const id = `new-${++keys}`;
+        expect((await sendEvent(mates, { player: id, occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+        expect((await mate("POST", "/invite-links/use", { code }, id)).body).toMatchObject({ referral: true });
+        return id;
+      },
+    ];
+    const socialTries: Record<string, Tries> = {
+      ...mateTries(false),
+      ...mateTries(true),
+      "confirm-referral": {
+        bad_request: () => mate("POST", "/referral", { x: 1 }),
+        no_player: () => referred("nobody"),
+        part_off: () => switched({ invite_links: {} }, () => referred("u_1002")),
+        no_referral: () => referred("u_1001"),
+        over_budget: async () => {
+          const id = await newMate();
+          return usedUp("rows_written", () => referred(id), mates);
+        },
+        share_used: async () => {
+          const id = await newMate();
+          return usedUp("invites", () => referred(id), mates);
+        },
+      },
+      "group-board": { ...groupTries((path) => grouped(() => send(mates, "GET", `/v1/boards/${path}`)), "?player=u_1001"), slow_down: () => grouped(() => unread(() => send(mates, "GET", "/v1/boards/high-score/groups/school?value=s1"))) },
+      "public-group-board": {
+        ...groupTries((path) => grouped(() => withToken(path)), ""),
+        bad_player_token: () => withToken("high-score/groups/city", "sr_pt_nothing"),
+        slow_down: () => busy("LIMIT_OPEN", () => withToken("high-score/groups/city")),
+        sign_in_first: async () => {
+          const { token } = (await mateCall("POST", "/player-tokens", {})).body;
+          return withToken("high-score/groups/city", token);
+        },
+      },
+      "player-cards": { bad_request: () => send(mates, "POST", "/v1/player-cards", {}), part_off: () => switched({ player_cards: null }, () => send(mates, "POST", "/v1/player-cards", { players: ["u_1001"] })) },
+      "public-player-cards": {
+        bad_request: () => cards({}),
+        part_off: () => switched({ player_cards: null }, () => cards(HANDLE)),
+        bad_player_token: () => cards(HANDLE, "sr_pt_nothing"),
+        slow_down: () => busy("LIMIT_OPEN", () => cards(HANDLE)),
+      },
+      "played-together": {
+        bad_request: () => send(mates, "POST", "/v1/played-together", { players: ["u_1001"] }),
+        part_off: () => switched({ recent_players: false }, together),
+        over_budget: () => met("rows_written"),
+        share_used: () => met("invites"),
+      },
+    };
+
     /** A player in the app that has no room, from before. */
     const known = () => appObject(env, broke.app).record({ player: "u_1", key: "before", at: Date.parse(EXAMPLE_NOW), scores: [] }, room(1e9));
     /** A test app without any room. */
@@ -830,7 +1636,545 @@ describe("the refusals of the reference", () => {
       "leave-team": { bad_request: () => team("full/members/a%20b", "DELETE") },
       "delete-team": { bad_request: () => team("a%20b", "DELETE") },
     };
+    // Items: a shop whose two players own a hat and three potions, and codes that each refuse something.
+    const [stall, shelf] = [await stallApp("stall"), await newApp("shelf")];
+    const stallSetUp = async (body: object) => expect((await send(stall, "POST", "/v1/setup", body)).body.saved).toBe(true);
+    const later = { currencies: [{ key: "gems", title: "Gems" }], items: [{ key: "free", title: "Free" }, { key: "gone", title: "Gone" }] };
+    await stallSetUp(later);
+    const stallCall = (method: string, path: string, body?: object, id = "u_1001") => send(stall, method, `/v1/players/${id}${path}`, body, { "Idempotency-Key": `stall-${++keys}` });
+    const shopCall = (method: string, path: string, body?: object, secret = stall.guest) =>
+      ask(`/v1/public/${stall.key}${path}`, { method, headers: { ...(secret && { Authorization: `Bearer ${secret}` }), "Idempotency-Key": `shop-${++keys}` }, body: body && JSON.stringify(body) });
+    for (const id of ["u_1001", stall.player]) expect((await stallCall("POST", "/items", { item: "red-hat", amount: 1 }, id)).status).toBe(200);
+    expect((await stallCall("POST", "/items", { item: "potion", amount: 3 })).status).toBe(200);
+    const shut = (await ask(`/v1/public/${stall.key}/players`, { method: "POST", body: "{}" })).body as { player: string; secret: string };
+    expect((await sendEvent(stall, { player: "shut", occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+    for (const id of ["shut", shut.player]) expect((await stallCall("PUT", "/restricted", { on: true }, id)).status).toBe(200);
+    const batch = (key: string, more: object = {}, app: Made = stall) => send(app, "PUT", `/v1/gift-codes/${key}`, { title: key, gives: [{ currency: "coins", amount: 1 }], ends: "2027-01-31T00:00:00Z", ...more });
+    const codes: [string, object][] = [["opencode", {}], ["servercode", { from: "server" }], ["membercode", { from: "signed_in" }], ["fullcode", { gives: [{ item: "red-hat", amount: 1 }] }], ["gemcode", { gives: [{ currency: "gems", amount: 1 }] }], ["gonecode", { gives: [{ item: "gone", amount: 1 }] }], ["goalcode", { gives: [{ goal: "ten-bosses" }] }]];
+    for (const [key, more] of codes) expect((await batch(key, { code: key, most: 10, from: "everyone", ...more })).status).toBe(200);
+    expect((await batch("once")).status).toBe(200);
+    await stallSetUp({ currencies: [{ ...later.currencies[0]!, off: true }], items: [{ ...later.items[1]!, off: true }], goals: [{ ...ITEMS_SETUP.goals[0]!, off: true }] });
+    const usedBy = async (from: string, go: () => ReturnType<typeof ask>) => {
+      await stallSetUp({ item_use: { from } });
+      const said = await go();
+      await stallSetUp({ item_use: { from: "everyone" } });
+      return said;
+    };
+    const PRICE = { currency: "coins", amount: 20 };
+    const wrongCodes = async (id: string) => {
+      for (let i = 0; i < 20; i++) expect((await stallCall("POST", "/redeem", { code: `WRONG${i}` }, id)).body.error).toBe("wrong_gift_code");
+    };
+    /** What a call for one player refuses, from the server or from a game. */
+    const itemTries = (go: (body: object, id?: string) => ReturnType<typeof ask>, method: string, path: string, body: object, game: boolean): Tries => ({
+      bad_request: () => go({ nothing: 1 }),
+      player_restricted: () => go(body, game ? shut.secret : "shut"),
+      share_used: () => usedUp(game ? "open_items" : "items", () => go(body), stall),
+      ...(game
+        ? {
+            bad_player_secret: () => go(body, WRONG),
+            slow_down: () => busy("LIMIT_PLAYER", () => go(body)),
+            over_budget: () => usedUp("rows_written", () => go(body), stall),
+            ...(!path.startsWith("/redeem") && { server_only: () => usedBy("server", () => go(body)), sign_in_first: () => usedBy("signed_in", () => go(body)) }),
+          }
+        : { no_player: () => go(body, "nobody"), over_budget: () => send(broke, method, `/v1/players/u_1${path}`, body) }),
+    });
+    const ofShop = (game: boolean): Record<string, Tries> => {
+      const go = (method: string, path: string) => (body: object, who?: string) => (game ? shopCall : stallCall)(method, path, body, who);
+      const [buy, use, wear, redeem] = [go("POST", "/items/buy"), go("POST", "/items/use"), go("PUT", "/worn/hat"), go("POST", "/redeem")];
+      return {
+        "buy-item": {
+          ...itemTries(buy, "POST", "/items/buy", { item: "potion", price: PRICE }, game),
+          unknown_item: () => buy({ item: "nope", price: PRICE }),
+          not_for_sale: () => buy({ item: "free", price: PRICE }),
+          price_changed: () => buy({ item: "potion", price: { ...PRICE, amount: 1 } }),
+          item_full: () => buy({ item: "red-hat", price: { ...PRICE, amount: 200 } }),
+          not_enough: () => buy({ item: "potion", amount: 60, price: PRICE }),
+        },
+        "use-item": {
+          ...itemTries(use, "POST", "/items/use", { item: "potion" }, game),
+          unknown_item: () => use({ item: "nope" }),
+          not_enough_items: () => use({ item: "potion", amount: 90 }),
+        },
+        "wear-item": { ...itemTries(wear, "PUT", "/worn/hat", { item: "red-hat" }, game), not_worn_there: () => wear({ item: "potion" }) },
+        "redeem-code": {
+          ...itemTries(redeem, "POST", "/redeem", { code: "OPENCODE" }, game),
+          wrong_gift_code: () => redeem({ code: "NOPE" }),
+          gift_code_had: async () => {
+            expect((await redeem({ code: "OPENCODE" })).status).toBe(200);
+            return redeem({ code: "OPENCODE" });
+          },
+          gift_code_tries: async () => {
+            await wrongCodes(game ? tired.player : "tired");
+            return redeem({ code: "OPENCODE" }, game ? tired.secret : "tired");
+          },
+          item_full: () => redeem({ code: "FULLCODE" }),
+          unknown_currency: () => redeem({ code: "GEMCODE" }),
+          unknown_item: () => redeem({ code: "GONECODE" }),
+          unknown_goal: () => redeem({ code: "GOALCODE" }),
+          ...(game && { server_only: () => redeem({ code: "SERVERCODE" }), sign_in_first: () => redeem({ code: "MEMBERCODE" }) }),
+        },
+      };
+    };
+    const tired = (await ask(`/v1/public/${stall.key}/players`, { method: "POST", body: "{}" })).body as { player: string; secret: string };
+    expect((await sendEvent(stall, { player: "tired", occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+    const make = (key: string, count = 1, more = `make-${++keys}`, app: Made = stall) => send(app, "POST", `/v1/gift-codes/${key}/codes`, { count }, { "Idempotency-Key": more });
+    /** With as many batches, or unused codes, as an app may have. */
+    const fullShelf = async (go: () => ReturnType<typeof ask>) => {
+      await inStore(shelf, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50) INSERT OR IGNORE INTO code_batch (id, key, title, gives_json, "from", ends) SELECT i, 'b' || i, 'B', '[]', 'server', 9e15 FROM n`);
+      await inStore(shelf, "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10000) INSERT OR IGNORE INTO code_once (code, batch) SELECT 'c' || i, 1 FROM n");
+      return go();
+    };
+
+    // Messages to players: an app with a server, and the game with a guest from before all news.
+    const COIN = [{ currency: "note-coin", amount: 1 }];
+    const note = (more: object = {}) => ({ title: "Hi", text: "Hello", gift: COIN, ...more });
+    const ENDS = "2027-01-05T00:00:00Z";
+    for (const app of [letters, games]) expect((await send(app, "POST", "/v1/setup", { messages: {}, currencies: [{ key: "note-coin", title: "Coin" }] })).status).toBe(200);
+    expect((await sendEvent(letters, { player: "u_in", occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+    const early = await newGuest();
+    await inStore(games, `UPDATE player SET created = 0 WHERE external_id = '${early.player}'`);
+    const post = (app: Made, path: string, body: object) => send(app, "POST", path, body, { "Idempotency-Key": `note-${++keys}` });
+    const publish = (more: object = {}, app = letters) => post(app, "/v1/news", { message: note(), ends: ENDS, ...more });
+    const newNews = async (app: Made, more: object = {}) => (await publish({ message: note(more), from: "everyone" }, app)).body.id as number;
+    const newNote = async (app: Made, id: string, more: object = {}) => {
+      await inStore(app, "DELETE FROM inbox"); // The clock stands still, and a second message of the same moment shows a millisecond later.
+      expect((await post(app, "/v1/messages", { players: [id], message: note(more) })).body.sent).toBe(1);
+      return (await send(app, "GET", `/v1/players/${id}/messages`)).body.messages[0].id as number;
+    };
+    const withoutMessages = async (app: Made, go: () => ReturnType<typeof ask>) => {
+      expect((await send(app, "POST", "/v1/setup", { messages: null })).status).toBe(200);
+      const said = await go();
+      expect((await send(app, "POST", "/v1/setup", { messages: {} })).status).toBe(200);
+      return said;
+    };
+    /** The clock stands still, so nothing is sent. */
+    const withPushOn = async (go: () => ReturnType<typeof ask>) => {
+      await inStore(letters, "DELETE FROM news");
+      expect((await send(letters, "POST", "/v1/setup", { messages: { push: {} } })).status).toBe(200);
+      const said = await go();
+      expect((await send(letters, "POST", "/v1/setup", { messages: { push: null } })).status).toBe(200);
+      await inStore(letters, "DELETE FROM news");
+      return said;
+    };
+    /** What the developer writes for players is checked in the same way in each of these calls. */
+    const writtenTries = (go: (more?: object) => ReturnType<typeof ask>): Tries => ({
+      bad_request: () => go({ message: { title: "Hi" } }),
+      part_off: () => withoutMessages(letters, go),
+      unknown_picture: () => go({ message: note({ picture: `picture:${"0".repeat(16)}` }) }),
+      unknown_item: () => go({ message: note({ gift: [{ item: "nope", amount: 1 }] }) }),
+      unknown_currency: () => go({ message: note({ gift: [{ currency: "nope", amount: 1 }] }) }),
+      share_used: () => usedUp("messages", go, letters),
+      over_budget: () => usedUp("rows_written", go, letters),
+    });
+    const giftTries = (what: "messages" | "news", app: Made, { player: id, secret }: { player: string; secret?: string }): Tries => {
+      const take = (n: number | string) => (secret ? gameCall(`/${what}/${n}/take`, undefined, secret) : send(app, "POST", `/v1/players/${id}/${what}/${n}/take`));
+      const fresh = (more: object = {}) => (what === "news" ? newNews(app, more) : newNote(app, id, more));
+      const later = (go: (n: number) => ReturnType<typeof ask>) => async () => go(await fresh());
+      /** Its gift names what the app had once. */
+      const lost = (gift: string) => later(async (n) => (await inStore(app, `UPDATE ${what === "news" ? "news" : "inbox"} SET gift_json = '[${gift}]' WHERE id = ${n}`), take(n)));
+      return {
+        bad_request: () => take("x"),
+        [what === "news" ? "unknown_news" : "unknown_message"]: () => take(999_999),
+        no_gift: async () => take(await fresh({ gift: null })),
+        part_off: later((n) => withoutMessages(app, () => take(n))),
+        player_restricted: later((n) => kept(app, () => id, () => take(n))()),
+        item_full: async () => {
+          expect((await take(await fresh())).status).toBe(200);
+          const n = await fresh();
+          await inStore(app, "UPDATE balance SET amount = 1000000000000000");
+          const said = await take(n);
+          await inStore(app, "UPDATE balance SET amount = 1");
+          return said;
+        },
+        unknown_item: lost('{"item":"gone","amount":1}'),
+        unknown_currency: lost('{"currency":"gone","amount":1}'),
+        over_budget: later((n) => usedUp("rows_written", () => take(n), app)),
+        ...(secret
+          ? { bad_player_secret: () => gameCall(`/${what}/1/take`, undefined, WRONG), games_share_used: later((n) => usedUp("open_social", () => take(n))), slow_down: () => busy("LIMIT_PLAYER", () => take(1)) }
+          : { no_player: () => send(app, "POST", `/v1/players/nobody/${what}/1/take`), share_used: later((n) => usedUp("messages", () => take(n), app)) }),
+      };
+    };
+    /** A message of a new player that waits for an answer. */
+    const asked = async () => {
+      const from = `asks_${++keys}`;
+      return { from, id: (await write(letters, from)).body.id as string };
+    };
+    const reply = (id: string, text = "Thanks.") => send(letters, "POST", `/v1/feedback/${id}/answer`, { text });
+    const inInbox = (method: string, path: string, body?: object, secret = early.secret) => gameCall(`/messages${path}`, body, secret, {}, method);
+    // Push: a player of the server and one of the game, who both said yes, and one who did not.
+    const bells = await pushApp("refused-bells");
+    expect((await sendEvent(bells, { player: "u_quiet", occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
+    const pushCall = (id: string, method: string, path: string, body?: object, secret = bells.guest) =>
+      id ? send(bells, method, `/v1/players/${id}/push${path}`, body) : ask(`/v1/public/${bells.key}/push${path}`, { method, headers: { Authorization: `Bearer ${secret}` }, body: body && JSON.stringify(body) });
+    for (const id of ["u_1001", ""]) expect((await pushCall(id, "PUT", "", { push: true })).status).toBe(200);
+    const withoutPush = async (go: () => ReturnType<typeof ask>) => {
+      expect((await send(bells, "POST", "/v1/setup", { messages: { push: null } })).status).toBe(200);
+      const said = await go();
+      expect((await send(bells, "POST", "/v1/setup", { messages: { push: { web: true } } })).status).toBe(200);
+      return said;
+    };
+    const pushTries: Record<string, Tries> = {};
+    for (const [id, game] of [["u_1001", ""], ["", "guest-"]] as const) {
+      const device = (more: object = {}, secret?: string) => pushCall(id, "PUT", "/devices", { yes: true, channel: "fcm", app: "my-game", address: `made-up-token-${String(++keys).padStart(8, "0")}`, zone: "UTC", ...more }, secret);
+      const choose = (body: object = { push: true }, secret?: string) => pushCall(id, "PUT", "", body, secret);
+      const keeps = (go: () => ReturnType<typeof ask>) => kept(bells, () => id || bells.player, go)();
+      const own = (go: () => ReturnType<typeof ask>, wrong: () => ReturnType<typeof ask>): Tries => ({
+        part_off: () => withoutPush(go),
+        player_restricted: () => keeps(go),
+        over_budget: () => usedUp("rows_written", go, bells),
+        ...(id
+          ? { share_used: () => usedUp("messages", go, bells) }
+          : { bad_player_secret: wrong, games_share_used: () => usedUp("open_social", go, bells), slow_down: () => busy("LIMIT_PLAYER", go) }),
+      });
+      const nobody = (method: string, path: string, body?: object): Tries => (id ? { no_player: () => pushCall("nobody", method, path, body) } : {});
+      pushTries[`${game}add-device`] = {
+        ...own(device, () => device({}, WRONG)),
+        ...nobody("PUT", "/devices", { yes: true, channel: "fcm", app: "my-game", address: "made-up-token-of-nobody", zone: "UTC" }),
+        bad_request: () => device({ channel: "pager" }),
+        push_needs_yes: () => device({ yes: false }),
+        bad_push_address: () => device({ address: "short" }),
+        unknown_push_app: () => device({ app: "another-game" }),
+      };
+      pushTries[`${game}choose-push`] = {
+        ...own(choose, () => choose({ push: true }, WRONG)),
+        ...nobody("PUT", "", { push: true }),
+        bad_request: () => choose({}),
+        unknown_name: () => choose({ off: ["nope"] }),
+        news_needs_push: async () => {
+          if (id) return pushCall("u_quiet", "PUT", "", { news: true });
+          const { secret } = (await ask(`/v1/public/${bells.key}/players`, { method: "POST", body: "{}" })).body;
+          return choose({ news: true }, secret);
+        },
+      };
+      const gone = () => pushCall(id, "DELETE", `/devices/${"A".repeat(32)}`);
+      pushTries[`${game}remove-device`] = {
+        ...nobody("DELETE", `/devices/${"A".repeat(32)}`),
+        bad_request: () => pushCall(id, "DELETE", "/devices/x"),
+        ...(!id && { bad_player_secret: () => pushCall(id, "DELETE", `/devices/${"A".repeat(32)}`, undefined, WRONG), over_budget: () => noCalls(gone, bells), slow_down: () => busy("LIMIT_PLAYER", gone) }),
+      };
+      const reads = (secret?: string) => pushCall(id, "GET", "", undefined, secret);
+      pushTries[`${game}get-push`] = id ? { ...nobody("GET", ""), bad_request: () => pushCall("a%20b", "GET", "") } : { bad_player_secret: () => reads(WRONG), slow_down: () => busy("LIMIT_PLAYER", reads) };
+    }
+    const opened = (body: object = { kind: "direct" }, secret?: string) => pushCall("", "POST", "/opened", body, secret);
+    pushTries["push-opened"] = {
+      bad_request: () => opened({ kind: "direct", news: 1 }),
+      bad_player_secret: () => opened(undefined, WRONG),
+      part_off: () => withoutPush(opened),
+      games_share_used: async () => (expect((await pushCall("", "PUT", "", { push: true })).status).toBe(200), usedUp("open_social", opened, bells)),
+      over_budget: () => usedUp("rows_written", opened, bells),
+      slow_down: () => busy("LIMIT_PLAYER", opened),
+    };
+    const testPush = (body: object = { player: "u_1001" }) => send(bells, "POST", "/v1/push/test", body);
+    pushTries["test-push"] = {
+      bad_request: () => testPush({}),
+      no_player: () => testPush({ player: "nobody" }),
+      player_restricted: () => kept(bells, () => "u_1001", testPush)(),
+      part_off: () => withoutPush(testPush),
+      over_budget: () => usedUp("rows_written", testPush, bells),
+      slow_down: async () => {
+        expect((await pushCall("u_1001", "PUT", "", { push: true })).status).toBe(200);
+        for (let i = 0; i < 20; i++) expect((await testPush()).body.results).toBeDefined();
+        return testPush();
+      },
+    };
+    pushTries["push-stats"] = { bad_request: () => send(bells, "GET", "/v1/push/stats?days=91") };
+    pushTries["push-key"] = {
+      bad_request: () => ask(`/v1/public/${bells.key}/push-key?player=u_1`),
+      part_off: () => ask(`/v1/public/${games.key}/push-key`),
+      slow_down: () => busy("LIMIT_PUBLIC", () => ask(`/v1/public/${bells.key}/push-key`)),
+    };
+    // An app with an A/B test that runs, and one that has ended.
+    const tested = await newApp("tested");
+    const cup = (more: object) => ({ key: "cup", title: "Cup", kind: "knockout", starts: "2099-01-01T10:00:00Z", sign_up_minutes: 60, ...more });
+    const abTest = (key: string, values: object) => ({ key, title: key, variants: [values], goal: { action: "win" } });
+    const NO_CRASH = "0123456789abcdef";
+    const REPORT = { kind: "crash", name: "Oops", version: "1.4.0", platform: "ios" };
+    expect((await send(tested, "POST", "/v1/setup", { config: [{ key: "speed", value: 1 }], experiments: [abTest("over", { speed: 2 })] })).status).toBe(200);
+    await runInDurableObject(appObject(env, tested.app), ({ store }) => (store.all("UPDATE experiment SET starts = '2026-12-20'"), store.forget()));
+    await appObject(env, tested.app).saveSetup(setupSchema.parse({ experiments: [{ ...abTest("over", { speed: 2 }), off: true }] }) as never, room(1e9));
+    expect((await send(tested, "POST", "/v1/setup", { experiments: [abTest("runs", { speed: 2 })] })).status).toBe(200);
+    await inStore(tested, "UPDATE experiment SET starts = '2026-12-20' WHERE key = 'runs'");
+    await runInDurableObject(appObject(env, tested.app), ({ store }) => store.forget());
+    // Tournaments: one app where they are open, one where a match is on, and one whose matches are played in rooms.
+    const { fee: _, ...freeCup } = EXAMPLE_CUP;
+    const entry = await cupApp("cups-open", {
+      tournaments: [EXAMPLE_CUP, { ...freeCup, key: "free" }, { ...freeCup, key: "small", most: 2 }, { ...freeCup, key: "served", from: "server" }, { ...freeCup, key: "rich", when: ["balance.gold", ">=", 1000] }, { ...freeCup, key: "gone" }, { ...freeCup, key: "silver", fee: { currency: "silver", amount: 1 } }],
+      more: { currencies: [{ key: "gold", title: "Gold" }, { key: "silver", title: "Silver" }] },
+    });
+    const playing = await cupApp("cups-running", { joined: ["u_1001", "u_1002"], tournaments: [EXAMPLE_CUP, { ...freeCup, key: "gone" }] });
+    await playing.start();
+    const duel = { key: "duel", title: "Duel", seats: { least: 2, most: 2 }, moves: "free", referee: "server" };
+    const roomed = await cupApp("cups-rooms", { joined: ["u_1001", "u_1002"], tournaments: [{ ...EXAMPLE_CUP, room: "duel" }, { ...freeCup, key: "gone", room: "duel" }], more: { rooms: [duel] } });
+    await roomed.start();
+    const toMatch = (match: string, by = "u_1001") => ask(`/v1/public/${roomed.key}/rooms/join`, { method: "POST", headers: { Authorization: `Bearer ${roomed.secrets[by]}` }, body: JSON.stringify({ match }) });
+    const cancelled = async (app: typeof entry, key: string) => {
+      const id = await app.idOf(key);
+      expect((await send(app, "DELETE", `/v1/tournaments/${id}`)).body).toEqual({ state: "cancelled", given_back: 0 });
+      return id;
+    };
+    const NO_CUP = "AAAAAAAAAAAA";
+    /** The same call at another time of the app. */
+    const atTime = async (app: typeof entry, time: number, go: () => ReturnType<typeof ask>) => {
+      const was = await app.run((store) => { const { offset } = store; store.offset = time - Date.now(); return offset; });
+      const said = await go();
+      await app.run((store) => void (store.offset = was));
+      return said;
+    };
+    const entryTries = (go: (id: string, by?: string) => ReturnType<typeof ask>, share: "cups" | "open_cups", leave: (id: string) => ReturnType<typeof ask>): Tries => ({
+      bad_request: () => go("short"),
+      unknown_tournament: () => go(NO_CUP),
+      entry_closed: () => atTime(entry, Date.parse(EXAMPLE_CUP.starts), () => go(entry.id)),
+      tournament_full: async () => {
+        const id = await entry.idOf("small");
+        for (const player of ["u_1001", "u_1002"]) expect((await send(entry, "PUT", `/v1/tournaments/${id}/players/${player}`, {})).status).toBe(200);
+        return go(id, "u_1003");
+      },
+      cannot_join: async () => go(await entry.idOf("rich")),
+      left_too_often: async () => {
+        for (let i = 0; i < 3; i++) for (const step of [() => go(entry.id), () => leave(entry.id)]) expect((await step()).status).toBe(200);
+        const said = await go(entry.id);
+        await entry.run((store) => void store.all("DELETE FROM cup_player WHERE cup = ?", entry.id));
+        return said;
+      },
+      tournament_over: async () => go(await cancelled(entry, "gone")),
+      unknown_currency: async () => {
+        const off = async (is: boolean) => entry.run((store) => (store.all(`UPDATE rule SET ${is ? "key = 'was'" : "key = 'silver'"} WHERE key = '${is ? "silver" : "was"}'`), store.forget()));
+        await off(true);
+        const said = await go(await entry.idOf("silver"));
+        await off(false);
+        return said;
+      },
+      not_enough: () => go(entry.id, "u_1003"),
+      player_restricted: async () => {
+        await appObject(env, entry.app).restrict("u_1003", true, room(1e9));
+        const said = await go(await entry.idOf("free"), "u_1003");
+        await appObject(env, entry.app).restrict("u_1003", false, room(1e9));
+        return said;
+      },
+      share_used: () => usedUp(share, () => go(entry.id), entry),
+      over_budget: () => usedUp("rows_written", () => go(entry.id), entry),
+    });
+    const ofPlayer = (go: (by: string) => ReturnType<typeof ask>): Tries => ({ bad_player_secret: () => go(WRONG), slow_down: () => busy("LIMIT_PLAYER", () => go("u_1001")) });
+    const signs = (id: string, player = "u_1001") => send(entry, "PUT", `/v1/tournaments/${id}/players/${player}`, {});
+    const removes = (id: string, player = "u_1001") => send(entry, "DELETE", `/v1/tournaments/${id}/players/${player}`);
+    const enters = (id: string, by?: string) => entry.game("PUT", `/${id}/me`, {}, by);
+    const leaves = (id: string, by?: string) => entry.game("DELETE", `/${id}/me`, undefined, by);
+    const ready = (id: string, match = "1-1", by?: string) => playing.game("PUT", `/${id}/ready`, { match }, by);
+    const says = (body: object, match = "1-1", id = playing.id, app = playing) => send(app, "POST", `/v1/tournaments/${id}/matches/${match}`, body);
+    const publicCup = (path: string, token?: string) => ask(`/v1/public/${entry.key}/tournaments${path}`, { headers: token === undefined ? {} : { Authorization: `Bearer ${token}` } });
     const tries: Record<string, Tries> = {
+      "public-tournaments": { bad_request: () => publicCup("?x=1"), bad_player_token: () => publicCup("", "sr_pt_nothing"), slow_down: () => busy("LIMIT_VISITOR", () => publicCup("")) },
+      "public-tournament": { bad_request: () => publicCup("/short"), bad_player_token: () => publicCup(`/${entry.id}`, "sr_pt_nothing"), unknown_tournament: () => publicCup(`/${NO_CUP}`), slow_down: () => busy("LIMIT_VISITOR", () => publicCup(`/${entry.id}`)) },
+      "guest-join-tournament": {
+        ...entryTries(enters, "open_cups", leaves),
+        ...ofPlayer((by) => enters(entry.id, by)),
+        server_only: async () => enters(await entry.idOf("served")),
+        sign_in_first: async () => enters(await entry.idOf("free"), sealGuest(entry.app.id, "u_1001")),
+      },
+      "guest-ready": {
+        ...ofPlayer((by) => ready(playing.id, "1-1", by)),
+        bad_request: () => ready(playing.id, "1"),
+        unknown_tournament: () => ready(NO_CUP),
+        unknown_match: () => ready(playing.id, "2-1"),
+        not_your_match: () => ready(playing.id, "1-1", "u_1003"),
+        over_budget: () => usedUp("rows_written", () => ready(playing.id), playing),
+        tournament_over: async () => ready(await cancelled(playing, "gone")),
+        match_over: async () => {
+          expect((await says({ game: 1, winner: "u_1001" })).status).toBe(200);
+          const said = await ready(playing.id);
+          await playing.run((store) => void (store.all("UPDATE cup_match SET won = NULL, games = '', how = NULL"), store.all("UPDATE cup SET rest = NULL")));
+          return said;
+        },
+      },
+      "guest-leave-tournament": {
+        ...ofPlayer((by) => leaves(entry.id, by)),
+        bad_request: () => leaves("short"),
+        unknown_tournament: () => leaves(NO_CUP),
+        not_in_tournament: () => leaves(entry.id),
+        tournament_over: async () => {
+          const id = await entry.idOf("free");
+          expect((await signs(id)).status).toBe(200);
+          await entry.run((store) => void store.all("UPDATE cup SET state = 'done' WHERE id = ?", id));
+          const said = await leaves(id);
+          await entry.run((store) => void store.all("UPDATE cup SET state = 'open' WHERE id = ?", id));
+          return said;
+        },
+        over_budget: () => noCalls(() => leaves(entry.id), entry),
+      },
+      "list-tournaments": { bad_request: () => send(entry, "GET", "/v1/tournaments?x=1") },
+      "get-tournament": { bad_request: () => send(entry, "GET", `/v1/tournaments/${entry.id}?from=0`), unknown_tournament: () => send(entry, "GET", `/v1/tournaments/${NO_CUP}`) },
+      "add-tournament-player": { ...entryTries(signs, "cups", removes), no_player: () => signs(entry.id, "nobody") },
+      "remove-tournament-player": {
+        bad_request: () => removes("short"),
+        no_player: () => removes(entry.id, "nobody"),
+        unknown_tournament: () => removes(NO_CUP),
+        not_in_tournament: () => removes(entry.id),
+        tournament_over: async () => {
+          const id = await entry.idOf("free");
+          await entry.run((store) => void store.all("UPDATE cup SET state = 'done' WHERE id = ?", id));
+          return removes(id);
+        },
+      },
+      "tournament-result": {
+        bad_request: () => says({ game: 1 }),
+        unknown_tournament: () => says({ game: 1, winner: "u_1001" }, "1-1", NO_CUP),
+        unknown_match: () => says({ game: 1, winner: "u_1001" }, "2-1"),
+        no_player: () => says({ game: 1, winner: "nobody" }),
+        not_your_match: () => says({ game: 1, winner: "u_1003" }),
+        wrong_game: () => says({ game: 2, winner: "u_1001" }),
+        no_draw: () => says({ game: 1, winner: null }),
+        over_budget: () => usedUp("rows_written", () => says({ game: 1, winner: "u_1001" }), playing),
+        result_by_room: () => says({ game: 1, winner: "u_1001" }, "1-1", roomed.id, roomed),
+        match_over: async () => {
+          expect((await says({ game: 1, winner: "u_1001" })).status).toBe(200);
+          return says({ forfeit: "u_1001" });
+        },
+        too_late_to_fix: () => atTime(playing, Date.parse(EXAMPLE_CUP.starts) + 60 * 60_000, () => says({ fix: "u_1002" })),
+        tournament_over: async () => says({ fix: "u_1002" }, "1-1", await playing.idOf("gone")),
+      },
+      "cancel-tournament": {
+        bad_request: () => send(entry, "DELETE", "/v1/tournaments/short"),
+        unknown_tournament: () => send(entry, "DELETE", `/v1/tournaments/${NO_CUP}`),
+        tournament_over: async () => send(entry, "DELETE", `/v1/tournaments/${await entry.idOf("free")}`),
+      },
+      ...ofShop(false),
+      ...Object.fromEntries(Object.entries(ofShop(true)).map(([id, said]) => [`guest-${id}`, said])),
+      "change-item": {
+        ...itemTries((body, id) => stallCall("POST", "/items", body, id), "POST", "/items", { item: "potion", amount: 1 }, false),
+        unknown_item: () => stallCall("POST", "/items", { item: "nope", amount: 1 }),
+        not_enough_items: () => stallCall("POST", "/items", { item: "potion", amount: -90 }),
+      },
+      "player-items": { bad_request: () => send(stall, "GET", "/v1/players/a%20b/items"), no_player: () => send(stall, "GET", "/v1/players/nobody/items") },
+      "item-log": { bad_request: () => send(stall, "GET", "/v1/players/u_1001/items/log?limit=0"), no_player: () => send(stall, "GET", "/v1/players/nobody/items/log") },
+      "public-items": { bad_request: () => shopCall("GET", "/items?player=u_1", undefined, ""), slow_down: () => busy("LIMIT_VISITOR", () => shopCall("GET", "/items", undefined, "")) },
+      "my-items": {
+        bad_request: () => shopCall("GET", "/items/mine?player=u_1"),
+        bad_player_token: () => shopCall("GET", "/items/mine", undefined, ""),
+        bad_player_secret: () => shopCall("GET", "/items/mine", undefined, WRONG),
+        slow_down: () => busy("LIMIT_OPEN", () => shopCall("GET", "/items/mine")),
+      },
+      "save-gift-codes": {
+        bad_request: () => batch("new", { ends: LONG_AGO }),
+        over_budget: () => batch("new", {}, broke),
+        unknown_currency: () => batch("new", { gives: [{ currency: "nope", amount: 1 }] }),
+        unknown_item: () => batch("new", { gives: [{ item: "gone", amount: 1 }] }),
+        unknown_goal: () => batch("new", { gives: [{ goal: "nope" }] }),
+        gift_code_started: async () => {
+          expect((await stallCall("POST", "/redeem", { code: "SERVERCODE" })).status).toBe(200);
+          return batch("servercode", { code: "servercode", most: 10, gives: [{ currency: "coins", amount: 2 }] });
+        },
+        gift_codes_full: () => fullShelf(async () => (await send(shelf, "POST", "/v1/setup", { currencies: [{ key: "coins", title: "Coins" }] }), batch("new", {}, shelf))),
+        share_used: () => usedUp("items", () => batch("new"), stall),
+      },
+      "make-gift-codes": {
+        bad_request: () => make("once", 1001),
+        over_budget: () => make("once", 1, "x", broke),
+        unknown_gift_codes: () => make("nope"),
+        codes_shown: async () => {
+          expect((await make("once", 1, "twice")).status).toBe(200);
+          return make("once", 1, "twice");
+        },
+        gift_codes_full: () => fullShelf(() => make("b1", 1, "more", shelf)),
+        share_used: () => usedUp("items", () => make("once"), stall),
+      },
+      "delete-gift-codes": { bad_request: () => send(stall, "DELETE", "/v1/gift-codes/a%20b") },
+      "send-messages": {
+        ...writtenTries((more = {}) => post(letters, "/v1/messages", { players: ["u_in"], message: note(), ...more })),
+        unknown_name: () => post(letters, "/v1/messages", { players: ["u_in"], template: "nope" }),
+      },
+      "list-messages": { bad_request: () => send(letters, "GET", "/v1/players/a%20b/messages"), no_player: () => send(letters, "GET", "/v1/players/nobody/messages") },
+      "read-messages": {
+        bad_request: () => send(letters, "POST", "/v1/players/u_in/messages/read", { to: "now" }),
+        no_player: () => send(letters, "POST", "/v1/players/nobody/messages/read", {}),
+        part_off: () => withoutMessages(letters, () => send(letters, "POST", "/v1/players/u_in/messages/read", {})),
+        share_used: async () => (await newNote(letters, "u_in"), usedUp("messages", () => send(letters, "POST", "/v1/players/u_in/messages/read", {}), letters)),
+        over_budget: () => usedUp("rows_written", () => send(letters, "POST", "/v1/players/u_in/messages/read", {}), letters),
+      },
+      "take-message-gift": giftTries("messages", letters, { player: "u_in" }),
+      "delete-message": { bad_request: () => send(letters, "DELETE", "/v1/players/u_in/messages/x"), no_player: () => send(letters, "DELETE", "/v1/players/nobody/messages/1") },
+      "publish-news": {
+        ...writtenTries(publish),
+        unknown_name: () => publish({ message: note({ gift: null }), segment: "nope" }),
+        too_many_news: async () => {
+          for (let i = 0; i < 50; i++) await publish();
+          const said = await publish();
+          await inStore(letters, "DELETE FROM news");
+          return said;
+        },
+        too_many_news_pushes: () => withPushOn(async () => (await publish({ push: {} }), publish({ push: {} }))),
+      },
+      "change-news": {
+        ...writtenTries(async (more = {}) => send(letters, "PUT", `/v1/news/${await appObject(env, letters.app).listNews().then(({ news }) => news[0]?.id ?? newNews(letters))}`, { message: note(), ends: ENDS, ...more })),
+        unknown_name: async () => send(letters, "PUT", `/v1/news/${await newNews(letters)}`, { message: note({ gift: null }), segment: "nope", ends: ENDS }),
+        unknown_news: () => send(letters, "PUT", "/v1/news/999999", { message: note(), ends: ENDS }),
+        too_many_news_pushes: () => withPushOn(async () => (await publish({ push: {} }), send(letters, "PUT", `/v1/news/${await newNews(letters)}`, { message: note(), ends: ENDS, push: {} }))),
+        news_going_out: () =>
+          withPushOn(async () => {
+            const { id } = (await publish({ push: {} })).body;
+            await inStore(letters, `UPDATE news SET waves_json = '[["UTC",0,0]]', due = 0 WHERE id = ${id}`);
+            return send(letters, "PUT", `/v1/news/${id}`, { message: note(), ends: ENDS });
+          }),
+      },
+      "end-news": { bad_request: () => send(letters, "DELETE", "/v1/news/x") },
+      "public-news": { bad_request: () => ask(`/v1/public/${made.key}/news?lang=de`), slow_down: () => busy("LIMIT_PUBLIC", () => ask(`/v1/public/${made.key}/news`)) },
+      "take-news-gift": giftTries("news", letters, { player: "u_in" }),
+      "answer-feedback": {
+        bad_request: () => reply("x"),
+        no_feedback: () => reply("a".repeat(16)),
+        already_answered: async () => {
+          const { id } = await asked();
+          expect((await reply(id)).status).toBe(200);
+          return reply(id);
+        },
+        player_restricted: async () => {
+          const { id, from } = await asked();
+          return kept(letters, () => from, () => reply(id))();
+        },
+        part_off: async () => {
+          const { id } = await asked();
+          return withoutMessages(letters, () => reply(id));
+        },
+        inbox_full: async () => {
+          const { id, from } = await asked();
+          await inStore(letters, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100) INSERT INTO inbox (player, id, kind, gift_json, ends) SELECT (SELECT number FROM player WHERE external_id = '${from}'), i, 'direct', '[]', 9e15 FROM n`);
+          return reply(id);
+        },
+        share_used: async () => {
+          const { id } = await asked();
+          return usedUp("messages", () => reply(id), letters);
+        },
+        over_budget: async () => {
+          const { id } = await asked();
+          return usedUp("rows_written", () => reply(id), letters);
+        },
+      },
+      "guest-list-messages": {
+        bad_request: () => inInbox("GET", "?lang=de"),
+        bad_player_secret: () => inInbox("GET", "", undefined, WRONG),
+        slow_down: () => busy("LIMIT_OPEN", () => inInbox("GET", "")),
+      },
+      "guest-read-messages": {
+        bad_request: () => inInbox("POST", "/read", { to: "now" }),
+        bad_player_secret: () => inInbox("POST", "/read", {}, WRONG),
+        part_off: () => withoutMessages(games, () => inInbox("POST", "/read", {})),
+        games_share_used: async () => (await newNote(games, early.player), usedUp("open_social", () => inInbox("POST", "/read", {}))),
+        over_budget: () => usedUp("rows_written", () => inInbox("POST", "/read", {})),
+        slow_down: () => busy("LIMIT_PLAYER", () => inInbox("POST", "/read", {})),
+      },
+      "guest-take-message-gift": giftTries("messages", games, early),
+      "guest-take-news-gift": {
+        ...giftTries("news", games, early),
+        sign_in_first: async () => gameCall(`/news/${(await publish({}, games)).body.id}/take`, undefined, early.secret),
+        gift_too_new: async () => gameCall(`/news/${await newNews(games)}/take`, undefined, player.secret),
+      },
+      "guest-delete-message": {
+        bad_request: () => inInbox("DELETE", "/x"),
+        bad_player_secret: () => inInbox("DELETE", "/1", undefined, WRONG),
+        over_budget: () => noCalls(() => inInbox("DELETE", "/1")),
+        slow_down: () => busy("LIMIT_PLAYER", () => inInbox("DELETE", "/1")),
+      },
+      ...socialTries,
+      ...pushTries,
       "save-setup": {
         bad_request: () => setUp({ nothing: true }),
         too_many_boards: () => setUp({ boards: Array.from({ length: LIMITS.boards }, (_, i) => ({ key: `more-${i}`, title: "More", mode: "best" })) }),
@@ -840,6 +2184,7 @@ describe("the refusals of the reference", () => {
         setup_in_use: () => setUp({ currencies: [{ key: "held", title: "Held", levels: { first: 10 } }] }),
         unknown_picture: () => setUp({ streaks: [{ key: "drawn", title: "Drawn", on: "go", banner: "picture:AAAAAAAAAAAAAAAA" }] }),
         unknown_currency: () => setUp({ goals: [goal("a", { gives: [{ currency: "nope", amount: 1 }] })] }),
+        unknown_item: () => setUp({ goals: [goal("a", { gives: [{ item: "nope", amount: 1 }] })] }),
         unknown_goal: () => setUp({ goals: [goal("a", { after: ["nope"] })] }),
         after_resets: () => setUp({ goals: [goal("a", { resets: "day" }), goal("b", { after: ["a"] })] }),
         unknown_streak: () => setUp({ goals: [goal("a", { freeze: "nope" })] }),
@@ -872,8 +2217,38 @@ describe("the refusals of the reference", () => {
           await inStore(made, "UPDATE meta SET friends_left = 0");
           return said;
         },
+        groups_ending: async () => {
+          for (const off of [false, true]) expect((await setUp({ groups: [{ key: "city", title: "City", off }] })).status).toBe(200);
+          return setUp({ groups: [{ key: "city", title: "City" }] });
+        },
         config_too_large: () => setUp({ config: ["a", "b", "c", "d", "e"].map((key) => ({ key, value: "x".repeat(4000) })) }),
+        bad_experiment: () => setUp({ experiments: [abTest("one", { nope: 2 })] }),
+        too_many_experiments: () => setUp({ config: ["a", "b", "c", "d"].map((key) => ({ key, value: 1 })), experiments: ["a", "b", "c", "d"].map((key) => abTest(key, { [key]: 2 })) }),
+        experiment_running: () => send(tested, "POST", "/v1/setup", { experiments: [{ ...abTest("runs", { speed: 3 }), starts: "2026-12-20" }] }),
+        experiment_ended: () => send(tested, "POST", "/v1/setup", { experiments: [abTest("over", { speed: 3 })] }),
+        value_in_experiment: () => send(tested, "POST", "/v1/setup", { config: [{ key: "speed", value: 5 }] }),
+        wrong_board: () => setUp({ tournaments: [cup({ kind: "score", board: "nope", lasts_minutes: 60 })] }),
+        part_off: () => setUp({ tournaments: [cup({ room: "duel" })] }),
+        unknown_room_kind: () => setUp({ rooms: [{ key: "duel", title: "Duel", seats: { least: 2, most: 2 }, moves: "free" }], tournaments: [cup({ room: "nope" })] }),
+        fee_bought: async () => {
+          const sells = await newApp("sells");
+          expect((await send(sells, "POST", "/v1/setup", { currencies: [{ key: "gems", title: "Gems" }], products: [{ key: "pack", title: "Pack", kind: "once", apple: "pack", gives: [{ currency: "gems", amount: 1 }] }] })).status).toBe(200);
+          return send(sells, "POST", "/v1/setup", { tournaments: [cup({ fee: { currency: "gems", amount: 1 } })] });
+        },
       },
+      "send-crash": {
+        bad_request: () => gameCall("/crashes", { ...REPORT, player: "u_1" }),
+        part_off: () => gameCall("/crashes", REPORT),
+        over_budget: () => usedUp("rows_written", () => gameCall("/crashes", REPORT)),
+      },
+      "list-crashes": { bad_request: () => send(tested, "GET", "/v1/crashes?state=gone") },
+      "get-crash": { bad_request: () => send(tested, "GET", "/v1/crashes/nope"), no_crash: () => send(tested, "GET", `/v1/crashes/${NO_CRASH}`) },
+      "mark-crash": {
+        bad_request: () => send(tested, "PUT", `/v1/crashes/${NO_CRASH}`, { state: "fixed" }),
+        no_crash: () => send(tested, "PUT", `/v1/crashes/${NO_CRASH}`, { state: "ignored" }),
+        over_budget: () => usedUp("rows_written", () => send(tested, "PUT", `/v1/crashes/${NO_CRASH}`, { state: "ignored" }), tested),
+      },
+      "list-experiments": {},
       "get-setup": {},
       "public-config": { bad_request: () => ask(`/v1/public/${made.key}/config?player=u_1`), slow_down: () => busy("LIMIT_VISITOR", () => ask(`/v1/public/${made.key}/config`)) },
       "send-open": { bad_request: () => send(made, "POST", "/v1/opens", { player: "u_1" }) },
@@ -1015,6 +2390,7 @@ describe("the refusals of the reference", () => {
         closed: () => load(made, "cup", {}, "2026-12-01T21:30:01Z"),
         in_the_future: () => load(made, "plain", {}, AHEAD),
         not_recent: () => load(made, "rolling", {}, LONG_AGO),
+        creation_needed: () => load(made, "levels"),
       },
       "send-event": {
         bad_request: () => sendEvent(made, {}),
@@ -1045,6 +2421,7 @@ describe("the refusals of the reference", () => {
           const { body } = await send(made, "POST", "/v1/runs", { player: "u_2", board: "runs" });
           return sendEvent(made, of("runs", { run: body.run }));
         },
+        ...levelScores((more) => sendEvent(crew.app, { player: "u_1002", occurred_at: EXAMPLE_NOW, scores: [{ score: 1, ...more }] })),
       },
       "merge-guest": {
         bad_request: () => merge(made, "u_1", "u_1"),
@@ -1218,6 +2595,9 @@ describe("the refusals of the reference", () => {
         no_segments: () => among("all", { segment: "fr" }),
         one_period_only: () => among("day", { period: "2026-12-21,2026-12-22" }),
         bad_period: () => among("all", { period: "2026-12-22" }),
+        creation_needed: () => among("levels"),
+        no_creation_here: () => among("all", { creation: "AAAAAAAA" }),
+        unknown_creation: () => among("levels", { creation: "AAAAAAAA" }),
       },
       "player-token": { bad_request: () => send(made, "POST", "/v1/player-tokens", {}) },
       "public-top": { ...read("top", open), slow_down: () => full("all/top?limit=7") },
@@ -1225,6 +2605,7 @@ describe("the refusals of the reference", () => {
       "public-buckets": { ...read("buckets", open), slow_down: () => full("all/buckets"), no_buckets: () => open("plain/buckets") },
       "get-player": { bad_request: () => send(made, "GET", "/v1/players/a%20b"), no_player: () => send(made, "GET", "/v1/players/nobody") },
       "get-places": { bad_request: () => send(made, "GET", "/v1/players/a%20b/places"), no_player: () => send(made, "GET", "/v1/players/nobody/places") },
+      ...levelTries,
       "list-points": {
         bad_request: () => send(made, "GET", "/v1/players/u_1/points?limit=101"),
         no_player: () => send(made, "GET", "/v1/players/nobody/points"),
@@ -1255,6 +2636,10 @@ describe("the refusals of the reference", () => {
       "remove-entry": {
         bad_request: () => send(made, "DELETE", "/v1/players/u_1/entries"),
         unknown_board: () => send(made, "DELETE", "/v1/players/u_1/entries?board=nope"),
+        bad_period: () => send(made, "DELETE", "/v1/players/u_1/entries?board=levels&creation=AAAAAAAA&period=2026-12-22"),
+        creation_needed: () => send(made, "DELETE", "/v1/players/u_1/entries?board=levels"),
+        no_creation_here: () => send(made, "DELETE", "/v1/players/u_1/entries?board=all&creation=AAAAAAAA"),
+        unknown_creation: () => send(made, "DELETE", "/v1/players/u_1/entries?board=levels&creation=AAAAAAAA"),
       },
       "delete-player": {
         bad_request: () => send(made, "DELETE", "/v1/players/u_1"),
@@ -1266,6 +2651,9 @@ describe("the refusals of the reference", () => {
         unknown_board: () => send(made, "POST", "/v1/cards", { player: "u_1", board: "nope" }),
         bad_period: () => send(made, "POST", "/v1/cards", { player: "u_1", board: "all", period: "2026-12-22" }),
         no_entry: () => send(made, "POST", "/v1/cards", { player: "nobody", board: "all" }),
+        creation_needed: () => send(made, "POST", "/v1/cards", { player: "u_1", board: "levels" }),
+        no_creation_here: () => send(made, "POST", "/v1/cards", { player: "u_1", board: "all", creation: "AAAAAAAA" }),
+        unknown_creation: () => send(made, "POST", "/v1/cards", { player: "u_1", board: "levels", creation: "AAAAAAAA" }),
         no_card: () => send(games, "POST", "/v1/cards", { player: player.player, board: "arcade" }),
       },
       "start-guest": {
@@ -1313,6 +2701,7 @@ describe("the refusals of the reference", () => {
           await waits(PROOF, { many: PROOFS.guests });
           return scores("checked", { run: "any", proof: "x" }, tester.secret);
         },
+        ...levelScores((more) => ask(`/v1/public/${crew.app.key}/events`, { method: "POST", headers: { Authorization: `Bearer ${crew.friend}`, "Idempotency-Key": `round-${++keys}` }, body: JSON.stringify({ scores: [{ score: 1, ...more }] }) })),
         proof_too_large: () => scores("arcade", { run: "any", proof: "x".repeat(PROOFS.bytes + 1) }),
       },
       "guest-move-code": {
@@ -1581,7 +2970,7 @@ describe("the refusals of the reference", () => {
           return said;
         },
       },
-      "list-friends": { bad_request: () => pal("GET", "/friends?list=all"), no_player: () => pal("GET", "/friends", undefined, "nobody") },
+      "list-friends": { bad_request: () => pal("GET", "/friends?list=all"), part_off: () => pal("GET", "/friends?list=recent"), no_player: () => pal("GET", "/friends", undefined, "nobody") },
       "friend-switches": { online_off: () => pal("PUT", "/friends", { show_online: true }),
         bad_request: () => pal("PUT", "/friends", {}),
         over_budget: () => usedUp("rows_written", () => pal("PUT", "/friends", { takes_requests: true }), pals),
@@ -1628,6 +3017,7 @@ describe("the refusals of the reference", () => {
         },
       },
       "guest-list-friends": {
+        part_off: () => gameCall("/friends?list=recent", undefined, player.secret, {}, "GET"),
         bad_request: () => gameCall("/friends?list=all", undefined, player.secret, {}, "GET"),
         bad_player_secret: () => gameCall("/friends", undefined, WRONG, {}, "GET"),
         slow_down: () => busy("LIMIT_PLAYER", () => gameCall("/friends", undefined, player.secret, {}, "GET")),
@@ -1681,6 +3071,30 @@ describe("the refusals of the reference", () => {
           return said;
         },
       },
+      "count-purchase": {
+        ...purchaseTries((body, app = shop) => send(app, "POST", "/v1/players/u_1/purchases", body)),
+        purchase_elsewhere: () => moved((id) => send(shop, "POST", `/v1/players/${id}/purchases`, bought("plus-1", "plus"))),
+        over_budget: () => usedUp("rows_written", () => send(shop, "POST", "/v1/players/u_1/purchases", bought("full")), shop),
+        deleted: async () => {
+          expect((await send(shop, "POST", "/v1/players/gone/purchases", bought("of-gone"))).status).toBe(200);
+          expect((await send(shop, "DELETE", `/v1/players/gone?occurred_at=${EXAMPLE_NOW}`)).status).toBe(200);
+          return send(shop, "POST", "/v1/players/gone/purchases", bought("after"));
+        },
+        not_signed_in: () => send(shop, "POST", "/v1/players/pl_nobody/purchases", bought("nobody")),
+      },
+      "list-purchases": { bad_request: () => send(shop, "GET", "/v1/players/a%20b/purchases"), no_player: () => send(shop, "GET", "/v1/players/nobody/purchases") },
+      "guest-count-purchase": {
+        ...purchaseTries((body, app = shop) => gamePurchase(body, app)),
+        part_off: () => purchasing("off", null),
+        purchase_elsewhere: () => moved((id) => gamePurchase(bought("plus-2", "plus"), shop, id)),
+        bad_player_secret: () => ask(`/v1/public/${shop.key}/purchases`, { method: "POST", headers: { Authorization: `Bearer ${WRONG}` }, body: "{}" }),
+        server_only: () => purchasing("server", { google: "com.example.game", from: "server" }),
+        sign_in_first: () => purchasing("signed-in", { google: "com.example.game", from: "signed_in" }),
+        over_budget: () => usedUp("rows_written", () => gamePurchase(bought("full-2")), shop),
+        slow_down: () => busy("LIMIT_OPEN", () => gamePurchase(bought("x"))),
+      },
+      // The other ways need a text that Apple signed: test/apple-purchase.test.ts.
+      "apple-purchase-news": { slow_down: () => busy("LIMIT_VISITOR", () => gameCall("/purchases/apple", {})), bad_request: () => gameCall("/purchases/apple", {}), bad_purchase: () => gameCall("/purchases/apple", { signedPayload: "a.b.c" }) },
       "public-online": {
         bad_request: () => ask(`/v1/public/${seen.key}/online?of=all`),
         online_off: () => ask(`/v1/public/${pals.key}/online`),
@@ -1691,6 +3105,129 @@ describe("the refusals of the reference", () => {
           return said;
         },
       },
+      "guest-make-room": {
+        ...gameRoomTries(makes),
+        bad_request: () => duels.game("POST", "/rooms", { kind: "duel", data: { note: "a text of a player" } }),
+        bad_player_secret: () => makes(WRONG),
+        part_off: () => gameCall("/rooms", { kind: "duel" }, player.secret),
+        unknown_room_kind: () => duels.game("POST", "/rooms", { kind: "closed" }),
+        rooms_full: () => fullRooms(() => makes()),
+        // The same call again, after the match began without the one who made the room.
+        room_started: async () => {
+          const again = () => duels.game("POST", "/rooms", { kind: "duel" }, "host", { "Idempotency-Key": "late" });
+          const { room } = (await again()).body;
+          await inStore(duels, `UPDATE room SET state = 'running' WHERE id = '${room}'`);
+          await inStore(duels, `UPDATE room_seat SET seat = -player - 1 WHERE room = '${room}'`);
+          return again();
+        },
+      },
+      "guest-join-room": {
+        ...gameRoomTries((by) => duels.game("POST", "/rooms/join", { code: aCode }, by)),
+        bad_request: () => duels.game("POST", "/rooms/join", {}),
+        bad_player_secret: () => duels.game("POST", "/rooms/join", { code: "AAAAAAAA" }, WRONG),
+        part_off: () => duels.game("POST", "/rooms/join", { match: "cup:1" }),
+        wrong_room_code: () => duels.game("POST", "/rooms/join", { code: "AAAAAAAA" }),
+        unknown_tournament: () => toMatch("AAAAAAAAAAAA:1-1"),
+        unknown_match: () => toMatch(`${roomed.id}:9-1`),
+        not_your_match: () => toMatch(`${roomed.id}:1-1`, "u_1003"),
+        match_over: async () => {
+          expect((await send(roomed, "POST", `/v1/tournaments/${roomed.id}/matches/1-1`, { forfeit: "u_1002" })).body).toMatchObject({ winner: "a", how: "forfeit" });
+          return toMatch(`${roomed.id}:1-1`);
+        },
+        tournament_over: async () => toMatch(`${await cancelled(roomed, "gone")}:1-1`),
+      },
+      "guest-list-rooms": { bad_player_secret: () => duels.game("GET", "/rooms", undefined, WRONG), slow_down: () => busy("LIMIT_PLAYER", () => duels.game("GET", "/rooms")) },
+      "guest-ratings": { bad_player_secret: () => duels.game("GET", "/ratings", undefined, WRONG), slow_down: () => busy("LIMIT_PLAYER", () => duels.game("GET", "/ratings")) },
+      "guest-leave-room": {
+        bad_request: () => duels.game("DELETE", "/rooms/short"),
+        bad_player_secret: () => duels.game("DELETE", `/rooms/${NO_ROOM}`, undefined, WRONG),
+        no_room: () => duels.game("DELETE", `/rooms/${NO_ROOM}`),
+        over_budget: () => noCalls(() => duels.game("DELETE", `/rooms/${NO_ROOM}`), duels),
+        slow_down: () => busy("LIMIT_PLAYER", () => duels.game("DELETE", `/rooms/${NO_ROOM}`)),
+      },
+      "connect-room": {
+        ...connectTries(`/rooms/${NO_ROOM}/connect`),
+        bad_request: () => opens(`/rooms/${NO_ROOM}/connect?platform=ios`),
+        no_room: () => opens(`/rooms/${NO_ROOM}/connect`),
+        // The match began a minute after the first one came, with two of three.
+        room_started: async () => {
+          const { room } = (await send(duels, "POST", "/v1/rooms", { key: `late-${++keys}`, kind: "trio", players: ["u_1001", "u_1002", duels.people.u_1001!.player] })).body;
+          const token = async (id: string) => (await send(duels, "POST", "/v1/player-tokens", { player: id })).body.token as string;
+          for (const id of ["u_1001", "u_1002"]) (await duels.connect(`/rooms/${room}/connect`, await token(id))).webSocket!.accept();
+          await runInDurableObject(liveRoom(env, duels.app, room), async (object) => {
+            vi.setSystemTime(Date.now() + 61_000);
+            await object.alarm();
+          });
+          const said = await opens(`/rooms/${room}/connect`);
+          vi.setSystemTime(new Date(EXAMPLE_NOW));
+          return said;
+        },
+        player_restricted: async () => {
+          const { room } = (await makes()).body;
+          return keptPlayer("u_1001", () => opens(`/rooms/${room}/connect`));
+        },
+      },
+      "connect-matchmaking": {
+        ...connectTries("/matchmaking/duel/connect"),
+        bad_request: () => opens("/matchmaking/duel/connect?from=1"),
+        part_off: async () => {
+          const { token } = (await gameCall("/player-tokens", {}, player.secret)).body;
+          return ask(`/v1/public/${games.key}/matchmaking/duel/connect`, { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `scoreroost, ${token}` } });
+        },
+        unknown_room_kind: () => opens("/matchmaking/closed/connect"),
+        no_matchmaking: () => opens("/matchmaking/alone/connect"),
+        sign_in_first: async () => {
+          await inStore(duels, "UPDATE player SET guest = 1 WHERE device = 1");
+          const said = await opens("/matchmaking/strict/connect");
+          await inStore(duels, "UPDATE player SET guest = 0 WHERE device = 1");
+          return said;
+        },
+        too_many_rooms: () => mostRooms(() => opens("/matchmaking/duel/connect")),
+        matchmaking_full: async () => {
+          const most = MATCHMAKING.waiting;
+          (MATCHMAKING as { waiting: number }).waiting = 0;
+          const said = await opens("/matchmaking/duel/connect");
+          (MATCHMAKING as { waiting: number }).waiting = most;
+          return said;
+        },
+        share_used: () => usedUp("open_rooms", () => opens("/matchmaking/duel/connect"), duels),
+        player_restricted: () => keptPlayer("u_1001", () => opens("/matchmaking/duel/connect")),
+      },
+      "make-room": {
+        bad_request: () => judged({ players: ["u_1001", "u_1002", "u_1003"] }),
+        part_off: () => send(made, "POST", "/v1/rooms", { key: "a", kind: "duel", players: ["u_1", "u_2"] }),
+        unknown_room_kind: () => judged({ kind: "closed" }),
+        no_player: () => judged({ players: ["u_1001", "nobody"] }),
+        player_restricted: async () => {
+          await send(duels, "PUT", "/v1/players/u_1001/restricted", { on: true });
+          const said = await judged();
+          await send(duels, "PUT", "/v1/players/u_1001/restricted", { on: false });
+          return said;
+        },
+        rooms_full: () => fullRooms(() => judged()),
+        share_used: () => usedUp("rooms", () => judged(), duels),
+        over_budget: () => usedUp("rows_written", () => judged(), duels),
+      },
+      "private-room": {
+        bad_request: () => send(duels, "POST", `/v1/rooms/${NO_ROOM}/private`, { player: "u_1001" }),
+        no_room: () => send(duels, "POST", `/v1/rooms/${NO_ROOM}/private`, { player: "u_1001", data: {} }),
+      },
+      "list-rooms": { bad_request: () => send(duels, "GET", "/v1/rooms?state=old") },
+      "get-room": { bad_request: () => send(duels, "GET", "/v1/rooms/short"), no_room: () => send(duels, "GET", `/v1/rooms/${NO_ROOM}`) },
+      "answer-room": {
+        bad_request: () => decides(NO_ROOM, {}),
+        no_room: () => decides(NO_ROOM),
+        room_not_over: async () => decides((await judged()).body.room),
+        result_missing_seat: async () => {
+          const { room } = (await judged()).body;
+          await inStore(duels, `UPDATE room SET state = 'waits', outcome_json = '{"why":"server","counts":"later","result":null,"seats":[0,1]}' WHERE id = '${room}'`);
+          return decides(room, { result: [{ seat: 0, place: 1 }] });
+        },
+        share_used: () => usedUp("rooms", () => decides(NO_ROOM), duels),
+        over_budget: () => usedUp("rows_written", () => decides(NO_ROOM), duels),
+      },
+      "close-room": { bad_request: () => send(duels, "DELETE", "/v1/rooms/short"), no_room: () => send(duels, "DELETE", `/v1/rooms/${NO_ROOM}`) },
+      "get-ratings": { bad_request: () => send(duels, "GET", "/v1/players/a%20b/ratings"), no_player: () => send(duels, "GET", "/v1/players/nobody/ratings") },
       "guest-unfriend": {
         bad_request: () => gameCall("/friends/a%20b", undefined, player.secret, {}, "DELETE"),
         bad_player_secret: () => gameCall(`/friends/${NOBODY}`, undefined, WRONG, {}, "DELETE"),
@@ -2017,6 +3554,13 @@ describe("the refusals of the reference", () => {
       return said;
     };
     const [one, guest] = [() => "u_1", () => player.player];
+    // The guest of the game who holds this secret, by the only id that a guest has.
+    const [maker, friend] = await Promise.all([crew.maker, crew.friend].map(async (secret) => (await ask(`/v1/public/${crew.app.key}/player`, { headers: { Authorization: `Bearer ${secret}` } })).body.player as string));
+    const ofCrew = (player: string, secret: string, id: string, method: string, path = "", body?: unknown): Tries => ({
+      [id]: kept(crew.app, () => player, () => (secret ? fromGame(method, path, body, secret) : level(player, method, path, body))),
+    });
+    const ownLevel = `/${crew.code}`;
+    const gameLevel = `/${crew.guests}`;
     const restricted: Tries = {
       "send-event": kept(made, one, result(made, "plain", {}, "u_1")),
       "set-look": kept(made, one, () => look(made, EXAMPLE_NOW)),
@@ -2047,12 +3591,26 @@ describe("the refusals of the reference", () => {
       "guest-set-name": kept(games, guest, () => choose("Finchly")),
       "guest-run": kept(games, guest, () => guestPost("/runs", { board: "arcade" })),
       "guest-scores": kept(games, guest, () => scores("arcade")),
+      ...ofCrew("u_1001", "", "publish-creation", "POST", "", { title: "Kept", content: "x", occurred_at: EXAMPLE_NOW }),
+      ...ofCrew("u_1001", "", "change-creation", "PUT", ownLevel, { tags: [], version: 1 }),
+      ...ofCrew("u_1001", "", "hide-creation", "POST", `${ownLevel}/hidden`, { hidden: true }),
+      ...ofCrew("u_1002", "", "play-creation", "POST", `${ownLevel}/play`),
+      ...ofCrew("u_1002", "", "like-creation", "POST", `${ownLevel}/like`, { liked: true }),
+      ...ofCrew("u_1002", "", "report-creation", "POST", `${ownLevel}/report`, { reason: "other" }),
+      ...ofCrew(maker!, crew.maker, "guest-publish-creation", "POST", "", { title: "Kept", content: "x" }),
+      ...ofCrew(maker!, crew.maker, "guest-change-creation", "PUT", gameLevel, { tags: [], version: 1 }),
+      ...ofCrew(maker!, crew.maker, "guest-hide-creation", "POST", `${gameLevel}/hidden`, { hidden: true }),
+      ...ofCrew(friend!, crew.friend, "guest-play-creation", "POST", `${gameLevel}/play`),
+      ...ofCrew(friend!, crew.friend, "guest-like-creation", "POST", `${gameLevel}/like`, { liked: true }),
+      ...ofCrew(friend!, crew.friend, "guest-report-creation", "POST", `${gameLevel}/report`, { reason: "other" }),
       "join-team": kept(teams, () => "u_3", () => team("other/members/u_3")),
     };
     for (const [id, go] of Object.entries(restricted)) tries[id] = { ...tries[id], player_restricted: go };
 
     const [sends, reads] = [await secretFor(actor("refusals"), made.app, "send"), await secretFor(actor("refusals"), made.app, "read")];
-    const LIMITED = [env.LIMIT_PLAYER, env.LIMIT_OPEN, env.LIMIT_VISITOR];
+    const tooOld = await newApp("too-old");
+    expect((await send(tooOld, "POST", "/v1/setup", { game_versions: { platforms: { ios: { oldest: "1.4.0" } }, refuse: true } })).status).toBe(200);
+    const LIMITED = [env.LIMIT_PLAYER, env.LIMIT_OPEN, env.LIMIT_PUBLIC, env.LIMIT_VISITOR];
     onTestFinished(() => LIMITED.forEach((limit) => vi.spyOn(limit, "limit").mockRestore()));
     for (const call of ALL_CALLS) {
       if (call.lines) continue; // test/copies.test.ts
@@ -2061,7 +3619,7 @@ describe("the refusals of the reference", () => {
       const open = call.by.includes("public") || call.by.includes("guest");
       const shared: Tries = {
         https_required: () => request(call, made, "", {}, "http://scoreroost.test"),
-        ...(call.right !== true && { suspended: () => request(call.right ? { ...call, example: { ...call.example, body: call.id === "set-look" || "name" in call.example.body! ? call.example.body : "as" in call.example.body! ? { as: "friend" } : "takes_requests" in call.example.body! || "takes_followers" in call.example.body! ? call.example.body : "from" in call.example.body! ? { from: "nobody" } : { on: !["restrict-player", "guest-hidden"].includes(call.id) } } } : call, stopped) }),
+        ...(call.right !== true && { suspended: () => request(call.right ? { ...call, example: { ...call.example, body: call.id === "set-look" || "name" in call.example.body! ? call.example.body : "as" in call.example.body! ? { as: "friend" } : "takes_requests" in call.example.body! || "takes_followers" in call.example.body! || "news" in call.example.body! ? call.example.body : "from" in call.example.body! ? { from: "nobody" } : { on: !["restrict-player", "guest-hidden"].includes(call.id) } } } : call, stopped) }),
         closed_for_now: () => request(call, restoring),
         ...(CALLS[`${call.method} ${call.path}`]!.setup && { studio_closing: () => request(call, closing) }),
         ...(open
@@ -2072,9 +3630,10 @@ describe("the refusals of the reference", () => {
               ...(!CALLS[`${call.method} ${call.path}`]!.kinds?.includes("read") && { key_only_reads: () => request(call, { ...made, secret: reads }) }),
             }),
       };
+      if (stopsOld(CALLS[`${call.method} ${call.path}`]) && open) shared.update_required = () => request(call, tooOld, "", { "Game-Version": "ios/1.3.9" });
       if (call.maxKb) {
         const body = (bytes: number) =>
-          open ? gameCall(call.path.slice("/v1/public/:key".length).replace(":slot", "main").replace(":other", "AAAAAAAAAAAA"), "x".repeat(bytes), player.secret, {}, call.method) : send(made, call.method, call.path.replace(/:(\w+)/g, (_, name) => call.example.params![name]!), "x".repeat(bytes));
+          open ? gameCall(call.path.slice("/v1/public/:key".length).replace(":slot", "main").replace(":other", "AAAAAAAAAAAA").replace(":code", "AAAAAAAA"), "x".repeat(bytes), player.secret, {}, call.method) : send(made, call.method, call.path.replace(/:(\w+)/g, (_, name) => call.example.params![name]!), "x".repeat(bytes));
         shared.too_large = () => body(call.maxKb! * 1024 + 1);
         // What is no JSON is read as a picture there.
         expect([call.id, (await body(call.maxKb * 1024)).body.error]).toEqual([call.id, call.id === "check" ? "not_a_picture" : "bad_request"]);
@@ -2303,6 +3862,9 @@ describe("the docs site", () => {
     expect((await send(made, "POST", "/v1/boards", START.boards)).status).toBe(200);
     expect(await sendEvent(made, { ...START.event, occurred_at: EXAMPLE_NOW })).toEqual({ status: 200, body: START.answer });
     expect(await send(made, "GET", `/v1/boards/high-score/view?player=${START.event.player}`)).toMatchObject({ status: 200, body: { place: 1, of: 1 } });
+    // The first achievement of its page needs nothing else in the setup.
+    expect((await send(made, "POST", "/v1/setup", FIRST_GOAL)).status).toBe(200);
+    expect(await send(made, "POST", "/v1/events", { player: "u_1001", occurred_at: EXAMPLE_NOW, actions: [{ name: "puzzle_done" }] }, { "Idempotency-Key": "first-goal" })).toMatchObject({ status: 200, body: { goals: [{ goal: "first-puzzle" }] } });
     expect(startEvent()).toContain('"occurred_at":"\'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"\'"');
   });
 
@@ -2369,7 +3931,7 @@ describe("the docs site", () => {
   });
 
   it("says on the page of each newer thing what it does not do, in the words of the guide", () => {
-    const pages = { templates: "/docs/templates", rules: "/docs/rules", leagues: "/docs/leagues", simulator: "/docs/simulator", setup_file: "/docs/setup-file", studio: "/docs/studio", sign_in: "/docs/sign-in", player_accounts: "/docs/player-accounts" } as const;
+    const pages = { templates: "/docs/templates", rules: "/docs/rules", leagues: "/docs/leagues", simulator: "/docs/simulator", setup_file: "/docs/setup-file", studio: "/docs/studio", sign_in: "/docs/sign-in", player_accounts: "/docs/player-accounts", messages: "/docs/messages" } as const;
     for (const [topic, path] of Object.entries(pages) as [keyof typeof pages, string][]) {
       for (const line of CANNOT[topic]) {
         expect(guide(topic, SITE)).toContain(`- ${line}`);
@@ -2380,7 +3942,7 @@ describe("the docs site", () => {
     // The directory is off, so it has no guide. Nothing is mailed yet, so no guide says that we send an email.
     expect(PAGES.map(({ path }) => path).join()).not.toContain("directory");
     for (const path of Object.values(pages)) {
-      if (path !== pages.sign_in && path !== pages.player_accounts) expect(words(html(path)), path).not.toMatch(/e-?mail/i); // That one says that we keep no address.
+      if (path !== pages.sign_in && path !== pages.player_accounts && path !== pages.messages) expect(words(html(path)), path).not.toMatch(/e-?mail/i); // Those say that we keep no address, or that a text may have none.
       expect(PAGES.find((page) => page.path === path)!.title.length).toBeLessThanOrEqual(60);
       expect(PAGES.find((page) => page.path === path)!.description.length).toBeLessThanOrEqual(155);
     }

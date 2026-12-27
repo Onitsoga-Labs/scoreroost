@@ -1,7 +1,7 @@
 /** How a thing of an app looks: its icon, its banner and the short text under its title. Small and without the list of drawings, because the pages, the embed and the docs share it. */
 
 /** The drawing of each kind that has no icon of its own. A rule is not here: players never see one. */
-export const DEFAULT_ICONS = { board: "ranking", goal: "medal", streak: "flame", currency: "coins", counter: "gauge", league: "shield-star" } as const;
+export const DEFAULT_ICONS = { board: "ranking", goal: "medal", streak: "flame", currency: "coins", counter: "gauge", league: "shield-star", item: "treasure-chest", tournament: "trophy" } as const;
 export type Thing = keyof typeof DEFAULT_ICONS;
 export type Looks = { description: string | null; icon: string | null; banner: string | null };
 /** For each app, icons and banners together, apart from its logo. So one app holds 30 MB at most: worker/pictures.ts has the size of each. */

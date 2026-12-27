@@ -38,12 +38,19 @@ const SMALLER = [
   "DELETE /api/people/:workspace/members/:user",
   "DELETE /api/studios/:workspace/handover",
   "DELETE /api/studios/:workspace/logo",
+  "DELETE /api/studios/:workspace/outside-keys", // A connection, and no player.
   "DELETE /api/studios/:workspace/play-games",
   "DELETE /api/studios/:workspace/steam",
+  "DELETE /api/apps/:app/gift-codes/:batch", // No code of it works any more. What players got stays theirs.
+  "POST /api/apps/:app/crashes/delete", // Reports without a player.
+  "POST /api/apps/:app/creations/delete", // One creation, as one message of a player.
   "POST /api/apps/:app/feedback/delete",
+  "POST /api/apps/:app/news/delete", // Ends one piece of news.
   "POST /api/apps/:app/players/delete",
   "POST /api/apps/:app/players/saves/delete",
+  "POST /api/apps/:app/rooms/:room/close", // One match ends without a result.
   "POST /api/apps/:app/saves/delete",
+  "POST /api/apps/:app/tournaments/:id/remove", // One player, out of one tournament.
   "POST /api/apps/:app/signing-keys/end", // Stops a key, as revoking a secret key does.
   "POST /api/ops/directory/:app/down", // Takes a line out of the directory.
 ];

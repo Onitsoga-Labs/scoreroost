@@ -64,6 +64,20 @@ it("goes to a part that arrives after the data, and only once for each link", as
   expect(part.scrollIntoView).toHaveBeenCalledTimes(2);
 });
 
+it("stays at a part while what is above it still loads, until the person does something", async () => {
+  const { keepAtTop } = await file("ui.tsx");
+  let grew = () => {};
+  const ended = vi.fn();
+  vi.stubGlobal("document", {});
+  vi.stubGlobal("ResizeObserver", class { constructor(run: () => void) { grew = run; } observe() {} disconnect = ended; });
+  const part = { scrollIntoView: vi.fn() };
+  keepAtTop(part);
+  grew();
+  expect([part.scrollIntoView.mock.calls.length, ended.mock.calls.length]).toEqual([2, 0]);
+  dispatchEvent(new Event("wheel") as never);
+  expect(ended).toHaveBeenCalledOnce();
+});
+
 describe("a sign-in that ended", () => {
   const signedOut = () => Response.json({ error: "signed_out", message: "Sign in first." }, { status: 401 });
   const page = (pathname: string) => {
@@ -142,6 +156,7 @@ it("says a program's refusal in words for a person, and keeps words that were wr
   expect(await said("closed_for_now", REASONS.closed_for_now)).toBe("This app is being restored. Try again in a few minutes.");
   // The desk says which app a restore left half done.
   expect(await said("closed_for_now", "A restore of this app stopped half way.")).toBe("A restore of this app stopped half way.");
+  expect(await said("busy", "This copy was just updated.")).toBe("This copy was just updated.");
 });
 
 it("offers an Undo after the banner is taken away, which puts the same picture back", async () => {

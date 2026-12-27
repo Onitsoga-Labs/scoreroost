@@ -90,8 +90,8 @@ async function settingsRead(texts: string[]) {
   }
 }
 
-/** What the script of the guide printed in each of its ways, and the key that it stored. */
-export type Made = Record<"file" | "run", { said: string; key: string }>;
+/** What the script of the guide printed in each of its ways, and the key that it stored. `none`: what it said where there is no repository. */
+export type Made = Record<"file" | "run", { said: string; key: string }> & { none: string };
 
 /** The script of the guide that makes a key, run as a reader would: by Node, in a new folder where git ignores .env. */
 async function makeKey(script: string): Promise<Made> {
@@ -102,12 +102,13 @@ async function makeKey(script: string): Promise<Made> {
   };
   try {
     await Promise.all([writeFile(join(folder, "make-key.mjs"), script), writeFile(join(folder, ".gitignore"), ".env\n")]);
+    const none = await node("file", ".env", "SCOREROOST_KEY").then(() => "It stored a key.", ({ stderr }: { stderr: string }) => stderr);
     await run("git", ["init", "-q"], { cwd: folder });
     const file = await node("file", ".env", "SCOREROOST_KEY");
     // The command of a secret store reads the key from its input. This one writes it into a file.
     const piped = await node("run", "node", "-e", "process.stdin.pipe(require('node:fs').createWriteStream('stored'))");
     const stored = /^SCOREROOST_KEY=(.*)$/m.exec(await readFile(join(folder, ".env"), "utf8"))![1]!;
-    return { file: { said: file, key: stored }, run: { said: piped, key: await readFile(join(folder, "stored"), "utf8") } };
+    return { none, file: { said: file, key: stored }, run: { said: piped, key: await readFile(join(folder, "stored"), "utf8") } };
   } finally {
     await rm(folder, { recursive: true });
   }
@@ -183,6 +184,52 @@ console.log(JSON.stringify({ account, args: process.argv.slice(2), key, later })
   }
 }
 
+/** What the shell of the update workflow did in each case: its words, and which files it ran. */
+export type Nights = Record<string, { code: number; out: string; ran: string }>;
+
+/**
+ * The shell part of the workflow, run by a real bash with real Git. The public repo is a folder that has the tag v9.9.9 and a branch of the same name with other files.
+ * `curl` and `bun` are pretended: one gives the release that GitHub would, and the other says from which files it was started.
+ */
+async function updateNights({ script, repo }: { script: string; repo: string }): Promise<Nights> {
+  const folder = await mkdtemp(join(tmpdir(), "scoreroost-"));
+  const git = (cwd: string, ...args: string[]) => run("git", ["-c", "user.name=t", "-c", "user.email=t@t.test", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", ...args], { cwd });
+  try {
+    const [source, copy, bin] = [join(folder, "source.git"), join(folder, "copy"), join(folder, "bin")];
+    await Promise.all([source, copy, bin].map((one) => mkdir(one)));
+    await git(source, "init", "-q", "-b", "main");
+    for (const [kind, name] of [["tag", "good"], ["branch", "evil"]] as const) {
+      await writeFile(join(source, "which"), name);
+      await git(source, "add", ".");
+      await git(source, "commit", "-qm", name);
+      await git(source, kind, "v9.9.9");
+    }
+    await writeFile(join(copy, "wrangler.jsonc"), '{\n  "vars": {\n    "AUTO_UPDATE": "on"\n  }\n}\n');
+    await writeFile(join(bin, "curl"), '#!/bin/sh\n[ -n "$RELEASE" ] || exit 22\nprintf %s "$RELEASE"\n');
+    await writeFile(join(bin, "bun"), '#!/bin/sh\necho "$1 $(cat which)" >> "$RAN"\n');
+    await Promise.all(["curl", "bun"].map((name) => chmod(join(bin, name), 0o755)));
+    const release = (days: number, more = {}) => JSON.stringify({ tag_name: "v9.9.9", immutable: true, draft: false, prerelease: false, published_at: `${new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19)}Z`, ...more });
+    const nights: Nights = {};
+    for (const [name, event, given] of [
+      ["old enough", "schedule", release(3)],
+      ["too new", "schedule", release(1)],
+      ["can still move", "schedule", release(3, { immutable: false })],
+      ["a try", "schedule", release(3, { prerelease: true })],
+      ["no release", "schedule", ""],
+      ["by hand", "workflow_dispatch", ""],
+    ] as const) {
+      const temp = join(folder, `temp ${name}`);
+      await mkdir(temp);
+      const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: folder, GITHUB_EVENT_NAME: event, GITHUB_WORKSPACE: copy, GITHUB_TOKEN: "made-up", RUNNER_TEMP: temp, RELEASE: given, RAN: join(temp, "ran") };
+      const { code, out } = await run("bash", ["-e", "-c", script.replaceAll(`${repo}.git`, source)], { cwd: copy, env }).then(({ stdout, stderr }) => ({ code: 0, out: stdout + stderr }), ({ code, stdout, stderr }) => ({ code, out: stdout + stderr }));
+      nights[name] = { code, out, ran: await readFile(env.RAN, "utf8").catch(() => "") };
+    }
+    return nights;
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+}
+
 export default async function setup({ provide }: TestProject) {
   const server = createServer(async (request, answer) => {
     if (request.url === "/hands") return void answer.end(JSON.stringify(await handsAtWork(`http://${request.headers.host}/away`).catch((error) => ({ failed: String(error) }))));
@@ -194,6 +241,7 @@ export default async function setup({ provide }: TestProject) {
     if (request.url === "/make-key") return void answer.end(JSON.stringify(await makeKey(text).catch((error) => ({ failed: String(error) }))));
     if (request.url === "/seller") return void answer.end(JSON.stringify(await sell().catch((error) => ({ failed: String(error) }))));
     if (request.url === "/settings") return void answer.end(JSON.stringify(await settingsRead(JSON.parse(text)).catch((error) => [String(error)])));
+    if (request.url === "/update") return void answer.end(JSON.stringify(await updateNights(JSON.parse(text)).catch((error) => ({ failed: String(error) }))));
     answer.end(JSON.stringify(await load(text).catch((error) => ({ failed: String(error), tables: {} }))));
   });
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));

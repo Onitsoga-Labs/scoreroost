@@ -20,8 +20,11 @@ describe("the list", () => {
     $schema: { why: "For an editor." }, complete: { why: "How the request is read." }, replay: { why: "Made-up players only." }, check: { why: "Saves nothing." },
     boards: "boards", streaks: "scores", currencies: "scores", goals: "scores", counters: "scores", rules: "studio", leagues: "boards", segments: "segments", config: "config", teams: "scores",
     guest_days: { why: "An end date." }, daily_draw_size: { why: "The same number for every player." }, quiet_days: { why: "An end date." }, feedback_days: { why: "An end date." }, ledger_days: { why: "An end date." }, log_days: { why: "An end date." },
-    names: "names", checks: "name_checks", check_config: { why: "Words of the developer. They turn no check on." }, show_platforms: "platforms", feedback: "feedback", friends: "friends", online: "online", saves: "saves", unique_visitors: "unique_visitors", studio_from: "studio",
-    privacy_url: { why: "An address of the developer." }, sign_in: "email_codes", // The page has a line of its own: sign_in_page.
+    names: "names", checks: "name_checks", check_config: { why: "Words of the developer. They turn no check on." }, show_platforms: "platforms", feedback: "feedback", friends: "friends", online: "online", messages: "inbox", languages: { why: "Which languages the texts of the developer have." }, saves: "saves", unique_visitors: "unique_visitors", studio_from: "studio",
+    invites: "play_invites", invite_links: "invite_links", groups: "groups", player_cards: "player_cards", recent_players: "recent_players",
+    creations: "creations", privacy_url: { why: "An address of the developer." }, sign_in: "email_codes", crashes: "crashes", experiments: "experiments", game_versions: "game_versions", rooms: "rooms", ladders: "rooms", tournaments: "tournaments", // The page has a line of its own: sign_in_page.
+    items: "items", item_use: "worn_items",
+    products: { why: "What a purchase gives. It counts none." }, purchases: "purchases",
   };
   /** The settings of a board, a league and a counter that show something, or let the game send. The others say how to count. */
   const INSIDE = {
@@ -32,7 +35,7 @@ describe("the list", () => {
     goal: { unchecked: "guest" },
   } satisfies Record<string, Record<string, Feature>>;
   const COUNTS = {
-    board: "archived banner buckets closes_after description ends icon keep_periods key least least_seconds list_from mode most most_each_second one_period opens_before order period prizes run_code season_days season_start segment shown signed starts steam teams tiebreak_order ties title",
+    board: "archived banner buckets closes_after creations description ends icon keep_periods key least least_seconds list_from mode most most_each_second one_period opens_before order period prizes run_code season_days season_start segment shown signed starts steam teams tiebreak_order ties title",
     league: "banner description down icon key off on size tiers title up",
     counter: "banner description for icon key least most off refill resets secret start title",
     streak: "banner day_starts days_off description every freezes icon key off on title",
@@ -111,9 +114,9 @@ describe("every place", () => {
 
   it("names everything that save_setup refuses once", () => {
     // What a setup can turn on, asked of the setup itself and not of the list.
-    const all = after({ unique_visitors: true, friends: "open", online: true, studio_from: ["other"], names: true, feedback: true, saves: {}, show_platforms: true, sign_in: { email: true, page: {} }, checks: { names: true, feedback: true, calls: true } }, {});
+    const all = after({ unique_visitors: true, friends: "open", online: true, studio_from: ["other"], names: true, feedback: true, saves: {}, creations: {}, purchases: {}, show_platforms: true, sign_in: { email: true, page: {} }, checks: { names: true, feedback: true, calls: true }, crashes: true, rooms: [{ key: "duel", matchmaking: {} }] }, {});
     const refused = turnsOn(all, {}).filter(asksPerson).map((name) => lineOf(name).children);
-    expect(refused).toHaveLength(5);
+    expect(refused).toHaveLength(9);
     expect([...REFUSED_ONCE].sort()).toEqual(refused.sort());
     for (const name of REFUSED_ONCE) {
       expect(plain(files["docs/privacy.html"]!).split("What your agent does").at(-1), name).toContain(name);
@@ -180,9 +183,13 @@ describe("a save", () => {
     expect((await use("save_setup", { studio_from: [other], person_agreed: ["studio"] })).saved).toBe(true);
     expect((await agent.use("get_status", { app })).body.players_need).toEqual(expect.arrayContaining(["unique_visitors", "studio", "boards"]));
     expect((await use("save_setup", { studio_from: [], unique_visitors: false })).saved).toBe(true);
+    expect((await use("save_setup", { crashes: true })).error).toBe("ask_the_person");
+    expect((await use("save_setup", { crashes: true, person_agreed: ["crashes"] })).saved).toBe(true);
+    expect((await agent.use("get_status", { app })).body).toMatchObject({ crashes: { open: 0 }, players_need: expect.arrayContaining(["crashes"]) });
+    expect((await use("save_setup", { crashes: false })).saved).toBe(true);
 
     const { results } = await env.DB.prepare("SELECT what FROM trail WHERE app = ? AND what LIKE '%!%'").bind(app).all<{ what: string }>();
-    expect(results.map(({ what }) => what.split("!")[1]).sort()).toEqual(["studio", "unique_visitors"]);
+    expect(results.map(({ what }) => what.split("!")[1]).sort()).toEqual(["crashes", "studio", "unique_visitors"]);
   });
 
   it("needs the address of the notice for unique visitors, and keeps it while they are on", async () => {

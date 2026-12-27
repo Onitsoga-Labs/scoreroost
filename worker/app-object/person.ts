@@ -1,10 +1,12 @@
 import { boardFor, listBoards } from "./board";
 import type { PlayerInfo } from "../contract";
+import { creationIn, creationPeriod, openCreation, periodOfCode } from "./creations";
 import { removeEntries } from "./erase";
 import { feedbackOf } from "./feedback";
 import { friendCounts, friendsOfCopy } from "./friends";
 import { HIDDEN } from "./hidden";
 import { messagesAbout } from "./outbox";
+import { lives } from "./parts";
 import { passkeyAsksOf, passkeysOf } from "./passkey";
 import { periodOf } from "./period";
 import { allNumbered, atHome, nameChecks, nameCountry, named } from "./player";
@@ -25,8 +27,8 @@ import { proofsOf } from "./waiting";
 import { removeRecent } from "./window";
 import { standing } from "./view";
 
-/** All that we hold about one player, for a player who asks for a copy. Null when we hold nothing. */
-export function copyOf(store: Store, id: string) {
+/** All that we hold about one player, for a player who asks for a copy. Null when we hold nothing. `byGame`: a game fetches it. */
+export function copyOf(store: Store, id: string, byGame = false) {
   // With the mark of a reported name. Only this copy has it: it is for the player, and the export is not.
   const [player] = store.all<Player & { name_reported: number }>(`SELECT ${PLAYER}, name_reported FROM player WHERE external_id = ?`, id);
   if (!player) return null;
@@ -70,6 +72,7 @@ export function copyOf(store: Store, id: string) {
     ...(passkeys.length ? { passkeys } : {}),
     ...(asks.length ? { passkey_options: asks } : {}),
     ...(runs.length ? { runs } : {}),
+    ...(Object.assign({}, ...lives().map((life) => life.copy?.(store, player.number, byGame))) as object),
     event_keys: store.all<{ key: string; received: number }>("SELECT key, received FROM event_key WHERE player = ? ORDER BY received", player.number).map(({ key, received }) => ({ key, received_at: iso(received) })),
     events: store
       .all<{ event_json: string; time: number }>("SELECT event_json, time FROM event_log WHERE json_extract(event_json, '$.player') = ? ORDER BY number", id)
@@ -86,13 +89,15 @@ const ENTRIES = 50; // shortcut: a place costs a sum over the tallies, so only t
 
 /**
  * One player with the place of each entry, for the developer's page. Null when we hold nothing.
- * With `now`, only the entries of the period that each board is in at that moment, each with how its score is shown.
+ * With `now`, only the entries of the period that each board is in at that moment, each with how its score is shown. A board with a list for each creation is in none, but for the list of `creation`.
  */
-export function placesOf(store: Store, id: string, now?: number): PlayerInfo | null {
+export function placesOf(store: Store, id: string, now?: number, creation?: string): PlayerInfo | null {
   const [player] = store.all<Player & { name_reported: number }>(`SELECT ${PLAYER}, name_reported FROM player WHERE external_id = ?`, id);
   if (!player) return null;
+  const open = creation === undefined ? null : openCreation(store, creation);
+  const played = open && creationPeriod(open);
   // Before the limit: the old days of a daily board must not push out a board that was not played for a while.
-  const running = now === undefined ? null : JSON.stringify(Object.fromEntries(listBoards(store).map(({ key }) => [key, periodOf(boardFor(store, key)!.settings, undefined, now)])));
+  const running = now === undefined ? null : JSON.stringify(Object.fromEntries(listBoards(store).map(({ key, creations }) => [key, creations ? played : periodOf(boardFor(store, key)!.settings, undefined, now)])));
   const entries = store.all<{ key: string; period: string; segment: string | null; score: number; tiebreak: number; occurred: number }>(
     `SELECT key, period, segment, score, tiebreak, occurred FROM entry JOIN board ON board.id = abs(entry.board)
      WHERE player = ?1 AND (?2 IS NULL OR period = (SELECT value FROM json_each(?2) AS running WHERE running.key = board.key))
@@ -111,6 +116,7 @@ export function placesOf(store: Store, id: string, now?: number): PlayerInfo | n
     ...named(player, allNumbered(store)),
     ...(player.no_name ? { no_name: true as const } : {}),
     ...(player.no_feedback ? { no_feedback: true as const } : {}),
+    ...(player.no_creations ? { no_creations: true as const } : {}),
     first_event_at: iso(player.created),
     last_day: player.last_day,
     ...(player.guest ? { guest: true as const } : {}),
@@ -132,7 +138,7 @@ export function placesOf(store: Store, id: string, now?: number): PlayerInfo | n
       return {
         board: key,
         title: board.title,
-        period: period || null,
+        ...(creationIn(period) ? { period: null, ...creationIn(period) } : { period: period || null }),
         segment,
         score: stored(board.settings.order, score),
         tiebreak: stored(board.settings.tiebreak_order, tiebreak),
@@ -164,10 +170,17 @@ export function withPlaces(store: Store, id: string, scores: Outcome[]): (Outcom
 }
 
 /** Takes one entry off a board, so that a wrong one can be corrected: remove it, then import the right one. */
-export function removeEntry(store: Store, id: string, key: string, period: string, now: number): Refusal | { removed: number } {
+export function removeEntry(store: Store, id: string, key: string, period: string, now: number, creation?: string, version?: number): Refusal | { removed: number } {
   return store.change(now, (): Refusal | { removed: number } => {
     const board = boardFor(store, key);
     if (!board) return { refused: "unknown_board", board: key };
+    if (board.settings.creations) {
+      if (period) return { refused: "bad_period", board: key };
+      if (creation === undefined) return { refused: "creation_needed", board: key };
+      const list = periodOfCode(store, creation, version);
+      if (list === null) return { refused: "unknown_creation", board: key };
+      period = list;
+    } else if (creation !== undefined || version !== undefined) return { refused: "no_creation_here", board: key };
     const player = numberOf(store, id);
     if (player === undefined) return { removed: 0 };
     removeParts(store, player, { board: board.id, period }); // What it gave to a team goes with it.

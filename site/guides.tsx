@@ -2,24 +2,35 @@ import type { ReactNode } from "react";
 import type { z } from "zod";
 import { inWords } from "../worker/app-object/board";
 import { MOST_WEBHOOKS } from "../worker/app-object/outbox";
-import { CARD_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, FEEDBACK_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, SAVES_OFF_DAYS } from "../worker/end-dates";
+import { CARD_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, FEEDBACK_DAYS, INBOX_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, SAVES_OFF_DAYS } from "../worker/end-dates";
 import { CANNOT, FEEDBACK_NOTICE, OWN_LOGIN, SIGNED_EXAMPLES } from "../worker/guide";
+import { MESSAGE_LIMITS, USUAL } from "../worker/messages";
 import { REASONS, type Reason, statusOf } from "../worker/reasons";
 import { AGENT_KEY_DAYS, MOST_AGENT_KEYS } from "../worker/plan-words";
 import { ALL_CALLS, ALWAYS, EXAMPLE_BOARDS, LIMITS, APP, MCP, ON_WEBSITE, settingsOf } from "../worker/reference";
-import { CONFIG_LIMITS, FRIENDS, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, SIGNING_KEYS, WORDING } from "../worker/numbers";
+import { CONFIG_LIMITS, CREATIONS, CRASHES, EXPERIMENTS, FRIENDS, GIFT_CODES, ITEMS, GROUPS, INVITES, INVITE_LINKS, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, ROOMS, SIGNING_KEYS, TOURNAMENTS, WORDING } from "../worker/numbers";
 import * as s from "../worker/schemas";
 import { SIGNED_IN_DAYS } from "../worker/sign-in-words";
 import { BUTTON } from "../worker/website";
 import { EXAMPLE_GUEST_DAYS, Err, ForAdults, Ref, call, count, features, inside } from "./features";
 import { Code, Json, type Page, T, pretty, sample } from "./layout";
+import { TIME_OF_NOW } from "./pages";
 import { lineOf, needLine } from "../worker/consent";
 import { callsFor } from "../worker/which-key";
 import { mechanics } from "./mechanics";
+import { messages } from "./messages";
+import { push } from "./push";
 import { privacy } from "./privacy";
 import { license } from "./license";
 import { playerAccounts } from "./player-accounts";
+import { items } from "./items";
+import { purchases } from "./purchases";
+import { creations } from "./creations";
+import { rooms } from "./rooms";
+import { tournaments } from "./tournaments";
 import { steam } from "./steam";
+import { social } from "./social";
+import { health } from "./health";
 import { cost } from "./cost";
 import { ownCopy } from "./own-copy";
 import { recipes } from "./recipes";
@@ -39,7 +50,7 @@ export const START = {
 const post = (path: string, more: string, body: string) =>
   `curl ${APP}/v1${path} \\\n  -H "Authorization: Bearer $SCOREROOST_KEY" \\\n  -H "Content-Type: application/json" \\\n${more}  -d '${body}'`;
 // The shell puts the present moment in place of NOW, because a result older than 7 days is refused.
-export const startEvent = () => post("/events", '  -H "Idempotency-Key: first-try" \\\n', JSON.stringify(START.event).replace("NOW", `'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'`));
+export const startEvent = () => post("/events", '  -H "Idempotency-Key: first-try" \\\n', JSON.stringify(START.event).replace("NOW", `'"${TIME_OF_NOW}"'`));
 
 const start: Page = {
   path: "/docs",
@@ -134,6 +145,9 @@ const start: Page = {
       <p>
         Next, add both calls to your server: <a href="/docs/results">send scores</a> and <a href="/docs/reading">read the board</a>.
       </p>
+      <p>
+        If your server only sends scores and a web page shows the board, the server needs just a <a href="#keys">key for sending</a>. The page reads the board <a href="/docs/reading#web">with a public key</a>.
+      </p>
 
       <h2 id="keys">Give each secret key only the rights it needs</h2>
       <p>You choose what a secret key can do when you create it. If a key with fewer rights leaks, it does less harm.</p>
@@ -155,7 +169,7 @@ const start: Page = {
           </dd>
         </div>
       </dl>
-      <p>A key for reading can still see your players' data, including their messages and game saves. Keep it secret like any other key.</p>
+      <p>A key for reading can still see your players' data, including the messages they sent you and their game saves. Keep it secret like any other key.</p>
       <p>
         You can't change what a key can do, and rotating it changes only the secret. If you need other rights, create a new key and stop the old one. Every call in the <a href="/docs/reference">API reference</a> says which key it needs, and any other key gets <Err of="key_only_sends" /> or <Err of="key_only_reads" />.
       </p>
@@ -205,6 +219,13 @@ const DAILY = { period: "day" } as const;
 const SEASON = { period: "season", season_start: "2027-01-04", season_days: 28 } as const;
 const ONCE = { period: "once", starts: "2027-01-30T18:00:00.000Z", ends: "2027-01-30T21:30:00.000Z" } as const;
 
+/** What a public board needs, wherever a page says how to make one. */
+const Seen = () => (
+  <p>
+    Say in your <a href="/docs/privacy#notice">privacy notice</a> that everyone can see the board, and give players <a href="/docs/fair-play#hide-myself">a switch that hides them</a>.
+  </p>
+);
+
 const boards: Page = {
   path: "/docs/boards",
   nav: "Boards",
@@ -244,7 +265,7 @@ const boards: Page = {
         ))}
       </dl>
       <p>
-        These settings are explained on other pages: <code>unchecked</code>, <code>signed</code> and <code>proof</code> for <a href="/docs/no-server">a game without a server</a>, <code>unusual</code> for <a href="/docs/fair-play#unusual">scores that look too good</a>, <code>teams</code> for <a href="/docs/teams">teams and guilds</a>, <code>steam</code> for <a href="/docs/steam">Steam leaderboards</a>, and <code>description</code>, <code>icon</code> and <code>banner</code> for <a href="/docs/looks">icons and banners</a>.
+        These settings are explained on other pages: <code>unchecked</code>, <code>signed</code> and <code>proof</code> for <a href="/docs/no-server">a game without a server</a>, <code>unusual</code> for <a href="/docs/fair-play#unusual">scores that look too good</a>, <code>teams</code> for <a href="/docs/teams">teams and guilds</a>, <code>creations</code> for <a href="/docs/creations#scores">levels that players build</a>, <code>steam</code> for <a href="/docs/steam">Steam leaderboards</a>, and <code>description</code>, <code>icon</code> and <code>banner</code> for <a href="/docs/looks">icons and banners</a>.
       </p>
 
       <Setting name="mode">
@@ -258,6 +279,9 @@ const boards: Page = {
             </div>
           ))}
         </dl>
+        <p>
+          On a <code>first</code> board, the score with the earliest <code>occurred_at</code> counts, whichever arrives first. If an earlier score arrives late, it replaces the one on the board.
+        </p>
         <p>
           A <code>latest</code> board needs a <code>version</code> with each score, such as the number of games played. If an older score arrives late, its version is lower and nothing changes.
         </p>
@@ -399,6 +423,7 @@ const boards: Page = {
         <p>
           Boards are private by default, and you can switch this at any time. See <a href="/docs/reading#web">reading a board from a web page</a>.
         </p>
+        <Seen />
       </Setting>
       <Setting name="page">
         <Says of={says({ public: true, page: true }, { public: true })} />
@@ -532,7 +557,9 @@ const results: Page = {
       <p>
         So when a call times out or fails with 429, 500 or 503, send the same event again later with the same key. You have 7 days before the event is too old.
       </p>
-      <p>Send events in the background, so the player doesn't wait for the response.</p>
+      <p>
+        Send events in the background, so the player doesn't wait for the response. Wait for it only when you show something from it, such as <a href="#place-after">the player's rank</a>.
+      </p>
 
       <h2 id="place-after">Show the player's rank right after the game</h2>
       <p>
@@ -651,6 +678,9 @@ const results: Page = {
 
 /* ---- Reading ---- */
 
+/** The samples of the guide read the board of a daily puzzle. The example responses are those of the reference, for its high score. */
+const onHighScore = (code: string) => code.replace("/boards/daily/", "/boards/high-score/").replace("period=2026-12-22&", "");
+
 const reading: Page = {
   path: "/docs/reading",
   nav: "Read boards",
@@ -662,7 +692,7 @@ const reading: Page = {
       <p>Show a leaderboard in your game or on your site: the top scores, one player's rank, or a list of friends. Your server reads any board with the secret key, and a web page reads public boards with a public key.</p>
       <h2 id="server">From your server</h2>
       <h3>One player's rank</h3>
-      <Code what="Your server, in JavaScript">{sample("events", 1)}</Code>
+      <Code what="Your server, in JavaScript">{onHighScore(sample("events", 1))}</Code>
       <Json what="Response, for the board “high-score”">{call("view").example.answer}</Json>
       <dl className="fields">
         {[
@@ -718,6 +748,7 @@ const reading: Page = {
           <p>
             Make the board public. Anyone with the key can then see ranks, scores, handles, <a href="/docs/names">public names</a>, <code>show</code> and <code>look</code>.
           </p>
+          <Seen />
         </li>
         <li>
           <p>
@@ -726,7 +757,7 @@ const reading: Page = {
         </li>
         <li>
           <p>Read the board:</p>
-          <Code what="Your web page">{sample("web", 0)}</Code>
+          <Code what="Your web page">{onHighScore(sample("web", 0))}</Code>
           <Json what="Response, for the board “high-score”">{call("public-top").example.answer}</Json>
         </li>
       </ol>
@@ -764,7 +795,7 @@ const tokens: Page = {
         </li>
         <li>
           <p>Your page uses it together with the public key:</p>
-          <Code what="Your web page">{sample("web", 2)}</Code>
+          <Code what="Your web page">{onHighScore(sample("web", 2))}</Code>
           <Json what="Response, for the board “high-score”">{call("public-view").example.answer}</Json>
         </li>
       </ol>
@@ -775,6 +806,9 @@ const tokens: Page = {
       <h2 id="progress">Show their streaks, points and achievements</h2>
       <p>The same token reads the player's progress. The response has their handle, never your own player id.</p>
       <Code what="Your web page">{sample("web", 3)}</Code>
+      <p>
+        You can make a token before the player's first event. Their progress then has <code>handle: null</code>, and everything you set up with nothing reached yet. A shared achievement shows the count of everyone.
+      </p>
       <p>
         You can also pass the token to an <a href="/docs/embed">embedded leaderboard</a>.
       </p>
@@ -818,7 +852,8 @@ const players: Page = {
       <Json what="Response">{call("delete-player").example.answer}</Json>
       <ul className="points">
         <li>The player is removed from every board of the app, along with their entries and events. Everyone ranked below them moves up.</li>
-        <li>Their streaks, points, achievement and quest progress, counters, league places, messages to you, game saves, friends and followers, scores that wait for your server, codes and passkeys are deleted too, and their score cards stop working.</li>
+        <li>Their streaks, points, achievement and quest progress, counters, league places, ratings, seats and moves in matches, places in tournaments, items, used gift codes, purchases, messages to you, devices for push, game saves, shared levels, friends and followers, scores that wait for your server, codes and passkeys are deleted too, and their score cards stop working.</li>
+        <li>Of a purchase that can be made again, a code without the player's id stays for up to 180 days, so that it can't count twice. After a refund it stays for 400 days. <a href="/docs/privacy">Tell your players</a>.</li>
         <li>
           For 60 days, anything that happened before <code>occurred_at</code> is refused or skipped for that id, so a late retry can't bring the player back.
         </li>
@@ -845,14 +880,14 @@ const players: Page = {
 
       <h2 id="copy">Export a player's data</h2>
       <p>
-        <Ref id="get-player">This call</Ref> returns the player's look, public name, entries, event keys and latest events, plus their streaks, points, achievements, counters, leagues, messages to you, game saves, marks on <a href="/docs/fair-play#unusual">unusual scores</a> and scores that <a href="/docs/no-server#proofs">wait for your server</a>, with their recordings. With a full key, it also has their friends, followers and blocked players by handle. It lists their passkeys without the keys. Owners and admins can also download it from the Players page of your app. A game without a server can give a player <Ref id="guest-copy">their own copy</Ref>.
+        <Ref id="get-player">This call</Ref> returns the player's look, public name, entries, event keys and latest events, plus their streaks, points, achievements, counters, leagues, ratings, matches, tournaments, items, used gift codes, messages to you, <a href="/docs/push">devices for push</a>, game saves, <a href="/docs/purchases">purchases</a>, <a href="/docs/creations">levels they published</a>, liked or reported, marks on <a href="/docs/fair-play#unusual">unusual scores</a> and scores that <a href="/docs/no-server#proofs">wait for your server</a>, with their recordings. With a full key, it also has their friends, followers and blocked players by handle. It lists their passkeys without the keys. Owners and admins can also download it from the Players page of your app. A game without a server can give a player <Ref id="guest-copy">their own copy</Ref>.
       </p>
       <p>
         The game's copy leaves out marks on unusual scores. If the player asks for everything, use <code>GET /v1/players/:id</code> with a full key.
       </p>
       <h2 id="restrict">Restrict a player's data</h2>
       <p>
-        If a player asks you to stop using their data while you look into it, <Ref id="restrict-player">restrict them</Ref>. Nothing new is taken until you lift it. What's already stored is kept until its own end date, so messages, the points history, event ids and events are still deleted on time, and so are saves after you turned saves off. Export the player first if you need any of it.
+        If a player asks you to stop using their data while you look into it, <Ref id="restrict-player">restrict them</Ref>. Nothing new is taken until you lift it. What's already stored is kept until its own end date, so messages, the history of points and items, event ids and events are still deleted on time, and so are saves after you turned saves off. Export the player first if you need any of it.
       </p>
 
       <h2 id="stolen">When a player's secret was stolen</h2>
@@ -862,7 +897,7 @@ const players: Page = {
 
       <h2 id="quiet">Inactive players</h2>
       <p>
-        A player with no event, import, new look, new name, game save or message to you for {LIMITS.quietMonths} months is deleted from your app with everything they have there, or sooner if you set <code>quiet_days</code>. Guests are deleted sooner. Ranks on all-time boards can change when that happens.
+        A player with no event, import, new look, new name, game save, match, tournament, purchase, item bought, used or worn, published level or message to you for {LIMITS.quietMonths} months is deleted from your app with everything they have there, or sooner if you set <code>quiet_days</code>. Guests are deleted sooner. Ranks on all-time boards can change when that happens.
       </p>
 
       <h2 id="duties">What you're responsible for</h2>
@@ -1033,7 +1068,7 @@ const feedback: Page = {
       </ul>
 
       <p>
-        <a href="/docs/checks#messages">An AI check</a> can mark messages that look rude or like spam. It's off by default.
+        You can <a href="/docs/messages#answer">answer each message once</a>, if you turn on messages to players. <a href="/docs/checks#messages">An AI check</a> can mark messages that look rude or like spam. It's off by default.
       </p>
 
       <h2 id="ends">When messages are deleted</h2>
@@ -1640,7 +1675,7 @@ const noServer: Page = {
         For complete code, start with <a href="/docs/web-game">a web game</a>, <a href="/docs/unity">Unity</a> or <a href="/docs/godot">Godot</a>. This page explains how it works in any engine.
       </p>
       <p>
-        The game sends scores, and each one is dated when it arrives. It can also send you <a href="/docs/feedback">messages from players</a> and keep their <a href="/docs/saves">game saves</a> and <a href="/docs/friends">friends</a>. Players can <a href="/docs/names#choose">choose a public name</a> in the game too. <a href="#streaks">Streaks and achievements</a> work without a server too, as long as they give no rewards. For points, rules and leagues you need a server, but <a href="#function">one small cloud function</a> is enough.
+        The game sends scores, and each one is dated when it arrives. It can also send you <a href="/docs/feedback">messages from players</a> and keep their <a href="/docs/saves">game saves</a> and <a href="/docs/friends">friends</a>. It can let players <a href="/docs/creations">share levels they built</a>. Players can <a href="/docs/names#choose">choose a public name</a> in the game too. <a href="#streaks">Streaks and achievements</a> work without a server too, as long as they give no rewards. For points, rules and leagues you need a server, but <a href="#function">one small cloud function</a> is enough.
       </p>
       <ForAdults of="guest" />
 
@@ -1890,7 +1925,7 @@ const noServer: Page = {
       <ul className="points">
         <li>Scores sent by games can use part of what the app may write in a day, and new players a smaller part. Both are released gradually over the day. The rest is reserved for your own server.</li>
         <li>
-          A guest who has no score, points or other progress is deleted after {EMPTY_MADE_DAYS} days. If all they have is a <a href="/docs/saves">game save</a>, it's {ONLY_SAVES_DAYS} days after the last one. Other guests are deleted after <code>guest_days</code> without a score or a save, {EXAMPLE_GUEST_DAYS} by default.
+          A guest who has no score, points or other progress is deleted after {EMPTY_MADE_DAYS} days. If all they have is a <a href="/docs/saves">game save</a>, it's {ONLY_SAVES_DAYS} days after the last one. Other guests are deleted after <code>guest_days</code> without a score or a save, {EXAMPLE_GUEST_DAYS} by default. A guest in a <a href="/docs/rooms">match</a> that isn't over stays longer than {EMPTY_MADE_DAYS} days.
         </li>
       </ul>
 
@@ -2373,7 +2408,7 @@ const signIn: Page = {
       <ul className="points">
         <li>Each game keeps its own scores. Deleting the player in one game doesn't affect the others.</li>
         <li>A deleted player who signs in again starts from zero. If you had hidden them or stopped their name, that is gone too, but they get the same id, so you can hide them again.</li>
-        <li>A player with no event, import, new look, new name, game save or message to you for {LIMITS.quietMonths} months is deleted, or sooner if you set <code>quiet_days</code>. Signing in alone doesn't count as activity.</li>
+        <li>A player with no event, import, new look, new name, game save, match, tournament, purchase, item bought, used or worn, published level or message to you for {LIMITS.quietMonths} months is deleted, or sooner if you set <code>quiet_days</code>. Signing in alone doesn't count as activity.</li>
         <li>A guest's scores only move into the account if the account has nothing in this game yet. Otherwise the guest is left as they are, and the response looks the same.</li>
       </ul>
 
@@ -2476,8 +2511,14 @@ const LIMIT_LINES: [string, [string, string][]][] = [
       ["Boards in an app", `${LIMITS.boards}`],
       ["Streaks, currencies, and achievements plus quests in an app", `${inside(s.setup, "streaks").maxItems}, ${inside(s.setup, "currencies").maxItems} and ${inside(s.setup, "goals").maxItems}`],
       ["Counters, rules and leagues in an app", `${inside(s.setup, "counters").maxItems}, ${inside(s.setup, "rules").maxItems} and ${inside(s.setup, "leagues").maxItems}`],
+      ["Room kinds and ladders in an app", `${inside(s.setup, "rooms").maxItems} and ${inside(s.setup, "ladders").maxItems}. A room has up to ${ROOMS.seats.most} players.`],
+      ["Tournaments in an app", `${TOURNAMENTS.set_up}. One has up to ${TOURNAMENTS.players.score.toLocaleString("en-US")} players by score, and ${TOURNAMENTS.players.matches} with matches.`],
       ["Player segments in an app", `${inside(s.setup, "segments").maxItems}. A size is counted again after an hour at the earliest.`],
+      ["Items in an app", `${ITEMS.items}, worn in up to ${ITEMS.slots} slots`],
+      ["Gift codes in an app", `${GIFT_CODES.batches} batches, with ${count(GIFT_CODES.unused)} unused codes that work once in all of them together`],
       ["Live config in an app", `${CONFIG_LIMITS.values} values, ${CONFIG_LIMITS.bytes / 1024} KB for one and ${CONFIG_LIMITS.together / 1024} KB for all of them together`],
+      ["A/B tests in an app", `${EXPERIMENTS.open} planned or running. The last ${EXPERIMENTS.ended} that ended are kept, for up to a year.`],
+      ["Crashes in the list of an app", `${CRASHES.groups}. Reports of others are only counted.`],
       ["Rules for one action, and rules that one event can start", `${LIMITS.rulesOnOneAction}`],
       ["Other apps that one app accepts actions from", `${inside(s.setup, "studio_from").maxItems}`],
       ["Live secret keys in an app", `${LIMITS.secretKeys}`],
@@ -2515,7 +2556,7 @@ const LIMIT_LINES: [string, [string, string][]][] = [
       ["Proofs in one request from a game without a server", `${PROOFS.bytes / 1024} KB together`],
       ["Players in one leaderboard of ids you send", `${inside(s.amongPlayers, "players").maxItems}`],
       ["Rows on one page of a list", `${inside(call("top").query!, "limit").maximum}`],
-      ["Request body", `${call("send-event").maxKb} KB for one event, and ${call("import").maxKb} KB for a batch, an import or a setup. Most other calls accept less. The reference lists the size for each one.`],
+      ["Request body", `${call("send-event").maxKb} KB for one event, ${call("import").maxKb} KB for a batch or an import, and ${call("save-setup").maxKb} KB for a setup. Most other calls accept less. The reference lists the size for each one.`],
     ],
   ],
   [
@@ -2549,7 +2590,7 @@ const LIMIT_LINES: [string, [string, string][]][] = [
       ["Score card page", `Up to ${CARD_DAYS} days`],
       ["Clock of a test app", "Up to 400 days ahead in total"],
       ["Events page", "The last 100 events that counted and the last 100 with a refusal, for up to 7 days"],
-      ["Inactive player", `Deleted after ${LIMITS.quietMonths} months without an event, import, new look, new name, game save or message to you, or sooner if you set quiet_days`],
+      ["Inactive player", `Deleted after ${LIMITS.quietMonths} months without an event, import, new look, new name, game save, match, tournament, purchase, item bought, used or worn, published level or message to you, or sooner if you set quiet_days`],
       ["Guest created by a game, with no score, points or other progress", `Deleted after ${EMPTY_MADE_DAYS} days`],
       ["Guest created by a game, with nothing but a game save", `Deleted ${ONLY_SAVES_DAYS} days after the last one`],
       ["Game save", "Up to 64 KB, in 5 slots per player. A guest created by a game has 64 KB in total."],
@@ -2557,7 +2598,14 @@ const LIMIT_LINES: [string, [string, string][]][] = [
       ["Open connections for online status", `${count(ONLINE.connections)} per app at once, up to ${ONLINE.devices} per player, and each counts as online for up to ${ONLINE.minutes} minutes. Guests created by games can use half of the room, with one each.`],
       ["Friend request", `Ends after ${FRIENDS.asked_days} days`],
       ["Friend code", `Works once, for ${FRIENDS.code_hours} hours`],
+      ["Messages in a player's inbox", `100, for ${USUAL.inbox_days} days unless you say otherwise, and up to ${INBOX_DAYS}`],
+      ["Players in one message, and texts that the app sends by itself", `${MESSAGE_LIMITS.players} and ${MESSAGE_LIMITS.templates}`],
+      ["Invite to play", `Ends after ${INVITES.minutes.usual} minutes, or up to ${INVITES.minutes.most}. ${INVITES.sent} a day for each player, and one to the same friend in ${INVITES.same} minutes`],
+      ["Invite link", `Works for ${INVITE_LINKS.days.usual} days, or up to ${INVITE_LINKS.days.most}. ${INVITE_LINKS.open} at the same time and ${INVITE_LINKS.made} new ones a day for each player`],
+      ["Groups on boards", `${GROUPS.kinds} kinds, with a list of up to ${GROUPS.values} values. A group of more than ${count(GROUPS.members)} players has no ranking`],
       ["Room for all game saves", "200 MB per app by default, and up to 1,000 MB. Guests created by games can use half of it."],
+      ["Shared level", `Up to ${CREATIONS.bytes / 1024} KB. A player can have ${CREATIONS.each}, and a guest created by a game ${CREATIONS.guest}.`],
+      ["Room for all shared levels", `${CREATIONS.room_mb.usual} MB per app by default, and up to ${count(CREATIONS.room_mb.most)} MB. Guests created by games can use half of it.`],
     ],
   ],
 ];
@@ -2608,7 +2656,7 @@ const limits: Page = {
 /* ---- Agents ---- */
 
 /** The agents that we have commands for, each checked in its own documentation on 2026-12-22. */
-const AGENTS: { id: string; name: string; steps: [string, string][] }[] = [
+export const AGENTS: { id: string; name: string; steps: [string, string][] }[] = [
   {
     id: "claude-code",
     name: "Claude Code",
@@ -2658,7 +2706,7 @@ export const TOOLS: Record<string, string> = {
   create_app: "Creates an app for a game.",
   save_boards: "Creates and changes boards.",
   get_setup: "Shows the full setup of an app.",
-  save_setup: "Creates and changes streaks, in-game currencies, achievements, quests, counters, rules, leagues, player segments and live config. For an owner or an admin, it also turns features for players on and off, such as names, friends, game saves, feedback and the sign-in page.",
+  save_setup: "Creates and changes streaks, in-game currencies, achievements, quests, counters, rules, leagues, player segments and live config. For an owner or an admin, it also turns features for players on and off, such as names, friends, game saves, feedback, purchases and the sign-in page.",
   count_segments: "Counts how many players are in each player segment. It never says who.",
   simulate: "Runs the setup of a test app with made-up players. Nothing is saved.",
   create_test_app: "Creates the test app for an app.",
@@ -2673,6 +2721,13 @@ export const TOOLS: Record<string, string> = {
   read_board: "Shows the top of a board, with handles.",
   get_stats: "Shows how many players are new, how many come back, what they do, where they stop, and how often the game was opened.",
   list_events: "Shows the latest events, with what counted and what was refused.",
+  list_news: "Shows the news you wrote for your players, with its state and how many took the gift.",
+  save_news: "Saves a draft of news for your players. A person publishes it.",
+  // Push.
+  push_stats: "Shows whether push is on, which keys the app has, and how many messages rang. It never says who has a device.",
+  // Rooms.
+  rooms: "Shows how many live matches run, wait or ended, and how ratings are spread. It never says who played.",
+  close_room: "Ends one live match for nobody.",
 };
 
 const mcp: Page = {
@@ -2695,6 +2750,7 @@ const mcp: Page = {
         <>
           <p>This is your copy's MCP address:</p>
           <Code what="MCP address">{MCP}</Code>
+          <p>The steps for each agent follow its own documentation. We haven't tried each of these agents with a copy yet, so if a step fails, compare it with that agent's documentation.</p>
         </>
       )}
       {(ON_WEBSITE ? [] : AGENTS).map(({ id, name, steps }) => (
@@ -2754,13 +2810,19 @@ const mcp: Page = {
           <code>names: false</code> deletes every stored name.
         </li>
         <li>
-          <code>friends: null</code> deletes every friend, follower, request and block. Going from <code>open</code> to <code>codes</code> deletes requests and followers.
+          <code>friends: null</code> deletes every friend, follower, request and block. Going from <code>open</code> to <code>codes</code> deletes requests and followers. <code>null</code> also turns off invites to play and recent players.
+        </li>
+        <li>
+          <code>off: true</code> on one of the <code>groups</code> deletes which group each player is in.
         </li>
         <li>
           <code>online: false</code> turns online status off for every player who chose it, so they'd have to turn it on again.
         </li>
         <li>
           <code>saves: null</code> deletes all game saves {SAVES_OFF_DAYS} days later.
+        </li>
+        <li>
+          <code>purchases: null</code> stops counting new purchases, even of players who already paid. What was bought stays, and refunds are still taken back.
         </li>
         <li>
           In live config, <code>value: null</code> removes a value. With <code>complete</code>, a <code>config</code> removes every value it leaves out.
@@ -2785,4 +2847,4 @@ const mcp: Page = {
 
 const { streaks, points, goals, looks, profile, embed, webhooks, testApp, guests, fair } = features;
 const { rules, leagues, templates, simulator, setupFile, studio } = mechanics;
-export const guides: Page[] = [start, ...recipes, teams, boards, results, noServer, signIn, playerAccounts, steam, reading, tokens, streaks, points, goals, looks, profile, rules, leagues, templates, embed, webhooks, testApp, simulator, setupFile, guests, names, friends, online, feedback, checks, saves, studio, fair, stats, players, privacy, yourData, ownCopy, cost, mcp, errors, limits, license];
+export const guides: Page[] = [start, ...recipes, teams, boards, results, noServer, signIn, playerAccounts, steam, reading, tokens, streaks, points, goals, looks, profile, rules, items, leagues, rooms, tournaments, templates, embed, webhooks, testApp, simulator, setupFile, guests, names, friends, social, online, feedback, messages, push, checks, saves, purchases, creations, studio, fair, stats, health, players, privacy, yourData, ownCopy, cost, mcp, errors, limits, license];

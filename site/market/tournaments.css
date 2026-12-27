@@ -1,0 +1,153 @@
+/* /tournaments: a bracket made of wires, and one match of it that a visitor can change. */
+.open { padding-block: clamp(1.25rem, 5svh, 4rem) clamp(2.5rem, 7svh, 4.5rem); }
+.beside h1 { font-size: clamp(2.6rem, 4.3vw, 4.75rem); }
+
+/* The bracket. Each wire is one player's place in a round, and an egg stands on the last one that it reached. */
+.heads { display: grid; grid-template-columns: 26% 26% 26% 22%; color: var(--ink); font-size: var(--t-2); font-weight: 600; }
+.heads span { display: block; color: var(--rail-ink); font: 400 var(--t-2)/1.4 var(--mono); }
+.tree { height: 27rem; margin-top: var(--s-2); }
+.tree > svg { display: block; }
+.tree .tall, .told .turned { display: none; }
+.tree line { stroke: var(--wire); stroke-width: 2; }
+.tree .free { stroke-dasharray: 4 5; }
+.tree text { fill: var(--ink); font-size: var(--t-2); }
+.tree .note { fill: var(--rail-ink); font-size: var(--t-1); }
+.tree .seed, .tree .wins, .tree .under { fill: var(--rail-ink); font-family: var(--mono); }
+.tree .wins { text-anchor: end; }
+.tree .won { fill: var(--ink); font-weight: 650; }
+.tree .under { font-size: var(--t-1); text-anchor: middle; }
+.tree .me { fill: var(--ink); font-weight: 650; }
+.tree .who.me { font-size: var(--t-4); }
+.tree .under.me { font-family: inherit; }
+:is(.tree .gone, .bird.none path) { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 3 3; }
+/* It keeps the two columns of the opening above it (site/frame.css). */
+.told.wrap { gap: var(--s-4) var(--gap); align-items: start; margin-top: clamp(1.5rem, 4svh, 3rem); }
+.told p { max-width: 60ch; font-size: var(--t-3); }
+.told p:first-child { color: var(--rail-ink); }
+
+/* The match. Its two wires end at a pole, and the wire of the next round begins there and leaves the window. */
+.bench { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-6) var(--gap); align-items: center; margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.says { max-width: none; min-height: 19rem; }
+.says b { display: block; font-size: clamp(2rem, 3.4vw, 3.25rem); font-weight: 750; letter-spacing: var(--tight); line-height: 1.05; }
+/* The first digit of the mono font has air at its left. */
+.says .time { margin-left: -0.07em; margin-bottom: var(--s-3); font-size: clamp(4rem, 11vw, 10rem); line-height: 0.95; font-variant-numeric: tabular-nums; }
+.says span { display: block; max-width: 44ch; margin-top: var(--s-2); color: var(--ink-2); font-size: var(--t-3); }
+.duel { --pole: 62%; --a: 30%; --b: 92%; --next: 61%; --tall: 44px; position: relative; height: 17rem; }
+.duel .strings { width: calc(100% + var(--in)); }
+.duel i { position: absolute; left: 0; width: var(--pole); height: 2px; background: var(--wire); }
+.duel [data-wire="a"] { top: var(--a); }
+.duel [data-wire="b"] { top: var(--b); }
+.duel [data-wire="next"] { top: var(--next); left: var(--pole); width: calc(100% - var(--pole) + var(--in)); }
+.duel.on i { visibility: hidden; }
+.duel::after { content: ""; position: absolute; top: var(--a); left: var(--pole); width: 2px; height: calc(var(--b) - var(--a)); translate: -1px 0; background: var(--wire); }
+.duel p { max-width: none; }
+.duel .side { position: absolute; left: 3.5rem; right: calc(100% - var(--pole) + var(--s-3)); display: flex; align-items: baseline; gap: var(--s-3); white-space: nowrap; }
+.duel .a { bottom: calc(100% - var(--a) + var(--s-2)); }
+.duel .b { bottom: calc(100% - var(--b) + var(--s-2)); }
+.duel :is(.side, .through) { font-size: var(--t-4); line-height: 1.2; }
+.duel b { font-weight: 650; }
+.duel .seed { color: var(--ink-2); font-family: var(--mono); font-size: var(--t-3); }
+.duel small { color: var(--ink-2); font-size: var(--t-2); }
+.duel .wins { margin-left: auto; font: 650 var(--t-5)/1 var(--mono); }
+.duel .through { position: absolute; left: calc(var(--pole) + 4rem); bottom: calc(100% - var(--next) + var(--s-2)); font-weight: 650; }
+.duel .through.free { left: calc(var(--pole) + var(--s-4)); color: var(--ink-2); font-size: var(--t-3); font-weight: 400; }
+.duel .next { position: absolute; top: calc(var(--next) + var(--s-2)); left: calc(var(--pole) + var(--s-4)); }
+.duel .bird { position: absolute; left: 1.75rem; bottom: calc(100% - var(--a) - 1px); translate: -50% 0; }
+.duel .bird.you { left: calc(var(--pole) + 2.25rem); bottom: calc(100% - var(--next) - 1px); }
+.duel .egg { display: block; width: auto; height: calc(var(--tall) * 38 / 36); }
+.duel.on .bird { display: none; }
+
+.picks { display: flex; flex-wrap: wrap; gap: var(--s-5) var(--s-7); margin-top: var(--s-6); }
+.pick { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pick legend { padding: 0; margin-bottom: var(--s-2); font-weight: 600; }
+.pick legend small { margin-left: var(--s-2); color: var(--ink-2); font-size: var(--t-2); font-weight: 400; }
+.pick > div { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+.pick label { position: relative; cursor: pointer; }
+.pick input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; cursor: inherit; outline: none; }
+.pick label span { display: grid; place-items: center; min-width: 3.5rem; min-height: var(--tap); padding-inline: var(--s-3); border: 1px solid var(--edge); border-radius: var(--r-2); background: var(--well); font-weight: 600; font-variant-numeric: tabular-nums; }
+.pick label:hover span { background: var(--hover); }
+.pick :checked + span { background: var(--egg-soft); color: var(--egg); text-decoration: underline; text-underline-offset: 0.3em; }
+.pick :focus-visible + span { outline: 2px solid var(--egg); outline-offset: 2px; }
+.pick:disabled label { cursor: default; }
+.pick:disabled label span { background: none; color: var(--ink-3); }
+
+/* Code that is wider than its column wraps here in a wide window too, as it does on a phone (site/frame.css). */
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.line { padding-left: 8ch; text-indent: -8ch; }
+.one { display: inline-block; max-width: 100%; padding-left: 8ch; text-indent: -8ch; }
+/* The calls are not deep, and an address needs the width. One that is still too long would leave its two spaces on a line of their own. */
+.cases :is(.line, .one) { padding-left: 2ch; text-indent: -2ch; }
+.cases p + .sample .line:last-child { white-space: pre-line; }
+#code { margin-top: var(--s-6); }
+#code pre { padding-bottom: 0; }
+.third { margin-block: var(--s-7) var(--s-4); font-size: var(--t-5); font-weight: 650; letter-spacing: -0.02em; line-height: 1.2; }
+.after { margin-top: var(--s-5); max-width: 72ch; color: var(--ink-2); font-size: var(--t-3); }
+
+/* One size for the text of this page, below its headings. */
+.split h2 ~ p { font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+.cases p { font-size: var(--t-3); }
+.cases .sample { margin-top: var(--s-5); }
+.cases .sample pre { margin-top: 0; padding-bottom: 0; }
+
+#kinds .team tbody th { font-size: var(--t-4); line-height: 1.3; }
+#kinds .team td:nth-child(2) { color: var(--ink); }
+@media (min-width: 45.01rem) { #kinds .team tbody th { width: 15%; } #kinds .team td:nth-child(2) { width: 27%; } }
+
+/* What each place pays and gets. */
+.money { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.money caption { padding-bottom: var(--s-3); text-align: left; color: var(--ink-2); font-size: var(--t-2); font-weight: 600; }
+.money :is(th, td) { padding: var(--s-4) 0 var(--s-4) var(--s-4); border-top: 1px solid var(--line); text-align: right; vertical-align: baseline; font-size: var(--t-3); }
+.money thead th { padding-block: var(--s-3); color: var(--ink-2); font-size: var(--t-2); font-weight: 600; }
+.money :is(th, td):first-child { padding-left: 0; text-align: left; }
+.money tbody th { font-size: var(--t-4); font-weight: 650; }
+.money tbody tr:last-child > * { border-bottom: 1px solid var(--line); }
+.money td { color: var(--ink-2); }
+.money td:last-child { color: var(--ink); font-size: clamp(1.5rem, 3vw, 2.75rem); font-weight: 730; letter-spacing: -0.03em; line-height: 1; }
+.never { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-4) var(--gap); margin-top: clamp(3.5rem, 9vh, 6rem); padding-top: var(--s-5); border-top: 1px solid var(--line); }
+.never h3 { font-size: clamp(1.625rem, 2.6vw, 2.5rem); font-weight: 720; letter-spacing: -0.03em; line-height: 1.1; }
+.never p { max-width: 46ch; font-size: clamp(1.25rem, 1.9vw, 1.75rem); line-height: 1.35; letter-spacing: -0.015em; }
+
+.asked { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-6) var(--gap); margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.asked .sample pre { padding-bottom: 0; font-size: var(--t-1); }
+.asked blockquote { margin: 0; padding-top: var(--s-4); font-size: var(--t-4); line-height: 1.5; }
+
+.edges > div { padding-bottom: clamp(2rem, 5vh, 3.25rem); }
+.edges > div:last-child { padding-bottom: 0; }
+.edges dt { text-wrap: balance; font-size: clamp(1.5rem, 2.5vw, 2.4rem); font-weight: 680; letter-spacing: -0.03em; line-height: 1.12; }
+.edges dd { text-wrap: pretty; margin-top: var(--s-2); max-width: 52ch; color: var(--ink-2); font-size: var(--t-3); }
+
+#lacks .lacks { max-width: 60rem; margin-top: clamp(2rem, 6vh, 4rem); }
+
+@media (max-width: 60rem) {
+  .cup { margin-top: var(--s-4); }
+  .bench, .never, .asked { grid-template-columns: minmax(0, 1fr); }
+  .says { min-height: 0; }
+  .says #small { min-height: 2lh; } /* The longest of its texts, so that the choices below stay where they are. */
+  .bench { align-items: start; }
+}
+@media (max-width: 45rem) {
+  .heads, .heads span { font-size: var(--t-1); }
+  .tree { height: 23rem; }
+  .tree .wide { display: none; }
+  .tree .tall { display: block; }
+  .told .turned { display: inline; }
+  .duel { --tall: 36px; height: 11rem; }
+  .duel .side { left: 2.75rem; gap: var(--s-2); }
+  .duel .bird { left: 1.25rem; }
+  .duel .bird.you { left: calc(var(--pole) + 1.5rem); }
+  .duel .through { left: calc(var(--pole) + 2.75rem); }
+  .duel :is(.side, .through) { font-size: var(--t-3); }
+  .duel .through.free, .duel small { font-size: var(--t-1); }
+  .duel :is(.through.free, .next) { left: calc(var(--pole) + var(--s-3)); }
+  .picks { gap: var(--s-5); }
+  .pick legend small { display: block; margin-left: 0; }
+  .money :is(th, td) { padding-left: var(--s-2); font-size: var(--t-2); }
+  .money tbody th { font-size: var(--t-3); }
+  .money td:last-child { font-size: var(--t-4); }
+}
+@media (forced-colors: active) {
+  .tree line, .tree .gone, .bird.none path { stroke: CanvasText; }
+  .tree text { fill: CanvasText; }
+  .duel i, .duel::after { background: CanvasText; }
+  .pick :checked + span { outline: 2px solid Highlight; }
+}

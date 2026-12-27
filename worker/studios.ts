@@ -9,12 +9,13 @@ import type { StudioLimits } from "./contract";
 import { CAN_OWN, mayOf, whyNot } from "./gate";
 import { asLimits, copyOf, limitsIn, limitsOfLevel, mostIn, numbersFor, saveLimits, tooHigh } from "./guard";
 import { maySaveLimits, midnight, takeOne } from "./limit";
+import { addOutsideKey, dropOutsideKey, outsideKeys } from "./outside-keys";
 import { body, can, hash, name } from "./pages";
 import { inStudio } from "./people";
 import { setLogo, takeLogo, uploadLimit } from "./pictures";
 import { NEW_STUDIOS_A_DAY } from "./plans";
 import { GOES_ON, isEnding } from "./settings";
-import { goneClient, goneSteamApp, playGamesClient, savedSignInIds, steamApp, takeOff } from "./schemas";
+import { goneClient, goneOutsideKey, goneSteamApp, newOutsideKey, playGamesClient, savedSignInIds, steamApp, takeOff } from "./schemas";
 import { dropPlayClient, dropSteamKey, idsBeside, savePlayClient, saveSignInIds, saveSteamKey, steamUsesOf, waysOf } from "./sign-in-ids";
 import { refuse, small, upTo } from "./wire";
 
@@ -123,6 +124,21 @@ studios.delete("/:workspace/steam", inStudio, can("clear"), small, async (c) => 
   if ("no" in asked) return asked.no;
   const why = await dropSteamKey(c.env, c.var.actor, asked.ok.app_id, asked.ok.take_off);
   return why ? refuse(c, why) : c.json({ steam: (await waysOf(c.env.DB, c.var.place.id)).steam });
+});
+
+/* The keys at Apple and Google, for push and for purchases. The same again. The file of a service account does not fit in the usual body. */
+studios.get("/:workspace/outside-keys", inStudio, can("clear"), async (c) => c.json({ keys: await outsideKeys(c.env.DB, c.var.place.id) }));
+studios.post("/:workspace/outside-keys", inStudio, can("manage"), upTo(16 * 1024), async (c) => {
+  const asked = await body(c, newOutsideKey);
+  if ("no" in asked) return asked.no;
+  const said = await addOutsideKey(c.env.DB, c.var.actor, asked.ok);
+  return "refused" in said ? refuse(c, said.refused) : c.json(said);
+});
+studios.delete("/:workspace/outside-keys", inStudio, can("clear"), small, async (c) => {
+  const asked = await body(c, goneOutsideKey);
+  if ("no" in asked) return asked.no;
+  await dropOutsideKey(c.env.DB, c.var.actor, asked.ok.id);
+  return c.json({ keys: await outsideKeys(c.env.DB, c.var.place.id) });
 });
 
 const prefix = z.string().regex(COPY_PREFIX, "Send only the first 12 characters of the key.");

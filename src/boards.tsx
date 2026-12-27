@@ -1,5 +1,5 @@
 import { type FormEvent, Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 import type { BoardInput, BoardLine, Buckets, Found, Periods, PlaceLine, Rewards, Saved, Top } from "../worker/contract";
 import { iconPath } from "../worker/looks";
 import { KEEP_PERIODS, PROOFS, SEASON_DAYS, UNUSUAL } from "../worker/numbers";
@@ -12,6 +12,7 @@ import { Token } from "./badge";
 import "./boards.css";
 import { Bars } from "./chart";
 import { ExportButton } from "./copies";
+import { type GiftDraft, OneGift, draftsOf, kindsIn } from "./gift-picker";
 import { useLooks } from "./looks";
 import { SECRET_REFUSED, isSecret } from "./find";
 import { light, still, useRows } from "./motion";
@@ -72,7 +73,7 @@ function Nest({ board }: { board: BoardLine }) {
     return () => watch.disconnect();
   }, [board.archived]);
   const [period] = useState(() => periodOf(board, periodAt(board, Date.now() + (app.ahead ?? 0))));
-  const { data, problem, reload } = useData<Top>(seen && !board.archived ? `${at}/boards/${board.key}/top?${new URLSearchParams({ ...(period && { period }) })}` : null);
+  const { data, problem, reload } = useData<Top>(seen && !board.archived && !board.creations ? `${at}/boards/${board.key}/top?${new URLSearchParams({ ...(period && { period }) })}` : null);
   const list = data?.list.slice(0, MANY) ?? [];
   const [leader] = list;
   const same = data?.list.filter(({ place }) => place === 1).length ?? 0;
@@ -88,10 +89,13 @@ function Nest({ board }: { board: BoardLine }) {
           {board.public && <State is="none" icon={SIGN.viewer}>public</State>}
           {board.teams && <State is="none" icon={SIGN.team}>teams</State>}
           {board.unchecked && <State is="warn">not checked</State>}
+          {board.creations && <State is="none" icon={SIGN.creation}>a list for each creation</State>}
         </div>
       </div>
       {board.archived ? (
         <p className="quiet small shut">{windowOf(board) ? "It takes no new results, so its list becomes empty as time passes." : "It takes no new results. Its list can still be read."}</p>
+      ) : board.creations ? (
+        <p className="quiet small shut">Open the board, then choose a creation to see its list.</p>
       ) : (
         <>
           <Roost size={16} ready={!!data} birds={spread(list, board.order)} />
@@ -124,7 +128,8 @@ const first = (text: string) => text[0]!.toUpperCase() + text.slice(1);
 
 /* What the person types in a field for a number or a date stays text until it is sent. */
 type Typed = "steam" | "list_from" | "starts" | "ends" | "season_start" | "season_days" | "least" | "most" | "least_seconds" | "most_each_second";
-type PrizeDraft = { to: string; currency: string; amount: string };
+type PrizeDraft = GiftDraft & { to: string };
+const MOST_PRIZE = 1e6; // Of a currency too: worker/schemas.ts.
 type Draft = Omit<BoardInput, Typed | "unusual" | "keep_periods" | "shown" | "prizes" | "description" | "icon" | "banner"> & Record<Typed, string> & { unusual: string | null; keep_periods: string | null; shown: BoardLine["shown"]; prizes: PrizeDraft[] };
 const PLAIN: Draft = { key: "", title: "", mode: "best", order: "high", period: "all", starts: "", ends: "", season_start: "", season_days: "90", one_period: false, opens_before: 0, closes_after: 0, ties: "shared", tiebreak_order: "low", segment: false, list_from: "", public: false, archived: false, unchecked: false, teams: false, run_code: false, least: "", most: "", least_seconds: "", most_each_second: "", buckets: false, shown: { as: "number", decimals: 0, unit: null }, prizes: [], steam: "", unusual: null, keep_periods: null, signed: false, proof: false }; // `unusual`: null is off, and an empty text is on and not ready.
 /* What most games need. Each one is only a start, and every rule below stays open. */
@@ -155,6 +160,8 @@ const staysOnMoving = (mode: Draft["mode"]) => mode === "best" || mode === "tota
 const takesTeams = ({ mode, one_period, period }: { mode: string; one_period?: boolean; period: string }) => !windowOf({ period }) && (mode === "total" || (mode === "best" && !one_period));
 /** A leaderboard on Steam never starts again, and no score leaves it. */
 const resets = ({ period }: { period: string }) => period !== "all" && period !== "once";
+/** Whether the board has a list for each creation. It then has no other list and no prize: `listsOnly` in worker/app-object/board.ts. */
+const byCreation = ({ creations, period }: { creations?: boolean; period: string }) => !!creations && period === "all";
 /** Only a board that starts again has old lists, and not one with one entry for each player. */
 const startsAgain = ({ period, one_period, mode }: { period: string; one_period?: boolean; mode: string }) => hasPeriods({ period }) && period !== "once" && !(one_period && mode !== "total");
 const toSend = ({ steam, list_from, starts, ends, season_start, season_days, least, most, least_seconds, most_each_second, unusual, keep_periods, shown, prizes, ...draft }: Draft): BoardInput => {
@@ -162,8 +169,11 @@ const toSend = ({ steam, list_from, starts, ends, season_start, season_days, lea
   const season = draft.period === "season";
   const once = draft.period === "once";
   const coded = needsCode(draft);
+  const lists = byCreation(draft);
   return {
     ...draft,
+    ...(draft.creations !== undefined && { creations: lists }),
+    ...(lists && { segment: false, page: false }),
     title: draft.title.trim(),
     season_start: season ? season_start.trim() : null,
     season_days: season ? Number(season_days) : null,
@@ -173,21 +183,21 @@ const toSend = ({ steam, list_from, starts, ends, season_start, season_days, lea
     opens_before: timed ? draft.opens_before : 0,
     closes_after: timed ? draft.closes_after : 0,
     shown: { ...shown, unit: shown.unit?.trim() || null },
-    teams: !!draft.teams && takesTeams(draft),
+    teams: !!draft.teams && takesTeams(draft) && !lists,
     // What the engine asks of a board whose scores the game sends itself.
     ...(draft.unchecked && { ties: "shared" as const }),
     run_code: coded,
     signed: !!draft.unchecked && !!draft.signed,
-    proof: !!draft.unchecked && !!draft.proof,
-    prizes: pays(draft) ? prizes.map(({ to, currency, amount }) => ({ to: Number(to), currency, amount: Number(amount) })) : [],
-    steam: resets(draft) ? null : numberOr(steam),
+    proof: !!draft.unchecked && !!draft.proof && !lists,
+    prizes: pays(draft) ? prizes.map(({ to, kind, key, amount }) => ({ to: Number(to), ...(kind === "item" ? { item: key } : { currency: key }), amount: Number(amount) })) : [],
+    steam: resets(draft) || lists ? null : numberOr(steam),
     list_from: numberOr(list_from),
     least: numberOr(least),
     most: numberOr(most),
     // Without a run code the two have nothing to count from, and the server refuses them.
     least_seconds: coded ? numberOr(least_seconds) : null,
     most_each_second: coded ? numberOr(most_each_second) : null,
-    unusual: unusual === null ? null : Number(unusual),
+    unusual: unusual === null || lists ? null : Number(unusual),
     keep_periods: keep_periods === null || !startsAgain(draft) ? null : Number(keep_periods),
   };
 };
@@ -211,7 +221,7 @@ function BoardForm({ old }: { old?: BoardLine }) {
     if (!old) return { ...PLAIN, season_start: dateOf(Date.now()), title: STARTS.high.title, key: keyFrom(STARTS.high.title, app.boards), ...STARTS.high.rules };
     const { locked: _, reads: __, description: ___, icon: ____, banner: _____, steam, list_from, starts, ends, season_start, season_days, least, most, least_seconds, most_each_second, unusual, keep_periods, prizes, ...rest } = old;
     const text = (number: number | null | undefined) => (number === null || number === undefined ? "" : String(number));
-    return { ...rest, prizes: prizes.map(({ to, currency, amount }) => ({ to: String(to), currency, amount: String(amount) })), steam: text(steam), list_from: text(list_from), starts: written(starts), ends: written(ends), season_start: season_start ?? dateOf(Date.now()), season_days: String(season_days ?? PLAIN.season_days), least: text(least), most: text(most), least_seconds: text(least_seconds), most_each_second: text(most_each_second), unusual: unusual ? String(unusual) : null, keep_periods: keep_periods ? String(keep_periods) : null };
+    return { ...rest, prizes: prizes.map((prize) => ({ to: String(prize.to), ...draftsOf([prize])[0]! })), steam: text(steam), list_from: text(list_from), starts: written(starts), ends: written(ends), season_start: season_start ?? dateOf(Date.now()), season_days: String(season_days ?? PLAIN.season_days), least: text(least), most: text(most), least_seconds: text(least_seconds), most_each_second: text(most_each_second), unusual: unusual ? String(unusual) : null, keep_periods: keep_periods ? String(keep_periods) : null };
   });
   const [ownKey, setOwnKey] = useState(!!old);
   const [ownTitle, setOwnTitle] = useState(!!old);
@@ -233,19 +243,20 @@ function BoardForm({ old }: { old?: BoardLine }) {
 
   // The game sends the scores itself: the best score that can be and the shortest run are needed then, and stand beside that choice.
   const game = !!draft.unchecked;
+  const lists = byCreation(draft);
   const best = draft.order === "high" ? "most" : "least";
   const wrongGame = game && (!!wrongNumber(draft[best], -FAR, FAR) || !!wrongNumber(draft.least_seconds, 1, 86_400));
   const wrongFair =
     (["least", "most"] as const).some((end) => !(game && end === best) && !!wrongNumber(draft[end], -FAR, FAR, true)) ||
     (!game && !!draft.run_code && !!wrongNumber(draft.least_seconds, 1, 86_400, true)) ||
     (needsCode(draft) && !!wrongNumber(draft.most_each_second, 1, FAR, true)) ||
-    (draft.unusual !== null && !!wrongNumber(draft.unusual, UNUSUAL.least, UNUSUAL.most));
+    (draft.unusual !== null && !lists && !!wrongNumber(draft.unusual, UNUSUAL.least, UNUSUAL.most));
 
   const wrongKeep = startsAgain(draft) && draft.keep_periods !== null && !!wrongNumber(draft.keep_periods, KEEP_PERIODS.least, KEEP_PERIODS.most);
-  const wrongPrizes = pays(draft) && draft.prizes.some((prize, i) => !!wrongPrize(draft.prizes, i) || !!wrongNumber(prize.amount, 1, 1e6) || !prize.currency);
+  const wrongPrizes = pays(draft) && draft.prizes.some((prize, i) => !!wrongPrize(draft.prizes, i) || !!wrongNumber(prize.amount, 1, MOST_PRIZE) || !prize.key);
 
   const steam = useSteam(!!old?.steam);
-  const wrongSteam = resets(draft) ? undefined : wrongLeaderboard(draft.steam, draft.key, app.boards);
+  const wrongSteam = resets(draft) || lists ? undefined : wrongLeaderboard(draft.steam, draft.key, app.boards);
 
   // The server explains the board, so that this page and the engine cannot disagree. A season or a number that cannot be right is not asked about.
   const { said, wrong } = useCheck<Saved>(`${at}/boards`, wrongStart || wrongDays || wrongOnce || wrongGame || wrongFair || wrongKeep || wrongPrizes || wrongSteam ? "" : JSON.stringify({ boards: [{ ...toSend(draft), ...looks.settings }], check: true }));
@@ -306,6 +317,7 @@ function BoardForm({ old }: { old?: BoardLine }) {
               />
               <Pick label="Which score is better" value={draft.order} onChange={(order) => set({ order })} options={[{ value: "high", label: "More" }, { value: "low", label: "Less" }]} />
               <Pick label="What time the list covers" hint={once ? "An event runs one time. Its list stays when it is over." : timed ? "Each period starts at midnight UTC, and a week starts on Monday." : moves ? "Old scores leave as time passes. The board keeps the best score or the total." : undefined} value={draft.period} onChange={(period) => set({ period, ...(windowOf({ period }) && !staysOnMoving(draft.mode) && { mode: "best" }) })} options={[{ value: "all", label: "All time" }, { value: "day", label: "Each day" }, { value: "week", label: "Each week" }, { value: "month", label: "Each month" }, { value: "season", label: "Each season" }, { value: "once", label: "One event" }, { value: "last_24_hours", label: "Last 24 hours" }, { value: "last_7_days", label: "Last 7 days" }]} />
+              {draft.period === "all" && mark && <Check label="A list for each creation" about="For levels that players build. Each one has a list of its own, and your code names it with each score. An app can have 3 such boards." checked={lists} onChange={(creations) => set({ creations })} />}
               {once && (
                 <>
                   <Moment label="The event starts, in UTC" value={draft.starts} onChange={(starts) => set({ starts })} />
@@ -337,9 +349,9 @@ function BoardForm({ old }: { old?: BoardLine }) {
                   <Num label="Shortest run, in seconds" hint="This board needs it. The game asks for a run code at the start, and we refuse a score that comes sooner than this." least={1} most={86_400} value={draft.least_seconds} onChange={(least_seconds) => set({ least_seconds })} />
                   <Check label="Scores need a signature" about="Stops edited requests. Somebody who takes your game apart can still find the key." checked={!!draft.signed} onChange={(signed) => set({ signed })} />
                   {draft.signed && !old?.signed && <p className="quiet small">The signing key is under “Keys and webhooks”. If there is none yet, this save makes one. Release the build that signs first: a build that doesn't can't send scores here any more.</p>}
-                  <Check label="Scores wait for your server" about={`A score counts only after your server says yes. Without an answer it's deleted after ${PROOFS.days} days.`} checked={!!draft.proof} disabled={!!app.for_children && !draft.proof} onChange={(proof) => set({ proof })} />
-                  {app.for_children && <p className="quiet small">This app is made for children, so its scores can't wait with a recording of the round.</p>}
-                  {draft.proof && <Need of="score_proofs" />}
+                  {!lists && <Check label="Scores wait for your server" about={`A score counts only after your server says yes. Without an answer it's deleted after ${PROOFS.days} days.`} checked={!!draft.proof} disabled={!!app.for_children && !draft.proof} onChange={(proof) => set({ proof })} />}
+                  {app.for_children && !lists && <p className="quiet small">This app is made for children, so its scores can't wait with a recording of the round.</p>}
+                  {draft.proof && !lists && <Need of="score_proofs" />}
                   {!draft.proof && old?.proof && <p className="quiet small">Scores that wait now still need an answer. You find them on the page of the board.</p>}
                 </div>
               )}
@@ -350,7 +362,7 @@ function BoardForm({ old }: { old?: BoardLine }) {
             <p className="hint">You can change this at any time.</p>
             <Check label="Public" about="Anybody with a public key of this app can read its scores and the small values that you send with them. Public names or random ones stand in place of player ids." checked={!!draft.public} onChange={(open) => set({ public: open, page: open && !!draft.page })} />
             {draft.public && <Need of="boards" />}
-            {draft.public && (app.may.manage || old?.page) && <Check label="A page with a link" about="The board also gets a page with us, with the name and logo of your app. Anybody with the link can open it. Only the owner and admins can turn it on." checked={!!draft.page} onChange={(page) => set({ page })} />}
+            {draft.public && !lists && (app.may.manage || old?.page) && <Check label="A page with a link" about="The board also gets a page with us, with the name and logo of your app. Anybody with the link can open it. Only the owner and admins can turn it on." checked={!!draft.page} onChange={(page) => set({ page })} />}
             {old && <Check label="Archived" about={moves ? "It takes no new results, so its list becomes empty as time passes. You can open it again." : "It takes no new results. Its list can still be read, and you can open it again."} checked={!!draft.archived} onChange={(archived) => set({ archived })} />}
           </fieldset>
           {looks.fields}
@@ -368,8 +380,8 @@ function BoardForm({ old }: { old?: BoardLine }) {
                 <fieldset className="field">
                   <legend>More</legend>
                   {timed && !once && draft.mode !== "total" && <Check label="One entry for each player on the whole board" about="A new entry replaces the last one, whatever its day. For days in a row." checked={draft.one_period} onChange={(one_period) => set({ one_period })} />}
-                  {takesTeams(draft) && (!game || draft.teams) && <Check label="Rank teams too" about="Teams get a list of their own beside the players. Turn teams on in the settings of the app first." checked={!!draft.teams} onChange={(teams) => set({ teams })} />}
-                  <Check label="Rank each segment by itself too" about="A segment is a group that a result names, such as a country." checked={draft.segment} onChange={(segment) => set({ segment })} />
+                  {takesTeams(draft) && !lists && (!game || draft.teams) && <Check label="Rank teams too" about="Teams get a list of their own beside the players. Turn teams on in the settings of the app first." checked={!!draft.teams} onChange={(teams) => set({ teams })} />}
+                  {!lists && <Check label="Rank each segment by itself too" about="A segment is a group that a result names, such as a country." checked={draft.segment} onChange={(segment) => set({ segment })} />}
                   <Check label="Show how many players have each score" about="For a small range of scores, such as 1 to 100. From 10,000 up, scores with the same first 3 digits count together." checked={draft.buckets} onChange={(buckets) => set({ buckets })} />
                 </fieldset>
               </More>
@@ -400,16 +412,16 @@ function BoardForm({ old }: { old?: BoardLine }) {
                   <Num label="Most score for each second" optional least={1} most={FAR} value={draft.most_each_second} onChange={(most_each_second) => set({ most_each_second })} />
                 </div>
               )}
-              <Check label="Mark unusual scores" about="A score far better than usual gets a mark, and you decide what to do. It still counts, and we don't tell the player." checked={draft.unusual !== null} disabled={!!app.for_children && draft.unusual === null} onChange={(on) => set({ unusual: on ? String(UNUSUAL.usual) : null })} />
-              {app.for_children && <p className="quiet small">This app is made for children, so marks on unusual scores stay off.</p>}
-              {draft.unusual !== null && (
+              {!lists && <Check label="Mark unusual scores" about="A score far better than usual gets a mark, and you decide what to do. It still counts, and we don't tell the player." checked={draft.unusual !== null} disabled={!!app.for_children && draft.unusual === null} onChange={(on) => set({ unusual: on ? String(UNUSUAL.usual) : null })} />}
+              {app.for_children && !lists && <p className="quiet small">This app is made for children, so marks on unusual scores stay off.</p>}
+              {draft.unusual !== null && !lists && (
                 <div className="stack nested apart">
                   <Num label="How many times further out than usual" hint="A lower number marks more scores." least={UNUSUAL.least} most={UNUSUAL.most} value={draft.unusual} onChange={(unusual) => set({ unusual })} />
                   <Need of="unusual_scores" />
                 </div>
               )}
             </More>
-            {(!moves || draft.steam) && <BoardSteam value={draft.steam} onChange={(steam) => set({ steam })} wrong={wrongSteam} resets={resets(draft)} game={game} has={steam} />}
+            {(!moves || draft.steam) && !lists && <BoardSteam value={draft.steam} onChange={(steam) => set({ steam })} wrong={wrongSteam} resets={resets(draft)} game={game} has={steam} />}
           </div>
         </div>
         <aside className="does">
@@ -542,39 +554,30 @@ function PrizeFields({ prizes, period, wrong, onChange }: { wrong: boolean; priz
   return (
     <More title={`Prizes when ${period === "event" ? "an" : "a"} ${period} ends`} wrong={wrong} start={prizes.length > 0}>
         <Loaded from={setup} height="6rem">
-          {({ currencies }) => {
-            const on = currencies.filter(({ off }) => !off);
-            if (!on.length && !prizes.length)
-              return (
-                <p className="quiet">
-                  A prize is some points of a currency, so make one under Rewards first.
-                </p>
-              );
+          {(goods) => {
+            const [first] = kindsIn(goods, ["currency", "item"], true);
+            if (!first && !prizes.length) return <p className="quiet">A prize is points of a currency or an item, so make one of them first.</p>;
+            const last = prizes.at(-1);
             return (
               <div className="stack">
-                <p className="hint">The top places get points of a currency, once, when the {period} is over.</p>
-                {prizes.map((prize, i) => {
-                  // A currency that is off stays in the list of the prize that has it, and pays nothing.
-                  const choices = currencies.filter(({ key, off }) => !off || key === prize.currency);
-                  return (
-                    <div key={keyOf(prize)} className="stack group" role="group" aria-label={`Prize ${i + 1}`}>
-                      <div className="pair top">
-                        <Num label="Up to place" hint={i ? `From place ${Number(prizes[i - 1]!.to) + 1 || "?"}.` : "From place 1."} least={1} most={100} value={prize.to} onChange={(to) => change(i, { to })} />
-                        <Num label="Points for each" least={1} most={1e6} value={prize.amount} onChange={(amount) => change(i, { amount })} />
-                      </div>
-                      {prize.to.trim() && !wrongNumber(prize.to, 1, 100) && wrongPrize(prizes, i) && <Wrong>{wrongPrize(prizes, i)}</Wrong>}
-                      <Pick label="Which currency" value={prize.currency} onChange={(currency) => change(i, { currency })} options={choices.map((one) => ({ value: one.key, label: one.off ? `${one.title} (off)` : one.title }))} />
-                      <div>
-                        <Button kind="plain" icon="trash" aria-label={`Remove prize ${i + 1}`} onClick={(e) => takeOut(e.currentTarget, () => onChange(prizes.filter((_, at) => at !== i)))}>
-                          Remove
-                        </Button>
-                      </div>
+                <p className="hint">The top places get points or an item, once, when the {period} is over.</p>
+                {prizes.map((prize, i) => (
+                  <div key={keyOf(prize)} className="stack group" role="group" aria-label={`Prize ${i + 1}`}>
+                    <Num label="Up to place" hint={i ? `From place ${Number(prizes[i - 1]!.to) + 1 || "?"}.` : "From place 1."} least={1} most={100} value={prize.to} onChange={(to) => change(i, { to })} />
+                    {prize.to.trim() && !wrongNumber(prize.to, 1, 100) && wrongPrize(prizes, i) && <Wrong>{wrongPrize(prizes, i)}</Wrong>}
+                    <div className="gift">
+                      <OneGift goods={goods} kinds={["currency", "item"]} bundles most={MOST_PRIZE} value={prize} onChange={(part) => change(i, part)} />
                     </div>
-                  );
-                })}
-                {prizes.length < 5 && on.length > 0 && (
+                    <div>
+                      <Button kind="plain" icon="trash" aria-label={`Remove prize ${i + 1}`} onClick={(e) => takeOut(e.currentTarget, () => onChange(prizes.filter((_, at) => at !== i)))}>
+                        Remove
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                {prizes.length < 5 && first && (
                   <div>
-                    <Button icon="plus" data-add="" onClick={() => onChange([...prizes, { to: String(Math.min(100, (Number(prizes.at(-1)?.to) || 0) + 1)), currency: prizes.at(-1)?.currency ?? on[0]!.key, amount: "10" }])}>
+                    <Button icon="plus" data-add="" onClick={() => onChange([...prizes, { to: String(Math.min(100, (Number(last?.to) || 0) + 1)), kind: last?.kind ?? first, key: last?.key ?? goods.currencies.find(({ off }) => !off)?.key ?? "", amount: (last?.kind ?? first) === "item" ? "1" : "10" }])}>
                       Add a prize
                     </Button>
                   </div>
@@ -645,7 +648,7 @@ export function BoardPage() {
       about={`Keeps ${keeps(board)}. ${board.order === "high" ? "More" : "Less"} is better.${board.public ? " Anybody with a public key of this app can read it." : ""}`}
       action={
         <div className="row">
-          {board.public && <Go to="share" icon={SIGN.share}>Share</Go>}
+          {board.public && !board.creations && <Go to="share" icon={SIGN.share}>Share</Go>}
           {change && <Go to="edit" icon={SIGN.change}>Change</Go>}
         </div>
       }
@@ -680,7 +683,7 @@ export function BoardPage() {
           </div>
         </div>
       )}
-      <Places key={board.key} board={board} />
+      {board.creations ? <PlacesOfCreation key={board.key} board={board} /> : <Places key={board.key} board={board} />}
       {waiting && <WaitingScores key={`waiting ${board.key}`} board={board} named={(period) => named(board, period)} onCount={setWaits} onMark={() => setTurn((n) => n + 1)} />}
       {!!board.unusual && <UnusualScores key={`unusual ${board.key} ${turn}`} board={board} named={(period) => named(board, period)} onCount={setMarked} />}
       <details>
@@ -748,7 +751,32 @@ function useFound(path: string, body: string | null, beat: unknown) {
 /** What the list shows: one answer, and the lines around a player who is further down. */
 type Shown = { query: string; top: Top; id: string; far?: Found };
 
-function Places({ board }: { board: BoardLine }) {
+/** A board with a list for each creation shows one of them. Its code stands in the address, so that a link can name it. */
+function PlacesOfCreation({ board }: { board: BoardLine }) {
+  const { app } = useApp();
+  const [query, setQuery] = useSearchParams();
+  const creation = query.get("creation") ?? "";
+  const [text, setText] = useState(creation);
+  useEffect(() => setText(creation), [creation]);
+  const code = text.toUpperCase().replace(/[\s-]/g, "");
+  return (
+    <>
+      <form className="ask" onSubmit={(e) => (e.preventDefault(), code && setQuery({ creation: code }, { replace: true }))}>
+        <Field label="Which creation" hint="The code of what was played, such as a level." className="mono" placeholder="8 letters and digits" autoComplete="off" spellCheck={false} maxLength={20} value={text} onChange={setText} />
+        <Button type="submit" disabled={!code || code === creation}>Show its list</Button>
+      </form>
+      {creation ? (
+        <Places key={creation} board={board} creation={creation} />
+      ) : (
+        <Empty sign="creation" title="A list for each creation">
+          <p className="quiet">Every creation has places of its own here. Write its code above to see them. <Link to={`/app/${app.id}/creations`}>See the creations</Link></p>
+        </Empty>
+      )}
+    </>
+  );
+}
+
+function Places({ board, creation }: { board: BoardLine; creation?: string }) {
   const { app, at } = useApp();
   const now = Date.now() + (app.ahead ?? 0); // A test app has a clock of its own.
   const present = periodAt(board, now);
@@ -768,7 +796,7 @@ function Places({ board }: { board: BoardLine }) {
     if (by > 0 ? next >= last : isFirst(board, next)) picker.current?.focus({ preventScroll: true }); // The button is off now, and would drop the keyboard.
   };
   const period = periodOf(board, day);
-  const query = new URLSearchParams({ ...(period && { period }), ...(segment && { segment }) }).toString();
+  const query = new URLSearchParams({ ...(period && { period }), ...(segment && { segment }), ...(creation && { creation }) }).toString();
   const base = `${at}/boards/${board.key}`;
 
   // Who is followed stands after the # of the address, which a browser never sends.
@@ -780,7 +808,7 @@ function Places({ board }: { board: BoardLine }) {
   const top = useData<Top>(`${base}/top?${query}`, apart ? 10_000 : 5000);
   const far = !!follow && !!top.data && !top.data.list.some(({ player }) => player === follow);
   if (far !== apart) setApart(far);
-  const found = useFound(`${base}/find`, far ? JSON.stringify({ player: follow, period, segment: segment || undefined }) : null, top.data);
+  const found = useFound(`${base}/find`, far ? JSON.stringify({ player: follow, period, segment: segment || undefined, creation }) : null, top.data);
 
   /* The list waits while somebody is on it, or while it has a further page. The field above always shows the newest. */
   const [more, setMore] = useState<{ query: string; list: PlaceLine[]; next: string | null; pages: number }>();
@@ -871,6 +899,8 @@ function Places({ board }: { board: BoardLine }) {
             <Empty sign="board" title={passes ? `Nobody${segment && ` in ${segment}`} in the ${passes}` : segment ? `Nobody in ${segment} yet` : board.period === "all" ? "Nobody yet" : "Nobody in this period"}>
               {board.archived ? (
                 <p className="quiet">The board is archived, so no result can come in.</p>
+              ) : creation ? (
+                <p className="quiet">The list fills as scores come in with <code>creation</code> and this code. A new version of it starts with an empty list.</p>
               ) : board.proof ? (
                 <p className="quiet">The list fills when your server says yes to a score that your game sent.</p>
               ) : board.unchecked ? (

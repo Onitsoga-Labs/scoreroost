@@ -19,6 +19,7 @@ import { describeRules, readSetup, saveSetup } from "../worker/app-object/setup"
 import { DAY, type Store } from "../worker/app-object/store";
 import { type Actor, type App, createTestApp } from "../worker/apps";
 import { QUIET_PLAYER_DAYS } from "../worker/end-dates";
+import { SETUP_BYTES } from "../worker/numbers";
 import { condition, setup as setupSchema } from "../worker/schemas";
 import { liveApp, madeStudio, secretFor } from "./agent";
 import { room } from "./room";
@@ -851,8 +852,9 @@ describe("over the API", () => {
 
   it("answers 400 to a condition that is nested thousands of times", async () => {
     const mine = await newApp("custom-deep");
-    // As deep as the 64 KB of a body allow.
-    const when = `${'{"not":'.repeat(8000)}[1,"=",1]${"}".repeat(8000)}`;
+    // As deep as the largest body allows.
+    const deep = SETUP_BYTES / 8 - 100;
+    const when = `${'{"not":'.repeat(deep)}[1,"=",1]${"}".repeat(deep)}`;
     const said = await ask("/v1/setup", mine.secret, "POST", `{"rules":[{"key":"deep","title":"Deep","on":"go","when":${when},"do":[{"tell":"a"}]}]}`);
     expect(said).toMatchObject({ status: 400, body: { error: "bad_request", issues: [{ field: "rules.0.when", message: "A condition can be 5 levels deep at most." }] } });
   });

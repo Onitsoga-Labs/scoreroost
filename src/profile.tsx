@@ -104,7 +104,7 @@ function Editor({ saved, data, reload, children }: { saved: ProfileWords | null;
   const set = (more: Partial<ProfileWords>) => setWords((old) => ({ ...old, ...more }));
   const keys = useData<{ keys: PublicKeyLine[] }>(`${at}/public-keys`);
   const key = keys.data?.keys.find(({ revoked }) => revoked === null)?.key;
-  const boards = app.boards.filter((board) => board.public && !board.archived && !board.unchecked); // A public page shows no scores that can be faked.
+  const boards = app.boards.filter((board) => board.public && !board.archived && !board.unchecked && !board.creations); // A public page shows no scores that can be faked.
   const chosen = boards.find((one) => one.key === words.board);
 
   const sent: ProfileWords = {

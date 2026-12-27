@@ -2,13 +2,22 @@ import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { z } from "zod";
 import { appObject } from "./app-object";
 import { check } from "./calls/check";
+import { serverHealth } from "./calls/crashes";
+import { serverCreations } from "./calls/creations";
 import { custom } from "./calls/custom";
 import { feedback } from "./calls/feedback";
 import { serverFriends } from "./calls/friends";
 import { proofs } from "./calls/proofs";
+import { serverItems } from "./calls/items";
+import { serverGroups } from "./calls/groups";
+import { serverInvites } from "./calls/invites";
 import { leagues } from "./calls/league";
+import { serverMessages } from "./calls/messages";
 import { players } from "./calls/players";
 import { progress } from "./calls/progress";
+import { serverPush } from "./calls/push";
+import { serverPurchases } from "./calls/purchases";
+import { serverRooms } from "./calls/rooms";
 import { segments } from "./calls/segments";
 import { shown } from "./calls/shown";
 import { serverSaves } from "./calls/saves";
@@ -16,6 +25,7 @@ import { serverSignIn } from "./calls/sign-in";
 import { studio } from "./calls/studio";
 import { teams } from "./calls/teams";
 import { time } from "./calls/time";
+import { serverTournaments } from "./calls/tournaments";
 import { tries } from "./calls/try";
 import { type App, appOfKey, shut } from "./apps";
 import { noteChange } from "./changes";
@@ -25,10 +35,11 @@ import { countKey } from "./key-use";
 import { isOver } from "./last-day";
 import { visitorOf } from "./limit";
 import { full } from "./guard";
+import { withMoves } from "./live";
 import { erasePlayer } from "./players";
 import { sealPlayer } from "./public-keys";
 import { REASONS, type Reason } from "./reasons";
-import { amongPlayers, batchLine, boardKey, boardPart, eventLines, importBatch, importProgress, lookChange, moment, oneEvent, period, periodsPart, playerId, playerPass, saveBoards, serverOpen, statsPart } from "./schemas";
+import { amongPlayers, batchLine, boardKey, boardPart, creationCode, eventLines, importBatch, importProgress, lookChange, moment, oneEvent, period, periodsPart, playerId, playerPass, saveBoards, serverOpen, statsPart } from "./schemas";
 import { type Api, answer, callOf, cursorText, issuesOf, json, keyOf, noYes, object, opens, passes, read, refuse, small, topPart, upTo } from "./wire";
 
 /** The API for a developer's server. The app comes from the key and from nothing else. */
@@ -37,7 +48,7 @@ export const v1 = new Hono<Api>();
 /** The limit that keeps this call out before it reaches the app's object, or null: worker/guard.ts. */
 export function stopped(c: Context, app: App, stranger: boolean) {
   const call = callOf(c)!;
-  const stop = call.takes ? null : full(app, { writes: !!call.writes, stranger });
+  const stop = call.takes ? null : full(app, { writes: !!call.writes, stranger: stranger && !call.any_version });
   return stop && { product: stop.product, level: stop.level };
 }
 /** Why the app takes no such call now, or null. Both gates ask it. */
@@ -201,15 +212,15 @@ v1.get("/players/:id", async (c) => {
   if ("no" in id) return id.no;
   const copy = await object(c).player(id.ok);
   if (!copy) return refuse(c, "no_player");
-  // A key that only reads gets no list of friends, and the handles here would be the same list. Nor the proofs of scores that wait.
-  const { friends, waiting_scores, ...rest } = copy;
-  return c.json(c.var.app.key_kind === "full" ? copy : rest);
+  // A key that only reads gets no list of friends, and the handles here would be the same list. So would those of invites and recent players. Nor the inbox, which names friends too and has what was sent to one player. Nor the proofs of scores that wait, the addresses of devices, or a link that still works, nor what somebody did in a match.
+  const { friends, play_invites, recent_players, invite_links, inbox, message_choices, news_gifts, waiting_scores, push_devices, ...rest } = copy as typeof copy & { [part in "play_invites" | "recent_players" | "invite_links" | "inbox" | "message_choices" | "news_gifts" | "push_devices"]?: unknown };
+  return c.json(c.var.app.key_kind === "full" ? await withMoves(c.env, c.var.app, copy) : rest);
 });
 
 v1.get("/players/:id/places", async (c) => {
-  const id = read(c, playerId, c.req.param("id"));
-  if ("no" in id) return id.no;
-  const found = await object(c).places(id.ok, true);
+  const asked = read(c, z.object({ id: playerId, creation: creationCode.optional() }), given(c));
+  if ("no" in asked) return asked.no;
+  const found = await object(c).places(asked.ok.id, true, asked.ok.creation);
   if (!found) return refuse(c, "no_player");
   const { player, name, tag, label, entries } = found; // The name and its number are there only for a player who has one.
   return c.json({ player, name, tag, label, places: entries });
@@ -238,8 +249,8 @@ v1.delete("/players/:id", async (c) => {
 });
 
 v1.delete("/players/:id/entries", async (c) => {
-  const asked = read(c, z.strictObject({ id: playerId, board: boardKey, period: period.optional() }), given(c));
-  return "no" in asked ? asked.no : answer(c, await object(c).removeEntry(asked.ok.id, asked.ok.board, asked.ok.period ?? ""));
+  const asked = read(c, z.strictObject({ id: playerId, board: boardKey, period: period.optional(), creation: creationCode.optional(), creation_version: z.coerce.number().int().min(1).optional() }), given(c));
+  return "no" in asked ? asked.no : answer(c, await object(c).removeEntry(asked.ok.id, asked.ok.board, asked.ok.period ?? "", asked.ok.creation, asked.ok.creation_version));
 });
 
 v1.route("/", shown); // Score cards and receipts.
@@ -258,5 +269,21 @@ v1.route("/", segments); // Player segments, and live config for one player.
 v1.route("/", studio); // A player's yes to the games of one studio.
 v1.route("/", teams);
 v1.route("/", tries); // The simulator of a test app.
+// Messages.
+v1.route("/", serverMessages); // The inbox of a player, and news.
+// Push.
+v1.route("/", serverPush); // What players chose, and their devices.
+// Social.
+v1.route("/", serverInvites); // Invites to play, invite links and referrals.
+v1.route("/", serverGroups); // Groups on boards, player cards and who played together.
+// Items.
+v1.route("/", serverItems); // What players own, and gift codes.
+// Purchases.
+v1.route("/", serverPurchases);
+v1.route("/", serverRooms); // Rooms.
+v1.route("/", serverTournaments); // Tournaments.
+v1.route("/", serverHealth); // Crash reports, and the results of A/B tests.
+// Creations.
+v1.route("/", serverCreations); // What players build and share.
 
 v1.notFound((c) => refuse(c, "not_found"));

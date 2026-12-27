@@ -115,7 +115,7 @@ export const learningApps: Show = {
         </dl>
         <div className="more">
           <p>
-            To show it all on a learner's profile, <a href="/docs/reference#get-progress">read their progress</a> with one call. If your learners already have XP and streaks, you can <a href="/docs/reference#import-progress">import them</a> before you switch over.
+            To show it all on a learner's profile, <a href="/docs/reference#get-progress">read their progress</a> with one call. If your learners already have XP and streaks, you can <a href="/docs/reference#import-progress">import them</a> before you switch over. On Firebase or Supabase? The docs show how to <a href="/docs/firebase-supabase">send the event from your function</a>.
           </p>
           <p>
             {forAdults("some")} Here's <a href="/docs/privacy#children">everything it can't use</a>.
@@ -134,7 +134,7 @@ export const learningApps: Show = {
           <div>
             <h3>Remind them before midnight</h3>
             <p>
-              Two hours before a lesson day ends in a learner's time zone, your server gets a <code>streak.at_risk</code> webhook. It lists the learners with a streak who haven't done a lesson yet. You write and send the reminder. The <a href="/docs/webhooks">webhook docs</a> have the code.
+              Two hours before a lesson day ends in a learner's time zone, your server gets a <code>streak.at_risk</code> webhook. It lists the learners with a streak who haven't done a lesson yet. You can send the reminder yourself, or write it once and let ScoreRoost put it in each learner's <a href="/notifications">inbox</a>. The <a href="/docs/webhooks">webhook docs</a> have the code.
             </p>
           </div>
           <div>

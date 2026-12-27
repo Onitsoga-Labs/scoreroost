@@ -59,11 +59,11 @@ export function refuse(c: Context, error: Reason, more: { retry_after?: number; 
   if (error === "busy") c.header("Retry-After", String(2 + Math.floor(Math.random() * 9)));
   if (more.retry_after !== undefined) c.header("Retry-After", String(more.retry_after));
   // For games the part of the day opens by the hour. For a server all of it is open at once, so the next one is tomorrow's.
-  if (error === "saves_share_used" || error === "friends_share_used") c.header("Retry-After", String(opens(c, "guest") ? toNextHour(Date.now()) : toMidnight()));
+  if (error === "saves_share_used" || error === "friends_share_used" || error === "share_used") c.header("Retry-After", String(opens(c, "guest") || opens(c, "public") ? toNextHour(Date.now()) : toMidnight()));
   if (error === "games_share_used" || error === "no_new_players") c.header("Retry-After", String(toNextHour(Date.now())));
   // A game's part opens by the hour, and that of a server is there from midnight.
   if (error === "steam_busy") c.header("Retry-After", String(opens(c, "secret") ? toMidnight() : toNextHour(Date.now())));
-  if (error === "too_many_steam_tries") c.header("Retry-After", String(toMidnight()));
+  if (error === "too_many_steam_tries" || error === "creation_too_often") c.header("Retry-After", String(toMidnight()));
   if (error === "sign_in_unavailable") c.header("Retry-After", "10");
   if (error === "closed_for_now" || error === "online_full") c.header("Retry-After", "300");
   return c.json({ error, message: REASONS[error], ...more }, statusOf(error));

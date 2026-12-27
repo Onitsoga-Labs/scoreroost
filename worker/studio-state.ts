@@ -1,5 +1,5 @@
 import { DAY } from "./app-object/store";
-import { trail } from "./apps";
+import { US, trail } from "./apps";
 import { deleteStudio } from "./deletion";
 import { tellEnding } from "./ending";
 import { isOver } from "./last-day";
@@ -17,8 +17,6 @@ import { LOST_DAYS, QUIET_DAYS, playedIn, quietSince, waitedDays } from "./waits
 /** The warnings before a studio is deleted, in days. The next one is always the one after `warned`, so a job that did not run for weeks leaves none out. */
 const LADDER = [30, 7, 1];
 const STALE = 2 * DAY; // A date that is over for longer: the job was off, we had stopped the studio, or it was still played. What was said before that does not count any more.
-/** Who stands in the trail for what we do. */
-export const US = "scoreroost";
 
 type Studio = {
   id: string;

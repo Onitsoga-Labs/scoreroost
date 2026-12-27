@@ -8,14 +8,14 @@ import { DAILY_DRAW } from "../worker/numbers";
 import { SendAction, Words, useApp } from "./app";
 import { BROKEN, api, isProblem, useAct, useData } from "./api";
 import { Kind as GoalKind, OnWall, Token } from "./badge";
+import { type GiftDraft, Gifts, draftsOf, readGifts } from "./gift-picker";
 import { useLooks } from "./looks";
 import { Hours, Moment, Rules, hours, momentOf, toMinutes, written } from "./boards";
 import { CounterForm, LeagueForm, Total } from "./mechanics";
-import { light } from "./motion";
 import { Playing, Standing, type Try, useLights, useTry } from "./play";
 import { KINDS, type Kind, type Line, Sheet, toRule, useNames, wrongName } from "./reward-kit";
 import { RuleForm, Tried } from "./rule-form";
-import { Gone, keyOf } from "./shared";
+import { Gone, arrive, keyOf } from "./shared";
 import { SIGN } from "./signs";
 import { FAKED, type Faked, NAME, SHORT, actionsOf, fakedAt } from "./setup-form";
 import { Need } from "./privacy";
@@ -251,17 +251,6 @@ function Draw({ data: { goals, daily_draw_size: size }, reload }: { data: Setup;
   );
 }
 
-/** The way here that was already gone. A test app's clock draws the page anew, and that must not take the person away from the clock. */
-let arrived = "";
-/** A reward that the address names, such as one that was just saved: the page goes to it, it lights up, and the keyboard goes on from there. */
-export const arrive = (row: HTMLElement | null, way: string) => {
-  if (!row || arrived === way) return;
-  arrived = way;
-  row.focus({ preventScroll: true });
-  row.scrollIntoView();
-  light(row);
-};
-
 function Reward({ kind, line, play, switches }: { kind: Kind; line: Line } & Works) {
   const { app } = useApp();
   const { names } = useOtherApps();
@@ -330,10 +319,15 @@ function Flow({ data }: { data: Setup }) {
   const from = (source: string) => {
     const at = source.indexOf(":");
     const [kind, key] = [source.slice(0, at), source.slice(at + 1)];
-    if (at < 0) return source === "call" ? "Your server" : "Changes made by hand here";
+    if (at < 0) return { call: "Your server", message: "Gifts in messages", news: "Gifts in news" }[source] ?? "Changes made by hand here";
     if (kind === "on") return `Action ${key}`;
     if (kind === "goal") return `Achievement “${title(data.goals, key)}”`;
     if (kind === "rule") return `Rule “${title(data.rules, key)}”`;
+    if (kind === "buy") return `Bought: ${key}`;
+    if (kind === "code") return `Gift code ${key}`;
+    if (kind === "purchase") return `Bought at a store: ${key}`;
+    if (kind === "refund") return `Refund of ${key}`;
+    if (kind === "tournament") return `Tournament ${key}: prizes and fees`;
     return `Prize of the board “${title(app.boards, key)}”`;
   };
   return (
@@ -660,7 +654,7 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
   const [after, setAfter] = useState(old?.after ?? []);
   const [starts, setStarts] = useState(written(old?.starts));
   const [ends, setEnds] = useState(written(old?.ends));
-  const [gives, setGives] = useState<Record<string, string>>(() => Object.fromEntries(old?.gives.map((give) => [give.currency, String(give.amount)]) ?? []));
+  const [gives, setGives] = useState<GiftDraft[]>(() => draftsOf(old?.gives ?? []));
   const [freeze, setFreeze] = useState(old?.freeze ?? "");
   const [resets, setResets] = useState(old?.resets ?? "never");
   const alone = who === "player"; // Only a goal of one player can have either of these two.
@@ -675,7 +669,7 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
   const others = data.goals.filter((goal) => goal.key !== names.key && goal.for === "player" && goal.resets === "never");
   const fitsSteps = kind === "levels" ? NAME.test(steps[0]!.on) && fitsList(levels, 2, 10) : steps.every((step) => NAME.test(step.on) && !wrongNumber(step.count, 1, 1e12));
   const fitsTimes = [starts, ends].every((text) => !text.trim() || momentOf(text));
-  const fitsGives = Object.values(gives).every((amount) => !wrongNumber(amount, 1, 1e9));
+  const given = gives.length ? readGifts(data, gives) : [];
   const marks = kind === "levels" ? numbersIn(levels).map(Number) : null;
   const goes = old?.held && old.levels ? old.levels : marks;
   const has = useSteam(!!old?.steam?.length);
@@ -707,7 +701,7 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
   });
   const item = old?.held
     ? names.ok && fitsSteam ? { ...toRule(old), title: names.title, off: names.off, ...looks.settings, unchecked, daily_draw, steam } : null
-    : names.ok && fitsSteps && fitsTimes && fitsGives && fitsSteam
+    : names.ok && fitsSteps && fitsTimes && given && fitsSteam
       ? {
           key: names.key,
           title: names.title,
@@ -720,7 +714,7 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
           starts: momentOf(starts),
           ends: momentOf(ends),
           for: who,
-          gives: Object.entries(gives).map(([currency, amount]) => ({ currency, amount: Number(amount) })),
+          gives: given,
           freeze: freeze || null,
           resets: who === "player" ? resets : "never",
           unchecked,
@@ -734,9 +728,8 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
     names.needs ||
     (bare >= 0 && (steps[bare]!.on ? `Write how many times${which ? `, for step ${bare + 1}` : ""}.` : `Add the action${which}.`)) ||
     (kind === "levels" && !levels.trim() && "Write the count of each level.") ||
-    (Object.values(gives).some((amount) => !amount.trim()) && "Write the points that it gives.");
+    (!given && "Say what it gives, and how much.");
   const word = goalKind({ resets: who === "player" ? resets : "never", starts: starts.trim() || null, ends: ends.trim() || null, for: who });
-  const gifts = unchecked && Object.keys(gives).length > 0;
   const frozen = data.streaks.filter((streak) => !unchecked || streak.unchecked || streak.key === freeze);
   const draw = daily && (
     <fieldset className="field">
@@ -744,7 +737,7 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
       <Check label="Put it in the daily draw" about={secret ? "A secret quest can't be in it, because the draw shows it." : `Each day ${data.daily_draw_size === 1 ? "1 quest is" : `${data.daily_draw_size} quests are`} drawn from all that are in it, the same for every player. This one counts only on a day when it's drawn.`} checked={daily_draw} disabled={secret} onChange={setDraws} />
     </fieldset>
   );
-  const sender = (faked?: Faked) => alone && app.may.manage && <Sender checked={unchecked} onChange={setGame} kept={!!old?.unchecked && old.held} about="For a game without a server. Players can fake it, so it's marked “not checked” and can't give points." faked={faked} />;
+  const sender = (faked?: Faked) => alone && app.may.manage && <Sender checked={unchecked} onChange={setGame} kept={!!old?.unchecked && old.held} about="For a game without a server. Players can fake it, so it's marked “not checked” and can't give points or items." faked={faked} />;
   return (
     <Sheet kind="goals" old={old} item={item} taken={names.taken} needs={needs} replay={data} word={word} before={looks.withPictures} sure={unchecked && !old?.unchecked && sureOf(word)} faked={(refused) => fakedAt(refused, { list: "goals", key: names.key, held: old?.held }, data)}>
       {(faked) => (
@@ -792,20 +785,14 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
                 )}
               </fieldset>
               {sender(faked)}
-              <fieldset className="field">
-                <legend>{FAKED.gives}</legend>
-                {unchecked && !gifts && <p className="hint">Players can fake this, so it can't give points.</p>}
-                {gifts && <Wrong>Players can fake this, so it can't give points. Take them out here, or let only your server send the action.</Wrong>}
-                {!unchecked && data.currencies.length === 0 && <p className="hint">Make a currency first, and this can give some of it.</p>}
-                <div className="stack">
-                  {data.currencies.map((currency) => (
-                    <div key={currency.key} className="stack tight">
-                      <Check label={currency.title} checked={currency.key in gives} disabled={unchecked && !(currency.key in gives)} onChange={(checked) => setGives(({ [currency.key]: _, ...rest }) => (checked ? { ...rest, [currency.key]: "10" } : rest))} />
-                      {currency.key in gives && <Num label={`Points of ${currency.title}`} least={1} most={1e9} value={gives[currency.key]!} onChange={(amount) => setGives((all) => ({ ...all, [currency.key]: amount }))} />}
-                    </div>
-                  ))}
-                </div>
-              </fieldset>
+              {unchecked && !gives.length ? (
+                <fieldset className="field">
+                  <legend>{FAKED.gives}</legend>
+                  <p className="hint">Players can fake this, so it can't give points or items.</p>
+                </fieldset>
+              ) : (
+                <Gifts label={FAKED.gives} hint={`Optional. ${kind === "levels" ? "Each level gives it. " : ""}Up to 5 things.`} goods={data} kinds={["currency", "item"]} bundles most={5} refused={unchecked ? "Players can fake this, so it can't give points or items. Take them out here, or let only your server send the action." : undefined} drafts={gives} onChange={setGives} />
+              )}
               <details open={!!old && (!!old.freeze || old.after.length > 0 || !!old.starts || !!old.ends || old.secret)}>
                 <summary>A freeze, an order, dates and secret{" "}{(faked?.at === "freeze" || faked?.at === "after") && <State is="warn">needs a change</State>}</summary>
                 <div className="stack wide">

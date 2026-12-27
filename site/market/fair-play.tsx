@@ -269,7 +269,7 @@ export const fairPlay: Show = {
             <h2>Moderate player names with AI</h2>
             <p>ScoreRoost checks every name against a list of words. Turn on the AI check as well, and a model on Cloudflare looks at each new name. It catches most names that are bad everywhere. It misses many local swear words and it makes mistakes, so you have the last word. It never bans a player.</p>
             <p>
-              It can also mark rude messages, and look at profile texts and avatars that your server sends. Each <a href="/docs/checks">AI check</a> is off by default. We haven't measured how well these other checks work yet. Cloudflare gets the text or the picture without the player's ID, and can handle it outside the EU.
+              It can also mark rude messages, and look at profile texts and avatars that your server sends, and at the titles of <a href="/player-levels">levels that players make</a>. Each <a href="/docs/checks">AI check</a> is off by default. We haven't measured how well these other checks work yet. Cloudflare gets the text or the picture without the player's ID, and can handle it outside the EU.
             </p>
             <p>
               Some players don't want to be on a public leaderboard at all. Add a switch to your game, and they can <a href="/docs/fair-play#hide-myself">hide themselves</a>.

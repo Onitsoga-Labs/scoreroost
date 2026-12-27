@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import type { Account, CopyKeyLine } from "../worker/contract";
 import { COPIES_A_DAY, MOST_COPY_KEYS } from "../worker/plan-words";
 import { api, useAct, useData } from "./api";
-import { KeyHint, makeKey } from "./keys";
+import { KeyHint, makeKey } from "./make-key";
 import { useStudio } from "./shell";
 import { Ask, Button, Code, Fresh, Loaded, Part, SignInAgain, When, Wrong, useTell, useWayTo } from "./ui";
 

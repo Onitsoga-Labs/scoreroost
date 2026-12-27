@@ -1,5 +1,6 @@
 import { CONFIG_LIMITS } from "../numbers";
 import { type ConfigItem, type Json, bytesOf } from "../schemas";
+import { valuesInTests } from "./experiment";
 import { segmentsOf } from "./segment";
 import { rulesOf } from "./setup";
 import { type Store, iso, numberOf } from "./store";
@@ -9,9 +10,9 @@ import { type Store, iso, numberOf } from "./store";
  * A value can have others for the players of a segment (`for`). Only the read of one player goes by them, and it never says that there are any.
  */
 
-type For = { segment: string; value: Json }[] | null;
+export type For = { segment: string; value: Json }[] | null;
 type Value = { key: string; value: Json; note: string | null; for: For; changed: number };
-const configOf = (store: Store) =>
+export const configOf = (store: Store) =>
   store
     .all<{ key: string; value_json: string; note: string | null; for_json: string | null; changed: number }>("SELECT key, value_json, note, for_json, changed FROM config ORDER BY key")
     .map(({ value_json, for_json, ...one }): Value => ({ ...one, value: JSON.parse(value_json), for: for_json === null ? null : JSON.parse(for_json) }));
@@ -25,8 +26,8 @@ export const describeConfig = (store: Store) => configOf(store).map(({ changed, 
 export const publicConfig = (store: Store) => ({ values: Object.fromEntries(configOf(store).map(({ key, value }) => [key, value])) });
 
 /**
- * The values of one player: of each `for`, the first segment that they are in. It has the form of `publicConfig` for everybody, so a player who said no,
- * or whom we do not know, sees nothing else than the defaults.
+ * The values of one player: of each `for`, the first segment that they are in, and then those of the A/B tests that run. It has the form of `publicConfig` for everybody, so a player who said no,
+ * or whom we do not know, sees nothing else than the defaults. A test is the one exception: an id that we do not know yet gets its variant, or the first start of a game would show another value than the second one.
  */
 export function configFor(store: Store, id: string, now: number) {
   const all = configOf(store);
@@ -34,7 +35,8 @@ export function configFor(store: Store, id: string, now: number) {
   const player = named.size ? numberOf(store, id) : undefined;
   const setup = player && rulesOf(store);
   const mine = new Set(setup ? segmentsOf(store, setup, setup.segments.filter(({ key }) => named.has(key)), player, now).map(({ key }) => key) : []);
-  return { values: Object.fromEntries(all.map(({ key, value, for: by }) => [key, by?.find(({ segment }) => mine.has(segment))?.value ?? value])) };
+  const tested = valuesInTests(store, id, now);
+  return { values: Object.fromEntries(all.map(({ key, value, for: by }) => [key, tested.get(key) ?? by?.find(({ segment }) => mine.has(segment))?.value ?? value])) };
 }
 
 /** The same for the developer's server, which hears when there is no such player. */
@@ -54,8 +56,8 @@ export function dropLostSegments(store: Store) {
 }
 
 const KIND = { boolean: "true or false", number: "a number", string: "a text", list: "a list", object: "an object", null: "null" };
-const kindOf = (value: Json) => KIND[value === null ? "null" : Array.isArray(value) ? "list" : (typeof value as "boolean" | "number" | "string" | "object")];
-const short = (value: Json) => {
+export const kindOf = (value: Json) => KIND[value === null ? "null" : Array.isArray(value) ? "list" : (typeof value as "boolean" | "number" | "string" | "object")];
+export const short = (value: Json) => {
   const text = JSON.stringify(value);
   return `\`${text.length > 80 ? `${text.slice(0, 80)}…` : text}\``;
 };
@@ -75,8 +77,11 @@ export function configInWords({ key, value, note, for: by }: ConfigItem, old?: {
 
 type Saved = { key: string; result: "created" | "changed" | "same" | "removed"; reads: string };
 
+/** How much of the room of live config this takes. The values for segments count too: a player's read has no more room than that of everybody. */
+export const configBytes = (values: { value: Json; for: For }[]) => values.reduce((sum, { value, for: by }) => sum + bytesOf(value) + (by ?? []).reduce((more, one) => more + bytesOf(one.value), 0), 0);
+
 /** What a save would do with the values that it names. With `complete` the values that it leaves out are removed. It writes nothing itself. */
-export function planConfig(store: Store, sent: ConfigItem[], complete: boolean): { refused: "config_too_large" } | { config: Saved[]; removed: string[]; after: { key: string; for: For }[]; writes: (() => void)[] } {
+export function planConfig(store: Store, sent: ConfigItem[], complete: boolean): { refused: "config_too_large" } | { config: Saved[]; removed: string[]; after: { key: string; value: Json; for: For }[]; writes: (() => void)[] } {
   const after = new Map(configOf(store).map((one) => [one.key, one]));
   const writes: (() => void)[] = [];
   const remove = (key: string) => {
@@ -107,7 +112,5 @@ export function planConfig(store: Store, sent: ConfigItem[], complete: boolean):
     );
     return { key: one.key, result: old ? "changed" : "created", reads };
   });
-  // The values for segments count too: a player's read has no more room than that of everybody.
-  const bytes = [...after.values()].reduce((sum, { value, for: by }) => sum + bytesOf(value) + (by ?? []).reduce((more, one) => more + bytesOf(one.value), 0), 0);
-  return after.size > CONFIG_LIMITS.values || bytes > CONFIG_LIMITS.together ? { refused: "config_too_large" } : { config, removed, after: [...after.values()], writes };
+  return after.size > CONFIG_LIMITS.values || configBytes([...after.values()]) > CONFIG_LIMITS.together ? { refused: "config_too_large" } : { config, removed, after: [...after.values()], writes };
 }

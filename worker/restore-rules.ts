@@ -1,3 +1,5 @@
+import { NEW_NOES } from "./app-object/parts";
+
 /**
  * What a person closed after a copy was made stays closed when the copy comes back. This is the one place for that:
  * a feature with something to close, take back or delete adds its kind of line here, and docs/RESTORE.md says it in words.
@@ -11,11 +13,16 @@ type Rule = { starts: string; see: (line: string) => void; load: (line: string) 
 export const PLAYER = '{"player":';
 /** And that of a webhook. */
 export const WEBHOOK = '{"webhook":';
+/** A purchase at Apple or Google. */
+const PURCHASE = '{"purchase":';
 /** The lines of what a developer sets up. An app that has lost everything can have new players and usage, but none of these. */
-const SETS_UP = /^\{"(board|streak|currency|goal|counter|rule|league|segment|config|webhook|names|name_settings|checks|check_config|show_platforms|feedback|friends|online|saves|teams|guest_days|daily_draw_size|times|signing|studio_from|privacy_url|unique_visitors|sign_in)":/;
+const SETS_UP = /^\{"(board|streak|currency|goal|counter|rule|league|segment|part|listed|experiment|config|webhook|names|name_settings|checks|check_config|show_platforms|feedback|friends|online|saves|teams|guest_days|daily_draw_size|times|signing|studio_from|privacy_url|unique_visitors|sign_in)":/;
 const NO_NAME = '"no_name":true';
 const NO_FEEDBACK = '"no_feedback":true';
 const NO_SEGMENTS = '"no_segments":true';
+/** The groups and the invite links of one player: app-object/links.ts. */
+const SOCIAL = '{"social_of":';
+const NOES = NEW_NOES.map((no) => `"${no}":true`);
 const HIDDEN = '"hidden":"';
 const HID_SELF = '"hidden_by_player":true';
 const RESTRICTED = '"restricted_since":"';
@@ -24,6 +31,13 @@ const SIGN_INS = '"sign_ins":[';
 const BLOCK = '"has_block":true';
 /** What players are to each other. */
 const FRIENDS = '{"friends_of":';
+/** Gift codes that were not used yet, and who used one. */
+const CODES = '{"codes_of":';
+const USED = '{"codes_used_of":';
+/** What players have in their inbox, chose about it and took from news. */
+const INBOX = '{"inbox_of":';
+/** What a player built. Its code follows. */
+const CREATION = '{"creation":{"code":"';
 /** A message for a webhook. */
 const MESSAGE = '{"message":';
 
@@ -121,17 +135,23 @@ export function restoreRules(children = false) {
     },
   };
 
-  // A name that is stopped now stays stopped, and so do the messages of a player to the developer. A player who said no to player segments stays out of them. One who is hidden now stays hidden, from everyone when the copy or now says so, and one who hid themself stays hidden too. One whom the developer only keeps stays so. Secrets that were ended stay ended. The sign-ins of a player who joined some are those of now, so one that was taken away opens nothing. Taking one away also ends the secrets, so a player whose last one went has a line here too. The text is looked for first, so that only these few lines are read. A `look` can hold the same word, so it is read then.
+  // A name that is stopped now stays stopped, and so do the messages of a player to the developer. A player who said no to player segments stays out of them, and so with invites, the list of recent players and groups. A maker who was stopped stays stopped. One who is hidden now stays hidden, from everyone when the copy or now says so, and one who hid themself stays hidden too. One whom the developer only keeps stays so. Secrets that were ended stay ended. The sign-ins of a player who joined some are those of now, so one that was taken away opens nothing. Taking one away also ends the secrets, so a player whose last one went has a line here too. The text is looked for first, so that only these few lines are read. A `look` can hold the same word, so it is read then.
   // A player who first came after the copy is not in it. They come back with these marks and nothing else (`left`): their no must not depend on when they came. So do both players of a block.
-  type Closed = { player: string; handle: string; first_event_at: string; last_day: string | null; imported_on?: string; guest?: true; made_by_game?: true; signed_in?: true; no_name?: true; no_feedback?: true; no_segments?: true; hidden?: "public" | "everyone"; hidden_by_player?: true; restricted_since?: string; secrets_ended?: number; has_block?: true; signed_in_with?: string; sign_ins?: object[]; joins?: number; passkeys?: { id: string }[] };
+  type Closed = { player: string; handle: string; first_event_at: string; last_day: string | null; imported_on?: string; guest?: true; made_by_game?: true; signed_in?: true; no_name?: true; no_feedback?: true; no_segments?: true; no_invites?: true; no_recent?: true; no_groups?: true; no_creations?: true; hidden?: "public" | "everyone"; hidden_by_player?: true; restricted_since?: string; secrets_ended?: number; has_block?: true; signed_in_with?: string; sign_ins?: object[]; joins?: number; passkeys?: { id: string }[] };
   const closed = new Map<string, Closed>();
   const stoppedTeams = new Set<string>();
+  /** What the line of a player says about them alone, without a score or a look. */
+  const pick = (line: string): Closed => {
+    const { player, handle, first_event_at, last_day, imported_on, guest, made_by_game, signed_in, no_name, no_feedback, no_segments, no_invites, no_recent, no_groups, no_creations, hidden, hidden_by_player, restricted_since, secrets_ended, signed_in_with, sign_ins, joins, passkeys } = JSON.parse(line) as Closed;
+    return { player, handle, first_event_at, last_day, imported_on, guest, made_by_game, signed_in, no_name, no_feedback, no_segments, no_invites, no_recent, no_groups, no_creations, hidden, hidden_by_player, restricted_since, secrets_ended, signed_in_with, sign_ins, joins, passkeys };
+  };
   const player: Rule = {
     starts: PLAYER,
     see: (line) => {
-      if (![NO_NAME, NO_FEEDBACK, NO_SEGMENTS, HIDDEN, HID_SELF, RESTRICTED, ENDED, BLOCK, SIGN_INS].some((mark) => line.includes(mark))) return;
-      const { player, handle, first_event_at, last_day, imported_on, guest, made_by_game, signed_in, no_name, no_feedback, no_segments, hidden, hidden_by_player, restricted_since, secrets_ended, has_block, signed_in_with, sign_ins, joins, passkeys } = JSON.parse(line) as Closed;
-      if (no_name || no_feedback || no_segments || hidden || hidden_by_player || restricted_since || secrets_ended || has_block || sign_ins) closed.set(player, { player, handle, first_event_at, last_day, imported_on, guest, made_by_game, signed_in, no_name, no_feedback, no_segments, hidden, hidden_by_player, restricted_since, secrets_ended, signed_in_with, sign_ins, joins, passkeys });
+      if (![NO_NAME, NO_FEEDBACK, NO_SEGMENTS, ...NOES, HIDDEN, HID_SELF, RESTRICTED, ENDED, BLOCK, SIGN_INS].some((mark) => line.includes(mark))) return;
+      const now = pick(line);
+      const { no_name, no_feedback, no_segments, no_invites, no_recent, no_groups, no_creations, hidden, hidden_by_player, restricted_since, secrets_ended, has_block, sign_ins } = JSON.parse(line) as Closed;
+      if (no_name || no_feedback || no_segments || no_invites || no_recent || no_groups || no_creations || hidden || hidden_by_player || restricted_since || secrets_ended || has_block || sign_ins) closed.set(now.player, now);
     },
     load: (line) => {
       if (!closed.size) return [line];
@@ -151,7 +171,7 @@ export function restoreRules(children = false) {
       if (now.signed_in) delete player.made_by_game;
       // A passkey that is gone now stays gone: the removal of a stranger's sign-in took theirs too.
       if (player.passkeys) player.passkeys = player.passkeys.filter(({ id }) => now.passkeys?.some((one) => one.id === id));
-      return [JSON.stringify({ ...player, ...(no_name && { no_name }), ...(no_feedback && { no_feedback }), ...(no_segments && { no_segments }), ...(hidden && { hidden }), ...(hidden_by_player && { hidden_by_player }), ...(restricted_since && { restricted_since }), ...(secrets_ended && { secrets_ended }), ...(now.signed_in && { signed_in: now.signed_in }), ...(now.sign_ins && { sign_ins: now.sign_ins }), ...(joins && { joins }) })];
+      return [JSON.stringify({ ...player, ...(no_name && { no_name }), ...(no_feedback && { no_feedback }), ...(no_segments && { no_segments }), ...Object.fromEntries(NEW_NOES.filter((no) => now[no]).map((no) => [no, true])), ...(hidden && { hidden }), ...(hidden_by_player && { hidden_by_player }), ...(restricted_since && { restricted_since }), ...(secrets_ended && { secrets_ended }), ...(now.signed_in && { signed_in: now.signed_in }), ...(now.sign_ins && { sign_ins: now.sign_ins }), ...(joins && { joins }) })];
     },
   };
   type Team = { team: { team: string; no_name?: true } };
@@ -218,6 +238,31 @@ export function restoreRules(children = false) {
   let isSetUp = false;
   const config: Rule = { starts: '{"config":', see: keep, load: (line) => (isSetUp ? [] : [line]) };
 
+  // The settings of the newer parts and the kinds of groups stay as they are now. A match, a ladder, a tournament and a template come from the copy, as they name boards and goals of it, but each is on only when it is on now.
+  // Items and products come from the copy as they are, because players have them. An app that was lost gets all of it, but nothing that is on when it is made for children.
+  const listedOn = new Set<string>();
+  type OfList = { listed: { list: string; one: { key: string; off: boolean } } };
+  const parts: Rule[] = [
+    { starts: '{"part":', see: keep, load: (line) => (isSetUp || children ? [] : [line]) },
+    {
+      starts: '{"listed":',
+      see: (line) => {
+        const { list, one } = (JSON.parse(line) as OfList).listed;
+        if (list === "groups") return keep(line);
+        if (!one.off) listedOn.add(`${list} ${one.key}`);
+      },
+      load: (line) => {
+        const { list, one } = (JSON.parse(line) as OfList).listed;
+        if (list === "groups" && isSetUp) return [];
+        const stays = one.off || list === "items" || list === "products" || (isSetUp ? listedOn.has(`${list} ${one.key}`) : !children);
+        return [stays ? line : JSON.stringify({ listed: { list, one: { ...one, off: true } } })];
+      },
+    },
+  ];
+
+  // A/B tests stay as they are now, and each one that was planned or ran ends with the restore: experiment.ts.
+  const experiments: Rule = { starts: '{"experiment":', see: keep, load: (line) => (isSetUp || children ? [] : [line]) };
+
   // Game saves stay on or off as they are now, with the day when they were turned off. The saves themselves come back, and then end by that day.
   const saves: Rule = { starts: '{"saves":', see: keep, load: () => [] };
 
@@ -236,10 +281,29 @@ export function restoreRules(children = false) {
   const friends: Rule[] = [
     { starts: '{"friends":', see: keep, load: (line) => (isSetUp || children ? [] : [line]) },
     { starts: FRIENDS, see: () => {}, load: (line) => (isSetUp || children ? [] : again(line)) },
+    // Groups and invite links go the same way: a link that was taken back never comes back. Who came by a link and how many counted come from the copy, as the progress that they earned.
+    { starts: SOCIAL, see: () => {}, load: (line) => (isSetUp || children ? [] : again(line)) },
+  ];
+  // Messages, choices and news of now stay, and those of the copy stay out: nothing comes back that somebody deleted or ended. Only which gifts of news were taken is that of the copy, as the balances are.
+  // Whether the gift of a message was taken, `inboxLife` asks the history of the player. Only an app that was lost gets all of it from the copy.
+  const inbox: Rule[] = [
+    { starts: '{"news":', see: keep, load: (line) => (isSetUp ? [] : [line]) },
+    {
+      starts: INBOX,
+      see: () => {},
+      load: (line) => {
+        if (!isSetUp) return [line];
+        const { inbox_of, news_taken } = JSON.parse(line) as { inbox_of: string; news_taken?: number[] };
+        return news_taken ? [JSON.stringify({ inbox_of, news_taken, lines: [] })] : [];
+      },
+    },
   ];
   type Bonds = { bonds: { kind: string }[] };
+  const alone = ({ passkeys: _, ...player }: Closed) => JSON.stringify({ ...player, look: null, look_changed_at: null, entries: [] });
+  /** The last line of a player that went through `again`. Their purchases stand after it. */
+  let buyer = "";
   /**
-   * What a line of friends becomes once all players are there. A request does not come back: it can be asked again.
+   * What a line of friends, gift codes or purchases becomes once all players are there. A request does not come back: it can be asked again.
    * The news of a deletion that still waits comes back too: the developer's server has to hear of it, and the older copy does not have it. Nothing for every other line.
    */
   const again = (line: string) => {
@@ -247,13 +311,71 @@ export function restoreRules(children = false) {
       const { kind, state } = (JSON.parse(line) as { message: { kind: string; state: string } }).message;
       return kind === "player.deleted" && state === "waiting" ? [line] : [];
     }
+    if (line.startsWith(CODES) || line.startsWith(USED)) return [line];
+    if (line.startsWith(PLAYER)) return ((buyer = line), []);
+    // A purchase from after the copy counts again, and one that was refunded since goes. Its player comes too, or they would lose what they paid for.
+    if (line.startsWith(PURCHASE)) {
+      const { purchase } = JSON.parse(line) as { purchase: { player: string | null } };
+      return [...(purchase.player === null ? [] : [alone(pick(buyer))]), JSON.stringify({ purchase: { ...purchase, again: true } })];
+    }
+    if (line.startsWith(INBOX)) {
+      const { news_taken: _, ...rest } = JSON.parse(line) as { news_taken?: number[] };
+      return isSetUp ? [JSON.stringify(rest)] : [];
+    }
+    if (line.startsWith(SOCIAL)) return [line];
+    if (line.startsWith(CREATION)) return children ? [] : [line];
     if (!line.startsWith(FRIENDS)) return [];
     const { bonds, ...rest } = JSON.parse(line) as Bonds;
     return [JSON.stringify({ ...rest, bonds: bonds.filter(({ kind }) => kind !== "asked") })];
   };
 
+  // A batch of gift codes that is gone now stays gone. What it gives comes from the copy, and its code, its limit, its end and who may use it are those of now, or a code that was stopped would work again.
+  // Its codes that were not used yet are those of now, and who used one is what both say: `again`.
+  type Codes = { code_batch: { key: string; code?: string; most?: number; used: number; made: number; from: string; ends: string } };
+  const batches = new Map<string, Codes["code_batch"]>();
+  const codes: Rule[] = [
+    {
+      starts: '{"code_batch":',
+      see: (line) => {
+        const { key, code, most, used, made, from, ends } = (JSON.parse(line) as Codes).code_batch;
+        batches.set(key, { key, code, most, used, made, from, ends });
+      },
+      load: (line) => {
+        if (!isSetUp) return [line];
+        const { code_batch } = JSON.parse(line) as Codes;
+        const now = batches.get(code_batch.key);
+        return now ? [JSON.stringify({ code_batch: { ...code_batch, ...now, used: Math.max(now.used, code_batch.used), made: Math.max(now.made, code_batch.made) } })] : [];
+      },
+    },
+    { starts: CODES, see: () => {}, load: (line) => (isSetUp ? [] : [line]) },
+  ];
+
+  // What players built stands as it is now: an older copy must not publish words that somebody changed or took away since. Those of now go in after all players: `again`.
+  // One that is only in the copy waits for a person again. An app that was lost gets all of them, and one for children none.
+  const built = new Set<string>();
+  const codeOf = (line: string) => line.slice(CREATION.length, CREATION.length + 8);
+  const creations: Rule[] = [
+    {
+      starts: CREATION,
+      see: (line) => void built.add(codeOf(line)),
+      load: (line) => {
+        if (children || built.has(codeOf(line))) return [];
+        if (!isSetUp) return [line];
+        const { creation } = JSON.parse(line) as { creation: { state: string } };
+        return [creation.state === "down" ? line : JSON.stringify({ creation: { ...creation, state: "waiting", kept: null, look: null } })];
+      },
+    },
+    { starts: '{"creation_marks_of":', see: () => {}, load: (line) => (children ? [] : [line]) },
+    { starts: '{"creations_off":', see: keep, load: (line) => (isSetUp || children ? [] : [line]) },
+  ];
+
   const rules: Rule[] = [
+    ...creations,
     ...friends,
+    ...inbox,
+    ...parts,
+    ...codes,
+    experiments,
     notice,
     onlyWhenOn('{"unique_visitors":true}'), // Players have to be asked first, so an older copy never turns it on again.
     { starts: '{"sign_in":', see: keep, load: () => [] }, // Codes by email and the sign-in page stay as they are now, with the addresses that players are sent back to. In a new copy somebody sets them again.
@@ -291,6 +413,6 @@ export function restoreRules(children = false) {
     ruleOf(line)?.see(line);
   };
   /** The players with something closed whom the copy did not have. Ask after every line of the copy went through `load`. */
-  const left = () => [...closed.values()].map(({ passkeys: _, ...player }) => JSON.stringify({ ...player, look: null, look_changed_at: null, entries: [] }));
+  const left = () => [...closed.values()].map(alone);
   return { standing, see, load: (line: string) => ruleOf(line)?.load(line) ?? [line], left, again };
 }

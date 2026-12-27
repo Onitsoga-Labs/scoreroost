@@ -133,6 +133,7 @@ h1 .icon { margin-right: 0.3em; }
 .part th { color: var(--ink-2); font-size: var(--t-1); font-weight: 600; }
 .part td { font-size: var(--t-2); }
 .part td:nth-child(2) { min-width: 9rem; }
+.part td code { overflow-wrap: break-word; } /* A column is as wide as its longest name, or a name would break in the middle. */
 
 .steps { counter-reset: step; }
 .steps > li { counter-increment: step; position: relative; display: flow-root; max-width: none; padding-left: var(--s-7); }

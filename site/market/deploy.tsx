@@ -124,7 +124,7 @@ export const deployBody = (button: string) => (
         <dl className="lines">
           <div>
             <dt>One Worker</dt>
-            <dd>It runs the API, the dashboard and the docs. Each game gets its own database inside it, created in the EU.</dd>
+            <dd>It runs the API, the dashboard and the docs. Each game gets its own database inside it, created in the EU. So does each live match.</dd>
           </div>
           <div>
             <dt>One main database</dt>

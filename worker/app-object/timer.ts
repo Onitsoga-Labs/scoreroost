@@ -1,7 +1,9 @@
-import type { BoardSettings } from "../schemas";
+import type { BoardSettings, Gift } from "../schemas";
 import { type Board, type Row as BoardRow, read } from "./board";
-import { award } from "./currency";
 import { MINUTE, hasPeriods } from "./day";
+import { endExperiment } from "./experiment";
+import { hasTemplate, tellClosed, tellSoon } from "./inbox";
+import { giveAll, keyIn, unpacked } from "./items";
 import { queue } from "./outbox";
 import { endOf } from "./period";
 import { rulesOf } from "./setup";
@@ -19,9 +21,13 @@ const KINDS = [
   "streak",
   "window", // A slot of a board for the last 24 hours or 7 days leaves: window.ts.
   "prize", // A period of a copy that closed before the restore. The developer has had its news, so only its prizes are due.
+  "soon", // The moment that a news of the app is about comes: `ref` is its trigger and the key of what it is about, such as `sale.ends hat`: inbox.ts.
+  "experiment", // An A/B test is over: `ref` is its number.
   "hold", // No work. While it is there nothing runs, because a restore is not done. Its `due` is when that began.
 ] as const;
-export type TimerKind = (typeof KINDS)[number];
+/** These run in `work` of their part (parts.ts), so that many of them never hold back a streak. Here they only wait. */
+export const OWN_WORK = ["room", "cup"] as const;
+export type TimerKind = (typeof KINDS)[number] | (typeof OWN_WORK)[number];
 /** A timer that a newer version set stays, and wakes nobody: somebody can go back to this version and forward again. */
 const KNOWN = `kind IN ('${KINDS.join("', '")}')`;
 
@@ -87,24 +93,31 @@ const TOP = 10;
 const PAID = 1000; // Players of one period who get a prize, at most.
 export const TIMERS_AT_ONCE = 500; // In one run, and as many rows of `recent`. The object answers nobody while it runs.
 
+/** Whether a player has a line of this prize from `from` until `to`. */
+function wasPaid(store: Store, player: number, gift: Gift, why: string, from: number, to: number) {
+  const { currencies, items } = rulesOf(store);
+  const id = ("item" in gift ? items : currencies).find(({ key }) => key === keyIn(gift))?.id;
+  return id !== undefined && store.all(`SELECT 1 FROM ${"item" in gift ? "owned_log WHERE item" : "ledger WHERE rule"} = ? AND player = ? AND why = ? AND at >= ? AND at < ? LIMIT 1`, id, player, why, from, to).length > 0;
+}
+
 /**
  * The prizes of a period, from the whole board and never from a segment. In the change that drops the timer, so they are paid once.
- * The first prize whose `to` is not below a player's place is theirs. A currency that is off since the save pays nothing.
+ * The first prize whose `to` is not below a player's place is theirs. A currency or an item that is off since the save pays nothing.
  * With `again` the period is from a copy, and `now` is when it was due. The live app may have paid it while the copy was made, so a player
  * who has a line of this prize from then until the next period is due gets nothing. A level that it reaches is no news either.
  */
 function pay(store: Store, board: Board, period: string, now: number, again = false) {
   const { settings } = board;
   if (!settings.prizes.length) return;
-  const { currencies } = rulesOf(store);
   const why = `prize:${board.key}`;
   const next = settings.period === "once" ? Number.MAX_SAFE_INTEGER : dueOf(settings, dateOf(endOf(settings, period)));
   for (const { number, id, place } of placed(store, board, { periods: [period] }, PAID).list) {
     const prize = settings.prizes.find(({ to }) => to >= place);
-    const currency = prize && currencies.find(({ key, off }) => key === prize.currency && !off);
-    if (!currency) continue;
-    if (again && store.all("SELECT 1 FROM ledger WHERE player = ? AND rule = ? AND why = ? AND at >= ? AND at < ? LIMIT 1", number, currency.id, why, now, next).length) continue;
-    award(store, { number, id }, currency, prize.amount, why, now, again);
+    if (!prize) continue;
+    const { to: _, ...gift } = prize;
+    // A bundle is unpacked first, because only what was in it has a line.
+    const gives = again ? unpacked(rulesOf(store), [gift]).filter((one) => !wasPaid(store, number, one, why, now, next)) : [gift];
+    giveAll(store, { number, id }, gives, why, now, { quiet: again });
   }
 }
 
@@ -126,6 +139,7 @@ function closed(store: Store, ref: string, now: number) {
   const lines = list.map(({ place, player, handle, score, tiebreak, hidden }) => ({ place, player, handle, score, tiebreak, ...(hidden && { hidden }) }));
   queue(store, "period.closed", { board: board.key, title: board.title, period, of, ...(board.settings.unchecked && { unchecked: true }), top: lines }, now);
   pay(store, board, period, now);
+  if (hasTemplate(store, "period.closed", board.key)) tellClosed(store, board, period, now);
 }
 
 /** Runs what is due at `now`, the object's time, earliest first. Call it only inside `store.change`. Says how many timers it ran, and how many rows it took out of `recent`. */
@@ -142,9 +156,15 @@ export function runDue(store: Store, now: number) {
       if (taken < TIMERS_AT_ONCE) taken += passOut(store, ref, now, TIMERS_AT_ONCE - taken);
       continue;
     }
+    if (kind === "soon") {
+      dropTimer(store, kind, ref); // First, because it can set the next one.
+      tellSoon(store, ref, at, now);
+      continue;
+    }
     if (kind === "period") closed(store, ref, now);
     const paid = kind === "prize" && named(store, ref);
     if (paid) pay(store, paid.board, paid.period, at, true);
+    if (kind === "experiment") endExperiment(store, Number(ref), "done", now);
     if (kind !== "streak") dropTimer(store, kind, ref);
   }
   return due.length + taken;

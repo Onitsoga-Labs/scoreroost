@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { guides } from "../site/guides";
+import { howTo } from "../site/how-to";
 import { reference } from "../site/reference";
 import { closed, ended, lasts, lateWords, movedOn, until, weeksFrom } from "../src/clock";
 import { DOCS, type Place, isSecret, marked, search } from "../src/find";
@@ -90,7 +91,7 @@ describe("the search", () => {
   });
 
   it("knows every page of the docs, by its name there", () => {
-    const pages = [...guides, reference].filter(({ hidden }) => !hidden).map(({ path, nav }) => [path, nav]);
+    const pages = [...guides, ...howTo, reference].filter(({ hidden }) => !hidden).map(({ path, nav }) => [path, nav]);
     expect(DOCS.map(([path, name]) => [path, name]).sort()).toEqual(pages.sort());
   });
 });

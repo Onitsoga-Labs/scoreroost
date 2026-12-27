@@ -14,7 +14,7 @@ import { pages } from "../worker/pages";
 import { REASONS } from "../worker/reasons";
 import { type Condition, condition } from "../worker/schemas";
 import { TEMPLATES } from "../worker/templates";
-import { Person, SITE, countingLimit, forgetKeys, worker } from "./agent";
+import { Agent, Person, SITE, countingLimit, forgetKeys, worker } from "./agent";
 import { limitRows, room } from "./room";
 
 const ann = new Person("ann@scoreroost.test");
@@ -107,6 +107,20 @@ const ROUTES: [method: string, path: string, right: Right, body?: object][] = [
   ["POST", "/:app/teams/name", "manage", { team: "foxes", decision: "stop" }],
   ["POST", "/:app/players/find", "read", { player: "player-one" }],
   ["POST", "/:app/players/copy", "clear", { player: "player-one" }],
+  // Rooms. The word :room is no id of one, so each of these stops there for whoever may.
+  ["GET", "/:app/rooms", "read"],
+  ["GET", "/:app/rooms/:room", "read"],
+  ["POST", "/:app/rooms/:room/result", "manage", { void: true }],
+  ["POST", "/:app/rooms/:room/close", "clear", {}],
+  ["GET", "/:app/tournaments", "read"],
+  ["GET", "/:app/tournaments/:id", "read"],
+  ["GET", "/:app/tournaments/:id/rooms", "read"],
+  ["POST", "/:app/tournaments/:id/cancel", "clear", {}],
+  ["POST", "/:app/tournaments/:id/fix", "manage", { match: "1-1", winner: "u_1", reason: "result" }],
+  ["POST", "/:app/tournaments/:id/remove", "clear", { player: "u_1" }],
+  ["POST", "/:app/players/tournaments", "read", { player: "u_1" }],
+  ["POST", "/:app/players/ratings", "read", { player: "player-one" }],
+  ["POST", "/:app/players/rating", "manage", { player: "player-one", ladder: "ranked" }],
   ["POST", "/:app/players/delete", "clear", { player: "player-one" }],
   ["POST", "/:app/players/end-secrets", "clear", { player: "player-one" }],
   ["GET", "/:app/keys/use", "read"],
@@ -133,9 +147,43 @@ const ROUTES: [method: string, path: string, right: Right, body?: object][] = [
   ["GET", "/:app/feedback", "messages"],
   ["POST", "/:app/feedback/done", "boards", { id: "a".repeat(16), done: true }],
   ["POST", "/:app/feedback/delete", "clear", { id: "a".repeat(16) }],
+  ["POST", "/:app/feedback/answer", "boards", { id: "a".repeat(16), text: "Thanks." }],
+  ["GET", "/:app/messages", "read"],
+  ["POST", "/:app/messages", "manage", { key: "k-5", send: { players: ["player-one"], message: { title: "Hello", text: "Hi." } } }],
+  ["POST", "/:app/news", "boards", { news: { message: { title: "Hello", text: "Hi." }, ends: new Date(Date.now() + 86_400_000).toISOString() } }],
+  ["POST", "/:app/news/save", "boards", { news: { message: { title: "Hello", text: "Hi." }, ends: new Date(Date.now() + 86_400_000).toISOString() } }],
+  ["POST", "/:app/news/delete", "boards", { id: 1 }],
+  ["GET", "/:app/push", "read"],
+  ["GET", "/:app/push/reach", "boards"],
+  ["POST", "/:app/push/test", "manage", { player: "player-one" }],
+  ["GET", "/:app/crashes", "read"],
+  ["GET", "/:app/crashes/:crash", "read"],
+  ["POST", "/:app/crashes/mark", "boards", { crash: "other", as: { state: "open" } }],
+  ["POST", "/:app/crashes/delete", "clear", { once: true }],
+  ["GET", "/:app/experiments", "read"],
+  ["POST", "/:app/players/experiments", "read", { player: "player-one" }],
   ["POST", "/:app/players/feedback", "manage", { player: "player-one", stop: true }],
   ["POST", "/:app/players/saves/delete", "clear", { player: "player-one", slot: "main" }],
   ["POST", "/:app/saves/delete", "clear", {}],
+  // A member may do less while games may use items: test/items-api.test.ts.
+  ["GET", "/:app/items", "read"],
+  ["POST", "/:app/players/items", "read", { player: "player-one" }],
+  ["POST", "/:app/players/items/log", "read", { player: "player-one" }],
+  ["POST", "/:app/players/items/change", "boards", { player: "player-one", key: "k-5", item: "hat", amount: 1, reason: "support" }],
+  ["GET", "/:app/gift-codes", "read"],
+  ["PUT", "/:app/gift-codes/:batch", "boards", { title: "Launch", gives: [{ item: "hat", amount: 1 }], ends: "2030-01-01T00:00:00Z" }],
+  ["POST", "/:app/gift-codes/:batch/codes", "manage", { count: 1, key: "k-6" }],
+  ["DELETE", "/:app/gift-codes/:batch", "clear"],
+  ["GET", "/:app/social", "read"],
+  ["POST", "/:app/players/social", "read", { player: "player-one" }],
+  ["POST", "/:app/players/links", "clear", { player: "player-one" }],
+  ["POST", "/:app/players/groups", "clear", { player: "player-one" }],
+  ["GET", "/:app/creations/counts", "read"],
+  ["GET", "/:app/creations", "messages"],
+  ["GET", "/:app/creations/:code", "messages"],
+  ["POST", "/:app/creations/decide", "boards", { code: "AAAAAAAA", version: 1, changed_at: "2026-01-01T00:00:00Z", decision: "keep" }],
+  ["POST", "/:app/creations/delete", "clear", { code: "AAAAAAAA" }],
+  ["POST", "/:app/players/creations", "manage", { player: "player-one", stop: true }],
   ["GET", "/:app/stats", "read"],
   ["GET", "/:app/stats/csv", "read"],
   ["GET", "/:app/steam", "read"],
@@ -149,6 +197,10 @@ const ROUTES: [method: string, path: string, right: Right, body?: object][] = [
   ["POST", "/:app/segments/count", "boards", {}],
   ["GET", "/:app/segments/:segment/csv", "clear"],
   ["GET", "/:app/setup", "read"],
+  ["GET", "/:app/purchases", "read"],
+  ["GET", "/:app/items/owners", "read"],
+  ["POST", "/:app/players/gift-codes", "read", { player: "player-one" }],
+  ["POST", "/:app/players/purchases", "read", { player: "player-one" }],
   ["POST", "/:app/setup", "boards", { currencies: [{ key: "coins", title: "Taken over" }] }],
   ["POST", "/:app/simulate", "boards", { days: 1, players: [{ name: "casual", plays: 100, actions: [{ name: "puzzle" }] }] }],
   ["POST", "/:app/play", "boards", { steps: [{ do: "puzzle" }] }],
@@ -197,7 +249,7 @@ const ROUTES: [method: string, path: string, right: Right, body?: object][] = [
   ["POST", "/:app/logo", "manage", {}],
   ["DELETE", "/:app/logo", "clear", {}],
 ];
-const at = (path: string, app: string) => path.replace(":app", app).replace(":board", "best");
+const at = (path: string, app: string) => path.replace(":app", app).replace(":board", "best").replace(":crash", "other");
 
 describe("who may reach an app", () => {
   it("lists every route of the pages in this file", () => {
@@ -233,8 +285,8 @@ describe("who may reach an app", () => {
         const res = await api(bob, method, at(path, app.id), method === "GET" ? undefined : {});
         expect(res.status === 403, `${name} ${method} ${path} ${res.status}`).toBe(!may(name, right, "active"));
         if (res.status === 403) expect(res.body.error).toBe("not_allowed");
-        // A listing has its own refusals: the directory is not open, or there is none to remove. A picture takes a file only. This board has no teams. The check of names takes nothing, and names are off here. No Steam app is connected.
-        else expect(path === "/:app/names/check" ? [200, 422] : path.startsWith("/:app/steam/") ? [409] : path.startsWith("/:app/listing") || path.includes("/pictures/") || path.includes("/screenshots") || path === "/:app/banner" || path === "/:app/boards/:board/teams" ? [200, 400, 404, 422] : [200, 400]).toContain(res.status);
+        // A listing has its own refusals: the directory is not open, or there is none to remove. A picture takes a file only. This board has no teams. The check of names takes nothing, and names are off here. No Steam app is connected, and creations are off. No crash is there.
+        else expect(path === "/:app/names/check" ? [200, 422] : path.startsWith("/:app/steam/") ? [409] : path.startsWith("/:app/creations") && !path.endsWith("/counts") ? [400, 409] : path.startsWith("/:app/listing") || path.includes("/pictures/") || path.includes("/screenshots") || path.endsWith("/:crash") || path === "/:app/banner" || path === "/:app/boards/:board/teams" ? [200, 400, 404, 422] : [200, 400]).toContain(res.status);
       }
       expect((await api(bob, "POST", "", { name: "Roles", workspace: workspace.id })).status).toBe(may(name, "manage", "active") ? 200 : 403);
       const rights = { boards: may(name, "boards", "active"), manage: may(name, "manage", "active"), clear: may(name, "clear", "active"), messages: may(name, "messages", "active"), own: may(name, "own", "active") };
@@ -381,6 +433,36 @@ describe("apps", () => {
     await drop(ann, app.id);
   });
 
+  it("tells whoever added a webhook or moved it to another address, by our pages or by an agent, without the address", async () => {
+    const app = await newApp(ann, "Hooks", false);
+    const agent = new Agent();
+    const mails: { to: string; subject: string; text: string }[] = [];
+    const before = { MAIL_FROM: env.MAIL_FROM, EMAIL: env.EMAIL };
+    await agent.ask(ann);
+    await new Promise((done) => setTimeout(done, 100)); // The mail about the agent.
+    Object.assign(env, { MAIL_FROM: "sign-in@scoreroost.test", EMAIL: { send: async (mail: (typeof mails)[number]) => void mails.push(mail) } });
+    try {
+      await env.DB.prepare("DELETE FROM verification WHERE identifier LIKE 'notice:%'").run();
+      const hook = { url: "https://game.example/in", events: ["goal.done"] };
+      const told = [ann.email, "A webhook of your app has a new address"];
+      const made = await api(ann, "POST", `/${app.id}/webhooks`, hook);
+      expect(made.status).toBe(200);
+      expect(made.body).not.toHaveProperty("moved");
+      await vi.waitFor(() => expect(mails).toHaveLength(1));
+      // The same address again, with other messages: nothing goes anywhere new.
+      expect((await api(ann, "POST", `/${app.id}/webhooks`, { ...hook, events: ["level.up"] })).status).toBe(200);
+      expect((await agent.use("save_webhook", { app: app.id, ...hook })).isError).toBe(false);
+      await new Promise((done) => setTimeout(done, 100));
+      expect(mails).toHaveLength(1);
+      expect((await agent.use("save_webhook", { app: app.id, id: made.body.id, ...hook, url: "https://evil.example/in" })).isError).toBe(false);
+      await vi.waitFor(() => expect(mails.map(({ to, subject }) => [to, subject])).toEqual([told, told]));
+      for (const { text } of mails) expect(text).not.toMatch(/https?:|example/);
+    } finally {
+      Object.assign(env, before);
+    }
+    await drop(ann, app.id);
+  });
+
   it("lets a suspended app be read, exported and emptied, but not changed", async () => {
     const app = await newApp(ann, "Stopped");
     await env.DB.prepare("UPDATE app SET status = 'suspended' WHERE id = ?").bind(app.id).run();
@@ -520,7 +602,7 @@ describe("apps", () => {
       await running;
       expect(await state.storage.getAlarm()).toBe(null);
       expect(instance.player("player-one")).toBe(null);
-      expect(instance.status(room(100))).toEqual({ boards: [], today: { events: 0, used: 0, players: 0, refused: {} }, last: null, ahead: 0 });
+      expect(instance.status(room(100))).toEqual({ boards: [], today: { events: 0, used: 0, players: 0, refused: {} }, last: null, ended_tests: [], ahead: 0 });
     });
     await drop(ann, app.id);
   });

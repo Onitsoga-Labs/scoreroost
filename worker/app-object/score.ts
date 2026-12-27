@@ -3,18 +3,27 @@ import { type Board, boardFor } from "./board";
 import type { Stop } from "../contract";
 import type { FeedbackWhy } from "../feedback";
 import type { NameCharacters, NameWhy } from "../player-name";
+import type { NewSetting } from "../schemas";
 import type { Reason } from "../reasons";
+import { creationPeriod, noList, openCreation } from "./creations";
+import { type ExperimentWhy, countIn } from "./experiment";
+import { hasTemplate, tellPassed } from "./inbox";
+import { confirmReferral } from "./links";
+import { type NewPart, overShare } from "./made";
 import { outside, periodOf } from "./period";
 import { type NameSaid, hasOwnName, isRestricted, playerFor, readName, seen, setLook, setName, takeName, whyNone } from "./player";
+import { isOfLadder } from "./rooms";
 import { unfair } from "./run";
 import { setChoice } from "./segment";
 import { tooMany } from "./custom";
 import { type Action, applyActions, applyFromGame } from "./progress";
 import { stepOf, stored } from "./schema";
+import { rulesOf } from "./setup";
 import { MOST, windowOf } from "./day";
 import { markSteam } from "./steam";
 import { DAY, type Small, type Store, hiddenFromAll, numberOf } from "./store";
 import { countForTeam, joinedBy } from "./team";
+import { countForCups } from "./tournament";
 import { periodTimer } from "./timer";
 import { markUnusual } from "./unusual";
 import { gameMisses, wait } from "./waiting";
@@ -23,8 +32,8 @@ import type { Room } from "../guard";
 
 /** A result as the developer sends it. */
 type Result = { score: number; tiebreak?: number; version?: number; period?: string; show?: Small };
-/** `run` is the code of a board that asks for one: run.ts. Only a game sends `signature` and `proof`: waiting.ts. */
-type Score = Result & { board: string; run?: string; signature?: string; proof?: string };
+/** `creation` is the code of what was played, for a board with a list for each creation. `run` is the code of a board that asks for one: run.ts. Only a game sends `signature` and `proof`: waiting.ts. */
+type Score = Result & { board: string; creation?: string; creation_version?: number; run?: string; signature?: string; proof?: string };
 /** `from`: the app that sent the action of this event, which only worker/studio.ts sets. A caller of the API cannot: the schema takes no such field.
  * `by_game` is the same: the game itself sent the event, and only made.ts sets it. */
 export type GameEvent = { player: string; key: string; at: number; segment?: string; look?: Small; name?: string | null; country?: string | null; guest?: boolean; scores: Score[]; actions?: Action[]; utc_offset?: number; segments?: false; from?: string; by_game?: true };
@@ -34,7 +43,9 @@ export type SentEvent = Omit<GameEvent, "scores"> & { scores?: Score[] };
 /** What happened on one board. `waiting`: the developer's server has to say yes first, and only a game hears it. `unusual`: the score is marked for a person to look at. Only the answer to the developer's server has it. */
 export type Outcome = { board: string; period: string; result: "counted" | "kept" | "refused" | "waiting"; reason?: Reason; unusual?: true };
 /** A refused event or batch changed nothing. It may be sent again, with the same key, when the cause is gone. */
-export type Refusal = { refused: Reason; board?: string; line?: number; why?: NameWhy | FeedbackWhy; characters?: NameCharacters; spaces?: boolean; action?: string; name?: string; suggestions?: string[]; next_change_at?: string | null; retry_after?: number; product?: Stop["product"]; level?: Stop["level"] };
+export type Refusal = { refused: Reason; board?: string; line?: number; why?: NameWhy | FeedbackWhy | ExperimentWhy; characters?: NameCharacters; spaces?: boolean; action?: string; name?: string; suggestions?: string[]; next_change_at?: string | null; retry_after?: number; product?: Stop["product"]; level?: Stop["level"]; part?: NewPart | NewSetting | "push"; because?: string } & OfParts;
+/** What a refusal of a new part says beside its reason: worker/reasons.ts. `winner` is null for a draw. */
+type OfParts = { price?: { currency: string; amount: number }; sign_up_from?: string; starts_at?: string; winner?: string | null; game?: number; experiment?: string; tag?: string; version?: number; taken_down?: object; seats?: number[]; issues?: { field: string; message: string }[] };
 /** An event with `actions` also says what they did: see progress.ts. One with `name` says what became of it: player.ts. */
 export type Answer = Refusal | { duplicate: true } | ({ duplicate: false; name?: NameSaid; scores: Outcome[] } & Partial<ReturnType<typeof applyActions>>);
 
@@ -65,8 +76,10 @@ export function brake(store: Store, now: number, reason: Reason, refused: string
 }
 
 type Called = Refusal | { duplicate: boolean } | Outcome;
-/** A change by one call of the developer's server. It counts as one event, also when it is refused. One that was counted before counts nothing. */
-export function oneCall<Said extends Called>(store: Store, budget: Room, now: number, decide: () => Said): Said | Refusal {
+/** Every new part that a server can use. */
+type ServerPart = Exclude<NewPart, "crashes">;
+/** A change by one call of the developer's server. It counts as one event, also when it is refused. One that was counted before counts nothing. With `part` it stops at the share of that part too, and its rows are in that count. */
+export function oneCall<Said extends Called>(store: Store, budget: Room, now: number, decide: () => Said, part?: ServerPart): Said | Refusal {
   const run = (): Called => {
     const answer = decide();
     if ("duplicate" in answer && answer.duplicate) return answer;
@@ -74,11 +87,11 @@ export function oneCall<Said extends Called>(store: Store, budget: Room, now: nu
     store.use("events");
     return answer;
   };
-  return overBudget(store, budget, now) ?? (store.change(now, run) as Said);
+  return overBudget(store, budget, now) ?? (part ? overShare(store, budget, part, "server", now) : null) ?? (store.change(now, run, part) as Said);
 }
 
 /** The same for a change of one player, who must be there. The key is kept with the keys of events, so the same call counts once. A refused one keeps no key. */
-export function playerCall<Said extends Called>(store: Store, id: string, key: string, budget: Room, now: number, change: (player: number) => Said) {
+export function playerCall<Said extends Called>(store: Store, id: string, key: string, budget: Room, now: number, change: (player: number) => Said, part?: ServerPart) {
   return oneCall<Said | Refusal | { duplicate: true }>(store, budget, now, () => {
     const player = numberOf(store, id);
     if (player === undefined) return { refused: "no_player" };
@@ -88,7 +101,7 @@ export function playerCall<Said extends Called>(store: Store, id: string, key: s
     const answer = change(player);
     if (!("refused" in answer)) store.all("INSERT INTO event_key (player, key, received) VALUES (?, ?, ?)", player, key, now);
     return answer;
-  });
+  }, part);
 }
 
 /** Everything goes by the moment when it happened. One that is too old may already have been counted and forgotten. */
@@ -163,6 +176,14 @@ export function unfit({ mode, ties }: BoardSettings, sent: Result) {
   return null;
 }
 
+/** The list of a board that a result belongs to: that of a creation, or of the time. The one place that turns `creation` into a period. It is '' for a creation that nobody can open: `noList` refuses that line. */
+function periodFor(store: Store, { settings }: Board, { creation, period }: Score, at: number) {
+  if (!settings.creations) return periodOf(settings, period, at);
+  if (period !== undefined) return null;
+  const played = creation === undefined ? null : openCreation(store, creation);
+  return played ? creationPeriod(played) : "";
+}
+
 /** What one event does. Every check that can refuse it comes before the first write. Call it only inside `store.change`. */
 export function decide(store: Store, event: SentEvent, now: number): Answer {
   const late = wrongTime(event.at, now);
@@ -172,15 +193,16 @@ export function decide(store: Store, event: SentEvent, now: number): Answer {
   for (const sent of event.scores ?? []) {
     const board = boardFor(store, sent.board);
     if (!board) return { refused: "unknown_board", board: sent.board };
+    if (isOfLadder(store, board.key)) return { refused: "board_of_ladder", board: board.key };
     if (board.settings.archived) {
       // Before the checks of the result: a closed board must not stop the other boards of the event.
-      plan.push({ board, period: periodOf(board.settings, sent.period, event.at) ?? "", sent });
+      plan.push({ board, period: periodFor(store, board, sent, event.at) ?? "", sent });
       continue;
     }
-    const missing = unfit(board.settings, sent);
+    const missing = unfit(board.settings, sent) ?? (!board.settings.creations === (sent.creation === undefined) ? null : board.settings.creations ? "creation_needed" : "no_creation_here");
     if (missing) return { refused: missing, board: sent.board };
     // Before the first season only this board refuses, and the others count. A season may start next month.
-    const period = periodOf(board.settings, sent.period, event.at) ?? (sent.period === undefined ? board.settings.season_start : null);
+    const period = periodFor(store, board, sent, event.at) ?? (sent.period === undefined ? board.settings.season_start : null);
     if (period === null) return { refused: "bad_period", board: sent.board };
     plan.push({ board, period, sent });
   }
@@ -195,7 +217,7 @@ export function decide(store: Store, event: SentEvent, now: number): Answer {
   if (misses) return misses;
   store.all("INSERT INTO event_key (player, key, received) VALUES (?, ?, ?)", player, event.key, now);
   // Their no to player segments, before the rules of this event ask who is in one.
-  if (event.segments === false) setChoice(store, player, false);
+  if (event.segments === false) setChoice(store, player, false, now);
   // `guest: true` marks a player that is new: no event yet, and no imported entry. So it comes before `seen`. `false` takes the mark away.
   // Who has a passkey, or came with Google or Apple, has signed in, also before their first event.
   const fresh = event.guest ? "AND device <> 2 AND last_day IS NULL AND NOT EXISTS (SELECT 1 FROM entry WHERE player = ?2) AND NOT EXISTS (SELECT 1 FROM passkey WHERE player = ?2) AND NOT EXISTS (SELECT 1 FROM joined_sign_in WHERE player = ?2)" : "";
@@ -203,11 +225,12 @@ export function decide(store: Store, event: SentEvent, now: number): Answer {
   const before = seen(store, player, now);
   if (event.look) setLook(store, player, event.look, event.at);
   const name = event.name === undefined ? undefined : takeName(store, event.player, player, event.name, event.at, event.country);
-  return {
+  // The order is fixed: boards, each with its tournaments, then actions, who invited the player, tests.
+  const said: Extract<Answer, { duplicate: false }> = {
     duplicate: false,
     ...(name && { name }),
-    scores: plan.map(({ board, period, sent }) => {
-      const no = board.settings.archived ? "archived" : (outside(board.settings, period, event.at, now) ?? unfair(store, player, board, sent, event.at, now));
+    scores: plan.map(({ board, period, sent }): Outcome => {
+      const no = board.settings.archived ? "archived" : (outside(board.settings, period, event.at, now) ?? (board.settings.creations ? noList(store, player, board, sent) : null) ?? unfair(store, player, board, sent, event.at, now));
       if (no) return { board: board.key, period, result: "refused", reason: no };
       const entry = entryOf(board.settings, sent, period, event.segment, event.at);
       if (event.by_game && board.settings.proof) return wait(store, { number: player, id: event.player }, board, entry, sent, now);
@@ -217,6 +240,14 @@ export function decide(store: Store, event: SentEvent, now: number): Answer {
     // After the key is stored, so that a resend counts nothing twice.
     ...(event.actions && (event.by_game ? applyFromGame : applyActions)(store, { number: player, id: event.player }, { ...event, actions: event.actions, before }, now)),
   };
+  if (store.extras) {
+    const setup = rulesOf(store);
+    // Only an action that the server sent: a game can make up its own.
+    const confirms = event.by_game || event.from !== undefined ? null : setup.parts.invite_links?.referral?.on;
+    if (confirms && event.actions?.some(({ name }) => name === confirms)) confirmReferral(store, player, now);
+    if (setup.experiments.length) countIn(store, { number: player, id: event.player }, event, before, said.goals?.map(({ goal }) => goal) ?? [], now);
+  }
+  return said;
 }
 
 /** Puts a score that passed every check on its board, for the player, their team and the marks. The one way onto a board for a score that counts.
@@ -228,6 +259,8 @@ export function land(store: Store, player: number, board: Board, entry: Entry, n
   if (result === "total_too_large") return { board: key, period, result: "refused", reason: result };
   // Also a result that the player's own entry did not need: it can be the best one since they joined.
   if (settings.teams && (!late || joinedBy(store, player, entry.occurred))) countForTeam(store, player, board, period, entry.score);
+  // Also a score that the board did not keep: a tournament has a window of its own.
+  if (store.extras && rulesOf(store).tournaments.length && !store.onTrial) countForCups(store, player, board, entry, now);
   const unusual = result === "counted" && markUnusual(store, player, board, period, now);
   return { board: key, period, result, ...(unusual && { unusual }) };
 }
@@ -296,6 +329,8 @@ export function enter(store: Store, player: number, board: Board, entry: Entry, 
     if (Math.max(Math.abs(entry.score), Math.abs(entry.tiebreak)) > MOST) return "total_too_large";
   }
   place(store, player, pool, old, entry);
+  // Only a score that a player made (`add`), and no import or restore, on a board where nobody could make it up. Who is hidden from everyone passes nobody.
+  if (add && pool.id > 0 && !board.settings.unchecked && hasTemplate(store, "friend.passed", board.key)) tellPassed(store, player, board, old, entry, store.now());
   return "counted";
 }
 
@@ -334,8 +369,12 @@ function lower(store: Store, board: Board, { table, columns, values }: Count, by
   move(store, board, table, values, -by);
 }
 
+/** How many entries stand on boards with a list for each creation. They have a room of their own. */
+const countCreations = (store: Store, { settings }: Board, by: number) => void (by && settings.creations && store.all("UPDATE meta SET creation_entries = max(0, creation_entries + ?)", by));
+
 /** Takes many entries out of the counts at once, with one write for each count. */
 export function uncount(store: Store, board: Board, entries: Counted[]) {
+  countCreations(store, board, -entries.length);
   const sums = new Map<string, { count: Count; n: number }>();
   for (const entry of entries) for (const [id, count] of countsOf(board, entry)) sums.set(id, { count, n: (sums.get(id)?.n ?? 0) + 1 });
   for (const { count, n } of sums.values()) lower(store, board, count, n);
@@ -343,6 +382,7 @@ export function uncount(store: Store, board: Board, entries: Counted[]) {
 
 /** Moves one entry in the counts: the old one out, the new one in. A count that stays the same is not written, because each write is billed. */
 export function recount(store: Store, board: Board, old: Entry | null, entry: Entry | null) {
+  countCreations(store, board, Number(!!entry) - Number(!!old));
   const out = countsOf(board, old);
   const into = countsOf(board, entry);
   for (const [id, count] of out) if (!into.has(id)) lower(store, board, count, 1);

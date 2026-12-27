@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { CurrencyInput, points } from "../schemas";
 import { MOST } from "./day";
+import { hasTemplate, tell } from "./inbox";
 import { levelOf } from "./level";
 import { queue } from "./outbox";
 import { type Refusal, playerCall } from "./score";
@@ -23,11 +24,11 @@ export const balanceOf = (store: Store, player: number, rule: number) => heldOf(
 
 /**
  * The only way to change a balance. It never goes below 0, and gains stop at the currency's `most`, or at 1e15: `added` is what did change.
- * A balance that is above `most` already stays, and gains nothing. With `quiet` a new level sends no message. Call it only inside `store.change`.
+ * A balance that is above `most` already stays, and gains nothing. With `quiet` a new level sends no message. With `past` it comes over `most`, because somebody paid. Whether the currency is on is asked by the caller. Call it only inside `store.change`.
  */
-export function award(store: Store, player: Who, currency: Currency, amount: number, why: string, now: number, quiet = false) {
+export function award(store: Store, player: Who, currency: Currency, amount: number, why: string, now: number, { quiet, past }: { quiet?: boolean; past?: boolean } = {}) {
   const { amount: old, top } = heldOf(store, player.number, currency.id);
-  const added = Math.max(-old, Math.min(amount, Math.max(0, (currency.most ?? MOST) - old))) || 0; // Never -0.
+  const added = Math.max(-old, Math.min(amount, Math.max(0, ((past ? null : currency.most) ?? MOST) - old))) || 0; // Never -0.
   const balance = old + added;
   const { level } = levelOf(currency.levels, balance);
   if (!added) return { added, balance, level };
@@ -48,8 +49,14 @@ export function award(store: Store, player: Who, currency: Currency, amount: num
     );
   addFlow(store, { day: dateOf(now), rule: currency.id, source: sourceOf(why), given: Math.max(0, added), taken: Math.max(0, -added) });
   // Against the most they ever had: who falls a level and climbs back hears nothing new.
-  if (!quiet && level !== null && level > levelOf(currency.levels, top).level!) queue(store, "level.up", { currency: currency.key, title: currency.title, player: player.id, level }, now);
+  if (!quiet && level !== null && level > levelOf(currency.levels, top).level!) levelUp(store, player, currency, level, now);
   return { added, balance, level };
+}
+
+/** The news of a level, for the developer's server and for the player. */
+export function levelUp(store: Store, player: Who, { key, title }: Currency, level: number, now: number) {
+  queue(store, "level.up", { currency: key, title, player: player.id, level }, now);
+  if (hasTemplate(store, "level.up", key)) tell(store, { player: player.number, kind: "level.up", of: key, key: `level ${key}`, data: { currency: key, level }, ends: Infinity, loud: true }, now);
 }
 
 /**
@@ -75,9 +82,9 @@ const folded = (store: Store, player: number, rule: number, added: number, why: 
 
 /**
  * Where points came from, for the sums. The reason of a call is the developer's own text, which could be an order number or say something
- * about a person, so every call counts as one. Every other reason names a key of our own setup, which keeps the number of rows small.
+ * about a person, so every call counts as one. So does every message and all news, or each would be a row. Every other reason names a key of our own setup, which keeps the number of rows small. A tournament also names the time that it ran, which is left out here.
  */
-const sourceOf = (why: string) => /^(call|app):/.exec(why)?.[1] ?? why;
+const sourceOf = (why: string) => /^(call|app|message|news|tournament:[^:]+):/.exec(why)?.[1] ?? why;
 
 type Flow = { day: string; rule: number; source: string; given: number; taken: number };
 function addFlow(store: Store, { day, rule, source, given, taken }: Flow) {

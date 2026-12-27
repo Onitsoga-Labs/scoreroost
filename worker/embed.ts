@@ -446,6 +446,7 @@ embed.get("/:key/:board", async (c) => {
  * One public board for whoever has its link: /b/<app>/<board>. The id of the app is random, so nobody finds one, or another app, by a guess.
  * It is the embed with a head: the same lines, names, script and refusals. It needs no public key and no website, and no page may frame it.
  * Closed until the developer sets `page` on the board. A page that is off, a private board, no board and no app all get the same answer.
+ * An app that is stopped, over its limit or at its end says so for each address, before it is asked. So whoever has the id of an app learns that, and nothing about its boards.
  */
 export const boardPage = new Hono<{ Bindings: Env }>();
 boardPage.use(onlyHttps);
@@ -457,15 +458,16 @@ boardPage.post("/:key/+report", reported, report(async (db, id) => {
 
 boardPage.get("/:app/:board", async (c) => {
   const own = true;
+  const asked = pageQuery.safeParse(c.req.query());
+  const board = boardKey.safeParse(c.req.param("board"));
+  // Before the app is looked up, so that this says nothing about it.
+  if (!asked.success || !board.success) return refused(c, "bad_request", { own, named: await showsNameNow(c.env.DB) });
   const app = await appOfPage(c.env.DB, c.req.param("app"), LICENSE);
   const named = app ? await showsName(app.more) : await showsNameNow(c.env.DB);
   if (!app) return refused(c, "unknown_board", { own, named });
   const known = { own, test: app.test_of !== null, named };
   const closed = isOver(app.last_day) ? "service_ended" : (shut(app) ?? spent(app));
   if (closed) return refused(c, closed, known);
-  const asked = pageQuery.safeParse(c.req.query());
-  const board = boardKey.safeParse(c.req.param("board"));
-  if (!asked.success || !board.success) return refused(c, "bad_request", known);
   const said = await (await cachedRead(c.req.raw, app, "page", { board: board.data, ...asked.data, limit: PAGE_ROWS })).json<Said>();
   if ("list" in said) said.list = said.list.slice(0, PAGE_ROWS); // It can be a longer one.
   if ("refused" in said) return refused(c, said.refused, said.refused === "unknown_board" ? { own, named } : known);

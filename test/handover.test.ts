@@ -348,6 +348,7 @@ describe("the deletion of a studio", () => {
     await addSecret(ws, ann.id, app, "server");
     await addPublicKey(env.DB, actor, app, { name: "web", origins: [] });
     await run("INSERT INTO invite VALUES (?, ?, 'x@scoreroost.test', 'viewer', ?, 1, 9e15)", `hash of ${ws}`, ws, ann.id);
+    await run("INSERT INTO outside_key (id, workspace, app, kind, ids_json, sealed, created) VALUES (?1 || '1', ?1, NULL, 'fcm', '{}', 'sealed', 1), (?1 || '2', ?1, ?2, 'web_push', '{}', 'sealed', 1)", ws, app.id);
     await offer(ws, ann, bob);
     for (const [day, players] of [["2026-10-01", 5], ["2026-11-01", 4], ["2026-11-02", 3]]) await run("INSERT INTO usage_day VALUES (?, ?, 1, 1, 1, ?, '{}', 1, 1, 0, 0, 0)", app.id, day, players);
     await run("INSERT INTO usage_day VALUES (?, '2026-11-01', 1, 1, 1, 50, '{}', 1, 1, 0, 0, 0)", test.id);

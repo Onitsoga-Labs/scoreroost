@@ -464,7 +464,7 @@ describe("everything else", () => {
 
   it("does not know that there is a license: no event, read, job or object can reach it", () => {
     const users = Object.keys(files).filter((path) => imports(path).some((to) => /\/license(-keys)?\.ts$/.test(to)));
-    expect(users.sort()).toEqual(["../worker/card.ts", "../worker/embed.ts", "../worker/license.ts", "../worker/ops.ts", "../worker/play-page.ts"]);
+    expect(users.sort()).toEqual(["../worker/card.ts", "../worker/embed.ts", "../worker/license.ts", "../worker/link-page.ts", "../worker/ops.ts", "../worker/play-page.ts"]);
     const doors = Object.keys(files).filter((path) => /\/(app-object|calls)\/|\/(app-object|v1|public|jobs|mcp|studio|studio-state|webhooks|backup|copies|watch)\.ts$/.test(path));
     expect(doors.length).toBeGreaterThan(40);
     for (const door of doors) expect([...reach(door)].filter((path) => /\/license/.test(path)), door).toEqual([]);

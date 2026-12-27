@@ -1,10 +1,15 @@
+import { NEW_NOES } from "../worker/app-object/parts";
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, expect, inject, it, vi } from "vitest";
 import { AppObject, appObject } from "../worker/app-object";
 import { DAY, dateOf } from "../worker/app-object/day";
+import { erase } from "../worker/app-object/erase";
 import { restorePart } from "../worker/app-object/export";
+import { mergePlayers } from "../worker/app-object/merge";
+import { copyOf } from "../worker/app-object/person";
+import { runCup } from "../worker/app-object/tournament";
 import { stepOf } from "../worker/app-object/schema";
 import type { Store } from "../worker/app-object/store";
 import type { Actor, App } from "../worker/apps";
@@ -12,9 +17,9 @@ import { APP_TABLES, D1_TABLES } from "../worker/end-dates";
 import { runJob } from "../worker/jobs";
 import { erasePlayer } from "../worker/players";
 import { restoreRules } from "../worker/restore-rules";
-import { type Provider, setup as setupSchema } from "../worker/schemas";
+import { type Provider, codeBatch, newsInput, playerMessage, setup as setupSchema, tournament } from "../worker/schemas";
 import { saveSteamKey } from "../worker/sign-in-ids";
-import { Person, SITE, liveApp, secretFor, studioOf, worker } from "./agent";
+import { Person, SITE, fill as rowIn, liveApp, secretFor, studioOf, worker } from "./agent";
 import type { Loaded } from "./node";
 import { appNow, room } from "./room";
 
@@ -58,12 +63,15 @@ type Tables = Record<string, Row[]>;
 const textOf = (row: Row) => JSON.stringify(row, (_, value) => (value && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value));
 const sorted = (rows: Row[]) => [...rows].sort((a, b) => (textOf(a) < textOf(b) ? -1 : 1));
 /** Which column of a table is the number of something. */
-const NUMBERS: Record<string, Record<string, "player" | "board" | "rule" | "mechanic" | "extra" | "team">> = {
+const NUMBERS: Record<string, Record<string, "player" | "board" | "rule" | "mechanic" | "extra" | "team" | "batch">> = {
   player: { number: "player" }, entry: { player: "player", board: "board" }, recent: { player: "player", board: "board" }, waiting_score: { player: "player", board: "board" }, tally: { board: "board" }, tally_tie: { board: "board" }, event_key: { player: "player" },
   streak: { player: "player", rule: "rule" }, balance: { player: "player", rule: "rule" }, ledger: { player: "player", rule: "rule" }, flow: { rule: "rule" }, progress: { player: "player", rule: "rule" }, shared: { rule: "rule" }, rare: { rule: "rule" },
   counter: { player: "player", counter: "mechanic" }, ran: { player: "player", rule: "mechanic" }, trial: { rule: "mechanic" }, seat: { player: "player", league: "mechanic" }, rank: { player: "player", league: "mechanic" },
   segment_size: { segment: "extra" }, save: { player: "player" }, run: { player: "player", board: "board" }, move_code: { player: "player" }, player_code: { player: "player" }, bond: { player: "player", other: "player" }, joined_sign_in: { player: "player" },
-  passkey: { player: "player" }, passkey_ask: { player: "player" }, steam_player: { player: "player" }, feedback: { player: "player" }, name_check: { number: "player" },
+  creation: { player: "player" }, creation_mark: { player: "player" }, cup: { tournament: "extra" }, cup_player: { player: "player" }, cup_match: { a: "player", b: "player" },
+  purchase: { player: "player", product: "extra" }, inbox: { player: "player" }, told: { player: "player" }, news_taken: { player: "player" }, passkey: { player: "player" }, passkey_ask: { player: "player" }, steam_player: { player: "player" }, feedback: { player: "player" }, name_check: { number: "player" },
+  owned: { player: "player", item: "extra" }, owned_log: { player: "player", item: "extra" }, code_once: { batch: "batch" }, code_used: { player: "player", batch: "batch" },
+  play_invite: { player: "player", other: "player" }, invite_link: { player: "player" }, referral: { player: "player", other: "player" }, grouped: { player: "player", kind: "extra" }, rating: { player: "player", ladder: "extra" }, met: { player: "player" },
   team: { number: "team" }, team_member: { player: "player", team: "team" }, team_part: { player: "player", team: "team", board: "board" }, team_score: { team: "team", board: "board" }, team_goal: { team: "team", rule: "rule" },
 };
 const tablesOf = (app: App): Promise<Tables> =>
@@ -71,7 +79,7 @@ const tablesOf = (app: App): Promise<Tables> =>
     const names = (query: string) => new Map(store.all<{ id: number; name: string }>(query).map(({ id, name }) => [id, name]));
     const of = {
       player: names("SELECT number AS id, external_id AS name FROM player"), team: names("SELECT number AS id, external_id AS name FROM team"), board: names("SELECT id, key AS name FROM board"),
-      rule: names("SELECT id, kind || ' ' || key AS name FROM rule"), mechanic: names("SELECT id, kind || ' ' || key AS name FROM mechanic"), extra: names("SELECT id, kind || ' ' || key AS name FROM extra"),
+      rule: names("SELECT id, kind || ' ' || key AS name FROM rule"), mechanic: names("SELECT id, kind || ' ' || key AS name FROM mechanic"), extra: names("SELECT id, kind || ' ' || key AS name FROM extra"), batch: names("SELECT id, key AS name FROM code_batch"),
     };
     const nameOf = (kind: keyof typeof of, id: number) => {
       const name = of[kind].get(Math.abs(id));
@@ -81,16 +89,17 @@ const tablesOf = (app: App): Promise<Tables> =>
     const all: Tables = {};
     for (const { name: table } of store.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'sqlite%'")) {
       all[table] = sorted(
-        store.all(`SELECT * FROM ${table}`).map((row) => {
+        // A word to a room or to who waits for one is on its way for a second, before and after a restore.
+        store.all(`SELECT * FROM ${table}${table === "timer" ? " WHERE kind <> 'room'" : ""}`).map((row) => {
           const said: Row = {};
           for (const [column, value] of Object.entries(row)) {
             const kind = NUMBERS[table]?.[column];
-            if (column === "id" && typeof value === "number") continue; // Our own number of a thing that has a key.
+            if ((column === "id" && typeof value === "number") || (table === "creation" && column === "number")) continue; // Our own number of a thing that has a key.
             said[column] = kind && value !== null ? nameOf(kind, value as number) : column.endsWith("_json") && value !== null ? JSON.parse(value as string) : value;
           }
           if (table === "timer") {
             const [id, rest] = (row.ref as string).split(":") as [string, string];
-            said.ref = row.kind === "streak" ? `${nameOf("rule", Number(id))}:${nameOf("player", Number(rest))}` : row.kind === "window" ? nameOf("board", Number(id)) : `${nameOf("board", Number(id))}:${rest}`;
+            said.ref = row.kind === "soon" || row.kind === "cup" ? row.ref : row.kind === "streak" ? `${nameOf("rule", Number(id))}:${nameOf("player", Number(rest))}` : row.kind === "window" ? nameOf("board", Number(id)) : `${nameOf("board", Number(id))}:${rest}`;
           }
           return said;
         }),
@@ -103,6 +112,7 @@ const tablesOf = (app: App): Promise<Tables> =>
 
 const proofOf = (id: string, provider: Provider = "google", steam?: string) => ({ id: `pl_${id.padEnd(32, "x")}`, provider, nonce: randomBytes(8).toString("hex"), ends: Date.now() + HOUR, ...(steam && { steam }) });
 const day = (ago: number) => dateOf(NOW - ago * DAY);
+const CUP = { key: "cup", title: "Cup", kind: "knockout", starts: new Date(NOW + DAY).toISOString(), sign_up_minutes: 2880, fee: { currency: "tickets", amount: 1 }, prizes: [{ to: 1, gives: [{ currency: "coins", amount: 5 }] }] };
 const WIDE = { opens_before: 10080, closes_after: 10080 };
 const BOARDS = [
   { key: "best", mode: "best", public: true, page: true, unusual: 4, segment: true, steam: 7001, description: "The best of all time", icon: "trophy" },
@@ -115,6 +125,8 @@ const BOARDS = [
   { key: "once", mode: "best", period: "once", starts: new Date(NOW - DAY).toISOString(), ends: new Date(NOW + DAY).toISOString() },
   { key: "shut", mode: "best", public: true },
   { key: "arcade", mode: "best", public: true, most: 1000, run_code: true, least_seconds: 5, unchecked: true, signed: true, proof: true },
+  { key: "levels", mode: "best", public: true, creations: true },
+  { key: "ratings", mode: "latest" },
   { key: "hot", mode: "best", period: "last_24_hours", public: true, segment: true, ties: "tiebreak" },
   { key: "warm", mode: "total", period: "last_7_days", order: "low" },
 ];
@@ -134,7 +146,7 @@ const workedOut = (after: Tables) =>
 const DELETE_WITH = { apple: "com.example.game", google: "1234567890.apps.googleusercontent.com" };
 const setupOf = (sister: string) => ({
   boards: BOARDS.map((one) => ({ title: `Board ${one.key}`, ...one })),
-  currencies: [{ key: "coins", title: "Coins", earn: [{ on: "won", each: 5 }], levels: { first: 10, growth: 50 } }],
+  currencies: [{ key: "coins", title: "Coins", earn: [{ on: "won", each: 5 }], levels: { first: 10, growth: 50 } }, { key: "tickets", title: "Tickets", earn: [{ on: "won", each: 1 }] }],
   streaks: [{ key: "days", title: "Days", on: "won", freezes: { start: 1, max: 3 }, warn_before: 60 }],
   goals: [
     { key: "wins", title: "Wins", steps: [{ on: "won", count: 10 }], levels: [1, 5, 10], gives: [{ currency: "coins", amount: 2 }], steam: ["WIN_1", "WIN_5", "WIN_10"] },
@@ -153,15 +165,27 @@ const setupOf = (sister: string) => ({
   segments: [{ key: "rich", title: "Rich", when: ["balance.coins", ">=", 5] }, { key: "calm", title: "Calm", when: ["player.days_known", ">=", 0] }],
   config: [{ key: "speed", value: { x: 1 }, note: "How fast", for: [{ segment: "rich", value: { x: 2 } }] }, { key: "leaked", value: "not for long" }],
   guest_days: 60, daily_draw_size: 2, quiet_days: 700, feedback_days: 100, ledger_days: 300, log_days: 5,
+  products: [{ key: "pack", title: "Pack", kind: "once", apple: "com.example.pack", gives: [{ currency: "coins", amount: 100 }] }], purchases: { apple: ["com.example.game"] },
   names: { from: "everyone", refuse: ["rude"] },
   show_platforms: true, feedback: true, friends: "open", online: true,
   privacy_url: "https://game.example/privacy", unique_visitors: true,
   sign_in: { email: true, contact: "help@game.example", delete_with: DELETE_WITH }, checks: { feedback: true, calls: true },
   check_config: { names: { refuse_from: 0.95 }, texts: { advert: "Sells something" } },
   saves: { from: "game" }, teams: { size: 5 }, studio_from: [sister],
+  items: [{ key: "hat", title: "Hat", slot: "head", price: { currency: "coins", amount: 1 }, ends: new Date(NOW + 9 * DAY).toISOString() }, { key: "potion", title: "Potion", stack: true }],
+  item_use: { from: "signed_in", show: true },
+  messages: { inbox_days: 20, templates: [{ key: "hello", on: "server", title: "Hello", text: "Good to see you." }] },
+  invites: {}, invite_links: { open: "https://game.example/join/{code}", referral: { on: "tried", counts_as: "won" } }, recent_players: true, player_cards: { level: "coins", goals: ["wins"], numbers: ["streak.days"] },
+  groups: [{ key: "city", title: "City", from: "player", values: ["lisbon", "porto"] }, { key: "school", title: "School" }],
+  creations: { from: "everyone", show: "at_once", contact: "https://game.example/report", tags: [{ key: "hard", title: "Hard" }] },
+  ladders: [{ key: "ranked", title: "Ranked", board: "ratings", referee: "agree" }],
+  rooms: [{ key: "duel", title: "Duel", seats: { least: 2, most: 2 }, moves: "free", referee: "agree", ladder: "ranked", matchmaking: { wait_seconds: 60 } }],
+  tournaments: [CUP],
 });
 
 let games = 0;
+let codes: string[] = [];
+const OPEN_DOORS = { player: false, guests: false };
 async function everything() {
   const owner = new Person("owner@scoreroost.test"); // Who has the desk.
   await owner.signIn();
@@ -191,10 +215,29 @@ const inside = <T>(app: App, run: (store: Store) => T) => runInDurableObject(app
 const plays = (app: App, player: string, won: number, more: object = {}) =>
   well(appObject(env, app).record({
     player, key: `${player}:${Date.now()}:${won}`, at: Date.now(), look: { avatar: won },
-    scores: BOARDS.filter(({ key }) => key !== "arcade").map(({ key }) => ({ board: key, score: 100 + won, tiebreak: won, version: won, show: { hat: won } })),
+    scores: BOARDS.filter(({ key }) => !["arcade", "levels", "ratings"].includes(key)).map(({ key }) => ({ board: key, score: 100 + won, tiebreak: won, version: won, show: { hat: won } })),
     actions: [{ name: "won", amount: won }], ...more,
   } as never, LOTS));
+const GIFT = playerMessage.parse({ title: "For you", text: "A few coins.", gift: [{ currency: "coins", amount: 1 }] });
+const changedOf = (said: object) => (said as { changed_at: string }).changed_at;
+const publish = async (app: App, player: string, title: string) => (await well(appObject(env, app).publishCreation({ id: player }, { title, tags: ["hard"], content: `walls of ${title}` }, title, LOTS))).code as string;
+const codeOf = (app: App, title: string) => inside(app, (store) => store.all<{ code: string }>("SELECT code FROM creation WHERE title = ?", title)[0]!.code);
+const playLevel = (app: App, player: string, creation: string) => well(appObject(env, app).record({ player, key: `${player}:${creation}`, at: Date.now(), scores: [{ board: "levels", creation, score: 7 }] } as never, LOTS));
 const HOOK = { url: "https://game.example/hook", events: ["player.deleted", "goal.done"] as never, off: false };
+
+/** A pack that a player bought at Apple, and what Apple says later. */
+const packOf = (id: string, more: object = {}) => ({ store: "apple" as const, id, app: "com.example.game", product: "com.example.pack", kind: "once" as const, quantity: 1, test: false, bought: NOW, ends: null, said: NOW, refunded: null, ...more });
+const buys = (app: App, player: string, id: string) => well(appObject(env, app).countPurchase({ id: player }, packOf(id), { isTest: false, strangers: false }, LOTS));
+const refunds = (app: App, id: string) => well(appObject(env, app).purchaseNews([{ ...packOf(id, { refunded: NOW + 1 }), what: "refunded", at: NOW + 1 }], false, LOTS));
+
+/** A match of strangers that the first of the two won. */
+const duel = async (app: App, winner: string, loser: string) => {
+  const object = appObject(env, app);
+  const handles = await inside(app, (store) => [winner, loser].map((id) => store.all<{ handle: string }>("SELECT handle FROM player WHERE external_id = ?", id)[0]!.handle));
+  const { room } = await well(object.roomFromLine("duel", handles.map((handle) => ({ handle, ended: 0, party: 0 })), LOTS));
+  await well(object.roomStarts(room, [0, 1]));
+  expect(await object.roomOver(room, { why: "result", result: [{ seat: 0, place: 1 }, { seat: 1, place: 2 }], gone: [], disputed: [] }, [], { rows: 0, requests: 0, busy: 0 }, LOTS)).toMatchObject({ ending: { counts: true } });
+};
 
 /** What is there when the copy of the night is made. */
 async function fill({ app, secret, actor }: Everything) {
@@ -221,12 +264,29 @@ async function fill({ app, secret, actor }: Everything) {
   await well(object.points("ann", { currency: "coins", amount: -1, to_zero: false, reason: "shop" }, "spent", LOTS));
   await well(object.counter("ann", { counter: "energy", add: -2 }, "energy", LOTS));
   await well(object.studio("ann", true, LOTS));
+  for (const [player, id] of [["cat", "a"], ["bob", "b"], ["nan", "c"]] as const) await buys(app, player, id);
+  await refunds(app, "b");
+  await refunds(app, "never came");
   await well(object.record({ player: "ann", key: "sent", at: Date.now(), actions: [{ name: "sent", amount: 1 }] }, LOTS));
 
   for (const id of ["ann", "joe", "pam"]) {
     await well(object.putSave({ id }, "one", { base: 0, data: `the save of ${id}` }, LOTS, Date.now()));
     await well(object.feedback(id, { kind: "idea", text: `Words of ${id}`, occurred_at: Date.now() }, `words-${id}`, LOTS));
   }
+  // Messages, one with a gift that was taken, one with a gift that waits, and news.
+  for (const id of ["ann", "bob", "joe"]) await well(object.sendMessages({ players: [id], message: GIFT, key: "gift" }, `gift ${id}`, LOTS));
+  await well(object.sendMessages({ players: ["ann"], template: "hello", key: "hello" }, "hello", LOTS));
+  await well(object.takeGift({ id: "ann" }, Date.now(), LOTS));
+  await well(object.readUpTo({ id: "ann" }, undefined, LOTS));
+  for (const from of ["everyone", "signed_in"] as const) await well(object.saveNews(newsInput.parse({ message: GIFT, from, ends: new Date(NOW + 5 * DAY).toISOString() }), {}, LOTS));
+  await well(object.takeNews({ id: "ann" }, 1, LOTS));
+  // What players built: one that stays, one that changes, one that is deleted, one of somebody who is deleted, and one that is taken down.
+  for (const [player, title] of [["ann", "Stays"], ["ann", "Changes"], ["bob", "Goes"], ["joe", "Leaves"], ["eve", "Falls"], ["oli", "Hides"]] as const) {
+    const code = await publish(app, player, title);
+    for (const id of ["cat", "kim"]) (await well(object.playCreation({ id }, code, LOTS)), await well(object.likeCreation({ id }, code, true, LOTS)), await playLevel(app, id, code));
+  }
+  await well(object.reportCreation({ id: "cat" }, await codeOf(app, "Stays"), "broken", LOTS));
+  await well(object.decideCreation(await codeOf(app, "Falls"), { decision: "take_down", reason: "stolen", version: 1, changed_at: Date.parse(changedOf(await object.creation(await codeOf(app, "Falls")))) }, LOTS));
   // Friends, one request, one block, and switches.
   for (const id of ["cat", "rex", "quin"]) await well(object.setSwitches({ id }, { takes_requests: true, takes_followers: true, show_online: true }, LOTS));
   for (const id of ["bob", "joe", "pam", "quin"]) await well(object.relate({ id: "ann" }, { id }, { as: "friend", agreed: true }, LOTS));
@@ -234,6 +294,17 @@ async function fill({ app, secret, actor }: Everything) {
   await well(object.relate({ id: "ann" }, { id: "rex" }, { as: "follow" }, LOTS));
   await well(object.relate({ id: "bob" }, { id: "eve" }, { as: "block" }, LOTS));
   await well(object.friendCode({ id: "ann" }, LOTS));
+  // An invite, links with who came by one, groups, and who played with whom.
+  await well(object.invite({ id: "ann" }, { id: "bob" }, null, LOTS));
+  await well(object.makeInviteLink({ id: "ann" }, { room: 7 }, LOTS));
+  await well(object.makeInviteLink({ id: "bob" }, null, LOTS));
+  const { code } = await well(object.makeInviteLink({ id: "kim" }, null, LOTS));
+  for (const id of ["dan", "nan"]) await well(object.useInviteLink({ id }, code, LOTS));
+  await well(object.confirmReferral("nan", LOTS));
+  for (const [id, groups] of [["ann", { city: "lisbon", school: "a" }], ["moe", { city: "porto" }], ["nan", { city: "lisbon" }]] as const) await well(object.setGroups({ id }, { groups }, LOTS));
+  await well(object.playedTogether(["ann", "bob", "rex"], LOTS));
+
+  await duel(app, "ann", "cat");
 
   // Sign-ins, one by email, a guest of the game, passkeys and codes.
   await well(object.signIn({ ...proofOf("tom"), server: false }, LOTS));
@@ -255,6 +326,14 @@ async function fill({ app, secret, actor }: Everything) {
   for (const kind of ["move", "recovery"] as const) await well(object.moveCode("ann", kind, LOTS));
   await well(object.passkeyOptions("ann", { site: "https://game.example" } as never, "Ann", LOTS));
 
+  // Items, one that is worn, and gift codes: one for many, and some that work once.
+  for (const [id, item] of [["ann", "hat"], ["ann", "potion"], ["joe", "potion"]] as const) await well(object.changeItem(id, { item, amount: 3, to_zero: false, reason: "start" }, `start-${item}`, LOTS));
+  await well(object.wearItem({ id: "ann" }, "head", "hat", LOTS));
+  const batch = (more: object) => codeBatch.parse({ title: "Codes", gives: [{ item: "potion", amount: 2 }], ends: new Date(NOW + 30 * DAY).toISOString(), ...more });
+  for (const [key, more] of [["many", { code: "LAUNCH2027", most: 50 }], ["single", {}], ["gone", {}]] as const) await well(object.saveGiftCodes(key, batch(more), LOTS));
+  codes = (await well(object.makeGiftCodes("single", 3, "codes", LOTS))).codes.map((code: string) => code.replace(/-/g, ""));
+  for (const id of ["ann", "bob", "joe"]) await well(object.redeemCode({ id }, "LAUNCH2027", OPEN_DOORS, "launch", LOTS));
+
   await well(object.hide("fay", "everyone", LOTS));
   await well(object.hide("gus", "public", LOTS, null, true));
   await well(object.chooseSegments("hal", false, LOTS));
@@ -265,6 +344,21 @@ async function fill({ app, secret, actor }: Everything) {
   for (const kind of ["send", "read"] as const) await v1(await secretFor(actor, app, kind), "GET", "/boards").then((res) => res.text());
   for (const kind of ["reads", "writes"] as const) await object.countKey(dateOf(Date.now()), secret.slice(0, 12), kind as never, 3);
   await object.countSegments(null, LOTS);
+  await inside(app, (store) => store.change(store.now(), () => {
+    const [{ number }] = store.all<{ number: number }>("SELECT number FROM player WHERE external_id = 'ann'") as [{ number: number }];
+    for (const table of NOT_IN_A_COPY) rowIn(store, table, number, { ...(table === "room" && { state: "open", payer: "player" }) });
+    for (const { ref } of store.all<{ ref: string }>("SELECT ref FROM timer WHERE kind = 'cup'")) runCup(store, ref, store.now(), LOTS); // The next one opens.
+    // One that ended some days ago.
+    const { off: _, ...cup } = tournament.parse(CUP);
+    store.all("INSERT INTO cup (id, tournament, starts, state, settings_json, players, round, round_at, told, ended) SELECT 'ended-------', id, ?1, 'done', ?2, 3, 1, ?1, 1, ?1 + 60000 FROM extra WHERE kind = 'tournament'", NOW - 10 * DAY, JSON.stringify(cup));
+    store.all("INSERT INTO cup_player (cup, player, joined, fee, paid, seed) SELECT 'ended-------', number, ?, 1, external_id = 'ann', number FROM player WHERE external_id IN ('ann', 'bob', 'joe')", NOW - 10 * DAY);
+    store.all("INSERT INTO cup_match (cup, round, slot, a, b, games, here, won, how) SELECT 'ended-------', 1, 1, a.number, b.number, 'a', 3, 1, 'played' FROM player AS a, player AS b WHERE a.external_id = 'ann' AND b.external_id = 'joe'");
+    const result = { verdict: "no_clear_difference", winner: null, applied: false, stopped: null, reads: "No clear difference.", variants: [{ variant: "a", values: { speed: 1 }, seen: 2, did: 1 }, { variant: "b", values: { speed: 2 }, seen: 1, did: 0 }] };
+    rowIn(store, "experiment", number, { id: 1, key: "speed", title: "Speed", starts: "2026-01-01", until: "2026-01-15", ended: Date.parse("2026-01-15"), settings_json: JSON.stringify({ variants: [{ speed: 2 }], goal: { action: "win" }, share: 100 }), result_json: JSON.stringify(result) });
+    rowIn(store, "experiment_day", number, { experiment: 1, day: "2026-01-02", variant: 0, seen: 2, did: 1 });
+  }));
+  const open = await inside(app, (store) => store.all<{ id: string }>("SELECT id FROM cup WHERE state = 'open'")[0]!.id);
+  for (const id of ["ann", "bob", "joe"]) await well(object.joinCup({ id }, open, LOTS));
   return guest.player;
 }
 
@@ -278,9 +372,32 @@ async function change({ app, secret, sister }: Everything) {
   await plays(app, "zoe", 3); // So does this one, who then blocks somebody.
   expect((await v1(secret, "DELETE", `/players/joe?occurred_at=${new Date().toISOString()}`)).status).toBe(200);
 
+  await duel(app, "cat", "ann");
+
+  // A code is used, more are made, one batch is deleted, and a player uses something up.
+  await well(object.redeemCode({ id: "cat" }, codes[0]!, OPEN_DOORS, "single", LOTS));
+  await well(object.makeGiftCodes("single", 2, "more codes", LOTS));
+  await object.deleteGiftCodes("gone");
+  await well(object.changeItem("ann", { item: "potion", amount: -1, to_zero: false, reason: "shop" }, "one-less", LOTS));
+
+  // One is deleted, a gift is taken, and news ends.
+  await well(object.takeGift({ id: "bob" }, (await object.readInbox({ id: "bob" }, null) as { messages: { id: number }[] }).messages[0]!.id, LOTS));
+  await well(object.removeMessage({ id: "ann" }, (await object.readInbox({ id: "ann" }, null) as { messages: { id: number }[] }).messages[0]!.id));
+  await well(object.takeNews({ id: "bob" }, 2, LOTS));
+  await well(object.sendMessages({ players: ["cat", "yan"], message: GIFT }, "later", LOTS));
+  await well(object.endNews(2));
+
+  await well(object.changeCreation({ id: "ann" }, await codeOf(app, "Changes"), { version: 1, title: "Changed", content: "other walls" }, LOTS));
+  await well(object.removeCreation({ id: "bob" }, await codeOf(app, "Goes")));
+  await well(object.hideCreation({ id: "oli" }, await codeOf(app, "Hides"), true, LOTS));
+  await well(object.decideCreation(await codeOf(app, "Stays"), { decision: "take_down", reason: "hate", version: 1, changed_at: Date.parse(changedOf(await object.creation(await codeOf(app, "Stays")))) }, LOTS));
+  await publish(app, "ann", "Newer");
+  await publish(app, "yan", "Newest"); // Whose maker is not in the copy.
   await well(object.hide("kim", "everyone", LOTS));
   await well(object.hide("lea", "public", LOTS, null, true));
   await well(object.chooseSegments("moe", false, LOTS));
+  // One who is in the copy, and one who came after it: their part has no call for it yet.
+  await inside(app, (store) => store.change(store.now(), () => NEW_NOES.forEach((no) => store.all(`UPDATE player SET ${no} = 1 WHERE external_id IN ('moe', 'zoe')`))));
   await well(object.decideName("nan", "stop", LOTS));
   await well(object.stopFeedback("pam", true, LOTS));
   await well(object.restrict("oli", true, LOTS));
@@ -289,6 +406,12 @@ async function change({ app, secret, sister }: Everything) {
   await well(object.relate({ id: "zoe" }, { id: "bob" }, { as: "block" }, LOTS));
   await well(object.unrelate({ id: "quin" }, { id: "ann" }, LOTS));
   await well(object.setSwitches({ id: "rex" }, { takes_followers: false }, LOTS));
+  const { links } = await well(object.inviteLinks({ id: "bob" }));
+  await well(object.removeInviteLink({ id: "bob" }, links[0].code));
+  await well(object.makeInviteLink({ id: "bob" }, { room: 8 }, LOTS));
+  await well(object.makeInviteLink({ id: "yan" }, null, LOTS));
+  await well(object.setGroups({ id: "nan" }, { groups: { city: null } }, LOTS));
+  await well(object.setGroups({ id: "ann" }, { groups: { city: "porto" } }, LOTS));
   await well(object.serverUnlink(proofOf("tom").id, proofOf("tom-apple").id));
   await well(object.signIn({ ...proofOf("sue", "steam"), steam: null, server: false }, LOTS));
   await well(object.removePasskey("xia", "xia-passkey"));
@@ -334,22 +457,46 @@ const steps = (after: Tables, ties: boolean) =>
 
 const NO_NAME = { name: null, name_at: null, name_reported: 0, name_key: null, name_tag: null, name_late: 0, name_changed: null, name_free: 0, name_was: null, name_was_tag: null, name_was_late: null, name_was_until: null, name_day: null, name_tries: 0, name_looks: 0 };
 /** What a player or the developer said of a player, and may have said after the copy. */
-const MARKS = ["hidden_dev", "hidden_self", "hidden", "no_name", "no_feedback", "no_segments", "restricted", "secrets_ended", "takes_requests", "takes_followers"];
-const LOST = { ...NO_NAME, save_pace: 0, save_day: null, save_units: 0, studio: 0, show_online: 0 };
+const MARKS = ["hidden_dev", "hidden_self", "hidden", "no_name", "no_feedback", "no_segments", "no_invites", "no_recent", "no_groups", "no_creations", "restricted", "secrets_ended", "takes_requests", "takes_followers"];
+const LOST = { ...NO_NAME, save_pace: 0, save_day: null, save_units: 0, studio: 0, show_online: 0, creation_day: null, creation_writes: 0, creation_reports: 0 };
+/** The counts of the app that go with what players built. */
+const builtOf = ({ creation, creation_mark, entry }: Tables) => {
+  const room = (rows: Row[]) => rows.reduce((n, { bytes }) => n + Math.max(5000, bytes as number), 0);
+  return { creation_bytes: room(creation!), creation_guest_bytes: room(creation!.filter(({ guest }) => guest)), creation_marks: creation_mark!.length, creation_entries: entry!.filter(({ board }) => /levels$/.test(board as string)).length };
+};
 
+/** The parts whose lines no copy has yet. A part that adds its lines takes its tables out of here, and gives each an answer below. */
+const NOT_IN_A_COPY = [
+  "receiver", "push", "pushed",
+  "room", "room_seat", "crash", "crash_day", "crash_sample", "experiment_done",
+];
 const ANSWERS: Record<string, Answer> = {
-  meta: ["the settings that close something or say how long things stay are those of now, the others come from the copy", ([copy], [now], { save }) => [{
+  purchase: COPY, // What was bought or refunded since stands in a test of its own below.
+  ...Object.fromEntries(NOT_IN_A_COPY.map((table) => [table, away("no copy has a line of it yet")])),
+  meta: ["the settings that close something or say how long things stay are those of now, the others come from the copy", ([copy], [now], after) => [{
     ...now, ...pick(copy, "guest_days", "daily_draw_size", "team_size"), feedback_day: null, feedback_guests: 0,
-    saves_bytes: save!.reduce((n, { bytes }) => n + (bytes as number), 0),
+    saves_bytes: after.save!.reduce((n, { bytes }) => n + (bytes as number), 0), ...builtOf(after),
   }]],
   board: changed("is public only when it is public now", (row, now) => settings(row, { public: settingsOf(row).public && settingsOf(now!).public })),
   rule: COPY,
   mechanic: changed("a counter is public only when it is now, and a rule that sends to another app is on only when it does now", (row, now) => ("public" in settingsOf(row) ? settings(row, pick(settingsOf(now!), "public")) : row), ["kind", "key"]),
   extra: changed("a segment that was turned off stays off", (row, now) => settings(row, pick(settingsOf(now!), "off")), ["kind", "key"]),
+  play_invite: away("an invite is open for some minutes"),
+  invite_link: ["the links that are open now, so one that was taken back stays away", (_, now) => now.filter(({ ends, player }) => (ends as number) > Date.now() && player !== "yan")],
+  referral: COPY,
+  rating: COPY,
+  grouped: ["the groups that players are in now, but not of who said no to them", (_, now, { player }) => now.filter((row) => !player!.find(({ number }) => number === row.player)!.no_groups)],
+  met: away("it fills again when they play"),
   config: TODAY,
+  inbox: ["is that of now. The coins of a gift that was taken since the copy are gone, so it can be taken again", (copy, now) => now.filter(({ player }) => player !== "yan").map((row) => ({ ...row, taken: copy.some(({ player, key, taken }) => player === row.player && key === row.key && taken !== null) ? row.taken : null }))],
+  told: TODAY,
+  news: TODAY,
+  news_taken: COPY, // As the balances.
+  experiment: ["one that has ended comes back with its result. test/experiments.test.ts has one that ran", (copy) => copy],
+  experiment_day: COPY,
   endpoint: TODAY,
-  player: ["marks and switches are those of now, no name comes back, and who closed something and is not in the copy comes back with that only", (copy, now) => [
-    ...copy.map((row) => ({ ...row, ...LOST, ...pick(now.find(({ number }) => number === row.number), ...MARKS) })),
+  player: ["marks and switches are those of now, no name comes back, and who closed something and is not in the copy comes back with that only", (copy, now, { creation }) => [
+    ...copy.map((row) => ({ ...row, ...LOST, creation_day: creation!.some(({ player }) => player === row.number) ? dateOf(NOW) : null, ...pick(now.find(({ number }) => number === row.number), ...MARKS) })),
     ...now.filter(({ number }) => number === "zoe").map((row) => ({ ...row, ...LOST, look_json: null, look_at: null })),
   ]],
   entry: ["goes to the hidden pool with a player who is hidden from everyone now", (copy, _, after) => [...copy.filter((row) => !ofWindow(row)).map((row) => ({ ...row, board: pool(row.board as string, after.player!, row.player) })), ...workedOut(after)]],
@@ -358,7 +505,7 @@ const ANSWERS: Record<string, Answer> = {
   waiting_score: away("no copy has a proof, and the player can send another score"),
   tally: counted((after) => steps(after, false)),
   tally_tie: counted((after) => steps(after, true)),
-  event_key: COPY,
+  event_key: ["comes back for each player. A key of a call that names no player is gone, so that call would count again", (copy) => copy.filter(({ player }) => player !== "everyone")],
   event_log: away("a page of the last events, for a week at most"),
   usage_day: ["the higher number of the copy and of now", (_, now, after) => now.map((row) => {
     const said = after.usage_day!.find(({ day }) => day === row.day)!;
@@ -376,8 +523,9 @@ const ANSWERS: Record<string, Answer> = {
   progress: COPY,
   shared: COPY,
   rare: counted(({ progress }) => sum(progress!.flatMap(({ rule, level, best }) => Array.from({ length: (best ?? level) as number }, (_, i) => ({ rule, level: i + 1, count: 1 }))), ["rule", "level"])),
-  timer: ["comes back, and one for each board with slots goes by the slots that are there", (copy, _, { recent }) => [
-    ...copy.filter(({ kind }) => kind !== "window"),
+  timer: ["comes back, and one for each board with slots goes by the slots that are there", (copy, _, { recent, cup }) => [
+    ...copy.filter(({ kind }) => kind !== "window" && kind !== "cup"),
+    ...cup!.filter(({ state }) => state === "cancelled").map(({ id }) => ({ kind: "cup", ref: id, due: Date.now(), day: null })), // Its fees go back next.
     ...[...Map.groupBy(recent!, ({ board }) => board as string)].map(([ref, rows]) => ({ kind: "window", ref, due: (Math.min(...rows.map(({ slot }) => slot as number)) + WINDOWS[ref]![1] + 1) * WINDOWS[ref]![0], day: null })),
   ]],
   counter: COPY,
@@ -409,7 +557,25 @@ const ANSWERS: Record<string, Answer> = {
   team_part: ["goes to the hidden pool as an entry does", (copy, _, { player }) => copy.map((row) => ({ ...row, board: pool(row.board as string, player!, row.player) }))],
   team_score: counted(({ team_part }) => sum(team_part!.filter(({ board }) => !(board as string).startsWith("hidden ")), ["team", "board", "period"], "score")),
   team_goal: COPY,
+  creation: ["stands as it does now, with the likes that came back", (_, now, { player, creation_mark }) =>
+    now.filter((row) => player!.some(({ number }) => number === row.player)).map((row) => ({ ...row, likes: creation_mark!.filter(({ code, liked }) => code === row.code && liked).length }))],
+  cup: ["one that ended comes back, and one that was open is cancelled", (copy) => copy.map((row) => (row.state === "open" ? { ...row, state: "cancelled", why: "restored", ended: Date.now() } : row))],
+  cup_player: COPY,
+  cup_match: ["names nobody who is gone", (copy, _, { player }) => copy.map((row) => ({ ...row, ...Object.fromEntries(["a", "b"].map((side) => [side, player!.some(({ number }) => number === row[side]) ? row[side] : "everyone"])) }))],
+  creation_mark: ["comes back, and a report counts only while nobody decided about it since", (copy, _, { creation }) =>
+    copy.map((row) => ({ ...row, counted: Number(!!row.counted && creation!.some(({ code, reports, decided }) => code === row.code && Number(reports) > 0 && (decided === null || Number(decided) < Number(row.reported)))) }))],
+  creation_left: ["has the scores and the marks of what did not come back", (_, __, { creation, creation_mark, entry }) => {
+    const is = (code: unknown, version?: number) => creation!.some((row) => row.code === code && (version === undefined || row.version === version));
+    const lists = new Set(entry!.filter(({ board }) => /levels$/.test(board as string)).map(({ period }) => period as string));
+    const marks = new Set(creation_mark!.map(({ code }) => code as string));
+    return [...[...lists].filter((period) => !is(period.split(".")[0], Number(period.split(".")[1]))).map((period) => ({ period, marks: 0 })), ...[...marks].filter((code) => !is(code)).map((code) => ({ period: `${code}.0`, marks: 1 }))];
+  }],
   name_check: away("it holds names, and no copy has one"),
+  owned: COPY,
+  owned_log: COPY,
+  code_batch: ["one that was deleted stays away, and the higher counts stand", (copy, now) => copy.flatMap((row) => now.filter(({ key }) => key === row.key).map((one) => ({ ...row, ...pick(one, "used", "made") })))],
+  code_once: ["the codes that are unused now", (_, now) => now.filter(({ batch }) => batch === "single")],
+  code_used: ["who used one until now", (_, now) => now],
 };
 const OWN_WORK = ["requests", "rows_read", "rows_written", "busy_ms"]; // The restore itself counts too.
 const isHidden = (players: Row[], player: unknown) => players.find(({ number }) => number === player)?.hidden === 2;
@@ -430,7 +596,7 @@ function check(copy: Tables, now: Tables, after: Tables, gone = ["joe"], answers
 const restore = async ({ owner }: Everything, app: App) => said(await page(owner, "POST", `/ops/apps/${app.id}/restore`, { date: dateOf(Date.now()) }));
 const statusOf = (app: App) => env.DB.prepare("SELECT status FROM app WHERE id = ?").bind(app.id).first("status");
 /** The features of the app for children that sort people or let them reach others: worker/children.ts. */
-const GROWN = { friends: "open", online: true, feedback: true, saves: { from: "server" }, segments: [{ key: "calm", title: "Calm", when: ["player.days_known", ">=", 0] }] };
+const GROWN = { creations: { contact: "https://game.example/report", show: "at_once", tags: [{ key: "hard", title: "Hard" }] }, friends: "open", online: true, feedback: true, saves: { from: "server" }, segments: [{ key: "calm", title: "Calm", when: ["player.days_known", ">=", 0] }] };
 
 it("brings back an app that uses everything, and nothing that somebody closed, took back or deleted since", async () => {
   const all = await everything();
@@ -469,7 +635,8 @@ it("brings back an app that uses everything, and nothing that somebody closed, t
   expect((await restore(all, all.app)).status).toBe(200);
   const twice = await tablesOf(all.app);
   check(copy, after, twice);
-  for (const table of Object.keys(APP_TABLES)) if (!["usage_day", "steam_player"].includes(table)) expect(twice[table], table).toEqual(after[table]);
+  for (const table of Object.keys(APP_TABLES)) if (!["usage_day", "steam_player", "cup", "timer"].includes(table)) // A tournament that was open is cancelled again, a minute later.
+      expect(twice[table], table).toEqual(after[table]);
 
   // It works: a key of each kind, and a new result.
   expect((await v1(all.secret, "GET", "/boards")).status).toBe(200);
@@ -542,11 +709,13 @@ it("brings nothing back that an app for children cannot have", async () => {
   const object = appObject(env, app);
   for (const player of ["kid", "pal"]) await well(object.record({ player, key: player, at: Date.now(), scores: [{ board: "best", score: 5 }] } as never, LOTS));
   await well(object.relate({ id: "kid" }, { id: "pal" }, { as: "friend", agreed: true }, LOTS));
+  await publish(app, "pal", "Nest");
   expect(await runJob(env, "backup", Date.now())).toBe(true);
-  await good(v1(secret, "POST", "/setup", { boards: [{ key: "best", title: "Best", mode: "best", unusual: null }], friends: null, online: false, feedback: false, saves: null, segments: GROWN.segments.map((one) => ({ ...one, off: true })) }));
+  await good(v1(secret, "POST", "/setup", { boards: [{ key: "best", title: "Best", mode: "best", unusual: null }], friends: null, online: false, feedback: false, saves: null, creations: null, segments: GROWN.segments.map((one) => ({ ...one, off: true })) }));
   await good(v1(secret, "PUT", "/profile", { type: "game", name: "Nest", for_children: true }));
   expect(await restore(all, app)).toEqual({ status: 200, body: { players: 2 } });
-  const { meta, bond, extra, entry, board } = await tablesOf(app);
+  const { meta, bond, extra, entry, board, creation } = await tablesOf(app);
+  expect(creation).toEqual([]);
   expect(meta).toMatchObject([{ friends: 0, online: 0, feedback: 0, saves: 0 }]);
   expect(board).toMatchObject([{ settings_json: { unusual: null } }]);
   expect([bond, extra!.map(({ settings_json }) => (settings_json as Row).off), entry!.length]).toEqual([[], [true], 2]);
@@ -587,9 +756,14 @@ const ELSEWHERE: Record<string, Answer> = {
   board: off("is private, and one that a game writes to is archived", (row) => ({ public: false, steam: null, archived: !!settingsOf(row).unchecked })),
   rule: changed("unlocks nothing at Steam", (row) => { const { steam: _, ...rest } = settingsOf(row); return { ...row, settings_json: rest }; }),
   mechanic: off("is read by nobody, and sends to no other app", (row) => ({ ..."public" in settingsOf(row) && { public: false }, ...row.key === "send" && { off: true } })),
-  extra: off("sorts nobody", () => ({ off: true })),
+  extra: off("sorts nobody. The texts for players and the settings of the newer parts are those of the copy", ({ kind }) => (kind === "segment" ? { off: true } : {})),
+  invite_link: COPY,
+  grouped: COPY,
   endpoint: changed("sends nothing", (row) => ({ ...row, off: Date.now() })),
   outbox: changed("what waited for a webhook does not go", (row) => (row.kind === "studio" ? row : { ...row, state: "failed", due: null })),
+  inbox: COPY,
+  told: COPY,
+  news: COPY,
   usage_day: COPY,
   deleted: away("the list belongs to the copy that made it"),
   steam_player: away("no file has a SteamID"),
@@ -618,4 +792,106 @@ it("loads each app of the file of a studio into another copy", async () => {
   expect(failed).toBeNull();
   expect(tables.players!.filter((row) => row.app === all.app.id)).toHaveLength(copy.player!.length);
   expect(tables.scores!.filter((row) => row.app === all.app.id)).toHaveLength(copy.entry!.length);
+});
+
+it("keeps what players bought since the copy, and gives nothing twice", async () => {
+  const all = await everything();
+  const { app } = all;
+  for (const [player, id] of [["ann", "one"], ["ann", "two"], ["bob", "three"]] as const) await buys(app, player, id);
+  expect(await runJob(env, "backup", Date.now())).toBe(true);
+  later(HOUR);
+  await refunds(app, "two");
+  await buys(app, "bob", "four");
+  await buys(app, "eve", "five"); // Who came after the copy.
+  await buys(app, "joe", "six");
+  expect((await v1(all.secret, "DELETE", `/players/joe?occurred_at=${new Date().toISOString()}`)).status).toBe(200);
+  const coins = async () => Object.fromEntries((await tablesOf(app)).balance!.map(({ player, amount }) => [player, amount]));
+  const [before, rows] = [await coins(), (await tablesOf(app)).purchase];
+  expect(before).toEqual({ ann: 100, bob: 200, eve: 100 });
+  expect((await restore(all, app)).status).toBe(200);
+  await vi.waitFor(async () => expect(await statusOf(app)).toBe("live"));
+  expect([await coins(), (await tablesOf(app)).purchase]).toEqual([before, rows]);
+  expect(await appObject(env, app).countPurchase({ id: "ann" }, packOf("six"), { isTest: false, strangers: false }, LOTS)).toMatchObject({ refused: "purchase_used" });
+});
+
+/* ---- One player who has something in every table ---- */
+
+const FIRST = 7_000_000;
+/** The rows of each table that name this player: by our number, which no other value here is like, or by an id. Read from the object, so that a new table counts too. A word to the line of waiting players is gone in a second. */
+const naming = (store: Store, id: string) => {
+  const [who] = store.all<{ number: number; handle: string }>("SELECT number, handle FROM player WHERE external_id = ?", id) as [{ number: number; handle: string }];
+  const text = new RegExp(`^${id}$|"${id}"|${who.handle}|(?<![-\\d])${who.number}\\b`); // What rowIn() makes up has the number behind a hyphen.
+  const names = (row: Row) => row.kind !== "room" && Object.values(row).some((value) => value === who.number || (typeof value === "string" && text.test(value)));
+  const tables = store.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'sqlite%'").map(({ name }) => name);
+  return { number: who.number, rows: () => Object.fromEntries(tables.map((table): [string, Row[]] => [table, store.all<Row & Record<string, SqlStorageValue>>(`SELECT * FROM ${table}`).filter(names)]).filter(([, rows]) => rows.length)) };
+};
+/** Tables of the app itself. A table that has something of a player never stands here. */
+const OF_NOBODY = [
+  "board", "meta", "rule", "mechanic", "extra", "config", "endpoint", "news", "team", "code_batch", "code_once", "experiment", "cup", // What the developer made.
+  "tally", "tally_tie", "segment_size", "trial", "flow", "shared", "rare", "team_score", "team_goal", "usage_day", "key_day", "open_day", "visitor_day", "pushed", "experiment_day", "crash", "crash_day", "crash_sample", // Counts, and reports without a player.
+  "room", "steam_count", "steam_state", "creation_left",
+  "deleted", "steam_gone", "sign_in_nonce", // By a hash, by the SteamID of somebody who is gone, and by a number that a sign-in uses once.
+];
+/** Where the player's own copy has the rows of a table. After a hyphen: why it has none. */
+const IN_THE_COPY: Record<string, string> = {
+  player: "player", entry: "entries", recent: "recent", event_key: "event_keys", event_log: "events", streak: "streaks", balance: "balances", ledger: "ledger", progress: "goals", counter: "counters", ran: "ran", seat: "seats", rank: "ranks", save: "saves", feedback: "feedback",
+  unusual: "unusual_scores", waiting_score: "waiting_scores", run: "runs", bond: "friends", player_code: "friends", joined_sign_in: "sign_ins", passkey: "passkeys", passkey_ask: "passkey_options", move_code: "move_codes", steam_player: "steam_sync", team_member: "team", team_part: "team_parts",
+  inbox: "inbox", told: "message_choices", news_taken: "news_gifts", play_invite: "play_invites", invite_link: "invite_links", referral: "came_by_link", grouped: "groups", met: "recent_players", owned: "items", owned_log: "items_log", code_used: "gift_codes", purchase: "purchases",
+  room_seat: "rooms", rating: "ratings", experiment_done: "experiments", creation: "creations", creation_mark: "creation_marks",
+  timer: "- when a streak ends, which the streak says", outbox: "- what waits for the developer's server: the goals and the rest say it", name_check: "- the name that waits, which stands beside the name",
+  receiver: "push_devices", push: "- what waits to ring, which the inbox and the rest say", cup_player: "tournaments", cup_match: "- the matches of a player stand in `tournaments`",
+};
+/** What two players who have everything don't bring into one: a merge ends it. */
+const ENDS_WITH_A_MERGE = ["play_invite", "player_code"];
+/** An app in which ann and bob have a row in every table that can have one of a player. */
+async function twoWithEverything() {
+  const all = await everything();
+  await inside(all.app, (store) => store.all("INSERT INTO player (number, external_id, handle, created) VALUES (?, 'first', 'first', 1)", FIRST));
+  await fill(all);
+  await buys(all.app, "ann", "hers");
+  await buys(all.app, "bob", "his");
+  await inside(all.app, (store) => store.change(store.now(), () => {
+    const [ann, bob] = [naming(store, "ann"), naming(store, "bob")];
+    for (const table of ["cup", "cup_player", "cup_match"]) store.all(`DELETE FROM ${table}`);
+    rowIn(store, "cup", 0, { id: "cup", state: "running", players: 2 });
+    rowIn(store, "cup_match", 0, { cup: "cup", a: ann.number, b: bob.number });
+    for (const { number, rows } of [ann, bob]) {
+      const has = rows();
+      for (const table of Object.keys(IN_THE_COPY)) if (!has[table] && !["event_log", "outbox"].includes(table)) rowIn(store, table, number, { number, team: 0, board: 1, ends: NOW + DAY, ...(table === "cup_player" && { cup: "cup" }), ...(table === "timer" && { kind: "streak", ref: `1:${number}` }) });
+    }
+  }));
+  return all.app;
+}
+
+it("has all of one player in their copy, whatever part of the app it is from", async () => {
+  await inside(await twoWithEverything(), (store) => {
+    const { rows } = naming(store, "ann");
+    // A new table is of nobody, or a player has something in it here.
+    expect(Object.keys(rows()).sort()).toEqual(Object.keys(APP_TABLES).filter((table) => !OF_NOBODY.includes(table)).sort());
+    expect(Object.keys(IN_THE_COPY).sort()).toEqual(Object.keys(rows()).sort());
+    const copy = copyOf(store, "ann") as unknown as Row;
+    for (const [table, name] of Object.entries(IN_THE_COPY)) if (!name.startsWith("-")) expect(copy[name], `${table} is \`${name}\` in the copy`).toBeTruthy();
+    expect((copy.friends as Row).code).toBeTruthy();
+    for (const other of ["bob", "cat", "quin"]) expect(JSON.stringify(copy), "no id of another player").not.toContain(`"${other}"`);
+  });
+});
+
+it("makes one player of two who have everything, and leaves nothing of the guest", async () => {
+  await inside(await twoWithEverything(), (store) => {
+    const [ann, bob] = [naming(store, "ann"), naming(store, "bob")];
+    const before = Object.keys(ann.rows());
+    expect(mergePlayers(store, "ann", { guest: "bob", any: true, add: true } as never, "merge", LOTS, Date.now())).not.toHaveProperty("refused");
+    expect(Object.keys(bob.rows())).toEqual([]);
+    expect(before.filter((table) => !ann.rows()[table]).sort()).toEqual(ENDS_WITH_A_MERGE.toSorted());
+  });
+});
+
+it("deletes one who has everything from every table", async () => {
+  await inside(await twoWithEverything(), (store) => {
+    const [ann, bob] = [naming(store, "ann"), naming(store, "bob")];
+    expect(erase(store, "ann", Date.now(), LOTS, Date.now())).toMatchObject({ deleted: true });
+    // The news of the deletion, until the developer's server has it.
+    expect(Object.entries(ann.rows()).map(([table, rows]) => [table, rows.map(({ kind }) => kind)])).toEqual([["outbox", ["player.deleted", "player.deleted"]]]);
+    expect(Object.keys(bob.rows()).length).toBeGreaterThan(30);
+  });
 });

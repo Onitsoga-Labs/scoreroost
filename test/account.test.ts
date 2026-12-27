@@ -244,6 +244,7 @@ describe("deleting an account", () => {
     await run("INSERT INTO ending_mail VALUES (?, '2027-03-31', NULL, 1)", ann.actor.user);
     await run("INSERT INTO play_games_client VALUES (?, 'made-up-client', 'sealed', 1)", ann.actor.workspace);
     await run("INSERT INTO steam_app (workspace, steam_app, sealed, created) VALUES (?, 480, 'sealed', 1)", ann.actor.workspace);
+    await run("INSERT INTO outside_key (id, workspace, kind, ids_json, sealed, created) VALUES ('hers', ?, 'apns', '{}', 'sealed', 1)", ann.actor.workspace);
     // A logo of her studio. Its file and its row go with the studio: test/pictures.test.ts.
     await run("INSERT INTO picture VALUES ('hers', ?, NULL, 'logo', 'image/png', 1, ?, 1, NULL)", ann.actor.workspace, ann.actor.user);
 

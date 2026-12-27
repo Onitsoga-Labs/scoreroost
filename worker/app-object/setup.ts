@@ -1,21 +1,31 @@
 import type * as s from "../schemas";
-import { type Condition, type CounterInput, type CurrencyInput, type Effect, type GoalInput, type LeagueInput, type NameSettings, type RuleInput, type SegmentInput, type Setup, type Side, type StreakInput, sidesOf } from "../schemas";
+import { type Condition, type CounterInput, type CurrencyInput, type Effect, type GoalInput, type LeagueInput, type NameSettings, type RuleInput, type SegmentInput, type Setup, type Side, type StreakInput, NEW_LISTS, NEW_SETTINGS, type NewList, type NewSetting, sidesOf, type TournamentInput } from "../schemas";
 import { foreign, listBoards, planBoards, read as readBoard, type Row as BoardRow, teamless, unpayable } from "./board";
 import { type Clock, type Counter, counterValue } from "./counter";
 import { describeConfig, planConfig, readConfig } from "./config";
 import { type Currency, flowOf } from "./currency";
 import { MOST_RUNS, type Rule, readTrials } from "./custom";
+import type { Test } from "./experiment";
 import { endFeedbackCheck, feedbackOn } from "./feedback";
+import { groupsLeave } from "./groups";
 import { type FriendsMode, endFriends, friendsEnding, friendsMode, mustWait, onlineOn, setFriends, setOnline } from "./friends";
 import { listed, many } from "./format";
 import { drawOf, drawSize, drawnOn } from "./draw";
 import { type Goal, canBeFaked } from "./goal";
 import type { League } from "./league";
 import { MOST as FAR } from "./day";
+import { type Item, itemList, keyIn, namesIn } from "./items";
+import { type Template, describeTemplates, keptTemplate, languagesOf } from "./inbox";
+import { newsLooks, setNewsLook } from "./news";
+import { type Group, type Ladder, type Listed, type Parts, type RoomKind, type Tournament, type Whole, checkParts, lives, partOf, savePart, settingOf } from "./parts";
+import { creationsEnd } from "./creations";
 import { platformsShown } from "./platforms";
+import type { Product } from "./purchases";
 import { NOT_RESERVED, NO_NAME, nameSettings, namesOn } from "./player";
 import type { Refusal } from "./score";
 import { countsVisitors } from "./stats";
+import { roomsForPage } from "./rooms";
+import { cupInWords } from "./tournament";
 import { pageMisses, saveSignIn, signInAfter, signInChanges, signInInWords, signInNow } from "./sign-in-setup";
 import type { Segment } from "./segment";
 import { sweepSteam } from "./steam";
@@ -28,30 +38,45 @@ import { type Looks, PLAIN, looksInWords, pictureIn, picturesOn } from "../looks
 import { APP_PARTS, type AppPart, type OwnWords, ownAfter, wordingState, wordsFor } from "../clef-words";
 import type { FeatureNeed, Rewards } from "../contract";
 import { SAVES_OFF_DAYS, TIMES as LONGEST, TIME_NAMES, type Time } from "../end-dates";
+import { USUAL } from "../messages";
 import { DAILY_DRAW, ONLINE } from "../numbers";
 import { appsNamed, needsOf, turnsOn } from "../consent";
 import { studioFrom } from "../studio";
 
 /** What an app is set up with besides boards, and the one save that changes all of it or nothing. */
 
-export type Rules = { streaks: Streak[]; currencies: Currency[]; goals: Goal[]; counters: Counter[]; rules: Rule[]; leagues: League[]; segments: Segment[] };
-type List = keyof Rules;
-const KIND = { streaks: "streak", currencies: "currency", goals: "goal", counters: "counter", rules: "rule", leagues: "league", segments: "segment" } as const;
+export type Rules = {
+  streaks: Streak[]; currencies: Currency[]; goals: Goal[]; counters: Counter[]; rules: Rule[]; leagues: League[]; segments: Segment[];
+  items: Item[]; products: Product[]; groups: Group[]; rooms: RoomKind[]; ladders: Ladder[]; tournaments: Tournament[]; templates: Template[];
+  /** The tests that are planned or run. Their part saves them, with a row of kind `experiment` in `extra` until they end. `starts` and `until` are UTC days. */
+  experiments: Test[];
+  parts: Partial<Parts>;
+};
+/** The lists that this file saves. */
+type List = Exclude<keyof Rules, "parts" | "experiments">;
+type OldList = Exclude<List, NewList>;
+const KIND = { streaks: "streak", currencies: "currency", goals: "goal", counters: "counter", rules: "rule", leagues: "league", segments: "segment", ...NEW_LISTS } as const;
 const LISTS = Object.keys(KIND) as List[];
-const MOST: Record<List, number> = { streaks: 5, currencies: 5, goals: 50, counters: 20, rules: 50, leagues: 3, segments: 20 };
+const isNew = (list: List): list is NewList => list in NEW_LISTS;
+const MOST: Record<List, number> = { streaks: 5, currencies: 5, goals: 50, counters: 20, rules: 50, leagues: 3, segments: 20, items: 200, products: 50, groups: 3, rooms: 10, ladders: 5, tournaments: 10, templates: 30 };
+/** What a save turns off only when it says so, also with `complete`: players paid for them. */
+const STAYS: List[] = ["items", "products"];
 const LOOKS = Object.keys(PLAIN);
 /** What may change on a rule that players have something from. */
-const LIVE: Record<List, string[]> = {
+const LIVE: Record<HeldList, string[]> = {
   streaks: ["title", "off", ...LOOKS, "unchecked"], // Off again takes nothing new and keeps what is there: `was_unchecked`.
   currencies: ["title", "off", ...LOOKS, "earn", "boost", "most"],
   goals: ["title", "off", ...LOOKS, "unchecked", "daily_draw", "steam"],
   counters: ["title", "off", ...LOOKS, "secret", "public", "start", "least", "most", "refill"], // Not `for` and `resets`: they say what a stored number means.
   rules: ["title", "off", "on", "when", "once", "do", "trial"],
   leagues: ["title", "off", ...LOOKS, "tiers", "size", "up", "down", "public"],
-  segments: ["title", "off", "when"], // All of it: nobody has anything from a segment.
+  items: ["title", "off", ...LOOKS, "kind", "most", "slot", "price", "starts", "ends", "secret"],
+  products: ["title", "off", ...LOOKS, "gives"],
+  groups: ["title", "off", "values", "least", "open"], // Not `from`: what a server set about players would become their own choice, or public.
+  ladders: ["title", "off"],
 };
 /** Where each list is kept: `rule` takes the first three kinds only, and schema.ts says why. */
-const TABLE: Record<List, "rule" | "mechanic" | "extra"> = { streaks: "rule", currencies: "rule", goals: "rule", counters: "mechanic", rules: "mechanic", leagues: "mechanic", segments: "extra" };
+const TABLE: Record<List, "rule" | "mechanic" | "extra"> = { streaks: "rule", currencies: "rule", goals: "rule", counters: "mechanic", rules: "mechanic", leagues: "mechanic", segments: "extra", items: "extra", products: "extra", groups: "extra", rooms: "extra", ladders: "extra", tournaments: "extra", templates: "extra" };
 
 /** So that nobody can change what the store keeps. */
 function frozen<T>(value: T): T {
@@ -62,12 +87,25 @@ function frozen<T>(value: T): T {
 /** Everything that is set up besides boards. The store keeps it, because each event needs it, and to read and parse it took half of an event's time. */
 export const rulesOf = (store: Store) => (store.rules ??= frozen(readRules(store)));
 function readRules(store: Store): Rules {
-  const rules: Rules = { streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [] };
+  const rules: Rules = { streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [], items: [], products: [], groups: [], rooms: [], ladders: [], tournaments: [], templates: [], experiments: [], parts: {} };
   const rows = store.all<{ id: number; kind: string; key: string; title: string; settings_json: string }>(
     // Ids are only unique in their own table.
     "SELECT id, kind, key, title, settings_json FROM rule UNION ALL SELECT id, kind, key, title, settings_json FROM mechanic UNION ALL SELECT id, kind, key, title, settings_json FROM extra ORDER BY id",
   );
   for (const { id, kind, key, title, settings_json } of rows) {
+    // The row of a test in `extra` only says that it is planned or runs. Its own table is read then, and an app without a test pays no read for it.
+    if (kind === "experiment") {
+      rules.experiments.push(
+        ...store
+          .all<{ id: number; key: string; title: string; starts: string; until: string; settings_json: string }>("SELECT id, key, title, starts, until, settings_json FROM experiment WHERE key = ? AND ended IS NULL", key)
+          .map(({ settings_json, ...one }) => ({ ...JSON.parse(settings_json), ...one })),
+      );
+      continue;
+    }
+    if (kind === "part") {
+      if ((NEW_SETTINGS as readonly string[]).includes(key)) Object.assign(rules.parts, { [key]: JSON.parse(settings_json) });
+      continue;
+    }
     const list = LISTS.find((name) => KIND[name] === kind);
     // A kind that a newer version made. Whoever goes back to this one must still open their app.
     if (list) (rules[list] as object[]).push({ id, key, title, ...JSON.parse(settings_json) });
@@ -76,7 +114,7 @@ function readRules(store: Store): Rules {
 }
 
 /** Makes a rule, or puts new settings on the one with its key. The restore of a copy uses it too. */
-export function saveRule(store: Store, list: List, { key, title, ...settings }: StreakInput | CurrencyInput | GoalInput | CounterInput | RuleInput | LeagueInput | SegmentInput) {
+export function saveRule(store: Store, list: List, { key, title, ...settings }: StreakInput | CurrencyInput | GoalInput | CounterInput | RuleInput | LeagueInput | SegmentInput | Omit<Listed, "id">) {
   store.all(
     `INSERT INTO ${TABLE[list]} (kind, key, title, settings_json) VALUES (?, ?, ?, ?) ON CONFLICT (kind, key) DO UPDATE SET title = excluded.title, settings_json = excluded.settings_json`,
     KIND[list],
@@ -84,6 +122,8 @@ export function saveRule(store: Store, list: List, { key, title, ...settings }: 
     title,
     JSON.stringify(settings),
   );
+  if (TABLE[list] === "extra" && list !== "segments") store.extras = true;
+  store.takesScores = undefined;
   store.rules = undefined;
 }
 
@@ -99,6 +139,7 @@ export const sentLeague = ({ id: _, ...league }: League) => league;
 export const sentCounter = ({ id: _, refill_from: __, off_at: ___, pauses: ____, ...counter }: Counter) => counter;
 export const sentRule = ({ id: _, ...rule }: Rule) => rule;
 export const sentSegment = ({ id: _, ...segment }: Segment) => segment;
+export const sentListed = <One extends Listed>({ id: _, ...one }: One) => one;
 export const sentCurrency = ({ id: _, boost, ...currency }: Currency) => ({
   ...currency,
   boost: boost && { times: boost.times, starts: iso(boost.starts), ends: iso(boost.ends) },
@@ -116,9 +157,24 @@ export const timesOf = (store: Store) => store.all<Record<Time, number>>(`SELECT
 /** Only those that the developer changed. */
 export const shorterTimes = (store: Store): Partial<Record<Time, number>> => Object.fromEntries(Object.entries(timesOf(store)).filter(([name, days]) => days !== LONGEST[name as Time].most));
 
+/** A test, with its days in the place of its end. One that ended is in no setup. */
+const sentExperiment = ({ id: _, until, ...one }: Rules["experiments"][number]) => ({ ...one, days: (Date.parse(until) - Date.parse(one.starts)) / DAY, off: false });
+
+/** The new parts in that form: each list that has something, and each setting that is on. The templates are in `messages`, for whoever saves that. */
+function partsSent(rules: Rules) {
+  const lists = (Object.keys(NEW_LISTS) as NewList[]).filter((list) => list !== "templates" && rules[list].length);
+  const settings = NEW_SETTINGS.filter((name) => rules.parts[name] !== undefined);
+  return Object.fromEntries<unknown>([
+    ...lists.map((list) => [list, (rules[list] as Listed[]).map(sentListed)] as const),
+    ...(rules.experiments.length ? [["experiments", rules.experiments.map(sentExperiment)] as const] : []),
+    ...settings.map((name) => [name, settingOf(name)?.sent?.(rules.parts[name], rules) ?? rules.parts[name]] as const),
+  ]);
+}
+
 /** Everything that is set up, in the form that a save takes. */
 export function readSetup(store: Store) {
-  const { streaks, currencies, goals, counters, rules, leagues, segments } = rulesOf(store);
+  const setup = rulesOf(store);
+  const { streaks, currencies, goals, counters, rules, leagues, segments } = setup;
   const studio = studioFrom(store);
   const config = readConfig(store);
   const saves = savesOf(store);
@@ -154,16 +210,23 @@ export function readSetup(store: Store) {
     ...(saves.from && { saves: { from: saves.from, room_mb: saves.room_mb } }),
     ...(teamSize(store) && { teams: { size: teamSize(store) } }),
     ...(studio.length && { studio_from: studio }),
+    ...partsSent(setup),
   };
 }
 
-const HELD: Record<Exclude<List, "segments">, string[]> = {
+/** Where players have something from a thing of each list. They have nothing from a segment or a template, and a match or an edition that runs keeps the settings that it began with. */
+type HeldList = Exclude<List, "segments" | "rooms" | "tournaments" | "templates">;
+const HELD: Record<HeldList, string[]> = {
   streaks: ["rule AS id FROM streak"],
   currencies: ["rule AS id FROM balance"],
   goals: ["rule AS id FROM shared", "rule AS id FROM team_goal", "rule AS id FROM progress"],
   counters: ["counter AS id FROM counter"],
   rules: ["rule AS id FROM trial", "rule AS id FROM ran"],
   leagues: ["league AS id FROM rank"],
+  items: ["item AS id FROM owned", "value ->> 1 AS id FROM purchase, json_each(gave_json) WHERE value ->> 0 = 'item'"], // A refund counts what a purchase gave, also when it is used up.
+  products: ["product AS id FROM purchase WHERE product IS NOT NULL"],
+  groups: ["kind AS id FROM grouped WHERE value IS NOT NULL"],
+  ladders: ["ladder AS id FROM rating"],
 };
 /**
  * Which of these rules players have something from. The tables are sorted by player, so to find a rule that nobody has something from takes the whole table.
@@ -186,10 +249,10 @@ function heldIn(store: Store, list: keyof typeof HELD, ids: number[]) {
  */
 export function describeRules(store: Store) {
   const setup = rulesOf(store);
-  const { streaks, currencies, goals, counters, rules, leagues, segments } = setup;
+  const { streaks, currencies, goals, counters, rules, leagues, segments, items } = setup;
   const tried = new Map(readTrials(store).map(({ rule, times, last_at }) => [rule, { times, last_at }]));
-  const all = Object.fromEntries((Object.keys(HELD) as (keyof typeof HELD)[]).map((list) => [list, heldIn(store, list, setup[list].map(({ id }) => id))])) as Record<keyof typeof HELD, Set<number>>;
-  const held = (list: keyof typeof HELD, id: number) => all[list].has(id);
+  const all = Object.fromEntries((["streaks", "currencies", "goals", "counters", "rules", "leagues"] as const).map((list) => [list, heldIn(store, list, setup[list].map(({ id }) => id))])) as Record<Exclude<OldList, "segments">, Set<number>>;
+  const held = (list: keyof typeof all, id: number) => all[list].has(id);
   const rare = store.all<{ rule: number; level: number; count: number }>("SELECT rule, level, count FROM rare ORDER BY rule, level");
   const drawn = drawnOn(store, goals, store.now());
   const wording = ownWording(store);
@@ -205,7 +268,7 @@ export function describeRules(store: Store) {
     })),
     // A shared one with its number: one row each, and our page needs it to set the number.
     counters: counters.map((one) => ({ ...sentCounter(one), reads: counterInWords(one), held: held("counters", one.id), ...(one.for === "everyone" && { value: counterValue(store, one, 0, store.now()) }) })),
-    rules: rules.map((one) => ({ ...sentRule(one), reads: ruleInWords(one, counters, undefined, currencies, segments), held: held("rules", one.id), tried: tried.get(one.key) ?? null })),
+    rules: rules.map((one) => ({ ...sentRule(one), reads: ruleInWords(one, counters, undefined, currencies, segments, items), held: held("rules", one.id), tried: tried.get(one.key) ?? null })),
     leagues: leagues.map((one) => ({ ...sentLeague(one), reads: leagueInWords(one), held: held("leagues", one.id) })),
     segments: segments.map((one) => ({ ...sentSegment(one), reads: segmentInWords(one, counters) })),
     config: describeConfig(store),
@@ -227,6 +290,31 @@ export function describeRules(store: Store) {
     saves: savesForPage(store),
     teams: teamSize(store) ? { size: teamSize(store) } : null,
     studio_from: studioFrom(store),
+    // Items. From memory, for the forms that can give one.
+    items: itemList(store, false).items,
+    // Purchases.
+    products: setup.products.map(sentListed),
+    purchases: setup.parts.purchases ?? null,
+    messages: setup.parts.messages ? { inbox_days: setup.parts.messages.inbox_days ?? USUAL.inbox_days, push: setup.parts.messages.push ?? null } : null,
+    templates: describeTemplates(setup),
+    languages: languagesOf(store),
+    // Social.
+    invites: setup.parts.invites ?? null,
+    invite_links: setup.parts.invite_links ?? null,
+    groups: setup.groups.map(sentListed),
+    groups_ending: groupsLeave(store),
+    player_cards: setup.parts.player_cards ?? null,
+    recent_players: !!setup.parts.recent_players,
+    // Health.
+    crashes: setup.parts.crashes ?? false,
+    experiments: setup.experiments.map(({ key }) => ({ key })), // Those that are planned or run. Their counts have a read of their own.
+    game_versions: setup.parts.game_versions ?? null,
+    creations: partOf(store, "creations"),
+    creations_end_at: creationsEnd(store),
+    // Rooms.
+    ...roomsForPage(setup),
+    // Tournaments.
+    tournaments: setup.tournaments.map((one) => ({ ...(sentListed(one) as TournamentInput), reads: cupInWords(one, setup) })),
   };
 }
 
@@ -234,38 +322,39 @@ export function describeRules(store: Store) {
 /** Every name that a rule reads or changes, as a condition writes it. An action needs no name in the setup. */
 const namesOf = ({ when, do: effects }: RuleInput) => [
   ...(when ? sidesOf(when) : []).filter((side): side is string => typeof side === "string" && side !== "amount"),
-  ...effects.flatMap(({ add, set, points }) => (add ?? set ? [`counter.${add ?? set}`] : points ? [`balance.${points}`] : [])),
+  ...effects.flatMap(({ add, set, points, item, message }) => (add ?? set ? [`counter.${add ?? set}`] : points ? [`balance.${points}`] : item ? [`item.${item}`] : message ? [`template.${message}`] : [])),
 ];
 
 /** The list that each kind of name is looked up in. */
-const NAMED = { counter: "counters", balance: "currencies", level: "currencies", streak: "streaks", goal: "goals", tier: "leagues", segment: "segments" } as const;
+const NAMED = { counter: "counters", balance: "currencies", level: "currencies", streak: "streaks", goal: "goals", tier: "leagues", rating: "ladders", segment: "segments", item: "items" } as const;
 
-function known(setup: Rules, name: string) {
+export function known(setup: Rules, name: string) {
   if (name.startsWith("player.")) return true; // Only a segment gets here with one: schemas.ts.
   const [kind, key] = name.split(".") as [keyof typeof NAMED, string];
+  if (name.startsWith("template.")) return (setup.templates as Template[]).some((one) => one.key === key && one.on === "rule"); // Only the effect of a rule gets here with one.
   if (kind === "level") return setup.currencies.some((currency) => currency.key === key && currency.levels !== null);
   return setup[NAMED[kind]].some((one) => one.key === key);
 }
 
 /** What says nothing about one player, so that no segment can name it: the action of an event, another segment, and a number that players share. */
-const notOfPlayer = (setup: Rules, name: string) =>
+export const notOfPlayer = (setup: Rules, name: string) =>
   name === "amount" || name.startsWith("segment.") || setup.counters.some(({ key, for: whose }) => name === `counter.${key}` && whose !== "player") || setup.goals.some(({ key, for: whose }) => name === `goal.${key}` && whose !== "player");
 
 /**
  * Where something of worth would come from a streak or an achievement that players can fake, or null. A game sends the actions of those itself, so they may
- * lead to nothing that is checked: no points, no freeze for a checked streak, no checked achievement that waits for it, no rule and no group of players.
+ * lead to nothing that is checked: no points, no freeze for a checked streak, no checked achievement that waits for it, no rule, no group of players and no place in a tournament.
  * It reads the whole setup after a save, so it holds from both sides. What is off gives nothing, and is looked at again when it is turned on.
  * One with `unchecked` is looked at also while it is off: else the mark that it leaves could keep an achievement with points closed, though no game ever sent to it.
  */
-function paysFaked({ streaks, goals, rules, segments }: Rules): { goal?: string; rule?: string; segment?: string; name: string } | null {
-  const faked = new Set([...streaks.filter(canBeFaked).map(({ key }) => `streak.${key}`), ...goals.filter(canBeFaked).map(({ key }) => `goal.${key}`)]);
+function paysFaked({ streaks, goals, rules, segments, ladders, tournaments }: Rules): { goal?: string; rule?: string; segment?: string; tournament?: string; name: string } | null {
+  const faked = new Set([...streaks.filter(canBeFaked).map(({ key }) => `streak.${key}`), ...goals.filter(canBeFaked).map(({ key }) => `goal.${key}`), ...ladders.filter(({ referee }) => referee === "agree").map(({ key }) => `rating.${key}`)]);
   if (!faked.size) return null;
   for (const goal of goals) {
     if (goal.off && !goal.unchecked) continue;
     if (!canBeFaked(goal)) {
       const first = goal.after.find((key) => faked.has(`goal.${key}`));
       if (first !== undefined) return { goal: goal.key, name: `goal.${first}` };
-    } else if (goal.gives.length) return { goal: goal.key, name: `balance.${goal.gives[0]!.currency}` };
+    } else if (goal.gives.length) return { goal: goal.key, name: `${"item" in goal.gives[0]! ? "item" : "balance"}.${keyIn(goal.gives[0]!)}` };
     else if (goal.freeze !== null && !faked.has(`streak.${goal.freeze}`)) return { goal: goal.key, name: `streak.${goal.freeze}` };
   }
   const readBy = (when: Condition | null) => (when ? sidesOf(when) : []).find((side): side is string => typeof side === "string" && faked.has(side));
@@ -276,6 +365,10 @@ function paysFaked({ streaks, goals, rules, segments }: Rules): { goal?: string;
   for (const { key, off, when } of segments) {
     const name = off ? undefined : readBy(when);
     if (name !== undefined) return { segment: key, name };
+  }
+  for (const one of tournaments) {
+    const name = one.off ? undefined : (readBy(one.when) ?? ("seed_by" in one && one.seed_by && faked.has(one.seed_by) ? one.seed_by : undefined));
+    if (name !== undefined) return { tournament: one.key, name };
   }
   return null;
 }
@@ -307,9 +400,14 @@ export function endMarksNow(store: Store) {
 }
 
 /** The uploaded pictures that a setup names, boards included. */
-export const picturesNamed = (setup: Partial<Record<List | "boards", object[]>>) => [...new Set([...LISTS, "boards" as const].flatMap((list) => (setup[list] ?? []).flatMap(picturesOn)))];
-/** The same of what is saved. */
-export const picturesSaved = (store: Store) => picturesNamed({ ...rulesOf(store), boards: listBoards(store) });
+export const picturesNamed = ({ messages, ...setup }: Partial<Record<List | "boards", object[]>> & Pick<Partial<Setup>, "messages">) => [
+  ...new Set([...[...LISTS, "boards" as const].flatMap((list) => setup[list] ?? []), ...(messages?.templates ?? []).map(keptTemplate)].flatMap(picturesOn)),
+];
+/** The same of what is saved, with the news that has not ended. */
+export const picturesSaved = (store: Store) => {
+  const news = newsLooks(store, store.now()).map(({ look: { icon, picture } }) => ({ icon, banner: picture }));
+  return picturesNamed({ ...rulesOf(store), boards: [...listBoards(store), ...news] });
+};
 
 /** Whether the goals wait for each other. */
 function circle(goals: Goal[]) {
@@ -348,13 +446,13 @@ function clockOf({ refill, off }: CounterInput, before: Counter | undefined, now
   return { refill_from: before.refill_from, off_at, pauses };
 }
 
-type Saved = { key: string; result: "created" | "changed" | "same"; reads: string };
+export type Saved = { key: string; result: "created" | "changed" | "same"; reads: string };
 const said = (is: boolean, reads: string) => ({ result: is ? ("changed" as const) : ("same" as const), reads });
 type Said = ReturnType<typeof said>;
-type Refused = Refusal & { streak?: string; currency?: string; goal?: string; counter?: string; rule?: string; segment?: string; value?: string; name?: string; fields?: string[]; app?: string; issues?: object[] };
+export type Refused = Refusal & { streak?: string; currency?: string; goal?: string; counter?: string; rule?: string; segment?: string; value?: string; name?: string; fields?: string[]; app?: string; experiment?: string; issues?: object[]; message?: string } & { [one in (typeof NEW_LISTS)[NewList]]?: string };
 /** What `complete` turns off, because the file leaves it out. */
-type TurnedOff = { kind: (typeof KIND)[List] | "board" | "value"; key: string; reads: string };
-type Planned = { turned_off?: TurnedOff[]; saved: boolean; needs?: FeatureNeed[]; boards: Saved[]; segments?: Saved[]; config?: { key: string; result: Saved["result"] | "removed"; reads: string }[]; check_config?: { key: AppPart; result: "changed" | "same"; reads: string }[] } & Record<Exclude<List, "segments">, Saved[]> & {
+export type TurnedOff = { kind: (typeof KIND)[List] | "board" | "value" | "experiment"; key: string; reads: string };
+type Planned = { turned_off?: TurnedOff[]; saved: boolean; needs?: FeatureNeed[]; boards: Saved[]; segments?: Saved[]; config?: { key: string; result: Saved["result"] | "removed"; reads: string }[]; check_config?: { key: AppPart; result: "changed" | "same"; reads: string }[] } & Record<Exclude<OldList, "segments">, Saved[]> & { [list in NewList | "experiments"]?: Saved[] } & { [name in NewSetting]?: Said } & {
   [one in Time | "guest_days" | "daily_draw_size" | "names" | "checks" | "show_platforms" | "feedback" | "friends" | "online" | "saves" | "teams" | "privacy_url" | "unique_visitors" | "sign_in" | "studio_from"]?: Said;
 };
 export type SetupAnswer = Refused | Planned;
@@ -368,9 +466,17 @@ const TURNED_OFF: Record<TurnedOff["kind"], string> = {
   rule: "is turned off. It doesn't run.",
   league: "is turned off. It counts nothing new and isn't shown in a player's progress.",
   segment: "is turned off. No player is in it.",
+  item: "is turned off. Nobody can get it or wear it. Players keep what they have.",
+  product: "is turned off. A purchase at the store still counts and gives, so take it out of the store too.",
+  group: "is turned off. What players had chosen or were given in it is deleted.",
+  room: "is turned off. Nobody can start a match with it. Matches that run go on.",
+  ladder: "is turned off. Matches change no rating. Players keep what they have.",
+  tournament: "is turned off. It opens no new edition. One that runs goes on.",
+  template: "is turned off. Nothing new is sent with it.",
+  experiment: "is stopped. Every player gets the usual value again. What it counted stays.",
   value: "is removed. A game that reads it uses its own default.",
 };
-const turnedOff = (kind: TurnedOff["kind"], key: string): TurnedOff => ({ kind, key, reads: `The ${kind} \`${key}\` ${TURNED_OFF[kind]}` });
+export const turnedOff = (kind: TurnedOff["kind"], key: string): TurnedOff => ({ kind, key, reads: `The ${kind} \`${key}\` ${TURNED_OFF[kind]}` });
 
 /**
  * Saves boards, streaks, currencies, goals, counters, rules and leagues: all of it, or none. Nothing is ever removed, except a value of live config. What is left out stays as it is,
@@ -391,6 +497,9 @@ export function saveSetup(store: Store, sent: Setup, now: number, apps: Map<stri
   return said;
 }
 
+/** A group went off, so nobody keeps a city or a school for nothing: the alarm deletes the values piece by piece. */
+const leaveGroups = (store: Store) => void store.all("UPDATE meta SET groups_left = 1");
+
 /** What a save would do, and the writes that do it. It writes nothing itself. Call it only inside a transaction. */
 export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> | null, pictures: string[] | null = []): Refused | { answer: Planned; write: () => void } {
   const off: TurnedOff[] = [];
@@ -408,14 +517,16 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
   const boards = planBoards(store, sentBoards, pictures);
   if ("refused" in boards) return boards;
   const old = rulesOf(store);
-  const after: Rules = { streaks: [...old.streaks], currencies: [...old.currencies], goals: [...old.goals], counters: [...old.counters], rules: [...old.rules], leagues: [...old.leagues], segments: [...old.segments] };
-  const results: Record<List, Saved[]> = { streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [] };
+  // Copies, because the store keeps the old ones.
+  const after = { ...old, ...Object.fromEntries(LISTS.map((list) => [list, [...old[list]]])), parts: { ...old.parts }, boards: boards.after } as Whole;
+  const results = Object.fromEntries(LISTS.map((list) => [list, []])) as unknown as Record<List, Saved[]>;
+  const sentList = (list: List) => (list === "templates" ? sent.messages?.templates?.map(keptTemplate) : (sent as Record<string, unknown>)[list]) as (Record<string, unknown> & { key: string })[] | undefined;
   const writes: (() => void)[] = [];
   for (const list of LISTS) {
-    const rules = after[list] as (Record<string, unknown> & { id: number; key: string })[];
-    const items = (sent[list] ?? []) as (Record<string, unknown> & { key: string })[];
-    // A file from before there were segments must not turn them off.
-    if (sent.complete && (list !== "segments" || sent.segments)) {
+    const rules = after[list] as unknown as (Record<string, unknown> & { id: number; key: string })[];
+    const items = sentList(list) ?? [];
+    // A file from before there were segments or new parts must not turn them off.
+    if (sent.complete && !STAYS.includes(list) && ((list !== "segments" && !isNew(list)) || sentList(list))) {
       for (const [at, one] of rules.entries()) {
         if (one.off || items.some(({ key }) => key === one.key)) continue;
         const { id: _, ...settings } = one;
@@ -423,6 +534,7 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
         rules[at] = { ...one, ...stopped };
         writes.push(() => saveRule(store, list, { ...settings, ...stopped } as unknown as StreakInput));
         if (list === "segments") writes.push(() => forgetSize(store, one.id));
+        if (list === "groups") writes.push(() => leaveGroups(store));
         off.push(turnedOff(KIND[list], one.key));
       }
     }
@@ -432,9 +544,9 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
       if (list === "counters") item = { ...item, public: isShown(item as unknown as CounterInput, before as unknown as Counter | undefined) };
       if (list === "streaks" || list === "goals") item = { ...item, ...marksOf(item as unknown as StreakInput | GoalInput, before as unknown as Goal | undefined) };
       const fields = before ? Object.keys(item).filter((name) => JSON.stringify(item[name]) !== JSON.stringify(before[name])) : [];
-      const fixed = fields.filter((name) => !LIVE[list].includes(name));
+      const fixed = list in HELD ? fields.filter((name) => !LIVE[list as HeldList].includes(name)) : [];
       if (foreign(item as Partial<Looks>, before as Partial<Looks> | undefined, pictures)) return { refused: "unknown_picture", [KIND[list]]: item.key };
-      if (before && fixed.length && list !== "segments" && heldIn(store, list, [before.id]).has(before.id)) return { refused: "setup_in_use", [KIND[list]]: item.key, fields: fixed };
+      if (before && fixed.length && heldIn(store, list as HeldList, [before.id]).has(before.id)) return { refused: "setup_in_use", [KIND[list]]: item.key, fields: fixed };
       if (list === "counters") item = { ...item, ...clockOf(item as unknown as CounterInput, before as unknown as Counter | undefined, store.now()) };
       // The game could send its action until now, so players may have made up what they have of it. The mark goes with the last of them.
       const was = before as Partial<Goal> | undefined;
@@ -446,8 +558,23 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
       if (!before || fields.length || marked) writes.push(() => saveRule(store, list, item as StreakInput));
       if (list === "goals" && item.steam && fields.includes("steam")) writes.push(() => sweepSteam(store)); // Who has it already gets it there too.
       if (before && fields.length && list === "segments") writes.push(() => forgetSize(store, before.id));
+      if (before && !before.off && item.off && list === "groups") writes.push(() => leaveGroups(store));
     }
     if (rules.length > MOST[list]) return { refused: "too_many_rules" };
+  }
+
+  const settings: { name: NewSetting; changed: boolean }[] = [];
+  for (const name of NEW_SETTINGS) {
+    const asked = (sent as Record<string, unknown>)[name];
+    if (asked === undefined) continue;
+    const before = old.parts[name] ?? null;
+    // `false` is how a switch says off.
+    const value = asked === null || asked === false ? null : ((settingOf(name)?.stored?.(asked, before, store.now()) ?? asked) as Parts[NewSetting]);
+    const changed = JSON.stringify(value) !== JSON.stringify(before);
+    if (value === null) delete after.parts[name];
+    else Object.assign(after.parts, { [name]: value });
+    if (changed) writes.push(() => savePart(store, name, value));
+    settings.push({ name, changed });
   }
 
   const config = sent.config && planConfig(store, sent.config, !!sent.complete);
@@ -459,7 +586,9 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
 
   const has = (list: List, key: string) => after[list].some((one) => one.key === key);
   for (const goal of after.goals) {
-    if (!goal.gives.every((give) => has("currencies", give.currency))) return { refused: "unknown_currency", goal: goal.key };
+    const { currencies, items } = namesIn(goal.gives);
+    if (!currencies.every((key) => has("currencies", key))) return { refused: "unknown_currency", goal: goal.key };
+    if (!items.every((key) => has("items", key))) return { refused: "unknown_item", goal: goal.key };
     if (!goal.after.every((key) => has("goals", key))) return { refused: "unknown_goal", goal: goal.key };
     // A goal that starts again is never done for good.
     if (goal.after.some((key) => after.goals.find((one) => one.key === key)!.resets !== "never")) return { refused: "after_resets", goal: goal.key };
@@ -476,7 +605,7 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
   }
   if (pays) return { refused: "unchecked_pays", ...pays };
   // A copy of a setup was checked when it was saved, and may keep prizes of a currency that is off since.
-  const unpaid = apps !== null && unpayable(boards.pays, after.currencies);
+  const unpaid = apps !== null && unpayable(boards.pays, after);
   if (unpaid) return unpaid;
   // The same save may turn teams on. What was made before they went off can still be saved.
   const size = sent.teams === undefined ? teamSize(store) : (sent.teams?.size ?? 0);
@@ -515,14 +644,23 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
     if (app !== undefined) return { refused: "unknown_app", app };
   }
 
+  const parts = checkParts(store, sent, after, store.now(), apps === null);
+  if ("refused" in parts) return parts;
+  writes.push(...parts.writes);
+  off.push(...parts.turned_off);
+
   // The words come last: those of a goal name its streak.
   for (const one of results.streaks) one.reads = streakInWords(after.streaks.find(({ key }) => key === one.key)!);
   for (const one of results.currencies) one.reads = currencyInWords(after.currencies.find(({ key }) => key === one.key)!);
   for (const one of results.goals) one.reads = goalInWords(after.goals.find(({ key }) => key === one.key)!, after.streaks);
   for (const one of results.counters) one.reads = counterInWords(after.counters.find(({ key }) => key === one.key)!);
-  for (const one of results.rules) one.reads = ruleInWords(after.rules.find(({ key }) => key === one.key)!, after.counters, apps, after.currencies, after.segments);
+  for (const one of results.rules) one.reads = ruleInWords(after.rules.find(({ key }) => key === one.key)!, after.counters, apps, after.currencies, after.segments, after.items);
   for (const one of results.segments) one.reads = segmentInWords(after.segments.find(({ key }) => key === one.key)!, after.counters);
   for (const one of results.leagues) one.reads = leagueInWords(after.leagues.find(({ key }) => key === one.key)!);
+  for (const list of Object.keys(NEW_LISTS) as NewList[]) {
+    const words = results[list].length ? (lives().find(({ words }) => words?.[list])?.words![list] as ((one: Listed, after: Whole) => string) | undefined) : undefined;
+    for (const one of results[list]) one.reads = words?.(after[list].find(({ key }) => key === one.key)!, after) ?? "";
+  }
 
   const days = sent.guest_days;
   const changed = days !== undefined && days !== guestDays(store);
@@ -609,7 +747,8 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
   const resized = size !== teamSize(store);
   if (resized) writes.push(() => store.all("UPDATE meta SET team_size = ?", size));
   // With `complete`, a file that names no app takes actions from none.
-  const { segments, ...lists } = results;
+  const { streaks, currencies, goals, counters, rules, leagues, segments, ...news } = results;
+  const lists = { streaks, currencies, goals, counters, rules, leagues };
   const from = sent.studio_from ?? (sent.complete ? [] : undefined);
   const moved = from !== undefined && JSON.stringify(from) !== JSON.stringify(studio);
   if (moved) writes.push(() => store.all("UPDATE meta SET studio_from = ?", JSON.stringify(from)));
@@ -621,6 +760,9 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
       boards: sent.complete ? boards.boards.filter(({ key }) => named.has(key)) : boards.boards,
       ...lists,
       ...(sent.segments && { segments }),
+      ...Object.fromEntries(Object.entries(news).filter(([list]) => sentList(list as NewList))),
+      ...(parts.experiments && { experiments: parts.experiments }),
+      ...Object.fromEntries(settings.map(({ name, changed }) => [name, said(changed, settingOf(name)?.words(after.parts[name] ?? null, after) ?? "")])),
       ...(config && { config: config.config }),
       ...(days !== undefined && { guest_days: said(changed, guestInWords(days)) }),
       ...(drawn !== undefined && { daily_draw_size: said(redrawn, drawInWords(drawn)) }),
@@ -730,7 +872,7 @@ function conditionInWords(when: Condition, counters: CounterInput[], segments: O
       const shared = counters.some((one) => one.key === key && one.for === "everyone");
       return `the counter \`${key}\`${offCounter(key) ? " (it's off and keeps its last value)" : shared ? " (shared by all players)" : ""}`;
     }
-    const names = { balance: "the balance of", level: "the level in", streak: "the current length of the streak", goal: "the level of the achievement or quest", tier: "the tier in the league", segment: "whether the player is in (1 or 0) the segment" };
+    const names = { balance: "the balance of", level: "the level in", streak: "the current length of the streak", goal: "the level of the achievement or quest", tier: "the tier in the league", rating: "the rating on the ladder", segment: "whether the player is in (1 or 0) the segment" };
     return `${names[kind as keyof typeof names]} \`${key}\``;
   };
   // Brackets around a part that has parts of its own, so that "and" and "or" cannot be read two ways.
@@ -762,11 +904,11 @@ function yesOrNo([left, how, right]: [Side, keyof typeof COMPARED, Side], segmen
 export const segmentInWords = ({ when, off }: SegmentInput, counters: CounterInput[] = []) =>
   `A player is in this segment if ${conditionInWords(when, counters)}.${off ? " It's off, so nobody is in it." : ""}`;
 
-export function ruleInWords({ on: action, when, once, do: effects, trial, off }: RuleInput, counters: CounterInput[] = [], apps?: Map<string, string> | null, currencies: CurrencyInput[] = [], segments: Off[] = []) {
+export function ruleInWords({ on: action, when, once, do: effects, trial, off }: RuleInput, counters: CounterInput[] = [], apps?: Map<string, string> | null, currencies: CurrencyInput[] = [], segments: Off[] = [], items: Off[] = []) {
   const offCounter = (key: string) => counters.some((one) => one.key === key && one.off);
   const amount = (value: Effect["amount"]) => (value === "amount" ? "the action's `amount`" : n(value!));
-  const does = ({ add, set, to, act, tell, points, app, amount: by }: Effect) => {
-    const off = offCounter((add ?? set)!) || currencies.some((one) => one.key === points && one.off);
+  const does = ({ add, set, to, act, tell, points, item, message, app, amount: by }: Effect) => {
+    const off = offCounter((add ?? set)!) || currencies.some((one) => one.key === points && one.off) || items.some((one) => one.key === item && one.off);
     const nothing = off ? " (it's off, so nothing changes)" : "";
     if (add !== undefined) return (typeof by === "number" && by < 0 ? `takes ${n(-by)} from` : `adds ${amount(by)} to`) + ` the counter \`${add}\`${nothing}`;
     if (set !== undefined) return `sets the counter \`${set}\` to ${n(to!)}${nothing}`;
@@ -775,6 +917,8 @@ export function ruleInWords({ on: action, when, once, do: effects, trial, off }:
     if (points !== undefined) {
       return ((by as number) < 0 ? `takes ${many(-(by as number), "point")} of \`${points}\` (or what's left, if that's less)` : `gives ${many(by as number, "point")} of \`${points}\``) + nothing;
     }
+    if (item !== undefined) return `gives ${n(by as number)} \`${item}\`${nothing}`;
+    if (message !== undefined) return `sends the player the text \`${message}\``;
     return `sends your server \`${tell}\` in a \`rule.tell\` webhook`;
   };
   return [
@@ -802,7 +946,7 @@ export const guestInWords = (days: number) => `A guest is deleted after ${many(d
 export const TIME_WORDS: Record<Time, (days: number) => string> = {
   quiet_days: (days) => `An inactive player is deleted with all their data after ${many(days, "day")}. A guest is never kept longer than that.`,
   feedback_days: (days) => `A message from a player is deleted ${many(days, "day")} after it was sent. Fewer days also apply to the messages you already have.`,
-  ledger_days: (days) => `A line in the history of a player's points is deleted after ${many(days, "day")}, and so are the daily totals of each currency. Balances stay.`,
+  ledger_days: (days) => `A line in the history of a player's points and items is deleted after ${many(days, "day")}, and so are the daily totals of each currency. Balances and items stay.`,
   log_days: (days) => `An event leaves the log after ${many(days, "day")}. What it counted stays.`,
 };
 const SAME_NAME: Record<NameSettings["number"], string> = {
@@ -963,7 +1107,7 @@ export function goalInWords(goal: GoalInput, streaks: StreakInput[] = []) {
     goal.after.length ? `It only counts after ${listed(goal.after.map((key) => `\`${key}\``))}.` : "",
     goal.starts === null ? "" : `It counts from ${new Date(goal.starts).toISOString()}.`,
     goal.ends === null ? "" : `It stops counting at ${new Date(goal.ends).toISOString()}.`,
-    goal.gives.length ? `${each} gives ${listed(goal.gives.map((give) => `${give.amount.toLocaleString("en-US")} \`${give.currency}\``))}.` : "",
+    goal.gives.length ? `${each} gives ${listed(goal.gives.map((give) => `${give.amount.toLocaleString("en-US")} \`${keyIn(give)}\``))}.` : "",
     goal.freeze === null ? "" : `${each} gives one freeze for the streak \`${goal.freeze}\`${streak && !Math.max(streak.freezes.start, streak.freezes.max) ? ", but that streak can't hold freezes" : ""}.`,
     everyone ? "Everyone who took part gets the achievement, and any reward, with their next event that has actions." : "",
     goal.for === "team" ? "Each member who has taken part since joining gets the achievement, and any reward, with their next event that has actions. A player without a team adds nothing." : "",
@@ -987,6 +1131,7 @@ export const dropPicture = (store: Store, id: string, now: number) =>
     const shows = (one: Partial<Looks>) => picturesOn(one).some((named) => named.endsWith(` ${id}`));
     const rules = rulesOf(store);
     for (const list of LISTS) for (const { id: _, ...one } of rules[list]) if (shows(one as Partial<Looks>)) saveRule(store, list, without(one as Partial<Looks>) as typeof one);
+    for (const { id: news, look } of newsLooks(store, now)) if (shows({ icon: look.icon, banner: look.picture })) setNewsLook(store, news, { ...look, icon: pictureIn(look.icon) === id ? null : look.icon, picture: pictureIn(look.picture) === id ? null : look.picture });
     for (const { settings, ...board } of store.all<BoardRow>("SELECT id, key, title, settings_json FROM board").map(readBoard))
       if (shows(settings)) store.all("UPDATE board SET settings_json = ? WHERE id = ?", JSON.stringify(without(settings)), board.id);
   });

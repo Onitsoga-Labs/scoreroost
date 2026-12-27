@@ -23,7 +23,7 @@ const DID = { done_today: ["good", "done"], open: ["wait", "still open"], broken
 const why = (code: string) => {
   const [kind, ...rest] = code.split(":");
   const name = rest.join(":");
-  return kind === "on" ? `by \`${name}\` that day` : kind === "goal" ? `from the achievement \`${name}\`` : kind === "rule" ? `by the rule \`${name}\`` : kind === "call" ? `your server, \`${name}\`` : kind === "app" ? `changed here by a member, \`${name}\`` : kind === "merge" ? "from a merge" : kind === "import" ? "loaded from before" : kind === "prize" ? `a prize on the board \`${name}\`` : code;
+  return kind === "on" ? `by \`${name}\` that day` : kind === "goal" ? `from the achievement \`${name}\`` : kind === "rule" ? `by the rule \`${name}\`` : kind === "call" ? `your server, \`${name}\`` : kind === "app" ? `changed here by a member, \`${name}\`` : kind === "merge" ? "from a merge" : kind === "import" ? "loaded from before" : kind === "buy" ? `bought \`${name}\`` : kind === "code" ? `with the gift code \`${name}\`` : kind === "prize" ? `a prize on the board \`${name}\`` : kind === "message" ? "a gift in a message" : kind === "news" ? "a gift in news" : code;
 };
 
 /* An Undo comes from a message, and another player may be open by then. The page then reads again. */
@@ -364,7 +364,7 @@ function History({ player, currency, title, latest }: { player: string; currency
       ) : (
         <div className="stack tight">
           {history.lines.length ? (
-            <ul className="lines" ref={list}>
+            <ul className="lines amounts" ref={list}>
               {history.lines.map((line, i) => (
                 <li key={i}>
                   <b className="mono">{signed(line.amount)}</b>

@@ -2,6 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { createHash, randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
+import { lives } from "../worker/app-object/parts";
 import { KINDS } from "../site/your-data";
 import { AppObject, appObject } from "../worker/app-object";
 import { line as lineOfApp } from "../worker/app-object/export";
@@ -431,7 +432,10 @@ describe("a copy key when its studio changes", () => {
 });
 
 it("has every kind of line on its page of the docs, and no other", () => {
-  const kinds = lineOfApp.options.map((option) => Object.keys((option as { shape: object }).shape)[0]!);
+  const own = lineOfApp.options.map((option) => Object.keys((option as { shape: object }).shape)[0]!);
+  // A part has its own lines, each a shape or a choice of shapes. The first name in it says which line it is.
+  const firsts = (shape: any): string[] => shape.options?.flatMap(firsts) ?? [Object.keys(shape.shape)[0]!];
+  const kinds = [...own, ...lives().flatMap(({ shapes }) => (shapes ?? []).flatMap(firsts))];
   const ofRestore = ["deleted", "hold", "sweep"]; // Only a restore writes these. No file has them.
   const documented = KINDS.flatMap(([, , lines]) => lines.map(([kind]) => kind));
   expect(documented.sort()).toEqual(["studio", "app", "profile", "screenshot", "complete", "incomplete", ...kinds.filter((kind) => !ofRestore.includes(kind))].sort());

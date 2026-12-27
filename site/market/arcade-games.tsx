@@ -209,14 +209,17 @@ export const arcadeGames: Show = {
             <h3>With only your game</h3>
             <p>You can have boards for the best score, the first try or the total, and they can reset every day, week or season. Guests can move their scores to a new device with an 8-character code. Your game can count <a href="/docs/no-server#streaks">streaks and achievements</a> too, and since players could fake those, they can't give rewards.</p>
             <p>
-              If you turn them on, your game can also <a href="/docs/saves">keep game saves online</a>, let players <a href="/docs/names">pick a name</a>, <a href="/docs/friends">add friends</a> and <a href="/docs/feedback">send you bug reports</a>. It can read <a href="/docs/no-server#config">live config</a> when it starts, such as a double XP switch.
+              If you turn them on, your game can also <a href="/docs/saves">keep game saves online</a>, let players <a href="/docs/names">pick a name</a>, <a href="/docs/friends">add friends</a>, <a href="/docs/feedback">send you bug reports</a>, read an <a href="/notifications">inbox</a> and <a href="/player-levels">share the levels they make</a>. It can read <a href="/docs/no-server#config">live config</a> when it starts, such as a double XP switch. It can also <a href="/live-ops">report crashes and find out if it's too old</a>.
+            </p>
+            <p>
+              Two games can also play <a href="/multiplayer">a match</a> without a server of yours. The result counts when both games report the same one, and players could fake that.
             </p>
           </div>
           <div>
             <h3>With a server, or one cloud function</h3>
             <p>
               Your code can check each round before it sends the score. The same players can also have <a href="/currencies">coins and XP</a>, <a href="/achievements">achievements that pay them</a> and <a href="/leagues">weekly leagues</a>.
-              And a board that only your server posts to can pay out coins as prizes.
+              And a board that only your server posts to can pay out coins or items as prizes. A <a href="/tournaments">tournament</a> needs your server too.
             </p>
           </div>
         </div>

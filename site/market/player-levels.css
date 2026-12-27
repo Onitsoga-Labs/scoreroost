@@ -1,0 +1,104 @@
+/* /player-levels: a level of eight pieces of wire over the whole window. A press moves one piece, and its posts and eggs go with it. */
+.open { padding-block: clamp(1.25rem, 4svh, 3rem) clamp(2.5rem, 7svh, 4.5rem); }
+.open h1 { max-width: 11em; font-size: clamp(2.6rem, 5.2vw, 5.5rem); }
+.lead { max-width: 62ch; }
+
+.lane { --high: clamp(13rem, 28svh, 19rem); height: var(--high); margin-top: clamp(0.5rem, 2svh, 1.5rem); overflow: clip; border-bottom: 1px solid var(--hair); }
+.built, .pieces { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.place { position: relative; }
+.h1 { --at: 0.84; }
+.h2 { --at: 0.58; }
+.h3 { --at: 0.32; }
+.h0 { --at: 1.1; }
+/* It is as high as the lane, which cuts off what hangs below. One pixel wider than its place, so that no gap shows between two pieces. */
+.run { position: absolute; top: 0; left: 0; width: calc(100% + 1px); height: 100%; border-top: 3px solid var(--wire); translate: 0 calc(var(--high) * var(--at)); transition: translate var(--move), opacity var(--turn); }
+.h0 .run { opacity: 0; }
+.run::before, .run::after { content: ""; position: absolute; top: 0; height: 100%; border-left: 2px solid var(--wire); opacity: 0; transition: opacity var(--turn); }
+.run::before { left: 0; }
+.run::after { right: 0; }
+.left .run::before, .right .run::after { opacity: 1; }
+.maker, .players { position: absolute; bottom: 100%; left: 0; display: flex; justify-content: center; align-items: end; width: 100%; margin-bottom: 2px; }
+.lane .egg { flex: none; width: auto; height: clamp(1.75rem, 3.2vw, 2.75rem); }
+.lane .maker .egg { height: clamp(2.25rem, 4.4vw, 3.75rem); }
+.players .egg + .egg { margin-left: clamp(-0.75rem, -0.8vw, -0.3rem); }
+.lane span { position: absolute; top: calc(100% + 0.4rem); color: var(--rail-ink); font-size: var(--t-2); line-height: 1.2; }
+.players { transition: opacity var(--leave); }
+[data-open="no"] .players { opacity: 0; }
+.back .players .egg { animation: drop var(--fall) backwards; }
+.back .players .egg:nth-child(2) { animation-delay: calc(110ms * var(--far)); }
+.back .players .egg:nth-child(3) { animation-delay: calc(220ms * var(--far)); }
+@keyframes drop { from { translate: 0 calc(-5rem * var(--far)); opacity: 0; } }
+
+.pieces button { min-width: 0; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.pieces button:focus-visible { outline-offset: -4px; animation: none; }
+@media (hover: hover) { .pieces button:hover { background: linear-gradient(transparent, var(--hair)); } }
+
+.desk { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-5) var(--gap); margin-top: var(--s-4); }
+.coded p { color: var(--rail-ink); font-size: var(--t-3); }
+.coded .code { color: var(--ink); font: 650 clamp(2.25rem, 4.6vw, 4.5rem)/1.1 var(--mono); letter-spacing: -0.03em; }
+.says { max-width: none; }
+.says b { display: block; font-size: clamp(1.75rem, 3.2vw, 3rem); font-weight: 750; letter-spacing: var(--tight); line-height: 1.1; }
+.says span { display: block; margin-top: var(--s-1); color: var(--rail-ink); font-size: var(--t-3); }
+.act { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-4); max-width: none; margin-top: var(--s-4); color: var(--rail-ink); }
+.act .button { min-width: 12rem; }
+.act span { flex: 1 1 16rem; }
+/* It keeps the focus of the keyboard after "Approve it", so it is not really disabled. */
+#act .button[aria-disabled="true"], #act .button[aria-disabled="true"]:hover { border-color: var(--hair); background: transparent; box-shadow: none; color: var(--rail-ink); cursor: default; transform: none; }
+.desk .sample { margin-top: var(--s-5); }
+.desk .sample pre { padding-bottom: var(--s-2); }
+#sent .hit { color: var(--egg); font-weight: 650; }
+.note { color: var(--rail-ink); }
+
+/* Code that is wider than its column wraps in a wide window too, as it does on a phone (site/frame.css). What wraps stands further in. */
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.line { padding-left: 4ch; text-indent: -4ch; }
+.one { display: inline-block; max-width: 100%; padding-left: 4ch; text-indent: -4ch; }
+
+/* Who looks at a level first. */
+.ways > div { padding-bottom: clamp(2rem, 5vh, 3.25rem); }
+.ways > div:last-child { padding-bottom: 0; }
+.ways dt { font-size: clamp(1.5rem, 2.5vw, 2.4rem); font-weight: 680; letter-spacing: -0.03em; line-height: 1.12; }
+.ways dt code { display: block; margin-top: var(--s-2); color: var(--ink-2); font-size: var(--t-3); font-weight: 400; letter-spacing: 0; }
+.ways dd { margin-top: var(--s-2); max-width: 52ch; color: var(--ink-2); font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+.wide { max-width: 72ch; margin-top: clamp(2.5rem, 7vh, 4.5rem); font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+
+.team caption { padding-bottom: var(--s-2); color: var(--ink-2); font-size: var(--t-2); text-align: left; }
+@media (min-width: 45.01rem) { .team tbody th { width: 38%; } }
+.team strong { color: var(--ink); font-weight: 650; }
+
+.asked { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-5) var(--gap); margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.asked + .asked { margin-top: var(--s-6); }
+.asked .lines { align-self: start; }
+.asked .lines > * { grid-template-columns: 6rem minmax(0, 1fr); }
+.said p { color: var(--ink-2); font-size: clamp(1.0625rem, 1.25vw, 1.25rem); max-width: 56ch; }
+
+/* The same level's list, before and after a change. */
+.times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5) var(--gap); margin-block: clamp(2.5rem, 7vh, 4.5rem) var(--s-6); }
+.times figcaption { grid-column: 1 / -1; max-width: none; margin: 0; color: var(--ink-2); font-size: var(--t-2); }
+.times h3 { padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); font-size: var(--t-5); font-weight: 650; letter-spacing: -0.02em; }
+.times li { display: grid; grid-template-columns: 1.25rem auto minmax(0, 1fr) auto; align-items: center; gap: var(--s-3); padding-block: var(--s-3); border-bottom: 1px solid var(--line); font-size: clamp(1.125rem, 1.7vw, 1.5rem); }
+.times li span { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.times li span:first-child { color: var(--ink-2); }
+.times li b { font-weight: 600; overflow-wrap: anywhere; }
+.times .egg { width: auto; height: 1.4em; }
+.times p { padding-block: var(--s-4); color: var(--ink-2); font-size: clamp(1.125rem, 1.7vw, 1.5rem); }
+
+.top p + p { margin-top: var(--s-4); }
+
+@media (max-width: 60rem) {
+  .desk, .asked { grid-template-columns: minmax(0, 1fr); }
+  .open h1 { font-size: clamp(2.6rem, 11.4vw, 5.5rem); }
+  .desk { gap: var(--s-6); }
+  .coded { order: 1; }
+}
+@media (max-width: 45rem) {
+  .lane { --high: 11rem; }
+  /* A piece is hardly wider than the word here, so it stands over the eggs and not between the posts. */
+  .lane span { top: auto; bottom: calc(100% + 0.25rem); font-size: var(--t-1); }
+  .lane .egg { height: 1.35rem; }
+  .lane .maker .egg { height: 1.8rem; }
+  .says { min-height: 5.5rem; }
+  .act .button { width: 100%; }
+  .times { grid-template-columns: minmax(0, 1fr); }
+}

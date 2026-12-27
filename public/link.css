@@ -1,0 +1,41 @@
+/* The page of an invite link. Its colors come from /embed/theme.css. */
+@font-face { font-family: "Atkinson Next"; src: url("/docs/fonts/atkinson-hyperlegible-next-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: "Atkinson Mono"; src: url("/docs/fonts/atkinson-hyperlegible-mono-latin-wght-normal.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
+
+*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; }
+:root { --face: "Atkinson Next", ui-sans-serif, system-ui, sans-serif; --figures: "Atkinson Mono", ui-monospace, monospace; }
+html { background: var(--bg); color: var(--ink); font: 400 1rem/1.5 var(--face); -webkit-text-size-adjust: 100%; scrollbar-color: var(--wire) transparent; }
+body { display: grid; grid-template: auto 1fr auto / minmax(0, 25rem); justify-content: center; gap: 2rem; min-height: 100vh; min-height: 100dvh; padding: clamp(1.5rem, 9vh, 6rem) 1.25rem 0.75rem; overflow-wrap: anywhere; }
+::selection { background: var(--ink); color: var(--bg); }
+
+header { display: flex; align-items: center; gap: 0.75rem; min-width: 0; font-size: 1.0625rem; line-height: 1.25; }
+header :is(img, svg) { flex: none; width: 2.75rem; height: 2.75rem; border-radius: var(--radius); object-fit: cover; fill: var(--egg); }
+header b { min-width: 0; font-weight: 600; }
+.test { flex: none; margin-inline-start: auto; padding: 0 0.375rem; border: 1px dashed var(--ink); border-radius: 3px; font-size: 0.8125rem; font-weight: 700; }
+
+main { grid-row: 2; display: grid; align-content: start; gap: 1.5rem; min-width: 0; }
+h1 { font-size: clamp(1.625rem, 1.4rem + 1.2vw, 2rem); font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+.headline { margin-top: -0.75rem; color: var(--quiet); text-wrap: pretty; }
+
+ul { display: grid; gap: 0.75rem; list-style: none; }
+ul:empty { display: none; }
+.button { display: flex; align-items: center; justify-content: center; min-height: 3rem; padding: 0.5rem 1rem; color: var(--ink); border: 1px solid var(--quiet); border-radius: var(--radius); font-weight: 600; line-height: 1.25; text-align: center; text-decoration: none; transition: background-color 150ms, border-color 150ms, transform 100ms; }
+.button:hover { background: var(--line); border-color: var(--ink); }
+.button:active { transform: translateY(1px); }
+.main { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.main:hover { background: var(--quiet); border-color: var(--quiet); }
+a:focus-visible { outline: 2px solid var(--egg); outline-offset: 2px; }
+small { display: block; margin-top: 0.25rem; color: var(--quiet); font-size: 0.875rem; text-align: center; }
+
+/* One press marks the whole code. */
+.code { display: grid; gap: 0.5rem; }
+h2 { font-size: 1rem; font-weight: 600; }
+.letters { padding: 1.25rem 0.5rem; background: var(--me); border: 1px solid var(--wire); border-radius: var(--radius); font: 600 clamp(1.5rem, 8.5vw, 2.25rem)/1.2 var(--figures); letter-spacing: 0.06em; text-align: center; white-space: nowrap; user-select: all; }
+
+footer { grid-row: 3; display: flex; flex-wrap: wrap; gap: 0 1.25rem; padding-top: 0.5rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: 0.875rem; }
+footer:empty { display: none; }
+footer a { display: inline-flex; align-items: center; min-height: 2.75rem; color: inherit; text-decoration-color: var(--wire); text-underline-offset: 0.25em; }
+footer a:hover { color: var(--ink); }
+
+@media (prefers-reduced-motion: reduce) { .button { transition: none; } }
+@media (forced-colors: active) { .main { border-width: 2px; } }

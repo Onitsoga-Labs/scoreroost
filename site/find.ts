@@ -10,10 +10,10 @@ export function wordsOf(text: string) {
 }
 
 /** How well one word fits: the whole title, its start, a word in it, the name of the page, and last the text. */
-function points(word: string, [, page, title, , text]: Entry) {
+function points(word: string, [kind, page, title, , text]: Entry) {
   const name = title.toLowerCase();
   if (name === word) return 40;
-  if (name.startsWith(word)) return 22;
+  if (name.startsWith(word)) return kind === "Error" ? 14 : 22; // Who types "gift" wants the page, and not each code that begins with it.
   const starts = new RegExp(`(?<![\\p{L}\\p{N}])${word}`, "iu"); // Words hold letters, digits and _ only.
   if (starts.test(name)) return 16;
   if (name.includes(word)) return 10;
@@ -45,6 +45,7 @@ export const MEANS: Record<string, string> = {
   leaderboard: "boards", leaderboards: "boards", ranking: "boards", scores: "results", events: "results", import: "results", achievements: "goals", quests: "goals", badges: "goals", challenges: "goals", icons: "looks", banners: "looks", images: "looks", catalog: "looks", profile: "profile", screenshots: "profile", screenshot: "profile", menu: "looks",
   xp: "points", coins: "points", levels: "points", currency: "points", streak: "streaks", energy: "rules", counters: "rules", segments: "rules", config: "no-server", moderation: "checks", presence: "online", api: "reference", openapi: "reference", sdk: "reference", hooks: "webhooks", widget: "embed",
   iframe: "embed", card: "embed", share: "embed", agent: "mcp", agents: "mcp", claude: "mcp", cursor: "mcp", codex: "mcp", token: "player-tokens", jwt: "player-tokens", quickstart: "docs", start: "docs", documentation: "docs",
+  iap: "purchases", refund: "purchases", refunds: "purchases", storekit: "purchases", receipt: "purchases",
   javascript: "web-game", browser: "web-game", csharp: "unity", gdscript: "godot",
   login: "signin", signup: "signin", register: "signin", cheating: "fair-play", sandbox: "test-app", quota: "limits", costs: "cost", billing: "cost", bill: "cost", spending: "cost", install: "your-own-copy", deploy: "your-own-copy", cloudflare: "your-own-copy", hosting: "your-own-copy", gdpr: "privacy", consent: "privacy", cookies: "privacy", cookie: "privacy", banner: "privacy", notice: "privacy", update: "your-own-copy",
 };

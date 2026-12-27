@@ -6,6 +6,7 @@ import { DeleteStudio, KeysToRotate, Owner } from "./handover";
 import { SpendingLimits } from "./limits";
 import { LogoField } from "./logo-field";
 import { Leave, StudioName } from "./people";
+import { PushKeys } from "./push-keys";
 import { SignInWith } from "./sign-in-with";
 import "./settings.css";
 import { useApps, useStudio } from "./shell";
@@ -34,6 +35,7 @@ export function StudioSettings() {
           </Part>
         )}
         {may.manage && <SignInWith at={at} />}
+        {may.clear && <PushKeys at={at} may={may} />}
         {may.clear && (may.manage || studio.viewer_messages) && <Viewers at={at} on={studio.viewer_messages} />}
         {!studio.frozen && <SpendingLimits level="studio" path={at} live />}
         <Limits />

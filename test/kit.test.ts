@@ -40,6 +40,10 @@ describe("the kit", () => {
     expect(html("Field", { label: "Name", value: "x", onChange() {} })).not.toMatch(/aria-invalid|aria-describedby|data-is/);
   });
 
+  it("keeps a list of choices out of the way of Tab, or the focus is lost when the list hides", () => {
+    expect(html("Suggest", { label: "Item", value: "", onChange() {}, choices: [{ value: "hat" }] })).toMatch(/<ul role="listbox" tabindex="-1"/i);
+  });
+
   it("says only the day of an event when only its day is known, by the real clock", () => {
     const midnight = (back: number) => new Date(Math.floor(Date.now() / 86_400_000 - back) * 86_400_000).toISOString();
     expect([0, 1, 3].map((back) => ui.lastCame(midnight(back), 5 * 86_400_000))).toEqual(["today", "yesterday", "3 days ago"]);

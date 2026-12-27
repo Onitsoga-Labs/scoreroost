@@ -1,5 +1,6 @@
 /// <reference types="vite/types/importMeta.d.ts" />
-import type { KeyUses, Platforms, ProfileWords } from "./contract";
+import type { CreationReason } from "./numbers";
+import type { KeyUses, Platforms, ProfilePage, ProfileWords } from "./contract";
 import type { KeyKind } from "./key-use";
 import { createHmac } from "node:crypto";
 import { DurableObject } from "cloudflare:workers";
@@ -9,28 +10,41 @@ import { catalogOf } from "./app-object/catalog";
 import { configFor, configOfPlayer, publicConfig } from "./app-object/config";
 import { clean, holdsPeople, isClean } from "./app-object/clean";
 import { type CounterChange, setByCall, setTotal, totals } from "./app-object/counter";
+import { type WhichCrashes, addCrash, clearCrashes, listCrashes, markCrash, openCrashes, readCrash } from "./app-object/crash";
 import { readTrials } from "./app-object/custom";
 import { type PointsInput, addPoints } from "./app-object/currency";
 import { HOUR, MINUTE, dateOf, windowOf } from "./app-object/day";
 import { erase } from "./app-object/erase";
+import { endedTests, listExperiments, testsOfPlayer } from "./app-object/experiment";
 import { checkPart, exportPart, restorePart } from "./app-object/export";
-import { type WhichFeedback, clearFeedback, feedbackOn, feedbackPage, finishFeedback, firstUnread, guestFeedback, listFeedback, newFeedback, removeFeedback, serverFeedback, settleUnread, stopFeedback, takeUnread } from "./app-object/feedback";
+import { type WhichFeedback, answerFeedback, clearFeedback, feedbackOn, feedbackPage, finishFeedback, firstUnread, guestFeedback, listFeedback, newFeedback, removeFeedback, serverFeedback, settleUnread, stopFeedback, takeUnread } from "./app-object/feedback";
 import { type Asked as BondAsked, type FriendList, type FriendsOf, type Other, type Switches, endFriends, friendsEnding, friendsMode, listFriends, onlineOn, makeFriendCode, onBoardOf, relate, setSwitches, takeFriendCode, unrelate } from "./app-object/friends";
+import { type InboxOf, readInbox, readUpTo, removeMessage, sendMessages, takeGift } from "./app-object/inbox";
+import { type GroupAsked, type GroupsSent, groupCatalog, groupRanking, readGroups, setGroups } from "./app-object/groups";
+import { confirmByServer, linkPage, listLinks, makeLink, removeLink, useLink } from "./app-object/links";
+import { acceptInvite, invite, listInvites, removeInvite } from "./app-object/play-invites";
+import { readCards } from "./app-object/player-cards";
+import { playedTogether } from "./app-object/recent";
 import { type HiddenFrom, hidePlayer, restrictPlayer } from "./app-object/hidden";
+import { type Closed, countCodes, codesOf, deleteBatch, forgetMade, isGuess, listBatches, makeCodes, redeemCode, saveBatch } from "./app-object/gift-codes";
 import { importEntries, importProgress } from "./app-object/import";
+import { type Caller, buyItem, changeItem, consumeItem, countOwned, itemList, itemLog, itemsOf, ownersOf, wearItem } from "./app-object/items";
 import { readLeague, readPublicLeague } from "./app-object/league";
+import { type PartLife, lives, partOf } from "./app-object/parts";
+import * as made from "./app-object/creations";
 import { type Opens, opensByCountry, platformsFor, platformsShown } from "./app-object/platforms";
 import { guestMove, type SignIn, leave, signIn, whoLeaves } from "./app-object/signed-in";
 import type { Proof } from "./app-object/sign-ins";
 import { codeFits, forMail, mailText, setCode } from "./app-object/mail-code";
 import { signInChanges, signInNow } from "./app-object/sign-in-setup";
 import { link, linkCode, serverJoin, serverUnlink, unlink } from "./app-object/join";
-import { type Holder, endSecrets, endedOf, endedOfGuest, eraseGuest, guestCode, guestChoice, guestHides, guestName, guestRun, guestScores, hasGuest, readSteam, removeGuests, setGuestName, startGuest, stopSteam } from "./app-object/made";
+import { type Holder, type Pass, callerNumber, endSecrets, endedOf, endedOfGuest, eraseGuest, guestCode, guestChoice, guestHides, guestName, guestRun, guestScores, hasGuest, readSteam, removeGuests, setGuestName, startGuest, stopSteam } from "./app-object/made";
 import { type MergeInput, mergePlayers } from "./app-object/merge";
 import { type CodeKind, makeCode, useCode } from "./app-object/move";
 import { passkeyOptions, removePasskey, savePasskey, signInOptions, usePasskey } from "./app-object/passkey";
 import { type AwayLine, type Endpoint, type Line, MORE_ROUNDS, awayNow, dueAway, dueLines, endpoint, endpoints, lastMessages, messageSent, newVersion, nextTry, queueTest, removeEndpoint, restAll, saveEndpoint, sendAgain, tried, triedAway } from "./app-object/outbox";
-import { type Connect, closeAll, closePlayers, connect, countOnline, isOnline, keyTag } from "./app-object/online";
+import { type NewsHow, endNews, listNews, publicNews, saveNews, setSoon, takeNews } from "./app-object/news";
+import { type Connect, closeAll, closePlayers, connect, countOnline, isConnected, isOnline, keyTag, say } from "./app-object/online";
 import { periodOf } from "./app-object/period";
 import { AT_ONCE, SHARES, checkState, checksNames, checksOf, firstName, letPass, noPauses, ownWording, pausesAfter, settleLook, startSweep, takeLooks } from "./app-object/name-check";
 import { decideName, allRefused, namesOn, playerNamed, reportName, reportedNames } from "./app-object/player";
@@ -45,31 +59,37 @@ import { retention } from "./app-object/retention";
 import { startRun } from "./app-object/run";
 import { type Count, chooseSegments, countOn, listSegments, segmentPage, startCount } from "./app-object/segment";
 import { forgetAccounts, knownAccounts } from "./app-object/steam-deleted";
-import { type KeptSteam, type SteamTask, connectSteam, disconnectSteam, hasLeft, keepSteam, leaveSteam, planSteam, putSteamBack, sendSteamAgain, settleSteam, steamAppOf, steamDue, steamLeaves, steamNews, steamNow, steamTold, stepSteam, valueOf, wakeSteam } from "./app-object/steam";
+import { type Fact, type News, beforePurchase, countPurchase, purchaseCounts, purchaseNews, purchasePage, purchasesOf, refundsToAsk, sells } from "./app-object/purchases";
+import { PUSH_KV, countOpened, newsReach, pushDue, pushLife, pushOf, pushStats, readPush, removeDevice, setDevice, setPush } from "./app-object/push";
+import { appOfDevice, sendPush, testPush } from "./app-object/push-send";
+import * as rooms from "./app-object/rooms";
+import * as cups from "./app-object/tournament";
+import { socialCounts, socialOf } from "./app-object/social";
+import { type KeptSteam, type SteamTask, connectSteam, disconnectSteam, hasLeft, keepSteam, leaveSteam, planSteam, putSteamBack, removalsDue, sendSteamAgain, settleSteam, steamAppOf, steamDue, steamLeaves, steamNews, steamNow, steamTold, stepSteam, valueOf, wakeSteam } from "./app-object/steam";
 import { type StreakChange, changeStreak } from "./app-object/streak";
 import { AHEAD, type Refusal, countEvent, countLook, overBudget, type SentEvent } from "./app-object/score";
 import { describeRules, dropPicture, endMarksNow, forgetRefills, noticeAt, picturesNamed, picturesSaved, readSetup, rulesOf, saveSetup } from "./app-object/setup";
 import { type SaveOf, clearSaves, deleteSave, fullSaves, listSaves, putSave, readSave, saveToDelete, savesWait, toldFull } from "./app-object/saves";
 import { simulate } from "./app-object/simulate";
 import { actionDays, countOpen, stats } from "./app-object/stats";
-import { AWAY, DAY, type Small, Store } from "./app-object/store";
+import { AWAY, DAY, type Small, Store, numberOf } from "./app-object/store";
 import { type Whose, decideTeamName, deleteTeam, joinTeam, leaveTeam, listTeams, readTeam, saveTeam, teamsTop } from "./app-object/team";
 import { TIMERS_AT_ONCE, firstTimer, heldSince, runDue } from "./app-object/timer";
 import { type FileSpot, type Part, type Spot, among, amongFriends, buckets, filePiece, periods, publicTop, publicView, top, view } from "./app-object/view";
 import { sinceOf } from "./app-object/window";
-import type { App, Actor } from "./apps";
+import { type Actor, type App, US } from "./apps";
 import { ANSWER_FIRST, featuresOn, onlyBlocked } from "./children";
-import { hasModel, lookAtMessage, lookAtName } from "./clef";
+import { hasModel, lookAtMessage, lookAtName, lookAtText } from "./clef";
 import { testVerdict, wordsFor } from "./clef-words";
 import { type Read, appsNamed, turnsOn } from "./consent";
-import { looksOf } from "./looks";
+import { looksOf, picturesOn } from "./looks";
 import { playerMailOf } from "./player-mail";
 import { madeForChildren, writeProfile } from "./profile";
 import { connectSteamApp, letGoOfSteam, signInIdsOf, steamForAlarm, steamOff } from "./sign-in-ids";
 import type { SteamAccount } from "./steam-deleted";
 import { WAIT as STEAM_WAIT, isPaused, removeScore, setScore, unlock } from "./steam";
 import { report } from "./report";
-import { type BoardInput, type FeedbackInput, type FeedbackPart, type ImportBatch, type ImportProgress, type NameDecision, type newPasskey, onlyNamesOff, type passkeyAnswer, type passkeySite, type Play, type PointsPart, type SaveInput, type Setup, type Shown, type Simulate } from "./schemas";
+import { type BoardInput, type CodeBatchInput, type CrashMark, type CreationChange, type CreationDecision, type CreationQueue, type CreationsPart, type CupResult, type FeedbackInput, type FeedbackPart, type GameCrash, type ImportBatch, type ImportProgress, type MessageSend, type NameDecision, type NewsInput, type PlayerMessage, type PushChoice, type PushDevice, type NewCreation, type newPasskey, onlyNamesOff, type passkeyAnswer, type passkeySite, type RoomResult, type Play, type PointsPart, type SaveInput, type Setup, type Shown, type Simulate } from "./schemas";
 import { MOST_AHEAD_DAYS, ONLINE } from "./numbers";
 import { settings } from "./settings";
 import { type Away, gate, receive, setStudio, studioApps, picturesOf, studioFrom } from "./studio";
@@ -79,6 +99,7 @@ import { APP_TABLES } from "./end-dates";
 import { endOf } from "./last-day";
 import { allowed, deliverAll, secretOf, signingKey, tellFull, tellNotRemoved, tellOff, tellSteamRefused } from "./webhooks";
 import { type Room, guards, percentOf, roomOf, strangersOut } from "./guard";
+import { addOutsideKey, useOutsideKeys } from "./outside-keys";
 import type { Reason } from "./reasons";
 
 const SECOND = 1000;
@@ -87,9 +108,12 @@ export const CONNECT = "Connect";
 export const PROTOCOL = "scoreroost";
 /** In the place of the wakes in a row: the alarm sleeps because the day is full, and not because something failed. */
 const FULL_DAY = -1;
-/** What a reset of a test app keeps: the setup, the webhooks, and what the app used, or a reset would give a new budget. */
-const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "usage_day", "open_day", "visitor_day", "key_day"];
+/** What a reset of a test app keeps: the setup, the webhooks, and what the app used, or a reset would give a new budget. Of news and codes it keeps only what the developer made: `resetClock` puts their counts back. */
+const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "usage_day", "open_day", "visitor_day", "key_day", "news", "code_batch", "code_once"];
 
+/** The calls to the outside that one wake can still make. */
+type Calls = { left: number };
+const FREE_CALLS = 45; // Of 50 on the free plan. The rest is for what a sender needs before it starts, such as a token.
 const ROUNDS = 20; // Of timers in one wake.
 const STEAM_AT_ONCE = 6; // Calls to Steam that wait for an answer, each for another player.
 const STEAM_STARTS = 10 * SECOND - STEAM_WAIT; // No call starts later than this after the first, so that Steam holds up a webhook for 10 seconds at most.
@@ -97,7 +121,7 @@ const STEAM_STARTS = 10 * SECOND - STEAM_WAIT; // No call starts later than this
 const STEAM_WAITS = "restore:steam:";
 
 export type { FileSpot };
-export type Asked = { period?: string[]; segment?: string };
+export type Asked = { period?: string[]; segment?: string; creation?: string };
 /** How a board shows its scores, and that they are not checked when the game sends them itself. A board without the mark says nothing of it. */
 const shownOf = ({ settings }: Board, origin: string) => ({ ...looksOf(origin, "board", settings), shown: settings.shown, ...(settings.unchecked && { unchecked: true as const }) });
 
@@ -124,8 +148,10 @@ export class AppObject extends DurableObject<Env> {
   #turn: Promise<unknown> = Promise.resolve(); // The last of what goes one after the other: `#inTurn`.
   #pauses = noPauses(); // Until when no name is looked at: app-object/name-check.ts.
   #unread = noPauses(); // The same for messages, apart, so that one that the model cannot read shows no name unchecked.
+  #titles = noPauses(); // The same for the titles of creations.
   #online: { at: number; count: number | null } | null = null; // How many players were online a moment ago.
   #toSteam = { busy: false, rest: { all: 0, scores: 0 } }; // Whether a wake sends now, and until when none does: Steam or D1 does not answer, or the app may not send.
+  #rests = new Map<PartLife, number>(); // Until when a part whose `work` failed is left alone, by our clock. The others go on.
   #wipes = 0; // Work that waited for something looks here: after a wipe there is nothing to go on with.
   /** The run for which the app stands at an earlier minute: worker/backup.ts. Whatever is written then is lost, so nothing is. Read once for each start. */
   #past = this.ctx.storage.kv.get<string>("past");
@@ -136,6 +162,8 @@ export class AppObject extends DurableObject<Env> {
     const store = new Store(this.ctx.storage, (id) => createHmac("sha256", this.env.PLAYER_HASH_KEY).update(`${this.ctx.id.name}\n${id}`).digest("hex"), this.env.AUTH_ORIGIN, (version) => signingKey(this.env, this.ctx.id.name!, version));
     store.sampled = () => this.ctx.waitUntil(this.#keep());
     store.left = (who) => closePlayers(this.ctx, who);
+    store.isHere = (handle) => isConnected(this.ctx, handle);
+    store.say = (notes) => say(this.ctx, notes);
     store.away = () => this.#past !== undefined || this.#armed;
     return store;
   }
@@ -429,6 +457,97 @@ export class AppObject extends DurableObject<Env> {
     return hasGuest(this.store, id);
   }
 
+  /* What players own and wear, and gift codes: app-object/items.ts and gift-codes.ts. `who` is a player of the developer's server or the holder of a secret. */
+
+  async changeItem(id: string, sent: Parameters<typeof changeItem>[2], key: string, budget: Room) {
+    return this.#spend(budget, () => changeItem(this.store, id, sent, key, budget, this.store.now()));
+  }
+
+  async buyItem(who: Caller, sent: Parameters<typeof buyItem>[2], key: string, budget: Room) {
+    return this.#spend(budget, () => buyItem(this.store, who, sent, key, budget, this.store.now()));
+  }
+
+  async consumeItem(who: Caller, sent: Parameters<typeof consumeItem>[2], key: string, budget: Room) {
+    return this.#spend(budget, () => consumeItem(this.store, who, sent, key, budget, this.store.now()));
+  }
+
+  /** To take something off waits for no budget. */
+  async wearItem(who: Caller, slot: string, item: string | null, budget: Room) {
+    const run = () => wearItem(this.store, who, slot, item, budget, this.store.now());
+    return item === null ? this.#write(run) : this.#spend(budget, run);
+  }
+
+  /** `ended`: for a player token. A page can hold one before the player's first event, and that player owns nothing. */
+  itemsOf(who: Caller, ended?: number) {
+    return this.#asPlayer("id" in who ? who.id : undefined, ended, () => {
+      this.store.call();
+      if (ended !== undefined && callerNumber(this.store, who) === undefined) return { items: [] };
+      return itemsOf(this.store, who, this.store.now());
+    });
+  }
+
+  /** For our page of the items. */
+  itemsOwned() {
+    this.store.call();
+    return countOwned(this.store);
+  }
+
+  /** For an agent: numbers only. It reads every gift code that was not used. */
+  itemCounts() {
+    this.store.call();
+    return { items_owned: countOwned(this.store), gift_codes: countCodes(this.store) };
+  }
+
+  /** For the page of the items only: it reads all that players own. */
+  itemOwners() {
+    this.store.call();
+    return { owners: ownersOf(this.store) };
+  }
+
+  itemLog(id: string, part: Parameters<typeof itemLog>[2]) {
+    this.store.call();
+    return itemLog(this.store, id, part);
+  }
+
+  /** `open`: as anybody may read it. */
+  itemList(open: boolean) {
+    this.store.call();
+    return itemList(this.store, open);
+  }
+
+  giftCodes() {
+    this.store.call();
+    return listBatches(this.store);
+  }
+
+  /** Which batches one player used a code of, for our page of the player. */
+  codesOf(id: string) {
+    this.store.call();
+    return codesOf(this.store, id);
+  }
+
+  async saveGiftCodes(batch: string, sent: CodeBatchInput, budget: Room) {
+    return this.#spend(budget, () => saveBatch(this.store, batch, sent, budget, this.store.now()));
+  }
+
+  async makeGiftCodes(batch: string, count: number, key: string, budget: Room) {
+    return this.#spend(budget, () => makeCodes(this.store, batch, count, key, budget, this.store.now()));
+  }
+
+  async deleteGiftCodes(batch: string) {
+    return this.#write(() => deleteBatch(this.store, batch, this.store.now()));
+  }
+
+  isGuess(who: Caller, code: string, key: string) {
+    this.store.call();
+    return isGuess(this.store, who, code, key, this.store.now());
+  }
+
+  /** Only worker/gift-code-tries.ts calls it, which counts the wrong codes. */
+  async redeemCode(who: Caller, code: string, closed: Closed, key: string, budget: Room) {
+    return this.#spend(budget, () => redeemCode(this.store, who, code, closed, key, budget, this.store.now()));
+  }
+
   /* What players write to the developer: app-object/feedback.ts. */
 
   async feedback(id: string, { occurred_at, ...sent }: FeedbackInput & { occurred_at: number }, key: string, budget: Room) {
@@ -464,6 +583,182 @@ export class AppObject extends DurableObject<Env> {
 
   async stopFeedback(id: string, stop: boolean, budget: Room) {
     return this.#give(!stop, budget, () => stopFeedback(this.store, id, stop, this.store.now()));
+  }
+
+  /** The one answer of the developer to a message. */
+  async answerFeedback(id: string, text: string, budget: Room) {
+    return this.#spend(budget, () => answerFeedback(this.store, id, text, budget, this.store.now()));
+  }
+
+  /* Messages to players and news: app-object/inbox.ts and app-object/news.ts. */
+
+  /** `language`: the one that the game shows now, or null. */
+  readInbox(who: InboxOf, language: string | null) {
+    this.store.call();
+    return readInbox(this.store, who, language, this.store.now());
+  }
+  /** Without `to`, everything up to now. */
+  async readUpTo(who: InboxOf, to: number | undefined, budget: Room) {
+    return this.#spend(budget, () => readUpTo(this.store, who, to, budget, this.store.now()));
+  }
+  async removeMessage(who: InboxOf, id: number, extra = false) {
+    return this.#write(() => removeMessage(this.store, who, id, this.store.now()), undefined, extra);
+  }
+  async takeGift(who: InboxOf, id: number, budget: Room) {
+    return this.#spend(budget, () => takeGift(this.store, who, id, budget, this.store.now()));
+  }
+  async takeNews(who: InboxOf, id: number, budget: Room) {
+    return this.#spend(budget, () => takeNews(this.store, who, id, budget, this.store.now()));
+  }
+  async sendMessages(sent: MessageSend, key: string, budget: Room) {
+    const pictures = await this.#pictured(sent.message);
+    return this.#spend(budget, () => sendMessages(this.store, sent, key, pictures, budget, this.store.now()));
+  }
+
+  listNews() {
+    this.store.call();
+    return listNews(this.store, this.store.now());
+  }
+  /** News for everybody, for a page that has a public key and knows no player. */
+  publicNews(language: string | null) {
+    this.store.call();
+    return publicNews(this.store, language, this.store.now());
+  }
+  /** With `id` it changes one that is there. `key`: the same call again makes no second one. */
+  async saveNews(sent: NewsInput, how: NewsHow, budget: Room) {
+    const pictures = await this.#pictured(sent.message);
+    return this.#spend(budget, () => saveNews(this.store, sent, how, pictures, budget, this.store.now()));
+  }
+  async endNews(id: number) {
+    return this.#write(() => endNews(this.store, id, this.store.now()));
+  }
+
+  /* What rings on devices: app-object/push.ts. */
+
+  readPush(who: InboxOf) {
+    this.store.call();
+    return readPush(this.store, who);
+  }
+  /** A no goes through in every case. `closed`: why the app takes nothing else now. */
+  async setPush(who: InboxOf, sent: PushChoice, budget: Room, closed: Reason | null = null) {
+    return this.#write(() => setPush(this.store, who, sent, budget, this.store.now(), closed), budget);
+  }
+  async setDevice(who: InboxOf, sent: PushDevice, budget: Room) {
+    if (!pushOf(this.store)) return { refused: "part_off" as const, part: "push" as const };
+    const found = await appOfDevice(this.env, this.ctx.id.name!, this.store, sent);
+    return "refused" in found ? found : this.#spend(budget, () => setDevice(this.store, who, sent, found.app, budget, this.store.now()));
+  }
+  async removeDevice(who: InboxOf, id: string, extra = false) {
+    return this.#write(() => removeDevice(this.store, who, id, this.store.now()), undefined, extra);
+  }
+  async countOpened(holder: Holder, sent: { news: number } | { kind: string }, budget: Room) {
+    return this.#spend(budget, () => countOpened(this.store, holder, sent, budget, this.store.now()));
+  }
+  /** The public key that a page hands to the browser. */
+  async pushKey() {
+    this.store.call();
+    const push = pushOf(this.store);
+    if (!push) return { refused: "part_off" as const, part: "push" as const };
+    const [key] = push.web ? await useOutsideKeys(this.env.DB, this.ctx.id.name!, "web_push") : [];
+    // The save makes the key. When that failed, the next save makes it.
+    return key ? { key: key.ids.public_key! } : { refused: "part_off" as const, part: "push" as const, message: "Push in browsers is off. Turn on `web` in `messages.push` of the setup, or save the setup again if it's on already." };
+  }
+  /** Rings now on the devices of one player. */
+  async testPush(id: string, device: string | undefined, budget: Room) {
+    this.store.call();
+    const over = overBudget(this.store, budget, this.store.now());
+    const wipes = this.#wipes;
+    if (over) return over;
+    const said = await testPush(this.env, this.ctx.id.name!, this.store, id, device, () => wipes !== this.#wipes);
+    if (wipes === this.#wipes) await this.#keep(); // A key that works again brings what waited for it.
+    return said;
+  }
+  pushStats(days: number) {
+    this.store.call();
+    return pushStats(this.store, days);
+  }
+  /** Before news goes out: how many it reaches. */
+  newsReach() {
+    this.store.call();
+    return newsReach(this.store);
+  }
+
+  /** The uploaded pictures of a message that this app has: D1 knows them. */
+  async #pictured(message?: PlayerMessage) {
+    const named = message ? picturesOn({ icon: message.icon, banner: message.picture }) : [];
+    return named.length ? picturesOf(this.env.DB, this.ctx.id.name!, named) : [];
+  }
+
+  /* What players build and share: app-object/creations.ts. A key or a secret decided before who asks. `extra`: a call that is not in the count, because one before it was. */
+
+  /** `at`: when the developer's server took it. A game has no say in it. */
+  async publishCreation(who: made.Who, sent: NewCreation, key: string, budget: Room, at?: number) {
+    return this.#spend(budget, () => made.publish(this.store, who, key, sent, at ?? this.store.now(), budget, this.store.now()));
+  }
+  async changeCreation(who: made.Who, code: string, sent: CreationChange, budget: Room) {
+    return this.#spend(budget, () => made.change(this.store, who, code, sent, budget, this.store.now()));
+  }
+  /** The line for the deleted list of D1. The caller writes it there first, and then calls `removeCreation`. */
+  creationToDelete(who: made.Who, code: string, extra = false) {
+    if (!extra) this.store.call();
+    return made.creationToDelete(this.store, who, code, this.store.now());
+  }
+  /** For the developer, who deletes by code. */
+  makerOfCreation(code: string) {
+    this.store.call();
+    return made.makerOf(this.store, code);
+  }
+  async removeCreation(who: made.Who, code: string, extra = false) {
+    return this.#write(() => made.removeOne(this.store, who, code, this.store.now()), undefined, extra);
+  }
+  async hideCreation(who: made.Who, code: string, hidden: boolean, budget: Room, extra = false) {
+    const run = () => made.setHiddenByMaker(this.store, who, code, hidden, budget, this.store.now());
+    return hidden ? this.#write(run, undefined, extra) : this.#spend(budget, run);
+  }
+  async playCreation(who: made.Who, code: string, budget: Room) {
+    return this.#spend(budget, () => made.play(this.store, who, code, budget, this.store.now()));
+  }
+  async likeCreation(who: made.Who, code: string, liked: boolean, budget: Room, extra = false) {
+    const run = () => made.like(this.store, who, code, liked, budget, this.store.now());
+    return liked ? this.#spend(budget, run) : this.#write(run, undefined, extra);
+  }
+  async reportCreation(who: made.Who, code: string, reason: CreationReason, budget: Room) {
+    return this.#spend(budget, () => made.reportCreation(this.store, who, code, reason, budget, this.store.now()));
+  }
+  /** The list for everybody. No answer has an id of the developer's. */
+  creations(part: CreationsPart) {
+    this.store.call();
+    return made.listOpen(this.store, part);
+  }
+  /** Lists of one player. `mine` and `marks` are a right, and also there while creations are off. */
+  creationsOf(who: made.Who, of: "mine" | "friends" | "marks") {
+    this.store.call();
+    return of === "mine" ? made.listMine(this.store, who) : of === "friends" ? made.listFriendCreations(this.store, who) : made.listMarks(this.store, who);
+  }
+  /** One with its content, for everybody, or with `who` also for its maker. */
+  openCreation(code: string, who?: made.Who) {
+    this.store.call();
+    return made.openOne(this.store, code, who);
+  }
+  /** For the developer: what a person has to look at, one with its content, and the decision. */
+  creationQueue(part: CreationQueue) {
+    this.store.call();
+    return made.listQueue(this.store, part);
+  }
+  creation(code: string) {
+    this.store.call();
+    return made.readCreation(this.store, code);
+  }
+  async decideCreation(code: string, sent: CreationDecision, budget: Room) {
+    return this.#give(sent.decision === "keep", budget, () => made.decideCreation(this.store, code, sent, budget, this.store.now()));
+  }
+  async stopCreations(id: string, stop: boolean, budget: Room) {
+    return this.#give(!stop, budget, () => made.stopCreations(this.store, id, stop, this.store.now()));
+  }
+  /** Only the counts, for the pages and an agent. */
+  creationCounts() {
+    this.store.call();
+    return made.creationCounts(this.store);
   }
 
   /** `from` and `to` are by the app's clock. One part of the guests in a call: the caller asks again while `more` is true. */
@@ -531,9 +826,168 @@ export class AppObject extends DurableObject<Env> {
   override webSocketClose() {}
   override webSocketError() {}
 
-  /** Closes the connections that came with one public key, or all: what the Worker stopped in D1. */
+  /** Closes the connections that came with one public key, or all: what the Worker stopped in D1. The rooms of the app hear of it too. */
   closeOnline(key?: string) {
     closeAll(this.ctx, key === undefined ? undefined : keyTag(key));
+    if (this.#gone || this.store.away() || !this.store.extras || !rulesOf(this.store).rooms.length) return;
+    this.store.change(this.store.now(), () => rooms.closeRooms(this.store, key));
+    this.#sendWords();
+  }
+
+  /* Rooms: app-object/rooms.ts. First what a game and the developer's server ask. */
+
+  async makeRoom(who: Holder, sent: { kind: string; data?: object | null }, key: string | null, budget: Room) {
+    return this.#spend(budget, () => rooms.makeRoom(this.store, who, sent, key, budget, this.store.now()));
+  }
+
+  async joinRoom(who: Holder, by: { code?: string; match?: string }, budget: Room) {
+    return this.#spend(budget, () => rooms.joinRoom(this.store, who, by, budget, this.store.now()));
+  }
+
+  async leaveRoom(who: Holder, room: string) {
+    return this.#write(() => rooms.leaveRoom(this.store, who, room, this.store.now()));
+  }
+
+  listRooms(who: Holder) {
+    this.store.call();
+    return rooms.listRooms(this.store, who);
+  }
+
+  ratings(who: { id: string } | { holder: Holder }) {
+    this.store.call();
+    return rooms.ratingsOf(this.store, who);
+  }
+
+  async resetRating(id: string, ladder: string, budget: Room) {
+    return this.#spend(budget, () => rooms.startAgain(this.store, id, ladder, budget, this.store.now()));
+  }
+
+  async serverRoom(sent: Parameters<typeof rooms.serverRoom>[1], budget: Room) {
+    return this.#spend(budget, () => rooms.serverRoom(this.store, sent, budget, this.store.now()));
+  }
+
+  serverRooms(asked: Parameters<typeof rooms.serverRooms>[1]) {
+    this.store.call();
+    return rooms.serverRooms(this.store, asked);
+  }
+
+  roomFor(room: string) {
+    this.store.call();
+    return rooms.roomFor(this.store, room);
+  }
+
+  seatFor(room: string, player: string) {
+    this.store.call();
+    return rooms.seatFor(this.store, room, player);
+  }
+
+  async answerRoom(room: string, result: RoomResult | null, budget: Room) {
+    return this.#spend(budget, () => rooms.answerRoom(this.store, room, result, budget, this.store.now()));
+  }
+
+  async closeRoom(room: string) {
+    return this.#write(() => rooms.closeRoom(this.store, room, this.store.now()));
+  }
+
+  /** Before `wipe`: ends what the rooms still keep, some at a time: worker/live.ts. */
+  async endRecords(after: string) {
+    if (this.#gone || (await this.#isPast())) return null; // Nothing is left, or these are the rooms of an earlier day.
+    return rooms.endRecords(this.env, this.ctx.id.name!, this.store, after);
+  }
+
+  roomNumbers() {
+    this.store.call();
+    return { ...rooms.roomNumbers(this.store), ladders: rooms.ladderNumbers(this.store) };
+  }
+
+  /** Whether a player may connect to a room. The answer goes to the room in a request of our own, and nobody else reaches it. */
+  enterRoom(pass: Pass, room: string) {
+    this.store.call();
+    return rooms.enterRoom(this.store, pass, room);
+  }
+
+  /* And what a room and the line ask: worker/live-room.ts and worker/match-line.ts. */
+
+  async enterLine(pass: Pass, kind: string, budget: Room) {
+    return this.#spend(budget, () => rooms.enterLine(this.store, pass, kind, budget, this.store.now()));
+  }
+
+  async roomFromLine(kind: string, group: Parameters<typeof rooms.roomFromLine>[2], budget: Room) {
+    return this.#spend(budget, () => rooms.roomFromLine(this.store, kind, group, budget, this.store.now()));
+  }
+
+  async roomStarts(room: string, met: number[]) {
+    return this.#write(() => rooms.roomStarts(this.store, room, met, this.store.now()));
+  }
+
+  async roomReport(room: string, used: rooms.Use, budget: Room) {
+    return this.#spend(budget, () => rooms.roomReport(this.store, room, used, budget, this.store.now()));
+  }
+
+  async roomOver(room: string, verdict: Parameters<typeof rooms.roomOver>[2], away: number[], used: rooms.Use, budget: Room) {
+    return this.#spend(budget, () => rooms.roomOver(this.store, room, verdict, away, used, budget, this.store.now()));
+  }
+
+  async unseat(room: string, seats: { seat: number; ban: boolean }[]) {
+    return this.#write(() => rooms.unseat(this.store, room, seats, this.store.now()));
+  }
+
+  async roomTurn(room: string, seat: number) {
+    return this.#write(() => rooms.roomTurn(this.store, room, seat, this.store.now()));
+  }
+
+  async rematch(room: string, seats: number[], budget: Room) {
+    return this.#spend(budget, () => rooms.rematch(this.store, room, seats, budget, this.store.now()));
+  }
+
+  /*
+   * Tournaments: app-object/tournament.ts. `who`: the developer's server for a player, or whoever holds the secret of one. `reader`: the server, or a game with the public key and perhaps a player token.
+   * Who leaves passes a full limit, and so does a stop.
+   */
+
+  listCups(reader: cups.CupReader) {
+    this.store.call();
+    return cups.listCups(this.store, reader);
+  }
+
+  readCup(id: string, asked: { from: number; round?: number }, reader: cups.CupReader) {
+    this.store.call();
+    return cups.readCupPage(this.store, id, asked, reader);
+  }
+
+  roomsOfCup(id: string, match: string) {
+    this.store.call();
+    return cups.roomsOfCup(this.store, id, match);
+  }
+
+  cupCounts() {
+    this.store.call();
+    return cups.cupCounts(this.store);
+  }
+
+  cupsOf(player: string) {
+    this.store.call();
+    return cups.cupsOf(this.store, player);
+  }
+
+  async joinCup(who: Caller, id: string, budget: Room) {
+    return this.#spend(budget, () => cups.joinCup(this.store, who, id, budget, this.store.now()));
+  }
+
+  async leaveCup(who: Caller, id: string) {
+    return this.#write(() => cups.leaveCup(this.store, who, id, this.store.now()));
+  }
+
+  async readyCup(who: Holder, id: string, match: string, budget: Room) {
+    return this.#spend(budget, () => cups.readyCup(this.store, who, id, match, budget, this.store.now()));
+  }
+
+  async resultOfMatch(id: string, match: string, said: CupResult, budget: Room) {
+    return this.#spend(budget, () => cups.resultOfMatch(this.store, id, match, said, budget, this.store.now()));
+  }
+
+  async stopCup(id: string) {
+    return this.#write(() => cups.stopCup(this.store, id, this.store.now()));
   }
 
   /** How many players are online. Kept for a minute, so that nobody sees one player come or go by asking often. */
@@ -562,6 +1016,98 @@ export class AppObject extends DurableObject<Env> {
 
   async takeFriendCode(who: FriendsOf, code: string, budget: Room) {
     return this.#spend(budget, () => takeFriendCode(this.store, who, code, budget, this.store.now()));
+  }
+
+  /*
+   * Invites to play, invite links, groups, player cards and recent players: app-object/play-invites.ts, links.ts, groups.ts, player-cards.ts and recent.ts.
+   * `last` as above. The address of a link has the id of this app, and nothing else here comes from the caller but what the schemas let through.
+   */
+
+  playInvites(who: FriendsOf) {
+    this.store.call();
+    return listInvites(this.store, who, this.store.now());
+  }
+
+  async invite(who: FriendsOf, other: Other, data: object | null, budget: Room) {
+    return this.#spend(budget, () => invite(this.store, who, other, data, budget, this.store.now()));
+  }
+
+  async acceptInvite(who: FriendsOf, other: Other, budget: Room) {
+    return this.#spend(budget, () => acceptInvite(this.store, who, other, budget, this.store.now()));
+  }
+
+  async removeInvite(who: FriendsOf, other: Other, last = false) {
+    return this.#write(() => removeInvite(this.store, who, other, this.store.now()), undefined, last);
+  }
+
+  inviteLinks(who: FriendsOf) {
+    this.store.call();
+    return listLinks(this.store, who, this.ctx.id.name!, this.store.now());
+  }
+
+  async makeInviteLink(who: FriendsOf, data: object | null, budget: Room) {
+    return this.#spend(budget, () => makeLink(this.store, who, data, this.ctx.id.name!, budget, this.store.now()));
+  }
+
+  async removeInviteLink(who: FriendsOf, code: string, last = false) {
+    return this.#write(() => removeLink(this.store, who, code, this.store.now()), undefined, last);
+  }
+
+  async useInviteLink(who: FriendsOf, code: string, budget: Room) {
+    return this.#spend(budget, () => useLink(this.store, who, code, budget, this.store.now()));
+  }
+
+  /** What the page of a link shows: worker/link-page.ts. All of it is public. */
+  linkPage(code: string) {
+    this.store.call();
+    const page = linkPage(this.store, code, this.store.now());
+    return page ? { ...page, privacy_url: noticeAt(this.store) } : { refused: "wrong_invite_code" as const };
+  }
+
+  async confirmReferral(id: string, budget: Room) {
+    return this.#spend(budget, () => confirmByServer(this.store, id, budget, this.store.now()));
+  }
+
+  groups(who: FriendsOf) {
+    this.store.call();
+    return readGroups(this.store, who);
+  }
+
+  async setGroups(who: FriendsOf, sent: GroupsSent, budget: Room, last = false) {
+    return this.#write(() => this.store.capped(budget.once, () => setGroups(this.store, who, sent, budget, this.store.now())), budget, last);
+  }
+
+  /** How many invites, links, referrals and players in groups there are, for our pages and an agent: app-object/social.ts. */
+  socialCounts() {
+    this.store.call();
+    return socialCounts(this.store, this.store.now());
+  }
+  socialOf(id: string) {
+    this.store.call();
+    return socialOf(this.store, id, this.store.now());
+  }
+
+  /** The kinds of groups that are on, for `groups` of the catalog. */
+  groupCatalog() {
+    this.store.call();
+    return groupCatalog(this.store);
+  }
+
+  /** A board inside one group. A read with a player token has the player in `asked` and `ended` from the token, and `open` is true. */
+  groupRanking(key: string, period: string[] | undefined, asked: GroupAsked, plan: Room["plan"], ended?: number) {
+    return this.#asPlayer(asked.player, ended, () => this.#read(key, { period }, (board, part) => groupRanking(this.store, board, part, asked, plan, this.store.now()), asked.open));
+  }
+
+  /** The cards of players: by the developer's ids for a server, and by handles for the player of a token. */
+  playerCards(names: string[], viewer: string | null, ended?: number) {
+    return this.#asPlayer(viewer ?? undefined, ended, () => {
+      this.store.call();
+      return readCards(this.store, viewer, names, this.store.now());
+    });
+  }
+
+  async playedTogether(ids: string[], budget: Room) {
+    return this.#spend(budget, () => playedTogether(this.store, ids, budget, this.store.now()));
   }
 
   /** The board of one player and their friends, or those whom they follow, with places among them. It reads one entry for each of them. `open`: for the player's token, on a public board only. */
@@ -603,14 +1149,14 @@ export class AppObject extends DurableObject<Env> {
     return this.#write(() => endSecrets(this.store, id, this.store.now()));
   }
 
-  async removeEntry(id: string, board: string, period: string) {
-    return this.#write(() => removeEntry(this.store, id, board, period, this.store.now()));
+  async removeEntry(id: string, board: string, period: string, creation?: string, version?: number) {
+    return this.#write(() => removeEntry(this.store, id, board, period, this.store.now(), creation, version));
   }
 
   /* Unusual scores: app-object/unusual.ts. */
 
   unusual(key: string) {
-    return this.#read(key, {}, (board) => ({ board: key, ...shownOf(board, this.store.origin), list: listUnusual(this.store, board) }));
+    return this.#read(key, null, (board) => ({ board: key, ...shownOf(board, this.store.origin), list: listUnusual(this.store, board) }));
   }
   /** Only the counts, for an agent. */
   unusualCounts() {
@@ -634,7 +1180,7 @@ export class AppObject extends DurableObject<Env> {
   }
   /** For the page of a board. */
   waiting(key: string) {
-    return this.#read(key, {}, (board) => proofsOn(this.store, board, this.store.now()));
+    return this.#read(key, null, (board) => proofsOn(this.store, board, this.store.now()));
   }
   /** Only the counts, for an agent. */
   proofCounts() {
@@ -676,7 +1222,7 @@ export class AppObject extends DurableObject<Env> {
   /** What the sign-in page of this app shows: worker/play-page.ts. All of it is public. */
   playPage() {
     this.store.call();
-    return { privacy_url: noticeAt(this.store), ...signInNow(this.store) };
+    return { privacy_url: noticeAt(this.store), buys: sells(this.store), ...signInNow(this.store) };
   }
 
   /** Everything that is set up, as `saveSetup` takes it. */
@@ -689,12 +1235,21 @@ export class AppObject extends DurableObject<Env> {
   async saveSetup(setup: Setup, budget: Room, copied = false) {
     return this.#forWhom(setup, async () => {
       const now = checksOf(this.store);
-      if (Object.entries(setup.checks ?? {}).some(([name, is]) => is && !now[name as keyof typeof now]) && !hasModel(this.env) && !(await this.#isTest())) return { refused: "no_ai_checks" as const };
+      const titles = setup.creations?.show === "after_check" && partOf(this.store, "creations")?.show !== "after_check";
+      if ((titles || Object.entries(setup.checks ?? {}).some(([name, is]) => is && !now[name as keyof typeof now])) && !hasModel(this.env) && !(await this.#isTest())) return { refused: "no_ai_checks" as const };
       const no = copied ? null : await this.#signInMisses(setup.sign_in);
       if (no) return { refused: no };
       const [apps, pictures] = copied ? [null, null] : await this.#named(setup);
+      if (setup.messages?.push?.web) await this.#webKey();
       return this.#give(!onlyNamesOff(setup), budget, () => saveSetup(this.store, setup, this.store.now(), apps, pictures));
     });
+  }
+
+  /** The pair of keys for push in browsers. One that is there stays, because every browser that registered is bound to it. */
+  async #webKey() {
+    const app = this.ctx.id.name!;
+    const row = await this.env.DB.prepare("SELECT workspace FROM app WHERE id = ? AND NOT EXISTS (SELECT 1 FROM outside_key WHERE app = app.id AND kind = 'web_push')").bind(app).first<{ workspace: string }>();
+    if (row) await addOutsideKey(this.env.DB, { user: US, workspace: row.workspace, role: "owner" }, { kind: "web_push", app });
   }
 
   /** What a save of `sign_in` needs outside this app: a way to send codes, and ids that are in the studio's list. Only for what the save changes. */
@@ -733,7 +1288,8 @@ export class AppObject extends DurableObject<Env> {
   async saveForChildren(actor: Omit<Actor, "role"> | null, app: App, words: ProfileWords) {
     return this.#inTurn(async () => {
       this.store.call();
-      const features = featuresOn({ ...readSetup(this.store), steam_sync: steamAppOf(this.store) !== null });
+      const on = featuresOn({ ...readSetup(this.store), steam_sync: steamAppOf(this.store) !== null });
+      const features = cups.cupsGoOn(this.store) && !on.includes("tournaments") ? [...on, "tournaments" as const] : on; // One that was turned off still goes on to its end.
       return features.length ? { refused: "not_for_children" as const, features } : { saved: await writeProfile(this.env.DB, actor, app, words), left: this.#ofChildren() };
     });
   }
@@ -839,9 +1395,10 @@ export class AppObject extends DurableObject<Env> {
   }
 
   /** What players wrote and saved before these were turned off. It stays to its end date, or until the developer deletes it. */
-  #ofChildren() {
+  #ofChildren(): NonNullable<ProfilePage["left"]> {
     const count = (table: string, where = "true", ...values: number[]) => this.store.all<{ n: number }>(`SELECT count(*) AS n FROM ${table} WHERE ${where}`, ...values)[0]!.n;
-    return { messages: count("feedback", "ends > ?", this.store.now()), saves: count("save"), proofs: count("waiting_score", "ends > ?", this.store.now()) };
+    const creations = count("creation");
+    return { messages: count("feedback", "ends > ?", this.store.now()), saves: count("save"), proofs: count("waiting_score", "ends > ?", this.store.now()), ...(creations && { creations: { count: creations, ends_at: made.creationsEnd(this.store) } }) };
   }
   /** The same for the page of the profile. */
   leftOfChildren() {
@@ -899,6 +1456,46 @@ export class AppObject extends DurableObject<Env> {
   /** The developer's server sends a player's yes or no to the games of its studio: worker/studio.ts. */
   async studio(id: string, on: boolean, budget: Room) {
     return this.#give(on, budget, () => setStudio(this.store, id, on, this.store.now()));
+  }
+
+  /** Which apps at the stores this one takes purchases of, or null while they are off. */
+  purchaseSettings() {
+    this.store.call();
+    return partOf(this.store, "purchases");
+  }
+
+  /** Whether this player may send a purchase, before a store is asked. `google`: the product and the token at Google that they named. */
+  beforePurchase(who: SaveOf, google?: { product: string; token: string }) {
+    this.store.call();
+    return beforePurchase(this.store, who, google);
+  }
+
+  /** A purchase that the store confirmed. `by`: whether this is a test app, and whether a game sent it. */
+  async countPurchase(who: SaveOf, fact: Fact, by: { isTest: boolean; strangers: boolean }, budget: Room) {
+    return this.#spend(budget, () => countPurchase(this.store, who, fact, by, budget, this.store.now()));
+  }
+
+  /** What a store tells by itself: a refund, one that came back, and the next period of a subscription. */
+  async purchaseNews(news: News[], isTest: boolean, budget: Room) {
+    return this.#spend(budget, () => purchaseNews(this.store, news, isTest, budget, this.store.now()));
+  }
+
+  /** Which refunds at Google are of a subscription here, so that Google has to be asked about it. */
+  refundsToAsk(refunds: { id: string; at: number }[]) {
+    this.store.call();
+    return refundsToAsk(this.store, refunds);
+  }
+
+  /** For the page of the app: the newest purchases, and how many came today. */
+  purchasePage() {
+    this.store.call();
+    return purchasePage(this.store, this.store.now());
+  }
+
+  /** The purchases of one player, the newest first. */
+  purchases(id: string) {
+    this.store.call();
+    return purchasesOf(this.store, id);
   }
 
   /** An action that another app of the studio sends. Only that app's object calls this, after D1 said yes. False: send it again later. */
@@ -983,13 +1580,20 @@ export class AppObject extends DurableObject<Env> {
     const { rows_written, ...today } = this.store.told(now);
     const [boards, last, hooks] = [listBoards(this.store), lastEvent(this.store, now), endpoints(this.store)];
     const feedback = { on: feedbackOn(this.store), new: newFeedback(this.store, now) };
+    const creations = made.creationsToSee(this.store);
     return {
       boards,
       today: { ...today, used: percentOf(budget, rows_written) },
       last,
       ahead: this.store.offset, // How far the clock of a test app is ahead of ours, in milliseconds. 0 for a live app.
       ...(hooks.length > 0 && { hooks: hooks.map(({ off, failing }) => ({ off: off !== null, failing_since: failing === null ? null : new Date(failing).toISOString() })) }),
+      // How many are open. Never what one says.
+      ...(partOf(this.store, "crashes") && { crashes: { open: openCrashes(this.store) } }),
+      ended_tests: endedTests(this.store, now),
       ...((feedback.on || feedback.new > 0) && { feedback }), // How many messages of players wait. Never what one says.
+      ...(partOf(this.store, "purchases") && { purchases: purchaseCounts(this.store, now) }),
+      ...(sells(this.store) && { sells: true as const }),
+      ...(creations > 0 && { creations }),
       // An app without an event and without a board may still have a reward that takes one.
       ...(!last && !boards.length && this.#listens() && { rewards: true as const }),
     };
@@ -1064,7 +1668,7 @@ export class AppObject extends DurableObject<Env> {
   /** The same for the player of a secret. Looked up and read in one call, so that no older secret opens a player who came back. */
   guestCopy(who: Holder) {
     this.store.call();
-    const copy = hasGuest(this.store, who) ? copyOf(this.store, typeof who === "string" ? who : who.id) : null;
+    const copy = hasGuest(this.store, who) ? copyOf(this.store, typeof who === "string" ? who : who.id, true) : null;
     if (!copy) return null;
     // A game must not tell a player that a score of theirs is marked. The developer's server gets it, and the reference says so.
     const { unusual_scores: _, ...rest } = copy;
@@ -1072,9 +1676,9 @@ export class AppObject extends DurableObject<Env> {
   }
 
   /** A player with the place of each entry. With `running`, only of the periods that run now. */
-  places(id: string, running = false) {
+  places(id: string, running = false, creation?: string) {
     this.store.call();
-    return placesOf(this.store, id, running ? this.store.now() : undefined);
+    return placesOf(this.store, id, running ? this.store.now() : undefined, creation);
   }
 
   /** The id of the player with this name and number, such as Ann#7310. For the search on our pages. */
@@ -1117,13 +1721,50 @@ export class AppObject extends DurableObject<Env> {
 
   /** The periods of a board that hold entries. */
   periods(key: string, limit: number, from?: string) {
-    return this.#read(key, {}, (board) => ({ board: key, ...periods(this.store, board, limit, from) }));
+    return this.#read(key, null, (board) => ({ board: key, ...periods(this.store, board, limit, from) }));
   }
 
   /** The values of live config, for everybody. */
   liveConfig() {
     this.store.call();
     return publicConfig(this.store);
+  }
+
+  /** Which versions of the game may play, and the languages of its texts: worker/game-version.ts. */
+  gameVersions() {
+    this.store.call();
+    return { game_versions: partOf(this.store, "game_versions"), languages: partOf(this.store, "languages") ?? [] };
+  }
+
+  /* Crash reports and A/B tests: app-object/crash.ts and app-object/experiment.ts. */
+
+  /** One report of a game. The caller answers the game the same whatever this says, unless the part is off. */
+  async addCrash(report: GameCrash, fresh: boolean, budget: Room) {
+    return this.#spend(budget, () => addCrash(this.store, report, fresh, budget, this.store.now()));
+  }
+  crashes(state: Parameters<typeof listCrashes>[1]) {
+    this.store.call();
+    return listCrashes(this.store, state, this.store.now());
+  }
+  crash(id: string) {
+    this.store.call();
+    return readCrash(this.store, id, this.store.now());
+  }
+  async markCrash(id: string, sent: CrashMark, budget: Room) {
+    return this.#spend(budget, () => markCrash(this.store, id, sent, budget, this.store.now()));
+  }
+  async clearCrashes(which: WhichCrashes) {
+    return this.#write(() => clearCrashes(this.store, which, this.store.now()));
+  }
+  experiments() {
+    this.store.call();
+    return listExperiments(this.store, this.store.now());
+  }
+  /** The tests that one player is in now, for the developer's page. */
+  playerExperiments(id: string) {
+    this.store.call();
+    const number = numberOf(this.store, id);
+    return number === undefined ? { refused: "no_player" as const } : { experiments: testsOfPlayer(this.store, number, this.store.now()) };
   }
 
   /** The values for one player: app-object/config.ts. `open` is for the player, who does not hear whether we know them. */
@@ -1259,7 +1900,7 @@ export class AppObject extends DurableObject<Env> {
   card(key: string, asked: Asked, player: string) {
     return this.#read(key, asked, (board, part) => {
       // A card goes around by itself, and would not say that the score is not checked.
-      if (board.settings.unchecked) return { refused: "no_card" as const, board: key };
+      if (board.settings.unchecked || rooms.isAgreed(this.store, key)) return { refused: "no_card" as const, board: key };
       // A card is a page that anybody can open, so a hidden player has none.
       if (this.store.all("SELECT 1 FROM player WHERE external_id = ? AND hidden > 0", player).length) return { refused: "no_entry" as const, board: key };
       const { of, list } = view(this.store, board, part, player);
@@ -1449,7 +2090,7 @@ export class AppObject extends DurableObject<Env> {
       const url = new URL(asked.url);
       url.hash = "";
       const said = this.store.change(this.store.now(), () => saveEndpoint(this.store, { ...asked, url: url.href }));
-      return "refused" in said ? said : this.#webhook(endpoint(this.store, said.id)!);
+      return "refused" in said ? said : Object.assign(this.#webhook(endpoint(this.store, said.id)!), { moved: said.moved });
     });
   }
 
@@ -1547,9 +2188,14 @@ export class AppObject extends DurableObject<Env> {
       if (ahead > MOST_AHEAD_DAYS * DAY) return { refused: "clock_too_far" as const };
       try {
         store.change(real + before, () => {
-          for (let due; (due = firstTimer(store)) !== null && due <= real + ahead; ) {
-            store.offset = Math.max(store.offset, due - real);
-            runDue(store, real + store.offset);
+          for (;;) {
+            // The steps of tournaments too, or a round would start when all of them are over.
+            const [due, cup] = [firstTimer(store) ?? Infinity, heldSince(store) === undefined ? cups.firstCup(store) : undefined];
+            const next = Math.min(due, cup?.due ?? Infinity);
+            if (next > real + ahead) break;
+            store.offset = Math.max(store.offset, next - real);
+            if (due <= next) runDue(store, real + store.offset);
+            else cups.runCup(store, cup!.ref, real + store.offset, null);
           }
           store.all("UPDATE meta SET clock = ?", ahead);
         });
@@ -1573,16 +2219,34 @@ export class AppObject extends DurableObject<Env> {
       const over = overBudget(store, budget, store.now());
       if (over) return over;
       store.change(store.now(), () => {
+        const held = rooms.heldRooms(store);
         for (const table of Object.keys(APP_TABLES)) if (!KEPT_AT_RESET.includes(table)) store.all(`DELETE FROM ${table}`);
-        store.all("UPDATE meta SET clock = 0, cleaned = NULL, saves_bytes = 0, saves_guest_bytes = 0, saves_told = 0, saves_cleared = 0, friends_left = 0, stuck_until = 0, wakes = 0, checked_player = NULL, checked_team = NULL");
+        store.all("UPDATE meta SET clock = 0, cleaned = NULL, saves_bytes = 0, saves_guest_bytes = 0, saves_told = 0, saves_cleared = 0, friends_left = 0, groups_left = 0, creation_bytes = 0, creation_guest_bytes = 0, creation_marks = 0, creation_entries = 0, creation_told = 0, stuck_until = 0, wakes = 0, checked_player = NULL, checked_team = NULL");
+        store.all("DELETE FROM extra WHERE kind = 'experiment'"); // It only says that the test runs, and the test itself is gone.
+        // Nobody has used or read any of it now. A code that works once and was used is deleted, and does not come back.
+        store.all("UPDATE code_batch SET used = 0 WHERE used <> 0");
+        store.kv.delete("closing"); // Places that still wait for their message: app-object/inbox.ts.
+        store.all("DELETE FROM news WHERE template IS NOT NULL"); // The app wrote it, and writes it again when the moment comes.
+        store.all("UPDATE news SET sent = 0, failed = 0, opened = 0, taken = 0 WHERE sent + failed + opened + taken > 0");
+        // What was written while the clock was ahead goes back with it, or nobody would see it for so long. By `created`: older news can start later on purpose.
+        store.all("UPDATE news SET created = created - ?1, starts = starts - ?1, ends = ends - ?1 WHERE created > ?2", store.offset, store.now() - store.offset);
+        store.all("UPDATE news SET waves_json = NULL, due = NULL WHERE due IS NOT NULL"); // The players who would hear it are gone.
+        for (const name of PUSH_KV) store.kv.delete(name);
+        forgetMade(store);
         store.forget();
         forgetRefills(store);
         endMarksNow(store);
         store.leave("all");
+        rooms.closeHeld(store, held);
       });
       store.offset = 0;
+      if (partOf(store, "messages")) store.change(store.now(), () => setSoon(store)); // By the clock as it is now.
+      if (rulesOf(store).tournaments.length) store.change(store.now(), () => cups.planCups(store, store.now()));
+      store.kv.delete("group_reads");
       this.#pauses = noPauses();
       this.#unread = noPauses();
+      this.#titles = noPauses();
+      this.#rests.clear();
       this.#slow = this.#summing = this.#platforms = null;
       return { now: new Date(store.now()).toISOString(), ahead_minutes: 0 };
     });
@@ -1599,10 +2263,12 @@ export class AppObject extends DurableObject<Env> {
     if (!gone && (await this.#isPast())) throw new Error(AWAY);
     this.#gone = gone;
     this.#wipes++;
-    this.closeOnline();
+    closeAll(this.ctx); // The rooms heard of it when the app was closed, and before a restore by `endRecords`. A word written now would go with the tables.
     this.#slow = this.#summing = this.#platforms = this.#online = null;
     this.#pauses = noPauses();
     this.#unread = noPauses();
+    this.#titles = noPauses();
+    this.#rests.clear();
     this.#alarm = null;
     // After a restore that stopped half way, what that one put aside counts: the tables are empty by then.
     const waits = restore ? [...this.ctx.storage.kv.list<KeptSteam>({ prefix: STEAM_WAITS })].map(([, part]) => part) : [];
@@ -1623,13 +2289,26 @@ export class AppObject extends DurableObject<Env> {
   /**
    * Finds the board and the periods. A read that names no period gets the one of now. Before the first season there is none, and the answer is empty.
    * For everybody (`open`), a board that is not public is the same as one that does not exist.
+   * A board with a list for each creation needs `creation` in the place of a period, and says it in the place of one. `null` asks about the board, and not for a list.
    * On a board for the last 24 hours or 7 days, `since` says from when scores can be on the list.
    */
-  #read<Result extends object>(key: string, { period, segment }: Asked, run: (board: Board, part: Part) => Result, open: boolean | "page" = false): (Result & { since?: string }) | Refusal {
+  #read<Result extends object>(key: string, asked: Asked | null, run: (board: Board, part: Part) => Result, open: boolean | "page" = false): (Result & { since?: string; creation?: string; creation_version?: number }) | Refusal {
+    const { period, segment, creation } = asked ?? {};
     this.store.call();
     const board = boardFor(this.store, key);
     if (!board || (open && !board.settings.public) || (open === "page" && !board.settings.page)) return { refused: "unknown_board", board: key };
     if (segment && !board.settings.segment) return { refused: "no_segments", board: key };
+    if (board.settings.creations && asked) {
+      if (period) return { refused: "bad_period", board: key };
+      if (creation === undefined) return { refused: "creation_needed", board: key };
+      const one = made.openCreation(this.store, creation);
+      if (!one) return { refused: "unknown_creation", board: key };
+      const said = run(board, { periods: [made.creationPeriod(one)], segment });
+      if ("refused" in said) return said;
+      const { period: _, ...rest } = said as Result & { period?: unknown };
+      return { ...(rest as Result), creation, creation_version: one.version };
+    }
+    if (creation !== undefined) return { refused: "no_creation_here", board: key };
     const periods = period ? [...new Set(period)] : [undefined];
     if (periods.length > 1 && !board.settings.one_period) return { refused: "one_period_only", board: key };
     const names = periods.map((name) => periodOf(board.settings, name, this.store.now()));
@@ -1650,6 +2329,7 @@ export class AppObject extends DurableObject<Env> {
 
   /** For a call that is no event. With `gives` it needs room. */
   #give<Result>(gives: boolean, budget: Room, run: () => Result) {
+    this.store.room = budget;
     if (!gives) return this.#write(run);
     return this.#spend<Result | Refusal>(budget, () => overBudget(this.store, budget, this.store.now()) ?? run());
   }
@@ -1679,11 +2359,21 @@ export class AppObject extends DurableObject<Env> {
     if (this.#gone) throw new Error("This app was deleted.");
     if (this.store.away()) throw new Error(AWAY);
     this.#step = room?.step ?? this.#step;
+    if (room) this.store.room = room;
     if (!extra) this.store.call();
     const result = run();
+    this.#sendWords();
     if (room) this.#reopen(room);
     await this.#keep();
     return result;
+  }
+
+  /** Beside the answer, so that a room hears at once, also while the alarm sleeps until midnight. A word that does not arrive stays, and the alarm sends it. */
+  #sendWords() {
+    if (!this.store.words) return;
+    this.store.words = false;
+    const wipes = this.#wipes;
+    this.ctx.waitUntil(rooms.sendWords(this.env, this.ctx.id.name!, this.store, () => wipes !== this.#wipes).catch((error: Error) => report({ event: "alarm_failed", job: "rooms", app: this.ctx.id.name, name: error.name, message: error.message })));
   }
 
   /** Whether the app can do nothing more today: its rows or its running time are used up. Both are there again at midnight UTC. Room for stored data comes with a deletion, at any time. */
@@ -1733,15 +2423,36 @@ export class AppObject extends DurableObject<Env> {
     }
   }
 
-  /** When the first timer, the first webhook, and the first name and message to look at are due, on our clock. */
+  /** When the first timer, the first webhook, and the first name, message and title to look at are due, on our clock. */
   #due(skip = new Set<string>()) {
     const timer = skip.has("timers") ? null : firstTimer(this.store);
     const message = skip.has("webhooks") ? null : nextTry(this.store);
     const name = skip.has("names") ? null : firstName(this.store, this.#pauses, Date.now());
     const unread = skip.has("names") ? null : firstUnread(this.store, this.#unread);
+    const title = skip.has("names") ? null : made.firstUnseen(this.store, this.#titles);
     const friends = !skip.has("friends") && friendsEnding(this.store) ? 0 : null; // What was turned off goes piece by piece.
     const steam = skip.has("steam") ? null : this.#steamDue();
-    return [timer === null ? null : timer - this.store.offset, message, name, unread, friends, steam?.removal ?? null, steam?.score ?? null].filter((time) => time !== null);
+    const push = this.#askDue(pushLife, pushDue);
+    return [timer === null ? null : timer - this.store.offset, message, name, unread, title, friends, steam?.removal ?? null, steam?.score ?? null, push, ...this.#partsDue()].filter((time) => time !== null);
+  }
+  /** When each part has something to do. During a restore they wait, as the timers do, and one that failed waits by itself. */
+  #partsDue() {
+    const asked = lives().filter(({ due }) => due);
+    if (!asked.length || heldSince(this.store) !== undefined) return [];
+    return asked.map((life) => this.#askDue(life, life.due!));
+  }
+  /** When one part has something to do. It rests after a failure, and is looked at when that is over. One that cannot say it rests for an hour too: this runs after each call that writes, and that call did count. */
+  #askDue(life: PartLife, due: (store: Store, now: number) => number | null) {
+    const now = Date.now();
+    const rest = this.#rests.get(life) ?? 0;
+    if (rest > now) return rest;
+    try {
+      return due(this.store, now);
+    } catch (error) {
+      report({ event: "alarm_failed", job: "parts", app: this.ctx.id.name, name: (error as Error).name, message: (error as Error).message });
+      this.#rests.set(life, now + HOUR);
+      return now + HOUR;
+    }
   }
   /** Nothing while a wake sends: it looks again at its end. */
   #steamDue() {
@@ -1778,8 +2489,14 @@ export class AppObject extends DurableObject<Env> {
     if (this.#past || said?.away) return this.#wakeBy(Date.now() + 10 * MINUTE);
     if (said === undefined && !this.#sure) return this.#wakeBy(Date.now() + MINUTE);
     this.#sure = true;
+    this.store.app = this.ctx.id.name;
     const room = said?.guards ? roomOf(said.guards) : null;
-    if (room) this.#step = room.step;
+    if (room) {
+      this.#step = room.step;
+      this.store.room = room;
+    }
+    // On the free plan Cloudflare lets one wake make 50 calls to the outside. Whoever makes some takes them from here first, and what finds none left stays due.
+    const calls: Calls = { left: room?.plan === "paid" ? Infinity : FREE_CALLS };
     // To wait for the answer of a slow server is time that Cloudflare bills. With none left, messages keep their place in the row.
     const waits = !!room && room.stops.some(({ product, who }) => product === "busy" && who === "all");
     const { store } = this;
@@ -1815,7 +2532,22 @@ export class AppObject extends DurableObject<Env> {
         return clean(store, store.now(), end, room?.rows ?? 0);
       }) ?? false;
     const parted = part("friends", () => friendsEnding(store) && (endFriends(store, store.now()), true)) ?? false;
-    const lines = waits ? [] : (part("webhooks", () => dueLines(store, Date.now())) ?? []);
+    // Each part by itself, so that one that fails stops no other. It is tried again in an hour, and meanwhile the rest of the app keeps its pace.
+    const working = lives().filter((life) => life.work && (this.#rests.get(life) ?? 0) <= Date.now());
+    let worked = 0;
+    if (working.length && heldSince(store) === undefined)
+      for (const life of working) {
+        const did = part("parts", () => life.work!(store, Date.now(), room));
+        if (did === undefined) this.#rests.set(life, Date.now() + HOUR);
+        else worked += did;
+      }
+    // What has to come off Steam goes before anything else, so its calls are set aside until it is its turn.
+    const takesOff = this.#steamDue().removal;
+    const aside = takesOff !== null && takesOff <= Date.now() ? Math.min(calls.left, removalsDue(store, Date.now())) : 0;
+    calls.left -= aside;
+    const pushes = (this.#askDue(pushLife, pushDue) ?? Infinity) <= Date.now();
+    const lines = waits ? [] : (part("webhooks", () => dueLines(store, Date.now(), pushes ? Math.floor(calls.left / 2) : calls.left)) ?? []);
+    calls.left -= lines.length;
     const away = waits ? [] : (part("webhooks", () => dueAway(store, Date.now())) ?? []);
     let named = 0;
     const names = async () => {
@@ -1840,18 +2572,29 @@ export class AppObject extends DurableObject<Env> {
       })(),
     ]);
     if (wipes !== this.#wipes) return;
+    const gone = () => wipes !== this.#wipes;
+    this.store.words = false;
+    // Only what failed rests, and the rest of the app keeps its pace.
+    const rests = (job: string, life: PartLife) => (error: unknown) => (fail(job, error), this.#rests.set(life, Date.now() + rooms.AGAIN), 0);
+    const worded = store.extras && rulesOf(store).rooms.length && heldSince(store) === undefined ? await rooms.sendWords(this.env, this.ctx.id.name!, store, gone).catch(rests("rooms", rooms.roomsLife)) : 0;
+    if (gone()) return;
+    // After the webhooks, which left it half of the calls, and before the scores for Steam.
+    const pushed = pushes && !waits && !full ? await sendPush(this.env, this.ctx.id.name!, store, calls, room, gone).catch(rests("push", pushLife)) : 0;
+    if (gone()) return;
+    calls.left += aside;
     // After the webhooks, so that a slow Steam holds up none that was due.
-    const steamed = stepped + (await this.#sendToSteam(store, !full).catch((error: unknown) => (fail("steam", error), (this.#toSteam.rest.all = Date.now() + HOUR), 0)));
+    const steamed = stepped + (await this.#sendToSteam(store, !full, calls).catch((error: unknown) => (fail("steam", error), (this.#toSteam.rest.all = Date.now() + HOUR), 0)));
     if (wipes !== this.#wipes) return;
-    // Once, before the room for saves is full. When no mail can go out, the next alarm tries again.
-    const saves = part("saves", () => fullSaves(store)) ?? null;
-    if (saves !== null) {
-      const sent = await tellFull(this.env, this.ctx.id.name!, saves).catch((error: unknown) => fail("saves", error));
+    // Once, before the room for saves or for creations is full. When no mail can go out, the next alarm tries again.
+    for (const [kind, look, told] of [["saves", fullSaves, toldFull], ["creations", made.fullCreations, made.toldCreations]] as const) {
+      const percent = part(kind, () => look(store)) ?? null;
+      if (percent === null) continue;
+      const sent = await tellFull(this.env, this.ctx.id.name!, percent, kind).catch((error: unknown) => fail(kind, error));
       if (wipes !== this.#wipes) return;
-      if (sent) toldFull(store, store.now());
+      if (sent) told(store, store.now());
     }
     // The usage goes to D1 at each wake, but only once an hour when timers, the clean-up, messages and names wake us often. What is used after the last copy of a day goes after midnight, and copyUsage tells judge that it is late.
-    const later = (steamed > 0 || (!full && (ran > 0 || more || parted || lines.length > 0 || away.length > 0 || named > 0))) && Date.now() < this.#copied + HOUR;
+    const later = (steamed > 0 || (!full && (ran > 0 || more || parted || worked > 0 || worded > 0 || pushed > 0 || lines.length > 0 || away.length > 0 || named > 0))) && Date.now() < this.#copied + HOUR;
     if (!later) {
       try {
         store.settle(store.now());
@@ -1868,7 +2611,7 @@ export class AppObject extends DurableObject<Env> {
     const [meta] = store.all<{ stuck_until: number; wakes: number }>("SELECT stuck_until, wakes FROM meta") as [{ stuck_until: number; wakes: number }];
     const still = Math.min(...this.#due()) <= now;
     const broken = ["timers", "webhooks", "names", "friends"].some((job) => failed.has(job));
-    const stuck = still && (broken || !(ran + lines.length + away.length + named + steamed + Number(parted)));
+    const stuck = still && (broken || !(ran + lines.length + away.length + named + steamed + worked + worded + pushed + Number(parted)));
     this.#wakes = stuck ? Math.max(this.#wakes, meta.wakes, 0) + 1 : 0;
     if (stuck && !broken) report({ event: "alarm_stuck", app: this.ctx.id.name, message: "The alarm finished nothing, and something is still due. The next try is in an hour." });
     const wait = stuck ? HOUR : SECOND;
@@ -1890,25 +2633,26 @@ export class AppObject extends DurableObject<Env> {
     if (removal !== null) await this.#wakeBy(removal); // Also when the day is full.
   }
 
-  /** Looks at the names that are due, and at messages of players when there is room: app-object/name-check.ts and feedback.ts. Says how many moved on. A stopped app asks no model, and all stays as it is. */
+  /** Looks at the names that are due, and at messages of players and titles of creations when there is room: app-object/name-check.ts, feedback.ts and creations.ts. Says how many moved on. A stopped app asks no model, and all stays as it is. */
   async #lookAtNames(store: Store) {
-    if (Math.min(firstName(store, this.#pauses, Date.now()) ?? Infinity, firstUnread(store, this.#unread) ?? Infinity) > Date.now()) return 0;
+    if (Math.min(firstName(store, this.#pauses, Date.now()) ?? Infinity, firstUnread(store, this.#unread) ?? Infinity, made.firstUnseen(store, this.#titles) ?? Infinity) > Date.now()) return 0;
     const app = this.ctx.id.name!;
     const wipes = this.#wipes;
     const live = await this.env.DB.prepare("SELECT test_of FROM app JOIN workspace w ON w.id = app.workspace WHERE app.id = ? AND status = 'live' AND frozen IS NULL").bind(app).first<{ test_of: string | null }>();
     if (wipes !== this.#wipes) return 0;
     const now = Date.now();
     if (!live) {
-      this.#pauses.stopped = this.#unread.stopped = now + HOUR;
+      this.#pauses.stopped = this.#unread.stopped = this.#titles.stopped = now + HOUR;
       return 0;
     }
-    const { passed, looks, did, unread } = store.change(store.now(), () => {
+    const { passed, looks, did, unread, titles } = store.change(store.now(), () => {
       const names = { passed: letPass(store, this.#pauses, now), ...takeLooks(store, this.#pauses, now) };
-      return { ...names, unread: takeUnread(store, this.#unread, AT_ONCE - names.looks.length, now) };
+      const unread = takeUnread(store, this.#unread, AT_ONCE - names.looks.length, now);
+      return { ...names, unread, titles: made.takeCreations(store, this.#titles, AT_ONCE - names.looks.length - unread.length, now) };
     });
     const test = live.test_of !== null;
-    const own = test || !(looks.length || unread.length) ? {} : ownWording(store);
-    const [ofNames, ofMessages] = [wordsFor("names", own.names), wordsFor("messages", own.messages)];
+    const own = test || !(looks.length || unread.length || titles.length) ? {} : ownWording(store);
+    const [ofNames, ofMessages, ofTexts] = [wordsFor("names", own.names), wordsFor("messages", own.messages), wordsFor("texts", own.texts)];
     const lookAt = async ({ name, who, country, again }: (typeof looks)[number]) => {
       const said = test ? testVerdict(name, again) : await lookAtName(this.env, app, name, SHARES[who], ofNames, country, again);
       return typeof said === "string" ? { said, atHome: false } : { said: said.result, atHome: !!said.at_home };
@@ -1917,20 +2661,27 @@ export class AppObject extends DurableObject<Env> {
       const said = test ? testVerdict(message.text) : await lookAtMessage(this.env, app, message.text, ofMessages);
       return { message, said: typeof said === "string" ? said : said.result };
     };
-    const [said, marks] = await Promise.all([
+    const see = async (one: made.Unseen) => {
+      const said = test ? testVerdict(one.title) : await lookAtText(this.env, app, one.title, ofTexts);
+      return { one, said: typeof said === "string" ? said : said.result };
+    };
+    const [said, marks, seen] = await Promise.all([
       Promise.all(looks.map(async (look) => ({ look, ...(await lookAt(look)) }))),
       Promise.all(unread.map(read)),
+      Promise.all(titles.map(see)),
     ]);
     if (wipes !== this.#wipes) return 0;
     store.awake(Date.now() - now); // All at the same moment, so the slowest one counts.
     this.#pauses = pausesAfter(this.#pauses, said.map(({ look, said }) => ({ who: look.who, said })), now);
     this.#unread = pausesAfter(this.#unread, marks.map(({ said }) => ({ who: 2, said })), now);
+    this.#titles = pausesAfter(this.#titles, seen.map(({ said }) => ({ who: 2, said })), now);
     const after = store.change(store.now(), () => {
       for (const one of said) settleLook(store, one.look, one.said, now, one.atHome);
       for (const one of marks) settleUnread(store, one.message, one.said, now);
+      for (const { one, said } of seen) made.settleCreation(store, one, said, store.now());
       return letPass(store, this.#pauses, now);
     });
-    return passed + looks.length + Number(did) + unread.length + after;
+    return passed + looks.length + Number(did) + unread.length + titles.length + after;
   }
 
   /**
@@ -1962,7 +2713,7 @@ export class AppObject extends DurableObject<Env> {
    * Sends to Steam what changed: app-object/steam.ts. Removals go also from a stopped app and over every limit, and scores only with `may`, from an app that may send webhooks.
    * Says how much it did. When Steam or D1 does not answer, all of it waits for a minute, and nothing is forgotten.
    */
-  async #sendToSteam(store: Store, may: boolean): Promise<number> {
+  async #sendToSteam(store: Store, may: boolean, calls: Calls): Promise<number> {
     const state = this.#toSteam;
     const at = Date.now();
     const due = this.#steamDue();
@@ -1970,6 +2721,7 @@ export class AppObject extends DurableObject<Env> {
     const now = { removal: due.removal !== null && due.removal <= at, score: due.score !== null && due.score <= at };
     if (now.score && !may) state.rest.scores = at + HOUR;
     if (!now.removal && !(now.score && may)) return this.#tellSteamNews(store).then(() => 0);
+    if (calls.left <= 0) return 0; // It stays due for the next wake.
     const app = this.ctx.id.name!;
     const wipes = this.#wipes;
     state.busy = true;
@@ -1999,7 +2751,8 @@ export class AppObject extends DurableObject<Env> {
       if (now.score && !live) state.rest.scores = at + HOUR;
       // Somebody else in this copy found out a moment ago that Steam refuses it: a sign-in.
       if (key && isPaused(steamApp, key)) return void (state.rest.all = at + MINUTE), 0;
-      const { groups, did } = store.change(store.now(), () => planSteam(store, at, now.score && may && live));
+      const { groups, did } = store.change(store.now(), () => planSteam(store, at, now.score && may && live, calls.left));
+      calls.left -= groups.reduce((sum, { tasks }) => sum + tasks.length, 0);
       let stop = (key ? null : "steam_refused") as "steam_refused" | "steam_slow" | "down" | null; // The loop below sets it, which TypeScript does not see.
       let arrived = false;
       const went = new Map<SteamTask, NonNullable<ReturnType<typeof valueOf>>>();

@@ -170,7 +170,7 @@ export const agents: Show = {
               MCP is a standard way for coding agents to use other software. A server offers a list of tools, and the agent calls them. With the ones in your copy, it does the setup you'd otherwise do in forms or JSON.
             </p>
             <p>
-              The <a href="/docs/mcp">MCP server docs</a> say what each tool does.
+              The <a href="/docs/mcp">MCP server docs</a> say what each tool does, and you can follow how to <a href="/docs/claude-code-cursor">add a leaderboard with Claude Code or Cursor</a>.
             </p>
           </div>
           <dl className="lines">
@@ -209,9 +209,9 @@ export const agents: Show = {
           </div>
         </div>
         <p className="also">
-          With <code>save_setup</code>, your agent can also set up player segments and quests that change each day. If you're an owner or an admin, it can set live config and turn on the <a href="/docs/checks">AI checks of names and messages</a>. None of its tools reads a player's messages, game saves or friends, and it sees how many players are in a segment but not who.
+          With <code>save_setup</code>, your agent can also set up player segments and quests that change each day. If you're an owner or an admin, it can set live config and turn on the <a href="/docs/checks">AI checks of names and messages</a>. None of its tools reads a player's messages, inbox, game saves, friends or levels, or a crash report, and none says who played in a match. It sees how many players are in a segment but not who.
         </p>
-        <p className="also">Read the dry run before you say yes, because some settings delete what players have. Turning names or friends off deletes them. Turning game saves off deletes the saves 30 days later, and shorter times delete old data sooner.</p>
+        <p className="also">Read the dry run before you say yes, because some settings delete what players have. Turning names or friends off deletes them, and turning a group off deletes who is in it. Turning game saves or level sharing off deletes the saves or the levels 30 days later, and shorter times delete old data sooner.</p>
         <div className="none">
           <div>
             <h3>There's no tool for these</h3>

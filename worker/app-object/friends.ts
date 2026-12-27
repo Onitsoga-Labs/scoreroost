@@ -1,7 +1,12 @@
 import { FRIENDS } from "../numbers";
 import { lettersOf } from "../letters";
+import { friendKey, hasTemplate, tell, untell } from "./inbox";
+import { wornOf } from "./items";
 import { FRIEND_SHARES, type Holder, gameCall, guestNumber, no } from "./made";
+import { partOf } from "./parts";
+import { dropInvites, dropUnfriended, endInvites, quietInvites } from "./play-invites";
 import { type NameRow, allNumbered, named } from "./player";
+import { leaveMet, recentOf } from "./recent";
 import { type Refusal, brake, overBudget } from "./score";
 import { DAY, type Small, type Store, iso, numberOf } from "./store";
 import type { Room } from "../guard";
@@ -18,7 +23,7 @@ type Kind = "asked" | "friend" | "follow" | "block";
 /** Who asks: the developer's server names a player, and a game proves one. And whom it is about: a game knows a handle, and a server its own id. */
 export type FriendsOf = { id: string } | { holder: Holder };
 export type Other = { id: string } | { handle: string };
-export type FriendList = keyof typeof LISTS;
+export type FriendList = keyof typeof LISTS | "recent";
 /** What is still being taken away: requests and followers, or all of it. */
 const [OPEN_ONLY, ALL] = [1, 2];
 const PIECE = 5000;
@@ -61,7 +66,8 @@ export function endFriends(store: Store, now: number, piece = PIECE) {
   if (!friends_left) return false;
   return store.change(now, () => {
     const some = friends_left === ALL ? "" : "WHERE kind <> 'friend' AND kind IN ('asked', 'follow')";
-    let gone = store.all(`DELETE FROM bond WHERE (player, other) IN (SELECT player, other FROM bond ${some} LIMIT ?) RETURNING 1`, piece).length;
+    let gone = friends_left === ALL ? endInvites(store, piece) : 0;
+    gone += store.all(`DELETE FROM bond WHERE (player, other) IN (SELECT player, other FROM bond ${some} LIMIT ?) RETURNING 1`, piece - gone).length;
     if (gone < piece && friends_left === ALL) gone += store.all("DELETE FROM player_code WHERE (player, kind) IN (SELECT player, kind FROM player_code WHERE kind = 'friend' LIMIT ?) RETURNING 1", piece - gone).length;
     const more = gone === piece;
     if (!more) store.all("UPDATE meta SET friends_left = 0");
@@ -72,21 +78,24 @@ export function endFriends(store: Store, now: number, piece = PIECE) {
 
 /* ---- Two players. ---- */
 
-type Side = NameRow & { number: number; id: string; look_json: string | null; hidden: number; made: number; restricted: number; requests: number; followers: number; shows: number };
-const SIDE = `number, external_id AS id, handle, name, name_tag, name_late, look_json, hidden, device = 1 AND guest = 1 AS made, restricted IS NOT NULL AS restricted,
+/** What `personOf` needs of a player, and how to read it. */
+export type Shown = NameRow & { id: string; look_json: string | null; worn_json: string | null; hidden: number; restricted: number };
+export const SHOWN = "external_id AS id, handle, name, name_tag, name_late, look_json, worn_json, hidden, restricted IS NOT NULL AS restricted";
+export type Side = Shown & { number: number; made: number; requests: number; followers: number; shows: number; no_invites: number; no_recent: number };
+const SIDE = `number, ${SHOWN}, no_invites, no_recent, device = 1 AND guest = 1 AS made,
   takes_requests = friends_round AS requests, takes_followers = friends_round AS followers, show_online = online_round AS shows FROM player CROSS JOIN meta`;
-const sideOf = (store: Store, number: number) => store.all<Side>(`SELECT ${SIDE} WHERE number = ?`, number)[0]!;
-const findOther = (store: Store, other: Other) => ("id" in other ? store.all<Side>(`SELECT ${SIDE} WHERE external_id = ?`, other.id) : store.all<Side>(`SELECT ${SIDE} WHERE handle = ?`, other.handle))[0];
-const isGame = (who: FriendsOf): who is { holder: Holder } => "holder" in who;
+export const sideOf = (store: Store, number: number) => store.all<Side>(`SELECT ${SIDE} WHERE number = ?`, number)[0]!;
+export const findOther = (store: Store, other: Other) => ("id" in other ? store.all<Side>(`SELECT ${SIDE} WHERE external_id = ?`, other.id) : store.all<Side>(`SELECT ${SIDE} WHERE handle = ?`, other.handle))[0];
+export const isGame = (who: FriendsOf): who is { holder: Holder } => "holder" in who;
 
-/** The player of a call, who must be there: no call about friends makes one. */
-function mine(store: Store, who: FriendsOf): Side | Refusal {
+/** The player of a call, who must be there: no call about other players makes one. */
+export function mine(store: Store, who: FriendsOf): Side | Refusal {
   const number = isGame(who) ? guestNumber(store, who.holder) : numberOf(store, who.id);
   return number === undefined ? no(store, { refused: isGame(who) ? "bad_player_secret" : "no_player" }) : sideOf(store, number);
 }
 
 /** What one is to the other. A request that is past its end is not there. */
-const bondOf = (store: Store, player: number, other: number, now: number) => store.all<{ kind: Kind }>("SELECT kind FROM bond WHERE player = ? AND other = ? AND (ends IS NULL OR ends > ?)", player, other, now)[0]?.kind;
+export const bondOf = (store: Store, player: number, other: number, now: number) => store.all<{ kind: Kind }>("SELECT kind FROM bond WHERE player = ? AND other = ? AND (ends IS NULL OR ends > ?)", player, other, now)[0]?.kind;
 /** How many of each kind a player has. */
 function heldBy(store: Store, player: number, now: number) {
   const rows = store.all<{ kind: Kind; n: number }>("SELECT kind, count(*) AS n FROM bond WHERE player = ? AND (ends IS NULL OR ends > ?) GROUP BY kind", player, now);
@@ -100,6 +109,13 @@ const put = (store: Store, player: number, other: number, kind: Kind, ends: numb
 function makeFriends(store: Store, one: number, other: number) {
   put(store, one, other, "friend");
   put(store, other, one, "friend");
+  endAsk(store, one, other);
+}
+/** A request between two players is answered or over, so no line asks for an answer any more. */
+function endAsk(store: Store, one: number, other: number) {
+  if (partOf(store, "messages") === null) return;
+  untell(store, one, friendKey(other));
+  untell(store, other, friendKey(one));
 }
 
 /**
@@ -143,6 +159,8 @@ export function relate(store: Store, who: FriendsOf, other: Other, { as, agreed 
     return write(store, who, me, ends || last || !isGame(who) ? "free" : "blocks", budget, now, () => {
       store.all("DELETE FROM bond WHERE player = ? AND other = ? AND kind <> 'block'", number, me.number);
       put(store, me.number, number, "block");
+      endAsk(store, me.number, number);
+      dropInvites(store, me.number, number);
       store.all("DELETE FROM player_code WHERE player = ? AND kind = 'friend'", me.number); // Or who was blocked could use it with another account.
       return { is: "block" as const };
     });
@@ -170,7 +188,11 @@ export function relate(store: Store, who: FriendsOf, other: Other, { as, agreed 
   if (!may || others.friend >= FRIENDS.friends || !(accepts || agreed || (level === 2 && them.requests))) return no(store, { refused: "cannot_ask" });
   return write(store, who, me, "adds", budget, now, () => {
     if (accepts || agreed) makeFriends(store, me.number, number);
-    else put(store, me.number, number, "asked", now + FRIENDS.asked_days * DAY);
+    else {
+      const ends = now + FRIENDS.asked_days * DAY;
+      put(store, me.number, number, "asked", ends);
+      if (hasTemplate(store, "friend.asked")) tell(store, { player: number, kind: "friend.asked", key: friendKey(me.number), data: null, ends, loud: true, about: me.number }, now);
+    }
     return { is: accepts || agreed ? ("friend" as const) : ("asked" as const) };
   });
 }
@@ -191,37 +213,50 @@ export function unrelate(store: Store, who: FriendsOf, other: Other, budget: Roo
   return write(store, who, me, own === "block" && !both && !last ? "blocks" : "free", budget, now, () => {
     store.all("DELETE FROM bond WHERE player = ? AND other = ?", me.number, them.number);
     store.all("DELETE FROM bond WHERE player = ? AND other = ? AND kind <> 'block'", them.number, me.number);
+    endAsk(store, me.number, them.number);
+    dropInvites(store, me.number, them.number);
     return { removed: them.hidden < 2 }; // Whoever is hidden from everyone is in no list, so this says nothing of them either.
   });
 }
 
-export type Switches = { takes_requests?: boolean; takes_followers?: boolean; show_online?: boolean };
-type SwitchesOf = { takes_requests: boolean; takes_followers: boolean; show_online?: boolean };
-/** Whether others may ask this player, and follow them, and whether friends see when they are online. Off always works, comes first, and takes the followers and the connections along. On again is a new yes. */
+export type Switches = { takes_requests?: boolean; takes_followers?: boolean; show_online?: boolean; takes_invites?: boolean; in_recent?: boolean };
+type SwitchesOf = Switches & { takes_requests: boolean; takes_followers: boolean };
+/** The two that are on until the player says no: the column of the no, and the part of the app. */
+const NOES = { takes_invites: ["no_invites", "invites"], in_recent: ["no_recent", "recent_players"] } as const;
+const isNo = (name: string): name is keyof typeof NOES => name in NOES;
+/** Those two as an answer says them: only when the app has the part, or somebody sent one. */
+const noesOf = (store: Store, me: Side, sent: Switches = {}): Switches =>
+  Object.fromEntries((["takes_invites", "in_recent"] as const).flatMap((name) => (sent[name] !== undefined || partOf(store, NOES[name][1]) ? [[name, sent[name] ?? !me[NOES[name][0]]]] : [])));
+/** Whether others may ask this player, follow them, invite them to play and see them among recent players, and whether friends see when they are online. Off always works, comes first, and takes the followers and the connections along. On again is a new yes. */
 export function setSwitches(store: Store, who: FriendsOf, sent: Switches, budget: Room, now: number): Refusal | SwitchesOf {
   const me = mine(store, who);
   if ("refused" in me) return me;
   const { friends, friends_round, online, online_round } = metaOf(store);
-  const is = { takes_requests: !!me.requests, takes_followers: !!me.followers, show_online: !!me.shows };
-  const names = (["takes_requests", "takes_followers", "show_online"] as const).filter((name) => sent[name] !== undefined && sent[name] !== is[name]);
+  const is = { takes_requests: !!me.requests, takes_followers: !!me.followers, show_online: !!me.shows, takes_invites: !me.no_invites, in_recent: !me.no_recent };
+  const names = (["takes_requests", "takes_followers", "show_online", "takes_invites", "in_recent"] as const).filter((name) => sent[name] !== undefined && sent[name] !== is[name]);
   const [off, on] = [names.filter((name) => !sent[name]), names.filter((name) => sent[name])];
   if (off.length) {
     write(store, who, me, "free", budget, now, () => {
-      store.all(`UPDATE player SET ${off.map((name) => `${name} = 0`)} WHERE number = ?`, me.number);
+      store.all(`UPDATE player SET ${off.map((name) => (isNo(name) ? `${NOES[name][0]} = 1` : `${name} = 0`))} WHERE number = ?`, me.number);
       // However many there are: nobody can ask for fewer.
       if (off.includes("takes_followers")) store.taking(() => void store.all("DELETE FROM bond WHERE kind = 'follow' AND kind <> 'friend' AND other = ?", me.number));
       if (off.includes("show_online")) store.leave([me]);
+      if (off.includes("in_recent")) leaveMet(store, me.number); // What is stored would only wait for its end.
+      if (off.includes("takes_invites")) quietInvites(store, me.number);
     });
   }
   if ((sent.takes_requests || sent.takes_followers) && friends < 2) return no(store, { refused: "friends_off" });
   if (sent.show_online && !online) return no(store, { refused: "online_off" });
   if (on.length) {
     if (me.restricted) return no(store, { refused: "player_restricted" });
-    const said = write(store, who, me, "adds", budget, now, () => void store.all(`UPDATE player SET ${on.map((name) => `${name} = ${name === "show_online" ? online_round : friends_round}`)} WHERE number = ?`, me.number));
+    const said = write(store, who, me, "adds", budget, now, () => {
+      store.all(`UPDATE player SET ${on.map((name) => (isNo(name) ? `${NOES[name][0]} = 0` : `${name} = ${name === "show_online" ? online_round : friends_round}`))} WHERE number = ?`, me.number);
+      if (on.includes("show_online")) store.leave([me]); // One that was only for messages shows nobody. The game opens a new one.
+    });
     if (said) return said;
   }
-  const { show_online, ...said } = { ...is, ...Object.fromEntries(names.map((name) => [name, sent[name]!])) };
-  return { ...said, ...((online || sent.show_online !== undefined) && { show_online }) };
+  const { takes_requests = is.takes_requests, takes_followers = is.takes_followers, show_online = is.show_online } = sent;
+  return { takes_requests, takes_followers, ...((online || sent.show_online !== undefined) && { show_online }), ...noesOf(store, me, sent) };
 }
 
 /* ---- A code: whoever types it is a friend at once, because one gave it and the other took it. ---- */
@@ -267,16 +302,34 @@ export function takeFriendCode(store: Store, who: FriendsOf, code: string, budge
 
 /* ---- Lists. ---- */
 
-export type Person = { player?: string; handle: string; name?: string; tag?: number; label: string; look: Small | null };
+export type Person = { player?: string; handle: string; name?: string; tag?: number; label: string; look: Small | null; worn?: Record<string, string> };
 /** Somebody in a list, as a board shows them. `shy`: without a name and a look for one who is not on public boards, or a list would show more than a board does. */
-function personOf(store: Store, row: Pick<Side, "id" | "look_json" | "hidden" | keyof NameRow>, game: boolean, shy = false): Person {
+export function personOf(store: Store, row: Shown, game: boolean, shy = false): Person {
   const closed = shy && row.hidden > 0;
+  const worn = wornOf(store, row);
   return {
     ...(!game && { player: row.id }),
     handle: row.handle,
     ...named(closed ? { ...row, name: null } : row, allNumbered(store, [row])),
     look: closed || row.look_json === null ? null : (JSON.parse(row.look_json) as Small),
+    ...(worn && { worn }),
   };
+}
+
+/** The other player whom a message names, as the list of friends shows them: inbox.ts. Null when the player must not hear of them any more: they are no friend, a request is over, one of the two blocked the other, or they are hidden from everyone. The other one of a match in a tournament is named also without a friendship, and in spite of a block: they play against each other. */
+export function aboutPerson(store: Store, player: number, other: number, kind: string, now: number): { handle: string; label: string } | null {
+  const row = sideOf(store, other);
+  if (!row || row.hidden > 1) return null;
+  const [mine, theirs] = [bondOf(store, player, other, now), bondOf(store, other, player, now)];
+  if (kind === "tournament") {
+    const { handle, label } = personOf(store, row, true, false);
+    return { handle, label };
+  }
+  if (mine === "block" || theirs === "block") return null;
+  if (kind === "friend.asked" ? theirs !== "asked" : mine !== "friend") return null;
+  if (kind === "invite" && row.restricted) return null;
+  const { handle, label } = personOf(store, row, true, kind !== "friend.asked");
+  return { handle, label };
 }
 
 /** Each list: its kind, whose rows it has, and whether the people in it have not come to this player by themselves. */
@@ -293,10 +346,16 @@ const LISTS = {
 export function listFriends(store: Store, who: FriendsOf, list: FriendList, from: number, now: number, page = FRIENDS.page, isOnline: (handle: string) => boolean = () => false) {
   const me = mine(store, who);
   if ("refused" in me) return me;
+  const { online } = metaOf(store);
+  const about = { mode: friendsMode(store), takes_requests: !!me.requests, takes_followers: !!me.followers, ...(online && { show_online: !!me.shows }), ...noesOf(store, me), list };
+  if (list === "recent") {
+    const met = recentOf(store, me, now);
+    return "refused" in met ? met : { ...about, people: met.map(({ met_on, friend, ...row }) => ({ ...personOf(store, row, isGame(who)), met_on, ...(friend && { friend: true as const }) })), next: null };
+  }
   const [kind, whose, shy] = LISTS[list];
   const theirs = whose === "other";
-  const rows = store.all<Side & { ends: number | null }>(
-    `SELECT number, external_id AS id, handle, name, name_tag, name_late, look_json, hidden, show_online = online_round AS shows, ends FROM bond CROSS JOIN player ON number = ${theirs ? "bond.player" : "bond.other"} CROSS JOIN meta
+  const rows = store.all<Shown & { number: number; shows: number; ends: number | null }>(
+    `SELECT number, ${SHOWN}, show_online = online_round AS shows, ends FROM bond CROSS JOIN player ON number = ${theirs ? "bond.player" : "bond.other"} CROSS JOIN meta
      WHERE kind = ? ${theirs ? "AND kind <> 'friend' AND bond.other = ? AND bond.player > ?" : "AND bond.player = ? AND bond.other > ?"} AND (ends IS NULL OR ends > ?) AND hidden < 2 ORDER BY ${theirs ? "bond.player" : "bond.other"} LIMIT ?`,
     kind,
     me.number,
@@ -305,14 +364,9 @@ export function listFriends(store: Store, who: FriendsOf, list: FriendList, from
     page + 1,
   );
   const people = rows.slice(0, page);
-  const { online } = metaOf(store);
   const sees = online && me.shows && list === "friends";
   return {
-    mode: friendsMode(store),
-    takes_requests: !!me.requests,
-    takes_followers: !!me.followers,
-    ...(online && { show_online: !!me.shows }),
-    list,
+    ...about,
     people: people.map((row) => ({ ...personOf(store, row, isGame(who), shy), ...(sees && row.shows && { online: isOnline(row.handle) }), ...(row.ends !== null && { expires_at: iso(row.ends)! }) })),
     next: rows.length > page ? people.at(-1)!.number : null,
   };
@@ -323,6 +377,16 @@ export function onlineSide(store: Store, id: string) {
   const [me] = store.all<Side>(`SELECT ${SIDE} WHERE external_id = ?`, id);
   return me && { ...me, friend: store.all("SELECT 1 FROM bond CROSS JOIN player ON number = other WHERE bond.player = ? AND kind = 'friend' AND hidden < 2 LIMIT 1", me.number).length > 0 };
 }
+
+/** The handles of everybody whom a player blocked and who blocked them, for whoever puts players together. Never for an answer: nobody may see who blocked them. */
+export const blocksOf = (store: Store, player: number) =>
+  store
+    .all<{ handle: string }>(
+      `SELECT handle FROM bond JOIN player ON number = other WHERE bond.player = ?1 AND kind = 'block'
+       UNION SELECT handle FROM bond JOIN player ON number = bond.player WHERE other = ?1 AND kind = 'block' ORDER BY handle`,
+      player,
+    )
+    .map(({ handle }) => handle);
 
 /** The developer's ids of those who have a line on a player's board of friends. Nobody whom the developer only keeps, and nobody who is not on public boards: a player who hid themself was told that nobody else sees their line. */
 export const onBoardOf = (store: Store, id: string, of: "friends" | "following") =>
@@ -341,7 +405,7 @@ export function friendCounts(store: Store, player: number, now: number) {
   return friends || following || blocked || followers ? { friends, following, followers, blocked } : undefined;
 }
 
-type FriendsCopy = Partial<Switches & Record<FriendList, { handle: string; expires_at?: string }[]> & { code: { expires_at: string } }>;
+type FriendsCopy = Partial<Switches & Record<keyof typeof LISTS, { handle: string; expires_at?: string }[]> & { code: { expires_at: string } }>;
 /**
  * For the player's own copy. The others are a handle and nothing more, because the rest is data of theirs. It never says who blocked this player: that is theirs too.
  * Nor does it have anybody who is hidden from everyone, whom no list has.
@@ -389,6 +453,7 @@ export function joinBonds(store: Store, guest: number, to: number, blocks = fals
   store.all("DELETE FROM bond WHERE (player, other) IN (SELECT other, player FROM bond WHERE player = ? AND kind = 'block') AND kind <> 'block'", to);
   // A block that came along ends the open code, as one made by hand does. It is asked while the guest still has their rows.
   store.all("DELETE FROM player_code WHERE player = ? AND kind = 'friend' AND EXISTS (SELECT 1 FROM bond WHERE player = ? AND kind = 'block')", to, guest);
+  dropUnfriended(store, to);
 }
 /** For a player who has nothing of their own yet. */
 export const joinSwitches = (store: Store, guest: number, to: number) =>

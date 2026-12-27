@@ -2,6 +2,7 @@ import { MOST as FAR } from "../worker/app-object/day";
 import { listed } from "../worker/app-object/format";
 import type { Played, PlayerProgress, Rewards } from "../worker/contract";
 import { type Looks, type Thing, looksOf } from "../worker/looks";
+import { ITEMS } from "../worker/numbers";
 import type { Condition, Effect, Side } from "../worker/schemas";
 import type { Template } from "../worker/templates";
 import { windowWords } from "./player-place";
@@ -47,7 +48,7 @@ const nodeOf = (row: Row): Condition => (isGroup(row) ? joined(row.any, row.rows
 export const toCondition = ({ any, rows }: When): Condition | null => (!rows.length ? null : rows.length === 1 && !isGroup(rows[0]!) ? nodeOf(rows[0]!) : joined(any, rows.map(nodeOf)));
 
 /** Every name that a condition of this app can use. */
-export function namesIn({ counters, currencies, streaks, goals, leagues, segments }: Rewards) {
+export function namesIn({ counters, currencies, streaks, goals, leagues, segments, ladders = [] }: Rewards) {
   return [
     { value: "amount", about: "the amount of the action" },
     ...keyed("counter", "counter", counters),
@@ -56,6 +57,7 @@ export function namesIn({ counters, currencies, streaks, goals, leagues, segment
     ...keyed("streak", "run of", streaks),
     ...keyed("goal", "level of", goals),
     ...keyed("tier", "tier in", leagues),
+    ...keyed("rating", "rating on", ladders),
     ...keyed("segment", "1 for a player in", segments),
   ];
 }
@@ -69,18 +71,26 @@ export const namesOfPlayer = (data: Rewards) => [
   ...namesIn({ ...data, segments: [], counters: data.counters.filter((one) => one.for === "player"), goals: data.goals.filter((one) => one.for === "player") }).filter(({ value }) => value !== "amount"),
 ];
 
+/** The same for who may enter a tournament: a sign-up has no amount. */
+export const namesToEnter = (data: Rewards) => namesIn(data).filter(({ value }) => value !== "amount");
+/** The numbers of one player that can put a bracket in order. */
+export const namesToSeed = (data: Rewards) => namesOfPlayer(data).filter(({ value }) => !/^(player|segment)\./.test(value));
+
 /** What is wrong with a side of a comparison, or nothing. An empty one is not wrong yet. */
 export function wrongSide(text: string, names: { value: string }[]) {
   const side = text.trim();
   if (!side || isWhole(side) || names.some(({ value }) => value === side)) return undefined;
+  if (!names.some(({ value }) => value === "amount") && !names.some(({ value }) => value.startsWith("player."))) return /^([a-z]+\.|amount$)/.test(side) ? `You can't use ${side} here.` : "Write a whole number, or a name such as level.xp.";
   if (!names.some(({ value }) => value === "amount")) return /^([a-z]+\.|amount$)/.test(side) ? `A segment cannot use ${side} here.` : "Write a whole number, or a name such as player.days_away.";
   return /^[a-z]+\./.test(side) ? `This app has no ${side}.` : "Write a whole number, amount, or a name such as counter.energy.";
 }
 
-export type Then = { kind: "add" | "set" | "act" | "tell" | "points"; counter: string; by: string; action: string; tell: string; app?: string; currency?: string };
-export const fromEffect = ({ add, set, to, act, tell, points, amount, app }: Effect): Then => ({
-  kind: add !== undefined ? "add" : set !== undefined ? "set" : act !== undefined ? "act" : points !== undefined ? "points" : "tell",
+export type Then = { kind: "add" | "set" | "act" | "tell" | "points" | "item" | "message"; counter: string; by: string; action: string; tell: string; app?: string; currency?: string; item?: string; message?: string };
+export const fromEffect = ({ add, set, to, act, tell, points, item, amount, app, message }: Effect): Then => ({
+  kind: add !== undefined ? "add" : set !== undefined ? "set" : act !== undefined ? "act" : points !== undefined ? "points" : item !== undefined ? "item" : message !== undefined ? "message" : "tell",
+  ...(message !== undefined && { message }),
   ...(points !== undefined && { currency: points }),
+  ...(item !== undefined && { item }),
   counter: add ?? set ?? "",
   by: String(amount ?? to ?? ""),
   action: act ?? "",
@@ -89,15 +99,17 @@ export const fromEffect = ({ add, set, to, act, tell, points, amount, app }: Eff
 });
 
 const amountOf = (text: string) => (text.trim() === "amount" ? ("amount" as const) : Number(text));
-export const toEffect = ({ kind, counter, by, action, tell, app, currency }: Then): Effect =>
-  kind === "add" ? { add: counter, amount: amountOf(by) } : kind === "set" ? { set: counter, to: Number(by) } : kind === "act" ? { act: action, amount: amountOf(by), ...(app !== undefined && { app }) } : kind === "points" ? { points: currency!, amount: Number(by) } : { tell };
+export const toEffect = ({ kind, counter, by, action, tell, app, currency, item, message }: Then): Effect =>
+  kind === "add" ? { add: counter, amount: amountOf(by) } : kind === "set" ? { set: counter, to: Number(by) } : kind === "act" ? { act: action, amount: amountOf(by), ...(app !== undefined && { app }) } : kind === "points" ? { points: currency!, amount: Number(by) } : kind === "item" ? { item: item!, amount: Number(by) } : kind === "message" ? { message: message! } : { tell };
 
 export const NAME = /^[A-Za-z0-9_-]{1,32}$/;
-export function fitsThen({ kind, counter, by, action, tell, currency }: Then, counters: { key: string }[]) {
+export function fitsThen({ kind, counter, by, action, tell, currency, item, message }: Then, counters: { key: string }[]) {
   const named = counters.some(({ key }) => key === counter);
   if (kind === "tell") return NAME.test(tell);
+  if (kind === "message") return NAME.test(message ?? "");
   if (kind === "act") return NAME.test(action) && (by.trim() === "amount" || isWhole(by, 1, 1e9));
   if (kind === "points") return NAME.test(currency ?? "") && isWhole(by, -1e6, 1e6) && Number(by) !== 0;
+  if (kind === "item") return NAME.test(item ?? "") && isWhole(by, 1, ITEMS.a_rule);
   return named && (kind === "add" ? by.trim() === "amount" || isWhole(by) : isWhole(by));
 }
 
@@ -163,8 +175,8 @@ export function fakedAt({ code, goal, rule, segment, name }: Record<string, unkn
   const title = (list: "streaks" | "goals" | "rules" | "segments", key: unknown) => `“${data[list].find((one) => one.key === key)?.title ?? key}”`;
   const [kind, key] = String(name).split(".") as [string, string];
   if (own.list === "goals" && goal === own.key) {
-    const at = own.held ? "sends" : kind === "balance" ? "gives" : kind === "streak" ? "freeze" : "after";
-    if (kind === "balance") return { at, text: "Players can fake this, so it can't give points." };
+    const at = own.held ? "sends" : ["balance", "item"].includes(kind) ? "gives" : kind === "streak" ? "freeze" : "after";
+    if (["balance", "item"].includes(kind)) return { at, text: "Players can fake this, so it can't give points or items." };
     if (kind === "streak") return { at, text: `Players can fake this, so it can't give a freeze for ${title("streaks", key)}, which only your server counts.` };
     return { at, text: `Players can fake ${title("goals", key)}, so this can't wait for it.` };
   }
@@ -213,7 +225,7 @@ export function withKeys<Sent extends Template["setup"]>(setup: Sent, to: Record
     currencies: rekey("currencies", setup.currencies?.filter(({ key }) => !use.includes(key))),
     goals: rekey("goals", setup.goals)?.map((goal) => ({
       ...goal,
-      ...(goal.gives && { gives: goal.gives.map((give) => ({ ...give, currency: of("currencies", give.currency) })) }),
+      ...(goal.gives && { gives: goal.gives.map((give) => ("currency" in give ? { ...give, currency: of("currencies", give.currency) } : give)) }),
       ...(goal.after && { after: goal.after.map((key) => of("goals", key)) }),
       ...(goal.freeze && { freeze: of("streaks", goal.freeze) }),
     })),
@@ -262,7 +274,7 @@ export const SHORT = {
   goals: ({ steps, levels, gives = [], for: who, resets = "never" }: Pick<One<"goals">, "steps" | "levels" | "gives" | "for" | "resets">) =>
     [
       `${who === "everyone" ? "All players together: " : who === "team" ? "Each team together: " : ""}${levels ? `\`${steps[0]!.on}\`, with ${levels.length} levels from ${n(levels[0]!)} to ${n(levels.at(-1)!)}` : listed(steps.map(({ on, count }) => `\`${on}\` ${times(count)}`))}${resets === "never" ? "" : `, new each ${resets}`}.`,
-      gives.length ? `${levels ? "Each level gives" : "It gives"} ${listed(gives.map(({ currency, amount }) => `${n(amount)} \`${currency}\``))}.` : "",
+      gives.length ? `${levels ? "Each level gives" : "It gives"} ${listed(gives.map((give) => `${n(give.amount)} \`${"currency" in give ? give.currency : give.item}\``))}.` : "",
     ]
       .filter(Boolean)
       .join(" "),

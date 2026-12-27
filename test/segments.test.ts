@@ -69,7 +69,7 @@ const RICH = { key: "rich", title: "Rich", when: ["balance.coins", ">", 100] as 
 describe("the names", () => {
   it("are two closed lists", () => {
     // Before you add one, read our rules about privacy. No country, platform, name, look or sign-in, and nothing that a player wrote.
-    expect(NAMES).toEqual(["counter", "balance", "level", "streak", "goal", "tier", "segment"]);
+    expect(NAMES).toEqual(["counter", "balance", "level", "streak", "goal", "tier", "rating", "segment"]);
     expect(PLAYER_NAMES).toEqual(["player.days_away", "player.days_known", "player.guest"]);
   });
 

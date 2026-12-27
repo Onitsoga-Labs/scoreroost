@@ -3,11 +3,13 @@ import { type Looks, looksInWords, picturesOn } from "../looks";
 import { needsOf, turnsOn } from "../consent";
 import type { FeatureNeed } from "../contract";
 import { PROOFS } from "../numbers";
-import type { BoardInput, BoardSettings } from "../schemas";
+import type { BoardInput, BoardSettings, Gift } from "../schemas";
 import { hasPeriods, windowOf } from "./day";
 import { formatScore } from "./format";
+import { keyIn } from "./items";
+import { type Whole, checkParts } from "./parts";
 import type { Refusal } from "./score";
-import { rulesOf } from "./setup";
+import { type Rules, rulesOf } from "./setup";
 import { sweepSteam } from "./steam";
 import type { Store } from "./store";
 import { teamSize } from "./team";
@@ -27,9 +29,12 @@ const NEW_BOARD = {
 } satisfies Partial<BoardSettings>;
 /**
  * A board with every setting, as we keep it. What is left out stays as it is, or is that of a new board. Null takes a number or a picture away.
- * `unchecked` and `teams` are not in LIVE, and left out they stay too: or a setup that does not name them could not be saved on a board with them.
+ * `unchecked`, `teams` and `creations` are not in LIVE, and left out they stay too: or a setup that does not name them could not be saved on a board with them.
  */
-export const settled = (given: Omit<BoardInput, "key" | "title">, old?: BoardSettings): BoardSettings => ({ ...given, ...NEW_BOARD, ...old, ...JSON.parse(JSON.stringify(given)) }); // JSON leaves out what is undefined.
+export const settled = (given: Omit<BoardInput, "key" | "title">, old?: BoardSettings): BoardSettings => {
+  const { creations, ...all }: BoardSettings = { ...given, ...NEW_BOARD, ...old, ...JSON.parse(JSON.stringify(given)) }; // JSON leaves out what is undefined.
+  return { ...all, ...(creations && { creations }) }; // Off is not written, so a board from before stays the same.
+};
 
 export type Row = { id: number; key: string; title: string; settings_json: string };
 export const read = (row: Row): Board => ({ id: row.id, key: row.key, title: row.title, settings: JSON.parse(row.settings_json) });
@@ -62,35 +67,41 @@ export function saveBoards(store: Store, boards: BoardInput[], check: boolean, n
     const plan = planBoards(store, boards, pictures);
     if ("refused" in plan) return plan;
     // The boards of a copy come before its currencies, and were checked when they were saved.
-    const unpaid = !copied && unpayable(plan.pays, rulesOf(store).currencies);
+    const unpaid = !copied && unpayable(plan.pays, rulesOf(store));
     if (unpaid) return unpaid;
     const alone = !copied && teamless(teamSize(store), plan.teams.length ? { board: plan.teams[0] } : undefined);
     if (alone) return alone;
+    const parts = checkParts(store, { boards }, { ...rulesOf(store), boards: plan.after }, now, copied);
+    if ("refused" in parts) return parts;
     const needs = needsOf(turnsOn({ boards }, { boards: listBoards(store) }), store.origin);
-    if (!check) plan.write();
+    if (!check) {
+      plan.write();
+      for (const write of parts.writes) write();
+    }
     return { saved: !check, ...(needs.length && { needs }), boards: plan.boards };
   });
 }
 
 export type Saved = { key: string; result: "created" | "changed" | "same"; reads: string };
-/** A currency that a board's new prizes ask for. */
-type Pays = { board: string; currency: string };
+/** A currency or an item that a board's new prizes ask for. */
+type Pays = { board: string; gift: Gift };
 
-/** The refusal for the first board whose prizes ask for a currency that is not there, or is off. False when all can be paid. */
-export function unpayable(pays: Pays[], currencies: { key: string; off: boolean }[]) {
-  const found = pays.find(({ currency }) => !currencies.some((one) => one.key === currency && !one.off));
-  return !!found && { refused: "unknown_currency" as const, board: found.board };
+/** The refusal for the first board whose prizes ask for a currency or an item that is not there, or is off. False when all can be paid. */
+export function unpayable(pays: Pays[], { currencies, items }: Pick<Rules, "currencies" | "items">) {
+  const found = pays.find(({ gift }) => !("item" in gift ? items : currencies).some((one) => one.key === keyIn(gift) && !one.off));
+  return !!found && { refused: "item" in found.gift ? ("unknown_item" as const) : ("unknown_currency" as const), board: found.board };
 }
 
 /** Whether a thing names an uploaded picture that is not this app's. One that it had before was checked then, also when its file is gone since. Null is a copy of a setup, which is not checked. */
 export const foreign = (one: Partial<Looks>, old: Partial<Looks> | undefined, pictures: string[] | null) => !!pictures && picturesOn(one).some((named) => !pictures.includes(named) && !picturesOn(old ?? {}).includes(named));
 
 /** What a save of these boards would do, and the writes that do it. It writes nothing itself. Call it only inside `store.change`. */
-export function planBoards(store: Store, boards: BoardInput[], pictures: string[] | null): (Refusal & { fields?: string[]; issues?: object[] }) | { boards: Saved[]; pays: Pays[]; teams: string[]; write: () => void } {
+export function planBoards(store: Store, boards: BoardInput[], pictures: string[] | null): (Refusal & { fields?: string[]; issues?: object[] }) | { boards: Saved[]; after: Whole["boards"]; pays: Pays[]; teams: string[]; write: () => void } {
   const results: Saved[] = [];
   const pays: Pays[] = []; // Only of prizes that are new. A board that keeps its prizes saves again, also when their currency is off now.
   const teams: string[] = []; // The boards that have teams from now on. The caller knows whether the app has them.
   const writes: (() => void)[] = [];
+  const saved = new Map<string, Whole["boards"][number]>();
   const added = new Set(boards.map(({ key }) => key));
   const total = store.all<{ key: string }>("SELECT key FROM board").reduce((all, { key }) => all.add(key), added).size;
   if (total > MOST) return { refused: "too_many_boards" };
@@ -98,18 +109,20 @@ export function planBoards(store: Store, boards: BoardInput[], pictures: string[
     const old = boardFor(store, key);
     const settings = settled(given, old?.settings);
     if (foreign(settings, old?.settings, pictures)) return { refused: "unknown_picture", board: key };
+    saved.set(key, { key, title, ...settings });
     const wrong = limits(settings);
     if (wrong) return { refused: "bad_request", board: key, issues: [{ field: `boards.${wrong.field}`, message: wrong.message }] };
     // By value: a list or an object is another one after each read.
-    const fields = old ? (Object.keys(settings) as (keyof BoardSettings)[]).filter((name) => JSON.stringify(settings[name]) !== JSON.stringify(old.settings[name])) : [];
+    const fields = old ? (Object.keys({ ...old.settings, ...settings }) as (keyof BoardSettings)[]).filter((name) => JSON.stringify(settings[name]) !== JSON.stringify(old.settings[name])) : [];
     const fixed = fields.filter((name) => !LIVE.includes(name));
     if (old && fixed.length && inUse(store, old)) return { refused: "board_in_use", board: key, fields: fixed };
     results.push({ key, result: !old ? "created" : fields.length || old.title !== title ? "changed" : "same", reads: inWords(settings) });
     if (results.at(-1)!.result === "same") continue;
-    if (!old || fields.includes("prizes")) pays.push(...settings.prizes.map(({ currency }) => ({ board: key, currency })));
+    if (!old || fields.includes("prizes")) pays.push(...settings.prizes.map((gift) => ({ board: key, gift })));
     if (settings.teams && !old?.settings.teams) teams.push(key);
     if (old && settings.steam && settings.steam !== old.settings.steam) writes.push(() => sweepSteam(store)); // What stands on it already goes there too.
     if (old?.settings.unusual && !settings.unusual) writes.push(() => void store.all("DELETE FROM unusual WHERE board = ?", old.id)); // The marks go with the setting.
+    writes.push(() => void (store.takesScores = undefined));
     writes.push(() => store.usual.clear()); // Other rules, other numbers.
     writes.push(() => void (store.waiting = undefined)); // Scores on a closed board take no place: waiting.ts.
     writes.push(() =>
@@ -122,20 +135,36 @@ export function planBoards(store: Store, boards: BoardInput[], pictures: string[
     );
   }
   // As the boards will be after the save, so that two of them can change places.
-  const atSteam = new Map(store.all<Row>("SELECT id, key, title, settings_json FROM board").map(read).map(({ key, settings }) => [key, settings.steam]));
+  const all = new Map(store.all<Row>("SELECT id, key, title, settings_json FROM board ORDER BY id").map(read).map(({ key, title, settings }) => [key, { key, title, ...settings }]));
+  const atSteam = new Map([...all.values()].map(({ key, steam }) => [key, steam]));
   for (const { key, steam } of boards) if (steam !== undefined) atSteam.set(key, steam);
   const same = boards.find(({ key }) => atSteam.get(key) && [...atSteam].some(([other, id]) => other !== key && id === atSteam.get(key)));
   if (same) return { refused: "bad_request", board: same.key, issues: [{ field: "boards.steam", message: "Another board already sends its scores to this leaderboard at Steam. Each leaderboard takes one board." }] };
-  return { boards: results, pays, teams, write: () => (writes.forEach((write) => write()), keepSigningKey(store)) };
+  for (const [key, one] of saved) all.set(key, one);
+  return { boards: results, after: [...all.values()], pays, teams, write: () => (writes.forEach((write) => write()), keepSigningKey(store)) };
+}
+
+/** Why another part cannot use this board, or null: it is not there, is archived, holds a list for each creation, or belongs to a ladder. */
+export function plainBoard({ boards, ladders }: Pick<Whole, "boards" | "ladders">, key: string): Refusal | null {
+  const board = boards.find((one) => one.key === key);
+  const because = !board ? "missing" : board.archived ? "archived" : board.creations ? "creations" : ladders.some((ladder) => ladder.board === key) ? "ladder" : null;
+  return because && { refused: "wrong_board", board: key, because };
 }
 
 /** The refusal for the first board or goal that needs teams in an app without them. */
 export const teamless = (size: number, needs: Partial<Record<"board" | "goal", string>> | undefined) => (needs && !size ? { refused: "teams_off" as const, ...needs } : null);
 
+/** What a board with a list for each creation cannot have: each of these needs one list for all, or a period. */
+const listsOnly = ["one_period", "segment", "prizes", "teams", "steam", "page", "keep_periods", "unusual", "proof"] as const;
+
 /** What settings may not say together. Checked here, because a save may name only one of them. */
 function limits(board: BoardSettings) {
   const { least, most, run_code, least_seconds, most_each_second, prizes, period, one_period, teams, mode } = board;
   const moves = !!windowOf(board);
+  if (board.creations) {
+    const wrong = listsOnly.find((name) => (Array.isArray(board[name]) ? board[name].length : board[name]));
+    if (period !== "all" || wrong) return { field: wrong ?? "period", message: wrong ? `\`${wrong}\` does not work on a board with \`creations\`.` : "`creations` needs a board with `period` `all`." };
+  }
   if (moves && mode !== "best" && mode !== "total") return { field: "mode", message: "A board for the last 24 hours or 7 days takes `mode` `best` or `total`." };
   if (moves && teams) return { field: "teams", message: "`teams` do not work with a board for the last 24 hours or 7 days." };
   if (teams && mode !== "best" && mode !== "total") return { field: "teams", message: "`teams` need a board with `mode` `best` or `total`." };
@@ -174,7 +203,7 @@ const time = (minutes: number) => (minutes % HOUR ? `${minutes} minutes` : minut
 export function inWords(board: BoardSettings) {
   const every = !hasPeriods(board) || board.period === "once" ? "" : ` per ${board.period}`;
   return [
-    board.one_period ? `Each player has one entry on the whole board, and it belongs to a single ${wordOf(board)}.` : `Each player has one entry${every}.`,
+    board.creations ? "Each creation of a player has a list of its own, and each player has one entry on it. When its content changes, a new list starts." : board.one_period ? `Each player has one entry on the whole board, and it belongs to a single ${wordOf(board)}.` : `Each player has one entry${every}.`,
     {
       first: "Only their first score counts.",
       best: `Their best score counts, and ${board.order === "high" ? "higher" : "lower"} is better.`,
@@ -250,9 +279,9 @@ function prizesInWords(board: BoardSettings) {
   const { prizes } = board;
   const period = wordOf(board);
   if (!prizes.length) return "";
-  const lines = prizes.map(({ to, currency, amount }, i) => {
+  const lines = prizes.map(({ to, ...gift }, i) => {
     const from = (prizes[i - 1]?.to ?? 0) + 1;
-    return `${from === to ? `place ${to} gets` : `places ${from} to ${to} get`} ${amount.toLocaleString("en-US")} \`${currency}\``;
+    return `${from === to ? `place ${to} gets` : `places ${from} to ${to} get`} ${gift.amount.toLocaleString("en-US")} \`${keyIn(gift)}\``;
   });
   return `When ${period === "event" ? "the" : "a"} ${period} ends, ${lines.join(", ")}. Prizes are paid once, 5 minutes after the board stops taking scores for that ${period}. Players who share a place all get its prize, up to 1,000 players in all. Hidden players get nothing.`;
 }

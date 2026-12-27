@@ -11,7 +11,7 @@
 .settings-end { margin-top: var(--s-7); }
 @media (min-width: 75rem) {
   .settings > .part { grid-template-columns: minmax(0, 14rem) minmax(0, 44rem); column-gap: var(--s-7); }
-  .settings > .part > header { grid-column: 1; grid-row: 1; align-self: start; min-height: 0; }
+  .settings > .part > header { grid-column: 1; grid-row: 1; align-self: start; min-height: 0; position: sticky; top: var(--s-5); } /* It stays beside a long part. */
   .settings > .part > :not(header) { grid-column: 2; }
 }
 
@@ -24,6 +24,7 @@
 .turn h3 .switch { display: flex; width: 100%; flex-direction: row-reverse; justify-content: space-between; font-weight: inherit; }
 .turn > p { max-width: 68ch; }
 .turn > .used { margin-top: var(--s-2); }
+.turn > .facts + form { margin-top: var(--s-3); }
 
 /* The logo: how it looks at the left, and what can be done at the right. A picture can be dropped on all of it. */
 .logo-field { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr); align-items: start; gap: var(--s-4) var(--s-5); }
@@ -45,10 +46,10 @@
 @media (forced-colors: active) { .drawings label:has(:checked) { outline: 2px solid; } }
 @media (max-width: 40rem) { .logo-field { grid-template-columns: minmax(0, 1fr); } }
 
-/* Those who sign players in, each with its ids. */
-.stack.sign-in-ids { gap: var(--s-7); }
-.sign-in-ids h3 { font-size: var(--t-4); }
-.sign-in-ids .steps { gap: var(--s-3); margin-top: var(--s-3); }
+/* Those who sign players in, and the two stores, each with its ids. */
+.stack:is(.sign-in-ids, .stores) { gap: var(--s-7); }
+:is(.sign-in-ids, .stores) h3 { font-size: var(--t-4); }
+:is(.sign-in-ids, .stores) .steps { gap: var(--s-3); margin-top: var(--s-3); }
 
 /* The spending limits: one line for each product, and its form opens in the line. */
 .limits { display: grid; border-top: 1px solid var(--line); }
@@ -194,6 +195,7 @@
 .way-needs { padding: var(--s-4) 0 var(--s-3) var(--s-6); }
 .tries { display: grid; max-width: 34rem; border-top: 1px solid var(--line); }
 .tries li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s-3); min-height: var(--tap); border-bottom: 1px solid var(--line); }
+.tries li > .long { flex: 1; padding-block: var(--s-2); } /* A long title breaks, and the button stays beside it. */
 .tries a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .at-steam li > .long { text-align: right; }
 .at-steam li { padding-block: var(--s-1); }
@@ -204,3 +206,22 @@
 .look-of .share { gap: var(--s-5); }
 @media (min-width: 60.01rem) { .look-of .share { grid-template-columns: minmax(0, 1fr) minmax(0, 17rem); } }
 @media (max-width: 40rem) { .way-needs { padding-left: 0; } }
+
+/* The page behind an invite link, and a player card. Both are pictures of something: nothing in them can be pressed. */
+.behind, .card-eg > div { display: grid; gap: var(--s-4); max-width: 25rem; min-width: 0; padding: var(--s-5); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--raised); overflow-wrap: anywhere; }
+.behind > *, .card-eg > div > * { min-width: 0; }
+.behind-who { flex-wrap: nowrap; }
+.behind-title { font-size: var(--t-4); font-weight: 600; line-height: 1.2; text-wrap: balance; }
+.behind ul { display: grid; gap: var(--s-3); }
+.behind li { display: grid; gap: var(--s-1); justify-items: center; }
+.behind li.main > b { background: var(--ink); color: var(--nest); border-color: var(--ink); }
+.behind li > b { display: grid; place-items: center; width: 100%; min-height: var(--tap); padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-2); text-align: center; }
+.behind-code { display: grid; gap: var(--s-1); }
+.behind-code > .mono { padding: var(--s-3) var(--s-2); border: 1px solid var(--line); border-radius: var(--r-2); font-size: var(--t-4); font-weight: 600; letter-spacing: 0.06em; text-align: center; }
+.card-eg { display: grid; gap: var(--s-2); }
+
+/* The kinds of groups: a form takes the place of its line. */
+.turn h4 { margin: 0; font-size: var(--t-3); line-height: 1.2; }
+.holds li > .group-form { flex: 1 0 100%; min-width: 0; }
+.holds li > .stack.group-form > * { justify-self: stretch; }
+@media (max-width: 40rem) { .behind, .card-eg > div { padding: var(--s-4); } }

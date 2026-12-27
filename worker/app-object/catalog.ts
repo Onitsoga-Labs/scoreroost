@@ -6,7 +6,7 @@ import { uncheckedOf } from "./goal";
 import { type Rules, rulesOf, sentGoal } from "./setup";
 import type { Store } from "./store";
 
-type Of<List extends keyof Rules> = Rules[List][number];
+type Of<List extends Exclude<keyof Rules, "parts">> = Rules[List][number];
 /** What a game needs to draw each kind: worker/looks.ts has the rest. */
 type Draws = Pick<BoardSettings, "order" | "period" | "shown"> | Pick<Of<"goals">, "steps" | "levels" | "resets" | "for"> | Pick<Of<"streaks">, "every"> | Pick<Of<"currencies">, "levels"> | Pick<Of<"counters">, "for" | "start" | "least" | "most"> | Pick<Of<"leagues">, "tiers">;
 export type InCatalog = { kind: Thing; key: string; title: string } & ReturnType<typeof looksOf> & Draws & { off?: boolean; secret?: boolean; public?: boolean };

@@ -150,7 +150,7 @@ describe("public reads", () => {
 
     const asked = await ask(`${mine.path}/view`, { method: "OPTIONS", headers: { Origin: GAME, "Access-Control-Request-Method": "PUT", "Access-Control-Request-Headers": "authorization" } });
     expect(asked.status).toBe(204);
-    expect(Object.fromEntries(asked.headers)).toMatchObject({ "access-control-allow-origin": GAME, "access-control-allow-headers": "Authorization, Content-Type, Idempotency-Key", "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS", "access-control-max-age": "7200", vary: "Origin" });
+    expect(Object.fromEntries(asked.headers)).toMatchObject({ "access-control-allow-origin": GAME, "access-control-allow-headers": "Authorization, Content-Type, Idempotency-Key, Game-Version", "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS", "access-control-max-age": "7200", vary: "Origin" });
     const strange = await ask(`${mine.path}/view`, { method: "OPTIONS", headers: { Origin: "https://evil.example", "Access-Control-Request-Method": "PUT" } });
     expect([strange.status, strange.headers.get("Access-Control-Allow-Origin"), strange.headers.get("Access-Control-Allow-Methods")]).toEqual([403, null, null]);
     // A refusal that the page's code has to read.

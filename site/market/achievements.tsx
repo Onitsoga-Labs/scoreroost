@@ -255,7 +255,7 @@ export const achievements: Show = {
         <div className="split">
           <div>
             <h2>Reward every level</h2>
-            <p>Give coins, XP or a <a href="/streaks">streak freeze</a> at each level, up to ten levels. If a request times out and your server sends the event again, the player still gets one reward.</p>
+            <p>Give coins, XP, an <a href="/items">item</a> or a <a href="/streaks">streak freeze</a> at each level, up to ten levels. If a request times out and your server sends the event again, the player still gets one reward.</p>
             <p>The response to an event lists the levels it finished, so your game can show the badge right away.</p>
             <p>
               Need to award one yourself, say to a beta tester? Your server can <a href="/docs/goals#by-hand">give an achievement by hand</a>, with the same reward. For players who made progress before you had ScoreRoost, <a href="/docs/reference#import-progress">import their counts</a>. Importing pays no rewards.

@@ -8,6 +8,7 @@ import { codeFor, takeCode } from "./move";
 import { hasOwnName, playerFor } from "./player";
 import { AHEAD, type Refusal, overBudget } from "./score";
 import { setChoice } from "./segment";
+import { joinNoes } from "./parts";
 import { type Proof, otherId, ownerOf, putSignIn, signInLines, spend, spent, whose } from "./sign-ins";
 import { chooseSteam } from "./steam";
 import { type Store, numberOf } from "./store";
@@ -119,10 +120,11 @@ function bring(store: Store, id: string, player: number, holder: Holder | undefi
   );
   if (!from) return;
   // Their no to player segments and to public lists goes along, and a stop of names or messages, and blocks on both sides, also when nothing else does: it is the same person.
-  if (from.no_segments) setChoice(store, player, false);
+  if (from.no_segments) setChoice(store, player, false, now);
   if (from.hidden_self) setSelfHidden(store, player, true);
   if (from.no_name) moveName(store, from.number, player);
   if (from.no_feedback) store.all("UPDATE player SET no_feedback = 1 WHERE number = ? AND no_feedback = 0", player);
+  joinNoes(store, from.number, player); // To invites, to lists of recent players and to groups, and the stop of a maker.
   joinBonds(store, from.number, player, true); // Whom they blocked, and who blocked them.
   if (!from.guest || from.hidden_dev || from.restricted !== null) return;
   const [account] = store.all<{ last_day: string | null; hidden_dev: number; restricted: number | null }>("SELECT last_day, hidden_dev, restricted FROM player WHERE number = ?", player);

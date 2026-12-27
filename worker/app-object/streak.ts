@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { StreakInput, streakChange } from "../schemas";
 import { type Refusal, playerCall } from "./score";
 import { uncheckedOf } from "./goal";
+import { hasTemplate, tell } from "./inbox";
 import { rulesOf } from "./setup";
 import { MINUTE, weekOf } from "./day";
 import { DAY, type Store, dateOf } from "./store";
@@ -204,6 +205,13 @@ export function offsetIn(store: Store, player: number, rule: Streak) {
 }
 const offsetOf = (rule: Streak, { due, day }: { due: number; day: string }) => (endOf(rule, unitOf(rule.every, Date.parse(day)), 0) - due) / MINUTE - rule.warn_before;
 
+/** The run of a player as it stands, or null without one: whether a warning is still true, app-object/push.ts. */
+export function runOf(store: Store, player: number, key: string) {
+  const rule = rulesOf(store).streaks.find((one) => one.key === key && !one.off);
+  const row = rule && rowOf(store, player, rule.id);
+  return row ? walk(rule, row).run : null;
+}
+
 /** Where a streak stands today, on the player's clock. A player without a row has the freezes of the start. */
 export function standingOf(rule: Streak, row: Row | null, now: number, offset: number) {
   const today = playerUnit(rule, now, offset);
@@ -222,6 +230,7 @@ export function standingOf(rule: Streak, row: Row | null, now: number, offset: n
 /**
  * For the timers that came due, each as `<rule>:<player number>`: who has a day that ends soon and has not done it yet. Each run then gets its next timer, or none when it is over.
  * A player who did it has a later timer by now. One whom the developer only keeps hears nothing: they could do nothing about it. Nor does anybody while the streak is off.
+ * The player gets a line of their own, when there is a template.
  * The timers of both go on, so that the warnings are right when that ends.
  */
 export function atRisk(store: Store, refs: string[], now: number) {
@@ -256,6 +265,7 @@ export function atRisk(store: Store, refs: string[], now: number) {
       lines.push(line);
     }
     line.players.push(player.external_id);
+    if (hasTemplate(store, "streak.ends", rule.key)) tell(store, { player: number, kind: "streak.ends", of: rule.key, key: `streak ${rule.key}`, data: { streak: rule.key, days: state.run }, ends, loud: true }, now);
   }
   return lines;
 }

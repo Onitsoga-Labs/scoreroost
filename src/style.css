@@ -331,6 +331,10 @@ textarea.input { display: block; padding-block: var(--s-2); resize: vertical; }
 .fresh { padding: var(--s-5); border: 1px solid var(--egg); border-radius: var(--r-3); background: var(--egg-soft); }
 .lines { display: grid; border-top: 1px solid var(--line); }
 .lines li { display: grid; grid-template-columns: minmax(3rem, auto) minmax(0, 1fr); gap: var(--s-4); padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
+/* A history: the amounts are one column, however long the longest is. */
+.lines.amounts { grid-template-columns: minmax(3rem, auto) minmax(0, 1fr); column-gap: var(--s-4); }
+.lines.amounts li { grid-column: 1 / -1; grid-template-columns: subgrid; }
+.lines.amounts li > b { text-align: right; }
 .holds { display: grid; border-top: 1px solid var(--line); }
 .holds li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-5); padding: var(--s-4) 0; border-bottom: 1px solid var(--line); }
 .holds li > .stack { flex: 1 1 20rem; min-width: 0; }
@@ -670,6 +674,7 @@ html:has(.told) { scroll-padding-bottom: calc(var(--s-8) + var(--s-6)); } /* Wha
   .table.by-day td, .table.by-day td.n { grid-template-columns: minmax(0, 1fr) auto; }
   .bars, .ends { left: 0; padding-left: 0; }
   .title .button.main { width: 100%; order: 1; }
+  .title > .button:not(.main) + p { margin-top: 0; } /* The button is above it here, not beside the name. */
 }
 /* A finger needs 44 px, also for a link of one line. */
 @media (pointer: coarse) {

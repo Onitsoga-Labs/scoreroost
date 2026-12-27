@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { listed } from "../worker/app-object/format";
 import { childrenInWords, featureWords } from "../worker/children";
 import { FEATURES, type Feature, NEED_WORDS, lineOf, needsOf, onIn } from "../worker/consent";
-import type { ProfilePage, ProfileWords, Rewards, SignInWays, SteamSync } from "../worker/contract";
+import type { CreationCounts, ProfilePage, ProfileWords, Rewards, SignInWays, SteamSync } from "../worker/contract";
 import { QUIET_PLAYER_DAYS, TIMES, type Time, TIME_NAMES } from "../worker/end-dates";
 import { PROOFS } from "../worker/numbers";
 import { Words, useApp } from "./app";
@@ -180,10 +180,11 @@ function ForChildren() {
           {page.problem && <Trouble problem={page.problem} retry={page.reload} />}
           {left && (
             <p className="small">
-              From before, {listed([left.messages && `${count(left.messages)} ${left.messages === 1 ? "message" : "messages"}`, left.saves && `${count(left.saves)} ${left.saves === 1 ? "game save" : "game saves"}`, left.proofs && `${count(left.proofs)} ${left.proofs === 1 ? "waiting score" : "waiting scores"}`].filter((one) => !!one) as string[])} of players are still here.{" "}
+              From before, {listed([left.messages && `${count(left.messages)} ${left.messages === 1 ? "message" : "messages"}`, left.saves && `${count(left.saves)} ${left.saves === 1 ? "game save" : "game saves"}`, left.proofs && `${count(left.proofs)} ${left.proofs === 1 ? "waiting score" : "waiting scores"}`, left.creations && `${count(left.creations.count)} ${left.creations.count === 1 ? "creation" : "creations"}`].filter((one) => !!one) as string[])} of players are still here.{" "}
               {left.messages > 0 && <Link to={`/app/${app.id}/feedback?state=all`}>Delete the messages</Link>}{left.messages > 0 && left.saves > 0 && " "}
               {left.saves > 0 && <Link to="#saves">Delete the saves</Link>}{(left.messages > 0 || left.saves > 0) && left.proofs > 0 && " "}
               {left.proofs > 0 && `Waiting scores go when they are answered, or after ${PROOFS.days} days.`}
+              {left.creations && <> What players built <Link to={`/app/${app.id}/creations`}>is off</Link>{left.creations.ends_at && ` and is deleted on ${left.creations.ends_at.slice(0, 10)}`}.</>}
             </p>
           )}
         </>
@@ -195,9 +196,10 @@ function ForChildren() {
 const TIME_WORDS: Record<Time, { label: string; hint: string; goes: (days: number) => string }> = {
   quiet_days: { label: "Inactive players, in days", hint: "Without a sign of the player, such as an event, a save or a message, for this long, a player is deleted with all their data. A guest never stays longer.", goes: (days) => `Every player who was away for more than ${days} days goes, with all their results.` },
   feedback_days: { label: "Messages from players, in days", hint: "Counted from the day a message was sent.", goes: (days) => `Every message older than ${days} days goes.` },
-  ledger_days: { label: "History of points, in days", hint: "The lines that explain a balance. The balance itself stays.", goes: (days) => `The history of points before the last ${days} days goes. Balances stay.` },
+  ledger_days: { label: "History of points and items, in days", hint: "The lines that explain a balance, and how a player got their items. Balances and items stay.", goes: (days) => `The history of points and items before the last ${days} days goes. Balances and items stay.` },
   log_days: { label: "Events in the log, in days", hint: "What an event counted stays.", goes: (days) => `Events older than ${days} ${days === 1 ? "day" : "days"} leave the log. What they counted stays.` },
 };
+const LEVELS_GO = "Creations go with their maker. Publishing or changing one counts as a sign, and plays by others do not.";
 const inDays = (days: number) => (days === QUIET_PLAYER_DAYS ? "2 years" : `${days} ${days === 1 ? "day" : "days"}`);
 
 /** How long things stay. The longest is the default, and it is fine for most, so the form opens on request. */
@@ -207,6 +209,8 @@ function Times({ setup, reload }: { setup: Rewards; reload: () => Promise<void> 
   const live = app.status === "live";
   const [days, setDays] = useState(() => Object.fromEntries(TIME_NAMES.map((name) => [name, String(setup[name])])) as Record<Time, string>);
   const [asked, setAsked] = useState(false);
+  // Levels go with a maker who is away, however many others play them.
+  const shown = useData<CreationCounts>(setup.creations ? `${at}/creations/counts` : null).data?.shown;
   const wrong = TIME_NAMES.some((name) => wrongNumber(days[name], TIMES[name].least, TIMES[name].most));
   const changed = TIME_NAMES.filter((name) => Number(days[name]) !== setup[name]);
   const fewer = changed.filter((name) => Number(days[name]) < setup[name]);
@@ -219,12 +223,12 @@ function Times({ setup, reload }: { setup: Rewards; reload: () => Promise<void> 
   return (
     <section className="turn">
       <h3>How long data stays</h3>
-      <p className="quiet">Inactive players {inDays(setup.quiet_days)}, messages {inDays(setup.feedback_days)}, the history of points {inDays(setup.ledger_days)}, events in the log {inDays(setup.log_days)}.</p>
+      <p className="quiet">Inactive players {inDays(setup.quiet_days)}, messages {inDays(setup.feedback_days)}, the history of points and items {inDays(setup.ledger_days)}, events in the log {inDays(setup.log_days)}.</p>
       <details>
         <summary>Set shorter times</summary>
         <form className="stack" onSubmit={(e) => (e.preventDefault(), live && !wrong && changed.length && (fewer.length ? setAsked(true) : save.act()))}>
           {TIME_NAMES.map((name) => (
-            <Num key={name} label={TIME_WORDS[name].label} hint={`${TIME_WORDS[name].hint} From ${TIMES[name].least} to ${TIMES[name].most}.`} least={TIMES[name].least} most={TIMES[name].most} value={days[name]} onChange={(to) => setDays((old) => ({ ...old, [name]: to }))} disabled={!live} />
+            <Num key={name} label={TIME_WORDS[name].label} hint={`${TIME_WORDS[name].hint}${name === "quiet_days" && setup.creations ? ` ${LEVELS_GO}` : ""} From ${TIMES[name].least} to ${TIMES[name].most}.`} least={TIMES[name].least} most={TIMES[name].most} value={days[name]} onChange={(to) => setDays((old) => ({ ...old, [name]: to }))} disabled={!live} />
           ))}
           <div><Button type="submit" {...save.button} disabled={!live || wrong || !changed.length}>Save the times</Button></div>
           {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
@@ -232,7 +236,7 @@ function Times({ setup, reload }: { setup: Rewards; reload: () => Promise<void> 
       </details>
       {asked && (
         <Ask title="Delete data sooner?" yes="Save the times" busy={save.busy} problem={save.problem} onYes={save.act} onNo={() => (setAsked(false), save.clear())}>
-          <ul className="dots">{fewer.map((name) => <li key={name}>{TIME_WORDS[name].goes(Number(days[name]))}</li>)}</ul>
+          <ul className="dots">{fewer.map((name) => <li key={name}>{TIME_WORDS[name].goes(Number(days[name]))}{name === "quiet_days" && setup.creations && ` What they built goes too, with the scores and likes of others on it.${shown ? ` ${count(shown)} ${shown === 1 ? "creation is" : "creations are"} shown now.` : ""}`}</li>)}</ul>
           <p>That can start at the next daily clean-up, and you cannot undo it.</p>
         </Ask>
       )}

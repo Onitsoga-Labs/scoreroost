@@ -12,17 +12,25 @@ type Listed = Pick<Page, "path" | "nav" | "description">;
 /** `about` are the pages of the website that say what it is. The docs of a copy have none. */
 export const llms = (pages: Listed[], about: Listed[] = []) => `# ScoreRoost
 
-> A self-hosted leaderboard and gamification API for games and apps: leaderboards, achievements, quests, streaks, in-game currencies, XP, teams and weekly leagues, with an MCP server for coding agents. It runs in your own Cloudflare account. You call it over plain HTTPS, with no package to install.
+> A self-hosted leaderboard and gamification API for games and apps: leaderboards, achievements, quests, streaks, in-game currencies, XP, items, teams, weekly leagues, tournaments, small live matches and messages to players, with an MCP server for coding agents. It runs in your own Cloudflare account. You call it over plain HTTPS, with no package to install.
 
 ## Start here
 
 ${ON_WEBSITE ? `Every developer runs their own copy. ${BUTTON ? "" : "The code is not public yet, so nobody can deploy one today. "}Read ${SITE}/docs/your-own-copy.md first. In every sample, replace ${APP} with the address of that copy.\n\n` : ""}First question: does your game have a server, or one cloud function?
 
-- With a server, in any language, you can use everything. Read ${SITE}/docs.md, then ${SITE}/docs/results.md. For coins, XP and a shop, read ${SITE}/docs/points.md. For the rest, read ${SITE}/docs/streaks.md, ${SITE}/docs/goals.md, ${SITE}/docs/leagues.md and ${SITE}/docs/teams.md.
-- Without a server, the game can send scores to boards that you allow it on, and those scores can be faked. It can also send you messages from players, and keep game saves and friends, and show friends who is online, if you turn those on. Players can choose a public name in the game: ${SITE}/docs/names.md. It can also send the actions of streaks and achievements that you allow it on, and those give no rewards. Points, rules and leagues need a server or one small cloud function. Read ${SITE}/docs/no-server.md first.
+- With a server, in any language, you can use everything. Read ${SITE}/docs.md, then ${SITE}/docs/results.md. For coins, XP and a shop, read ${SITE}/docs/points.md. For the rest, read ${SITE}/docs/streaks.md, ${SITE}/docs/goals.md, ${SITE}/docs/leagues.md, ${SITE}/docs/teams.md, ${SITE}/docs/items.md and ${SITE}/docs/tournaments.md.
+- Without a server, the game can send scores to boards that you allow it on, and those scores can be faked. It can also send you messages from players, and keep game saves and friends, show friends who is online, and let players share levels they built (${SITE}/docs/creations.md), if you turn those on. The same goes for an inbox, live matches, invites to play and crash reports. Players can choose a public name in the game: ${SITE}/docs/names.md. It can also send the actions of streaks and achievements that you allow it on, and those give no rewards. Points, rules, leagues and tournaments need a server or one small cloud function. Read ${SITE}/docs/no-server.md first.
 - Complete code for a game without a server: ${SITE}/docs/web-game.md, ${SITE}/docs/unity.md and ${SITE}/docs/godot.md.
 - Google, Apple, Game Center, Play Games or Steam sign-in inside a game: ${SITE}/docs/sign-in.md, after no-server.md.
+- Online matches in rooms, matchmaking and ratings, with a whole browser game: ${SITE}/docs/rooms.md.
 - A finished sign-in page for the players of a game, and a page where they delete their account: ${SITE}/docs/player-accounts.md.
+- Items that players own, buy and wear, bundles and gift codes: ${SITE}/docs/items.md.
+- Purchases at Apple and Google, checked on the server and given once: ${SITE}/docs/purchases.md. Nobody has tried it with a real purchase yet.
+- An inbox in the game, with news, messages to players and gifts: ${SITE}/docs/messages.md.
+- Push on phones, Macs and in browsers, after the player says yes: ${SITE}/docs/push.md. No real push has been sent with it yet.
+- Tournaments with brackets, Swiss rounds or a score contest, entry fees in the game's own coins, and prizes: ${SITE}/docs/tournaments.md.
+- Invites to play, invite links with a count of new players, boards inside a city or a school, and player cards: ${SITE}/docs/social.md.
+- Crash reports, A/B tests on live config, and a check for old versions of the game: ${SITE}/docs/health.md.
 - A leaderboard on a website: ${SITE}/docs/embed.md for an iframe, ${SITE}/docs/reading.md for your own layout.
 
 Before you write code:
@@ -78,6 +86,7 @@ const elements = (node: Node) => (node as Element).children as Element[];
 /** The HTML names no language, so the caption and the first characters tell it. A test holds them against the fences of the guide. */
 function language(caption: string, code: string) {
   if (caption === "Your privacy notice") return "text"; // Its text can start with a square bracket.
+  if (caption.endsWith("in SQL")) return "sql";
   if (caption.endsWith(".yml")) return "yaml";
   if (caption.endsWith(".mjs")) return "js";
   if (/^\[\w/.test(code)) return "toml";
@@ -101,8 +110,12 @@ function inline(node: Node, at: string): string {
     case "code":
       return raw(node).includes("`") ? `\`\` ${raw(node)} \`\`` : `\`${raw(node)}\``;
     case "a": {
-      const to = attribute(node, "href")!;
-      return `[${inside()}](${to.startsWith("#") ? `${SITE}${at}${to}` : to.startsWith("/") ? `${SITE}${to}` : to})`;
+      const href = attribute(node, "href")!;
+      const to = href.startsWith("#") ? `${at}${href}` : href;
+      // A call is in the file of its group, under its title. Only the page of HTML has its id.
+      const [, id] = /^\/docs\/reference#(.+)$/.exec(to) ?? [];
+      for (const { path, calls } of groups) for (const call of calls) if (call.id === id) return `[${inside()}](${SITE}${path}.md#${call.title.toLowerCase().replace(/[^\w -]/g, "").replaceAll(" ", "-")})`;
+      return `[${inside()}](${to.startsWith("/") ? `${SITE}${to}` : to})`;
     }
     case "b":
       return `**${inside()}**`;
@@ -214,7 +227,7 @@ function operation(call: Call) {
     operationId: call.id,
     summary: call.title,
     description: call.by.includes("secret") ? `${call.does} Needs ${keyOfCall(call)}.` : call.does,
-    security: call.socket ? [] : needsToken(call) ? [{ playerToken: [] }] : call.by.includes("player") ? [{}, { playerToken: [] }] : key,
+    security: call.socket ? [] : needsToken(call) ? [{ playerToken: [] }, ...(call.by.includes("guest") ? [{ playerSecret: [] }] : [])] : call.by.includes("player") ? [{}, { playerToken: [] }] : key,
     parameters: parameters(call),
     ...(call.body && { requestBody: { required: true, content: { "application/json": { schema: described(call, call.body), example: call.example.body } } } }),
     responses: {
@@ -232,7 +245,7 @@ export function openapi() {
   return JSON.stringify(
     {
       openapi: "3.1.0",
-      info: { title: "ScoreRoost API", version: "1", description: "Leaderboards, streaks, points, achievements, quests, counters, rules and weekly leagues for games and apps. Each developer runs a copy in their own Cloudflare account." },
+      info: { title: "ScoreRoost API", version: "1", description: "Leaderboards, streaks, points, achievements, quests, items, counters, rules, weekly leagues, tournaments, small live matches and messages to players, for games and apps. Each developer runs a copy in their own Cloudflare account." },
       servers: [{ url: APP, description: "The address of your own copy of ScoreRoost." }],
       paths,
       components: {

@@ -1,6 +1,10 @@
 import { DAY, MOST, dateOf, iso } from "./day";
 import { migrate } from "./schema";
+import type { Room } from "../guard";
+import type { Ranked } from "./groups";
+import type { PartLife } from "./parts";
 import type { Rules } from "./setup";
+import type { CupPages, OpenCup } from "./tournament";
 import type { Usual } from "./unusual";
 
 export { DAY, dateOf, iso };
@@ -13,9 +17,13 @@ export type Did = [action: string, times: number, amount: number];
 /** So many different actions of a day have a line of their own. The rest is one line, or a game that puts a number in each name would fill the day. */
 export const MOST_ACTIONS = 100;
 
-/** The counts of a day, each a column of `usage_day`. `open_calls`, `open_saves`, `open_social`, `open_friends`, `open_taken`, `saves` and `friends` are the rows that calls of this kind wrote, and `open_players` and `open_month_players` are people: made.ts. A new count needs a column and its name here. */
-export const COUNTS = ["events", "requests", "players", "month_players", "new_players", "week_players", "open_calls", "open_players", "open_month_players", "open_saves", "open_social", "open_friends", "open_taken", "saves", "friends", "rows_read", "busy_ms"] as const;
-type Count = (typeof COUNTS)[number];
+/** The counts of a day, each a column of `usage_day`. `open_calls`, `open_saves`, `open_social`, `open_friends`, `open_taken`, `saves` and `friends` are the rows that calls of this kind wrote, and `open_players` and `open_month_players` are people: made.ts. `NEW_COUNTS` are the rows of the parts in `NEW_SHARES` there: `open_` for games, and without it for a server, an event and the alarm. A new count needs a column and its name here. */
+export const NEW_COUNTS = ["messages", "open_invites", "invites", "open_items", "items", "open_rooms", "rooms", "open_cups", "cups", "open_creations", "creations", "open_crashes"] as const;
+export const COUNTS = [
+  ...["events", "requests", "players", "month_players", "new_players", "week_players", "open_calls", "open_players", "open_month_players", "open_saves", "open_social", "open_friends", "open_taken", "saves", "friends", "rows_read", "busy_ms"] as const,
+  ...NEW_COUNTS,
+] as const;
+export type Count = (typeof COUNTS)[number];
 /** One call in so many that writes nothing is counted, for all of them. To count each one would cost a row for each read. */
 export const SAMPLE = 50;
 /** A large read stands for fewer others, so that one count adds no more rows than this, unless the read alone has more. One of a whole large game, taken 50 times, would close the day for everybody. */
@@ -83,15 +91,20 @@ class Steps {
   }
 }
 
+/** One message for a player who is in the game. */
+export type Note = { handle: string; message: object };
+
 /** The way to an app's tables, once migrate has built them. It counts what the app uses, and the rows written, because Cloudflare bills each one. */
 export class Store {
   #storage: DurableObjectStorage;
   #rows = 0;
+  #booked = 0; // Rows taken ahead: `book`.
   #used = none();
   #day = ""; // The day that these counts belong to.
   #once = Infinity; // The most rows of one change in the call that runs.
   #end = Infinity; // Where `#rows` stops in the change that runs.
   #trial = false; // `undone` runs.
+  #apart = 0; // The rows of the change that runs which `under` gave to another count.
   #held?: { lines: number; rows: number }; // `together` runs: how many lines of the day it did not write, and where `#rows` stood at the last one.
   #opens?: { day: string; n: number };
   /** The rows that every query so far read. */
@@ -123,14 +136,45 @@ export class Store {
     return who;
   }
 
+  /** What a change says to players who are in the game now: inbox.ts. It goes out right after the change, and not at all when it is undone. */
+  #notes: Note[] = [];
+  note(handle: string, message: object) {
+    this.#notes.push({ handle, message });
+  }
+  /** Sends them. Set by the object, as `left`. */
+  say?: (notes: Note[]) => void;
+  /** Whether this player has an open connection. Never for an answer: nobody may learn it but the player. Set by the object. */
+  isHere = (_handle: string): boolean => false;
+  /** Whether what runs is undone at its end: a replay, a simulation, a made-up player. Nobody hears of it. */
+  get onTrial() {
+    return this.#trial;
+  }
+
+  /** Whether a change wrote a word for a room: rooms.ts. The object sends it beside the answer. */
+  words = false;
+
+  /** What the app may use, as the last call or alarm brought it. None right after the object woke, and then `hasShare` in made.ts is false. */
+  room?: Room;
+  /** The id of the app, for an alert. Set as `room` is. */
+  app?: string;
+
   /** Called after a read was counted, because no change comes that would take it along. */
   sampled?: () => void;
 
-  /** Where the clean-up of a day goes on: clean.ts. Forgotten when the object sleeps, and then it starts again. */
-  cleaning?: { day: string; step: number; after: SqlStorageValue[] };
+  /** Where the clean-up of a day goes on, and the parts that are done: clean.ts. Forgotten when the object sleeps, and then it starts again. */
+  cleaning?: { day: string; step: number; after: SqlStorageValue[]; parts: PartLife[] };
 
   /** The setup as it was parsed last: `rulesOf` in setup.ts. Every write to its tables ends it, and so does everything that is undone. */
   rules?: Rules;
+
+  /**
+   * Whether the app may have anything of `extra` but player segments: items, tournaments, texts, settings of the new parts. Read once when the object wakes, and true from the first write on.
+   * Whoever looks for one of these asks this first: an event with only scores, or an idle alarm, needs no setup at all, and must not read it to find nothing.
+   */
+  extras: boolean;
+
+  /** Whether games may send scores or actions here: `takesScores` in made.ts. A write to a board or a rule forgets it. */
+  takesScores?: boolean;
 
   /** What is usual on the boards that mark unusual scores: unusual.ts. Forgotten with what is undone, which was in it. */
   usual = new Map<string, { at: number; is: Usual }>();
@@ -144,13 +188,32 @@ export class Store {
   /** The slots of `event_log` with their numbers, the oldest first: `log` in score.ts. Whoever deletes from that table takes this away. */
   logged?: { slot: number; number: number }[];
 
+  /** How many rooms are open, and the running editions that take scores of a board: rooms.ts and tournament.ts. Undefined until they are read. */
+  openRooms?: Record<"guest" | "player" | "server", number> & { at: number };
+  cups?: OpenCup[];
+  /** What games read about tournaments, for some seconds. */
+  cupPages?: CupPages;
+
+  /** The rankings of groups on boards that were worked out last: groups.ts. */
+  ranked?: Map<string, Ranked>;
+
   /** Forgets what was read from the tables, because something was undone or everything was emptied. */
   forget() {
     this.rules = undefined;
+    this.takesScores = undefined;
     this.usual.clear();
     this.waiting = undefined;
     this.steps.clear();
     this.logged = undefined;
+    this.openRooms = undefined;
+    this.cups = undefined;
+    this.cupPages = undefined;
+    this.ranked = undefined;
+  }
+
+  /** Small values that need no table. A write is part of the change that runs, and undone with it. */
+  get kv() {
+    return this.#storage.kv;
   }
 
   /** How far the app's clock is ahead of ours, in milliseconds. Only the clock of a test app moves: worker/app-object.ts. */
@@ -160,7 +223,9 @@ export class Store {
   constructor(storage: DurableObjectStorage, readonly hash: (id: string) => string, readonly origin: string, readonly signingKey: (version: number) => string) {
     migrate(storage);
     this.#storage = storage;
-    this.offset = this.all<{ clock: number }>("SELECT clock FROM meta")[0]!.clock;
+    const [{ clock, extras }] = this.all<{ clock: number; extras: number }>("SELECT clock, EXISTS (SELECT 1 FROM extra WHERE kind <> 'segment') AS extras FROM meta") as [{ clock: number; extras: number }];
+    this.offset = clock;
+    this.extras = extras > 0;
   }
 
   /**
@@ -188,7 +253,7 @@ export class Store {
    */
   undone<Result>(run: () => Result): Result {
     const back: { result?: Result } = {}; // Ours alone: what is thrown to undo, with the answer in it.
-    const before = structuredClone(this.#used);
+    const [before, booked] = [structuredClone(this.#used), this.#booked];
     try {
       this.#storage.transactionSync(() => {
         this.#end = this.#rows + this.#once;
@@ -200,8 +265,10 @@ export class Store {
       this.#end = Infinity;
       this.#trial = false;
       this.#used = before;
+      this.#booked = booked;
       this.forget();
       this.#takeLeft();
+      this.#notes = [];
       if (error === back) return back.result!;
       this.#keepRows();
       throw error;
@@ -262,6 +329,15 @@ export class Store {
     this.#rows += rows;
   }
 
+  /**
+   * Takes rows of today ahead for a part, such as for a match whose rows come later, or gives back what is left of them on the same day with a number below 0.
+   * They are in the count and in the rows of the day once, also inside a call or `under` of the same part. They are no rows of this change: they do not count for what one change may write, and one that is undone books nothing. Call it only inside `change`.
+   */
+  book(count: Count, rows: number) {
+    this.#used[count] += rows;
+    this.#booked += rows;
+  }
+
   /** Forgets the rows since the last change. Those of a restore are ours, and must not use up the app's day. */
   waive() {
     this.#rows = 0;
@@ -291,20 +367,17 @@ export class Store {
     return (this.#opens.n += more);
   }
 
-  /** What the app used today, with the rows that are not written down yet and those of its opens. The other counts are written down, all but the last few, and those are never events. */
+  /** What the app used today, with the rows that are not written down yet, those of its opens, and the counts that are only in memory. The rows of a change go to its own count at its end, and those of `under` at once. */
   today(now: number) {
-    const rows = this.#rows + this.opens(now) + (this.#held?.lines ?? 0); // The lines that `together` saves count until its end, so that a batch stops where its events would stop one by one.
-    const [line] = this.all<Record<"events" | "rows_written" | "open_calls" | "open_players" | "open_saves" | "open_social" | "open_friends" | "open_taken" | "saves" | "friends", number> & { refused_json: string }>(
-      "SELECT events, rows_written, refused_json, open_calls, open_players, open_saves, open_social, open_friends, open_taken, saves, friends FROM usage_day WHERE day = ?",
-      this.#day,
-    );
-    const today = line ?? { events: 0, rows_written: 0, refused_json: "{}", open_calls: 0, open_players: 0, open_saves: 0, open_social: 0, open_friends: 0, open_taken: 0, saves: 0, friends: 0 };
-    return { ...today, rows_written: today.rows_written + rows };
+    const rows = this.#rows + this.#booked + this.opens(now) + (this.#held?.lines ?? 0); // The lines that `together` saves count until its end, so that a batch stops where its events would stop one by one.
+    const [line] = this.all<Record<Count, number | null> & { rows_written: number; refused_json: string }>(`SELECT ${COUNTS}, rows_written, refused_json FROM usage_day WHERE day = ?`, this.#day);
+    const counts = Object.fromEntries(COUNTS.map((count) => [count, (line?.[count] ?? 0) + this.#used[count]])) as Record<Count, number>;
+    return { ...counts, refused_json: line?.refused_json ?? "{}", rows_written: (line?.rows_written ?? 0) + rows };
   }
 
   /** The same for people, with the counts that are not written down yet. */
   told(now: number) {
-    const rows = this.#rows + this.opens(now);
+    const rows = this.#rows + this.#booked + this.opens(now);
     const [line] = this.all<{ events: number; players: number; refused_json: string; rows_written: number }>("SELECT events, players, refused_json, rows_written FROM usage_day WHERE day = ?", this.#day);
     const refused: Record<string, number> = JSON.parse(line?.refused_json ?? "{}");
     for (const [reason, times] of Object.entries(this.#used.refused)) refused[reason] = (refused[reason] ?? 0) + times;
@@ -335,12 +408,13 @@ export class Store {
   change<Result>(now: number, run: () => Result extends PromiseLike<unknown> ? never : Result, kind?: Count) {
     if (this.away()) throw new Error(AWAY);
     this.#turnTo(now);
-    const before = structuredClone(this.#used);
+    const [before, booked] = [structuredClone(this.#used), this.#booked];
     const start = this.#rows;
     const share = () => {
       this.#end = Infinity; // The line of the day always fits.
-      if (kind && this.#hasUse()) this.#used[kind] += this.#rows - start + 1; // One for the line of the day.
+      if (kind && this.#hasUse()) this.#used[kind] += this.#rows - start - this.#apart + 1; // One for the line of the day.
     };
+    this.#apart = 0;
     try {
       const said = this.#storage.transactionSync(() => {
         this.#end = start + this.#once;
@@ -349,18 +423,32 @@ export class Store {
         if (this.#hasUse()) this.#writeUse();
         return result;
       });
-      const who = this.#takeLeft();
+      const [who, notes] = [this.#takeLeft(), this.#notes];
+      this.#notes = [];
       if (who.length) this.left?.(who);
+      if (notes.length) this.say?.(notes);
       return said;
     } catch (error) {
       this.#takeLeft();
+      this.#notes = [];
       this.#used = before;
+      this.#booked = booked;
+      this.#apart = 0; // Nothing of it stays, so all its rows are of the call.
       this.forget();
       share();
       if (error === TOO_LARGE) this.refuse("too_large");
       this.#keepRows();
       throw error;
     }
+  }
+
+  /** Runs a piece of a change whose rows belong to another count, such as a message that an event sets off. The rows of one inside another are only of the inner one. Call it only inside `change`. */
+  under<Result>(count: Count, run: () => Result): Result {
+    const [start, apart] = [this.#rows, this.#apart];
+    const result = run();
+    this.#used[count] += this.#rows - start - (this.#apart - apart);
+    this.#apart = apart + this.#rows - start;
+    return result;
   }
 
   /**
@@ -426,7 +514,7 @@ export class Store {
     this.#used.rows_read += this.rowsRead - this.#from;
     this.#from = this.rowsRead;
     this.#used.busy_ms += this.#used.requests * CALL_MS + Math.round(this.#used.rows_read / READS_IN_A_MS);
-    const rows = this.#rows + 1; // This line is a billed row too.
+    const rows = this.#rows + this.#booked + 1; // This line is a billed row too.
     const [total] = this.all<Totals>(
       `INSERT INTO usage_day (day, ${COUNTS}, refused_json, actions_json, rows_written) VALUES (?, ${COUNTS.map(() => "?")}, ?, ?, ?)
        ON CONFLICT DO UPDATE SET ${COUNTS.map((count) => `${count} = ${count} + excluded.${count}`)},
@@ -442,6 +530,7 @@ export class Store {
     this.#grow({ rows: total!.rows - rows, requests: total!.requests - requests, reads: total!.reads - rows_read }, total!);
     this.#writes++;
     this.#rows = 0;
+    this.#booked = 0;
     this.#used = none();
   }
 }

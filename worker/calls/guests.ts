@@ -5,8 +5,10 @@ import { countryOf } from "../countries";
 import { sealed } from "../auth";
 import { strangersOut } from "../guard";
 import { midnight, takeOne, visitorOf } from "../limit";
+import { withMoves } from "../live";
 import { eraseGuest, recordDeletion } from "../players";
 import type { Holder } from "../app-object/made";
+import { MADE } from "../app-object/player";
 import { guestOfSecret, sealGuest, sealPlayer, sealSignedIn } from "../public-keys";
 import { feedbackId, gameFeedback, gameMove, gameMoveCode, gameName, gameRun, gameScores, hideChoice, nameReport, nothingSent, segmentChoice } from "../schemas";
 import { type Api, answer, callOf, json, keyOf, noYes, object, read, refuse, small, under, upTo } from "../wire";
@@ -17,14 +19,15 @@ import { type Api, answer, callOf, json, keyOf, noYes, object, read, refuse, sma
  */
 export const guests = new Hono<Api>();
 
-/** For scores and codes: what one visitor sends, whoever they say they are. The counts of writing have names of their own, so that they never use up what reading has. */
-const visitorRoom = (c: Context<Api>) => under(c.env.LIMIT_VISITOR, `send ${c.var.app.id} ${visitorOf(c.req.raw)}`);
+/** What one visitor sends, whoever they say they are. Scores and codes have a count of their own, so that many players behind one address, such as a school, never lose scores because their games read an inbox or a room. */
+const visitorRoom = (c: Context<Api>, what: "send" | "parts") => under(c.env.LIMIT_VISITOR, `${what} ${c.var.app.id} ${visitorOf(c.req.raw)}`);
 
 /**
  * What a guest may still take away in a day after strangers used up their part of the calls. Each such call costs one, whatever it changes, so without an end a few guests could cost the owner money for ever.
  * Each kind has a count of its own, so that nothing keeps somebody from leaving. The hash under which we count ends at midnight.
  */
 const LAST_CALLS = 10;
+const HIGH = ["sends", "inbox reads", "push reads", "push devices", "tournament ready", "match rooms"];
 export const mayTake = (c: Context<Api>, player: string) =>
   takeOne(`takes ${matchedRoutes(c).find(({ method }) => method === c.req.method)!.path} ${sealed(`${c.var.app.id} ${player}`)}`, LAST_CALLS, midnight());
 
@@ -32,16 +35,18 @@ export const mayTake = (c: Context<Api>, player: string) =>
  * The player whose secret came with the call, or the refusal. A guest and a signed-in player may do the same. Every wrong secret gets the same answer.
  * What all guests of the app send is counted only after the secret was right, so that junk cannot use it up. `counted` names that count of a minute:
  * a kind of call that must not use up the minute of the scores gets its own name, which can depend on who sends it. A deletion has none: a flood of scores must not keep somebody from leaving.
- * Only `sends` has the high number: at a launch all players send scores at once.
+ * Only `HIGH` have the high number: at a launch all players send scores at once, and each game reads its inbox and the push choice and sends its device when it starts. Whoever does not say in time that they are there loses their match, so a few players must not fill that count for all.
  */
 export async function guestOf(c: Context<Api>, counted: string | null | ((who: Holder) => string) = "sends"): Promise<{ who: Holder; player: string } | { no: Response }> {
   const { id } = c.var.app;
-  if (!(await visitorRoom(c))) return { no: refuse(c, "slow_down") };
+  if (!(await visitorRoom(c, counted === "sends" || typeof counted === "function" ? "send" : "parts"))) return { no: refuse(c, "slow_down") };
   const who = guestOfSecret(id, /^Bearer (\S+)$/.exec(c.req.header("Authorization") ?? "")?.[1] ?? "");
   if (who === null) return { no: refuse(c, "bad_player_secret") };
   const player = typeof who === "string" ? who : who.id;
   const name = typeof counted === "function" ? counted(who) : counted;
-  const fits = (await under(c.env.LIMIT_PLAYER, `send ${id} ${player}`)) && (name === null || (await under(name === "sends" ? c.env.LIMIT_PLAYERS : c.env.LIMIT_PUBLIC, `${id} ${name}`)));
+  // Anybody can make guests, so they have a count of their own and never use up that of the other players.
+  const all = `${id} ${name}${player.startsWith(MADE) ? " guests" : ""}`;
+  const fits = (await under(c.env.LIMIT_PLAYER, `send ${id} ${player}`)) && (name === null || (await under(HIGH.includes(name) ? c.env.LIMIT_PLAYERS : c.env.LIMIT_PUBLIC, all)));
   if (!fits) return { no: refuse(c, "slow_down") };
   return callOf(c)?.takes && strangersOut(c.var.app.room) && !(await mayTake(c, player)) ? { no: refuse(c, "over_budget") } : { who, player };
 }
@@ -220,7 +225,7 @@ guests.get("/:key/player", async (c) => {
   const who = await guestOf(c, "copies");
   if ("no" in who) return who.no;
   const copy = await object(c).guestCopy(who.who);
-  return copy ? c.json(copy) : refuse(c, "bad_player_secret");
+  return copy ? c.json(await withMoves(c.env, c.var.app, copy)) : refuse(c, "bad_player_secret");
 });
 
 guests.delete("/:key/player", async (c) => {

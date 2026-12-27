@@ -5,8 +5,10 @@ import { whyNoFeedback } from "../feedback";
 import type { FeedbackInput, FeedbackPart } from "../schemas";
 import { HOUR, openBy } from "./day";
 import { HAS_MORE_THAN_FEEDBACK } from "./erase";
-import { type Holder, SOCIAL_SHARE, gameCall, guestNumber, no } from "./made";
+import { dropAnswer, putAnswer } from "./inbox";
+import { type Holder, SOCIAL_SHARE, callerNumber, gameCall, guestNumber, no, partCall } from "./made";
 import { queue } from "./outbox";
+import { partOf } from "./parts";
 import { playerFor, whyNone } from "./player";
 import { type Refusal, brake, oneCall, wrongTime } from "./score";
 import { timesOf } from "./setup";
@@ -17,7 +19,7 @@ import type { Verdict } from "../clef-words";
 import { type Pauses, checksOf } from "./name-check";
 
 /**
- * What players write to the developer. There is no answer to one, so it never becomes a chat.
+ * What players write to the developer. There is one answer at most, in the inbox, and none to that, so it never becomes a chat.
  * The text is read here and on our page, by the player and by the developer's server, and nowhere else: no log, webhook, mail, copy of ours or tool of an agent has it.
  */
 
@@ -32,9 +34,10 @@ const KEY = "feedback ";
 const KEYS = "key >= 'feedback ' AND key < 'feedback!'";
 const MADE = "device = 1 AND guest = 1"; // Of the table `player`. No other table here has these columns.
 
-type Row = { id: string; kind: FeedbackInput["kind"]; text: string; version: string | null; sent: number; done: number | null; ends: number; marked: number };
-const COLUMNS = "feedback.id, kind, text, version, sent, done, ends, marked";
-const said = <T extends Row>({ sent, done, ends, marked, ...row }: T) => ({ ...row, ...(marked && { marked: true as const }), sent_at: iso(sent), done_at: iso(done), ends_at: iso(ends) });
+type Row = { id: string; kind: FeedbackInput["kind"]; text: string; version: string | null; sent: number; done: number | null; ends: number; marked: number; answered?: number | null };
+const COLUMNS = "feedback.id, kind, text, version, sent, done, ends, marked"; // Not `answered` for a file: after a restore the answer is gone, so another one can be sent.
+const SHOWN = `${COLUMNS}, answered`;
+const said = <T extends Row>({ sent, done, ends, marked, answered = null, ...row }: T) => ({ ...row, ...(marked && { marked: true as const }), ...(answered !== null && { answered_at: iso(answered) }), sent_at: iso(sent), done_at: iso(done), ends_at: iso(ends) });
 
 export const feedbackOn = (store: Store) => !!store.all<{ on: number }>('SELECT feedback AS "on" FROM meta')[0]!.on;
 
@@ -121,22 +124,44 @@ export function guestFeedback(store: Store, who: Holder, sent: FeedbackInput, ke
   );
 }
 
+/** The developer's one answer. It goes into the player's inbox, and never rings. Nobody can answer it, so it never becomes a chat. */
+export function answerFeedback(store: Store, id: string, text: string, budget: Room, now: number): Refusal | { answered: string } {
+  const [row] = store.all<{ player: number; kind: FeedbackInput["kind"]; answered: number | null; restricted: number }>(
+    "SELECT player, kind, answered, restricted IS NOT NULL AS restricted FROM feedback JOIN player ON player.number = feedback.player WHERE feedback.id = ? AND ends > ?",
+    id,
+    now,
+  );
+  const why = !row ? "no_feedback" : row.answered !== null ? "already_answered" : row.restricted ? "player_restricted" : null;
+  if (!row || why) return no(store, { refused: why ?? "no_feedback" });
+  if (partOf(store, "messages") === null) return no(store, { refused: "part_off", part: "messages" });
+  const said = partCall(store, budget, "messages", "server", now, (): Refusal | { answered: string } => {
+    if (!putAnswer(store, row.player, id, row.kind, text, now)) return { refused: "inbox_full" };
+    store.all("UPDATE feedback SET answered = ? WHERE id = ?", now, id);
+    return { answered: iso(now) };
+  });
+  if ("refused" in said && said.refused === "inbox_full") store.refuse("inbox_full");
+  return said;
+}
+
 /** All of one player's messages, newest first. */
-export const feedbackOf = (store: Store, player: number, now: number): FeedbackMessage[] => store.all<Row>(`SELECT ${COLUMNS} FROM feedback WHERE player = ? AND ends > ? ORDER BY sent DESC, id DESC`, player, now).map(said);
+export const feedbackOf = (store: Store, player: number, now: number): FeedbackMessage[] => store.all<Row>(`SELECT ${SHOWN} FROM feedback WHERE player = ? AND ends > ? ORDER BY sent DESC, id DESC`, player, now).map(said);
 
 
 export function listFeedback(store: Store, who: { id: string } | { holder: Holder }, now: number) {
-  const player = "id" in who ? numberOf(store, who.id) : guestNumber(store, who.holder);
+  const player = callerNumber(store, who);
   if (player === undefined) return no(store, { refused: "id" in who ? "no_player" : "bad_player_secret" });
   return { feedback: feedbackOf(store, player, now) };
 }
 
 /** A player takes a message back. No budget stops it, and one that is not there, or is another player's, writes nothing. The switch does not matter. */
 export function removeFeedback(store: Store, who: { id: string } | { holder: Holder }, id: string, now: number): Refusal | { removed: boolean } {
-  const player = "id" in who ? numberOf(store, who.id) : guestNumber(store, who.holder);
+  const player = callerNumber(store, who);
   if (player === undefined && "holder" in who) return no(store, { refused: "bad_player_secret" });
   if (player === undefined || !store.all("SELECT 1 FROM feedback WHERE id = ? AND player = ?", id, player).length) return { removed: false };
-  return store.change(now, () => ({ removed: store.all("DELETE FROM feedback WHERE id = ? RETURNING 1", id).length > 0 }));
+  return store.change(now, () => {
+    dropAnswer(store, player, id);
+    return { removed: store.all("DELETE FROM feedback WHERE id = ? RETURNING 1", id).length > 0 };
+  });
 }
 
 /* ---- For the page of the developer. ---- */
@@ -148,7 +173,7 @@ export function feedbackPage(store: Store, { state, kind, marked, from }: Feedba
   const here = `ends > ?1 AND (?2 = 'all' OR (done IS NOT NULL) = (?2 = 'done')) AND (?3 IS NULL OR kind = ?3)`;
   const where = marked ? `${here} AND marked = 0` : here;
   const list = store.all<Row & { player: string; handle: string; no_feedback: number }>(
-    `SELECT ${COLUMNS}, external_id AS player, handle, no_feedback FROM feedback JOIN player ON player.number = feedback.player
+    `SELECT ${SHOWN}, external_id AS player, handle, no_feedback FROM feedback JOIN player ON player.number = feedback.player
      WHERE ${where} AND (?4 IS NULL OR (sent, feedback.id) < (?4, ?5)) ORDER BY sent DESC, feedback.id DESC LIMIT ?6`,
     now,
     state,

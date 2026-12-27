@@ -14,7 +14,9 @@ time.get("/webhooks", async (c) => c.json(await object(c).webhooks()));
 
 time.post("/webhooks", small, async (c) => {
   const body = read(c, webhook, await json(c));
-  return "no" in body ? body.no : noted(c, await object(c).saveWebhook(body.ok, c.var.app.room), "webhook.save");
+  if ("no" in body) return body.no;
+  const { moved: _, ...said } = { moved: false, ...(await object(c).saveWebhook(body.ok, c.var.app.room)) };
+  return noted(c, said, "webhook.save");
 });
 
 time.post("/webhooks/send-again", small, async (c) => {

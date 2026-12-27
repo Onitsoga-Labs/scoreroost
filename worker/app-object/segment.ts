@@ -1,5 +1,6 @@
 import { type SegmentInput, type Side, sidesOf } from "../schemas";
 import { counterAt } from "./counter";
+import { countOut, countSeen } from "./experiment";
 import { levelOf } from "./level";
 import { holds } from "./custom";
 import { passed } from "./goal";
@@ -10,6 +11,7 @@ import { HOUR } from "./day";
 import { DAY, type Store, iso } from "./store";
 import { rowIn, standingOf } from "./streak";
 import type { Room } from "../guard";
+import { LADDER } from "../numbers";
 
 /**
  * Player segments: a group of players by a condition, such as more than 100 coins and 14 days away. A segment of a board is something else.
@@ -33,6 +35,7 @@ type Tables = {
   streak: { base_json: string | null; days_json: string };
   progress: { level: number; period: string | null };
   rank: { tier: number };
+  rating: { rating: number };
 };
 /** The column that names the thing, and the others that we need. Each of these tables has the player first in its key, so a range of players reads only their rows. */
 const COLUMNS: Record<keyof Tables, [of: string, more: string]> = {
@@ -41,6 +44,7 @@ const COLUMNS: Record<keyof Tables, [of: string, more: string]> = {
   streak: ["rule", "base_json, days_json"],
   progress: ["rule", "level, period"],
   rank: ["league", "tier"],
+  rating: ["ladder", "rating"],
 };
 
 /** For the players from `first` to `last`: each name of the conditions as a function of the player. A table is read once, and only when a name needs it. */
@@ -81,6 +85,10 @@ function valuesFor(store: Store, setup: Rules, names: Set<string>, first: number
       const league = named(setup.leagues);
       const row = rowsOf("rank", league.id);
       return (player) => tierIn(league, row(player)?.tier);
+    }
+    if (kind === "rating") {
+      const row = rowsOf("rating", named(setup.ladders).id);
+      return (player) => row(player)?.rating ?? LADDER.start;
     }
     const goal = named(setup.goals);
     const row = rowsOf("progress", goal.id);
@@ -128,7 +136,7 @@ export function segmentsOf(store: Store, setup: Rules, segments: Segment[], numb
 const pieceAfter = (store: Store, after: number, most: number) => store.all<Player>(`SELECT ${PLAYER} FROM player WHERE number > ? ORDER BY number LIMIT ?`, after, most);
 const nextOf = (players: Player[], most: number) => (players.length === most ? players.at(-1)!.number : null);
 /** Everything that a segment can read. It goes with every piece of a count, so that no size is made of two versions of the setup. */
-const versionOf = (store: Store, { rules: _, ...setup }: Rules) => store.hash(`segments ${JSON.stringify(setup)}`);
+const versionOf = (store: Store, { streaks, currencies, goals, counters, leagues, segments }: Rules) => store.hash(`segments ${JSON.stringify({ streaks, currencies, goals, counters, leagues, segments })}`);
 
 /** A count that goes on: the segments by their numbers, how many were in each so far, and of how many players. */
 export type Count = { version: string; from: number; ids: number[]; sizes: number[]; players: number };
@@ -180,14 +188,19 @@ export function segmentPage(store: Store, key: string, after: number, now: numbe
 
 /* ---- A player's no ---- */
 
-/** Saves the choice of one player. The same choice again writes nothing. Call it only inside `store.change`. */
-export const setChoice = (store: Store, number: number, on: boolean) => void store.all("UPDATE player SET no_segments = ?1 WHERE number = ?2 AND no_segments <> ?1", Number(!on), number);
+/** Saves the choice of one player. The same choice again writes nothing. A no is also one to A/B tests, and takes the player out of what they counted. Call it only inside `store.change`. */
+export function setChoice(store: Store, number: number, on: boolean, now = store.now()) {
+  const [player] = store.all<{ id: string; last_day: string | null; device: number }>("UPDATE player SET no_segments = ?1 WHERE number = ?2 AND no_segments <> ?1 RETURNING external_id AS id, last_day, device", Number(!on), number);
+  if (!player || !store.extras) return;
+  if (!on) countOut(store, { number, id: player.id }, player.last_day, now);
+  else if (player.last_day) countSeen(store, { number, id: player.id }, null, now, player.last_day, player.device);
+}
 /** The developer's server passes on what the player said. It never makes a player, and no budget stops a no. */
 export function chooseSegments(store: Store, id: string, on: boolean, budget: Room, now: number): Refusal | { on: boolean } {
   const [player] = store.all<{ number: number; no_segments: number }>("SELECT number, no_segments FROM player WHERE external_id = ?", id);
   if (!player) return { refused: "no_player" };
   const over = on && player.no_segments ? overBudget(store, budget, now) : null;
   if (over) return over;
-  store.change(now, () => setChoice(store, player.number, on));
+  store.change(now, () => setChoice(store, player.number, on, now));
   return { on };
 }

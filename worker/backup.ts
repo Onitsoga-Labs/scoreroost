@@ -6,6 +6,7 @@ import { DAY, HISTORY_DAYS, MINUTE, dateOf, minuteOf } from "./app-object/day";
 import { D1_TABLES } from "./end-dates";
 import { OUTSIDE, SUMS, copyFull, copyOf, limitOfCopy, saveStores } from "./guard";
 import { FULL } from "./guard-words";
+import { endRecords } from "./live";
 import { closeOnline } from "./online";
 import { alert } from "./alerts";
 import { REASONS } from "./reasons";
@@ -52,6 +53,7 @@ const CONTROL = {
   copy_key: "workspace, prefix, created_by, created, last_used, revoked",
   agent_key: "workspace, prefix, user, name, write, created, last_used, ends",
   play_games_client: "workspace, client, created", // Without the secret. After a full loss each studio types it in again.
+  outside_key: "id, workspace, app, kind, ids_json, created", // The same. Nor what we remember of it.
   steam_app: "workspace, steam_app, created", // Without the key, as above.
   public_key: "key, app, name, origins_json, created_by, created, revoked",
   listing: "app, slug, title, url, state, reason, shown_url, since, proved, how, checked, misses, reports, created, changed, shown_profile, pictures_confirmed",
@@ -245,7 +247,7 @@ async function tellFewer(env: Env, now: number, gone: Set<string>, none: string[
  * An app whose copy was cut off or failed today comes last in the next run, so one that is too large for a run stands in the way of no other.
  * One app that fails does not stop the others. The job then fails as a whole.
  * When the storage is full, the largest apps lose their oldest copies, and then get no new one. A studio that holds less than its even part of the storage, with its pictures, always gets the copies of all its apps, so no studio can fill it up and stop the backups of another.
- * shortcut: one run copies the apps one after another, 15 minutes at most, the limit of a cron. Before they need more than the runs of one night, send one queue message for each app.
+ * shortcut: one run copies the apps one after another, 15 minutes at most, the limit of a cron. Before they need more than the runs of one night, let the alarm of each app's own object write its copy.
  */
 export async function backUp(env: Env, now: number): Promise<string> {
   const today = dateOf(now);
@@ -719,6 +721,7 @@ export async function restoreApp(env: Env, app: Target, date: string): Promise<{
   await check([...written, ...rules.left()]);
   // Asked again right before: another restore that we went along with can have finished since.
   if (await isLive()) await giveWay();
+  await endRecords(object);
   await object.wipe(false, { run, written });
   // Before the players, so that none of the deleted comes to exist, and before the app's own alarm can copy a lower usage over ours.
   // `hold` stops the timers until the sweep: a period or a warning that is due while we load would go by half of the data.

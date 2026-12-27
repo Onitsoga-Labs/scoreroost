@@ -1,12 +1,13 @@
 import { env } from "cloudflare:workers";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, inject, it } from "vitest";
 import { type Repo, deploy, kept, update, updateLink, updateWorkflow } from "../scripts/button";
 import { BUILT, CONFIG, GUARDED, type Hands, OPEN, SECRETS, Stop } from "../scripts/install";
 import { readJsonc } from "../scripts/scan-build";
 import { ownCopy, ownCopyBody } from "../site/own-copy";
 import { SHORTEST } from "../worker/setup-password";
 import { BUTTON } from "../worker/website";
+import type { Nights } from "./node";
 
 /* A copy from Cloudflare's deploy button: scripts/button.ts. Cloudflare is pretended, and nothing here reaches it. The SQL runs in a real D1 with our tables. */
 
@@ -421,11 +422,19 @@ describe("new versions", () => {
     expect(file).toContain(`= schedule ] && ! grep -qiE '^ *"AUTO_UPDATE": *"(on|yes|true)"' wrangler.jsonc; then`);
     expect(file.indexOf("exit 0")).toBeLessThan(file.indexOf("git ls-remote"));
     expect(file).toContain(`git ls-remote --tags --refs --sort=-v:refname ${REPO}.git | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+$'`);
-    expect(file).toContain("could break your copy"); // The owner asked for a warning beside the switch (2026-12-26).
+    expect(file).toContain("could break your copy"); // A warning stands beside the switch.
     const docs = renderToStaticMarkup(ownCopyBody("https://deploy.example.com"));
     expect(docs).toContain('id="auto-update">Automatic updates (off by default)');
     expect(docs.split('id="auto-update"')[1]!.split("AUTO_UPDATE")[0]).toContain("an automatic update can break your copy");
-    expect(file).not.toMatch(/secrets\.|pull_request|FETCH_HEAD/);
+    expect(file).not.toMatch(/secrets\.|pull_request/);
+  });
+
+  it("wait 2 days before a line of them runs, by a time and a tag that nobody can change, and never come from a branch with the name of a version", async () => {
+    const script = updateWorkflow(REPO).split("run: |\n")[1]!.replace(/^ {10}/gm, "");
+    const nights = await (await fetch(`${inject("loader")}update`, { method: "POST", body: JSON.stringify({ script, repo: REPO }) })).json<Nights>();
+    const good = "install good\nscripts/button.ts good\n";
+    expect(Object.fromEntries(Object.entries(nights).map(([name, { code, ran }]) => [name, [code, ran]]))).toEqual({ "old enough": [0, good], "too new": [0, ""], "can still move": [0, ""], "a try": [0, ""], "no release": [0, ""], "by hand": [0, good] });
+    expect(nights["too new"]!.out).toContain("v9.9.9 waits");
   });
 
   const DAY = 86_400_000;

@@ -94,7 +94,7 @@ const stop = (store: Store, id: string) =>
 
 /**
  * Makes a webhook, or changes one. Without an id, the one with this address is meant, so that the same call again makes no second one.
- * The address was checked by the caller. Call it only inside `store.change`.
+ * `moved`: messages go to an address that this webhook did not have before. The address was checked by the caller. Call it only inside `store.change`.
  */
 export function saveEndpoint(store: Store, asked: { id?: string; url: string; events: WebhookEvent[]; off: boolean }) {
   const all = endpoints(store);
@@ -104,7 +104,7 @@ export function saveEndpoint(store: Store, asked: { id?: string; url: string; ev
 
   const events = JSON.stringify([...asked.events].sort());
   const id = old?.id ?? randomBytes(12).toString("base64url");
-  if (old && old.url === asked.url && old.events_json === events && (old.off !== null) === asked.off) return { id };
+  if (old && old.url === asked.url && old.events_json === events && (old.off !== null) === asked.off) return { id, moved: false };
   const off = asked.off ? (old?.off ?? Date.now()) : null;
   // A new address, or one that is turned on again, starts without failures. One that the developer turns off keeps none either,
   // so that `failing` on a webhook that is off means that we turned it off: our page says so.
@@ -120,7 +120,7 @@ export function saveEndpoint(store: Store, asked: { id?: string; url: string; ev
     Date.now(),
   );
   if (off !== null) stop(store, id);
-  return { id };
+  return { id, moved: old?.url !== asked.url };
 }
 
 /** Removes a webhook with its messages. False when there is none with this id. */
@@ -182,12 +182,12 @@ export const nextTry = (store: Store) =>
 
 export type Line = { number: number; endpoint: string; body: string; tries: number; url: string; version: number; changed: number | null; oldest: number | null };
 
-/** What is due to be sent now: of each webhook its own part, the longest waiting first. One to which nothing arrives gets a single try. */
-export function dueLines(store: Store, now: number): Line[] {
+/** What is due to be sent now, and never more than `most`: of each webhook its own part, the longest waiting first. One to which nothing arrives gets a single try. */
+export function dueLines(store: Store, now: number, most = Infinity): Line[] {
   const awake = store.all<Pick<Endpoint, "id" | "url" | "version" | "changed" | "oldest" | "failing">>("SELECT id, url, version, changed, oldest, failing FROM endpoint WHERE off IS NULL AND ifnull(rest_until, 0) <= ?", now);
   return awake.flatMap(({ id, failing, ...webhook }) =>
     store
-      .all<Pick<Line, "number" | "body" | "tries">>(`SELECT number, body, tries FROM outbox WHERE endpoint = ? AND due <= ? AND ${NEXT} ORDER BY due, number LIMIT ?`, id, now, failing === null ? Math.floor(AT_A_TIME / awake.length) : 1)
+      .all<Pick<Line, "number" | "body" | "tries">>(`SELECT number, body, tries FROM outbox WHERE endpoint = ? AND due <= ? AND ${NEXT} ORDER BY due, number LIMIT ?`, id, now, failing === null ? Math.floor(Math.min(AT_A_TIME, most) / awake.length) : 1)
       .map((line) => ({ ...line, ...webhook, endpoint: id })),
   );
 }
@@ -231,16 +231,37 @@ export function tried(store: Store, sent: Line, status: number | null, now: numb
 
 /**
  * The messages about these players, a list of ids in ?1. A message about one player has them in the column `player`, which has an index: an outbox can be long.
- * The others can name players inside `top` or in the list `players`, and are read whole. A large app has thousands of those, so ask once in a change.
+ * The others can name players inside `top` or `matches`, or in the list `players`, and are read whole. A large app has thousands of those, so ask once in a change.
  */
 const NAMED = `(player IN (SELECT value FROM json_each(?1)) OR (player IS NULL AND (
   EXISTS (SELECT 1 FROM json_each(body, '$.data.top') WHERE value ->> '$.player' IN (SELECT value FROM json_each(?1)))
-  OR EXISTS (SELECT 1 FROM json_each(body, '$.data.players') WHERE value IN (SELECT value FROM json_each(?1))))))`;
+  OR EXISTS (SELECT 1 FROM json_each(body, '$.data.players') WHERE value IN (SELECT value FROM json_each(?1)))
+  OR EXISTS (SELECT 1 FROM json_each(body, '$.data.matches') WHERE value ->> '$.a.player' IN (SELECT value FROM json_each(?1)) OR value ->> '$.b.player' IN (SELECT value FROM json_each(?1))))))`;
 
-/** The messages about these players go with them. */
-export const removeMessages = (store: Store, ids: string[]) => void store.all(`DELETE FROM outbox WHERE ${NAMED}`, JSON.stringify(ids));
+type Body = { type: WebhookEvent | "studio" | "test"; created_at: string; data: { player?: string | null; players?: string[] | number; top?: { player: string }[]; matches?: { a: { player: string }; b: { player: string } }[] } };
 
-type Body = { type: WebhookEvent | "studio" | "test"; created_at: string; data: { player?: string | null; players?: string[]; top?: { player: string }[] } };
+/** The list `players`. For a tournament that ended it is a number. */
+const listed = ({ players }: Body["data"]) => (Array.isArray(players) ? players : []);
+
+/** A message without these players, or null when it says nothing without them. A round of a tournament loses only their matches, and the end of a match only their names: the server has to answer both, or they count for nobody. */
+function without(body: string, gone: Set<unknown>): string | null {
+  const message = JSON.parse(body) as Body;
+  const { matches, players } = message.data;
+  const left = message.type === "room.finished" && Array.isArray(players) ? { players: players.filter((id) => !gone.has(id)) } : { matches: matches?.filter(({ a, b }) => !gone.has(a.player) && !gone.has(b.player)) };
+  return Object.values(left)[0]?.length ? JSON.stringify({ ...message, data: { ...message.data, ...left } }) : null;
+}
+
+/** The messages about these players go with them, except for what is left without them. */
+export function removeMessages(store: Store, ids: string[]) {
+  const gone = new Set<unknown>(ids);
+  const drop: number[] = [];
+  for (const { number, others } of store.all<{ number: number; others: string | null }>(`SELECT number, iif(kind IN ('tournament.round', 'room.finished'), body, NULL) AS others FROM outbox WHERE ${NAMED}`, JSON.stringify(ids))) {
+    const left = others && without(others, gone);
+    if (left) store.all("UPDATE outbox SET body = ? WHERE number = ?", left, number);
+    else drop.push(number);
+  }
+  if (drop.length) store.all("DELETE FROM outbox WHERE number IN (SELECT value FROM json_each(?))", JSON.stringify(drop));
+}
 
 /** After a merge the messages about the guest are about the player. Removing them would take the news of others with them. */
 export function renameInMessages(store: Store, from: string, to: string) {
@@ -249,8 +270,8 @@ export function renameInMessages(store: Store, from: string, to: string) {
     const { data } = message;
     const name = (id: string) => (id === from ? to : id);
     if (data.player === from) data.player = to;
-    if (data.players) data.players = [...new Set(data.players.map(name))];
-    for (const line of data.top ?? []) line.player = name(line.player);
+    if (Array.isArray(data.players)) data.players = [...new Set(data.players.map(name))];
+    for (const line of [...(data.top ?? []), ...(data.matches ?? []).flatMap(({ a, b }) => [a, b])]) line.player = name(line.player);
     store.all("UPDATE outbox SET body = ? WHERE number = ?", JSON.stringify(message), number);
   }
 }
@@ -260,7 +281,10 @@ export const messagesAbout = (store: Store, id: string) =>
   store.all<{ body: string }>(`SELECT body FROM outbox WHERE ${NAMED} ORDER BY number`, JSON.stringify([id])).map(({ body }) => {
     const message = JSON.parse(body) as Body;
     if (message.data.top) message.data.top = message.data.top.filter(({ player }) => player === id);
-    if (message.data.players) message.data.players = [id];
+    if (Array.isArray(message.data.players)) message.data.players = [id];
+    const { matches } = message.data;
+    const own = <Side extends { player: string }>(side: Side) => (side.player === id ? side : ({} as Side));
+    if (matches) message.data.matches = matches.filter(({ a, b }) => a.player === id || b.player === id).map((match) => ({ ...match, a: own(match.a), b: own(match.b) }));
     return message;
   });
 
@@ -291,22 +315,24 @@ export function restoreWebhook(store: Store, { id, url, events, version, changed
   );
 }
 
-/** A message whose webhook is not there, or that names a player who is not, stays out. So nobody who was deleted comes back in one. The news of a deletion is about somebody who is gone, and it still has to arrive. */
+/** A message whose webhook is not there, or that names a player who is not, stays out, and a round of a tournament comes without their match. So nobody who was deleted comes back in one. The news of a deletion is about somebody who is gone, and it still has to arrive. */
 export function restoreMessage(store: Store, { number, endpoint: id, kind, body, state, tries, due, status, ends }: ReturnType<typeof messageLines>["lines"][number]["message"]) {
   if (kind === "score.waiting") return; // No score waits after a restore, so nobody could answer it.
   // A line for another app of the studio has no webhook. It goes through the gate again when it is sent.
   const webhook = kind === "studio" ? null : endpoint(store, id);
   if (webhook === undefined) return;
   const { data } = JSON.parse(body) as Body;
-  const named = [data.player, ...(data.players ?? []), ...(data.top ?? []).map(({ player }) => player)].filter((player) => typeof player === "string");
-  if (kind !== "player.deleted" && store.all("SELECT 1 FROM json_each(?) ids WHERE NOT EXISTS (SELECT 1 FROM player WHERE external_id = ids.value)", JSON.stringify(named)).length) return;
+  const named = [data.player, ...listed(data), ...(data.top ?? []).map(({ player }) => player), ...(data.matches ?? []).flatMap(({ a, b }) => [a.player, b.player])].filter((player) => typeof player === "string");
+  const gone = kind === "player.deleted" ? [] : store.all<{ value: string }>("SELECT value FROM json_each(?) ids WHERE NOT EXISTS (SELECT 1 FROM player WHERE external_id = ids.value)", JSON.stringify(named)).map(({ value }) => value);
+  const says = gone.length ? without(body, new Set(gone)) : body;
+  if (says === null) return;
   const waits = state === "waiting" && !webhook?.off;
   store.all(
     "INSERT INTO outbox (number, endpoint, kind, body, state, tries, due, status, ends) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
     number,
     id,
     kind,
-    body,
+    says,
     state === "waiting" && !waits ? "failed" : state,
     tries,
     waits ? due : null,

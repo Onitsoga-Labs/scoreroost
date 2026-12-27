@@ -3,6 +3,7 @@ import type { Room } from "../guard";
 import { PROOFS, SIGNING_KEYS } from "../numbers";
 import { type Board, boardFor } from "./board";
 import { DAY, MINUTE, windowOf } from "./day";
+import { isMade } from "./made";
 import { queue } from "./outbox";
 import { type NameRow, allNumbered, named } from "./player";
 import { type Entry, type Outcome, type Refusal, entryOf, land, oneCall, stands } from "./score";
@@ -58,11 +59,11 @@ export function endSigningKey(store: Store, version: number): Refusal | { ended:
 /** The key of a version that works, or null. */
 export const signingKeyOf = (store: Store, version: number) => (signingKeys(store).some((one) => one.version === version) ? store.signingKey(version) : null);
 
-type Sent = { score: number; run?: string; signature?: string; proof?: string };
+type Sent = { score: number; creation?: string; run?: string; signature?: string; proof?: string };
 const bytesOf = (proof = "") => Buffer.byteLength(proof);
 
-/** What the game signs. The first line is the version of this form. The proof is last, so it may have line breaks. */
-export const signedText = (board: string, { score, run, proof = "" }: Sent) => ["1", run, board, score, proof].join("\n");
+/** What the game signs. The first line is the version of this form. After a board with a list for each creation stands the code. The proof is last, so it may have line breaks. */
+export const signedText = (board: string, { score, creation, run, proof = "" }: Sent) => ["1", run, board, ...(creation === undefined ? [] : [creation]), score, proof].join("\n");
 
 /** Why the scores of a game are refused as a whole, or null. It writes nothing, so the run codes and the key of the event still work after a refusal. */
 export function gameMisses(store: Store, plan: { board: Board; sent: Sent }[], player: number, now: number): Refusal | null {
@@ -93,7 +94,6 @@ export function gameMisses(store: Store, plan: { board: Board; sent: Sent }[], p
 const COUNTED = 5 * MINUTE;
 /** Nobody can answer a score on a closed board, or of a player whom the developer only keeps. So those take no place. */
 const CLOSED = "SELECT id FROM board WHERE settings_json ->> '$.archived' = 1";
-const isMade = (store: Store, player: number) => store.all("SELECT 1 FROM player WHERE number = ? AND device = 1 AND guest = 1", player).length > 0;
 
 /** Why no more scores of this player can wait, or null. */
 function noPlace(store: Store, player: number, more: number, now: number) {

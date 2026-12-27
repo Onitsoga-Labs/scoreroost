@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Link, Navigate, Outlet, useNavigate, useParams } from "react-router";
 import type { AppLine, MyInvite, WorkspaceLine } from "../worker/contract";
 import { api, isProblem, useAct } from "./api";
@@ -121,7 +121,7 @@ export function StudioPages() {
   const apps = useApps();
   const here = apps.data?.workspaces.some((one) => one.id === id);
   if (!apps.data || (!here && apps.problem)) return <Loaded from={{ ...apps, data: undefined }} height="60vh">{() => null}</Loaded>;
-  return here ? <Outlet key={id} /> : <NoPage />;
+  return here ? <Suspense><Outlet key={id} /></Suspense> : <NoPage />;
 }
 
 export const NewStudioPage = () => <Loaded from={useApps()} height="60vh">{() => <NewStudio />}</Loaded>;

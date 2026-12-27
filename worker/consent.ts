@@ -1,6 +1,6 @@
 import type { FeatureNeed } from "./contract";
 import { FEEDBACK_DAYS } from "./end-dates";
-import { PROOFS } from "./numbers";
+import { CRASH_DAYS, PROOFS } from "./numbers";
 import { SIGNED_IN_DAYS } from "./sign-in-words";
 
 /**
@@ -29,6 +29,22 @@ export type Read = {
   unique_visitors?: boolean;
   sign_in?: { email?: boolean; page?: object | null };
   saves?: object | null;
+  items?: { key: string; off?: boolean }[];
+  item_use?: { show?: boolean } | null;
+  purchases?: object | null;
+  messages?: { push?: object | null } | null;
+  invites?: object | null;
+  invite_links?: object | null;
+  groups?: { key: string; open?: boolean; off?: boolean }[];
+  player_cards?: { numbers?: string[] } | null;
+  recent_players?: boolean | null;
+  crashes?: boolean;
+  experiments?: { key: string; off?: boolean }[];
+  game_versions?: object | null;
+  creations?: { show?: string } | null;
+  rooms?: { key: string; off?: boolean; matchmaking?: object | null }[];
+  ladders?: { key: string; off?: boolean }[];
+  tournaments?: { key: string; off?: boolean; public?: boolean }[];
   steam_sync?: boolean; // Whether the app is connected with Steam. No setting: worker/app-object/steam.ts.
 };
 type Line = {
@@ -71,13 +87,13 @@ export const NEEDS = {
     needs: "ask",
     who: "Everybody who opens your game.",
     why: "This call only serves your statistics.",
-    todo: "Ask in the game first, and send the open only after a yes. The game works the same after a no.",
+    todo: "Ask in the game first, and send the open only after a yes. The game works the same after a no. The same yes covers the call that says a push was opened.",
     notice: "If you say yes, we count how often the game is opened, by day, country and platform. We don't store who opened it.",
     open: "The law isn't clear for a call without an ID, so asking is the safe way.",
     docs: "/docs/privacy#ask",
     told: "tick",
     children: "opens that the game sends",
-    calls: ["POST /v1/public/:key/opens"],
+    calls: ["POST /v1/public/:key/opens", "POST /v1/public/:key/push/opened"],
   },
   studio: {
     name: "Actions that count in another game",
@@ -211,7 +227,7 @@ export const NEEDS = {
     who: "Every player who writes one.",
     why: "You get to read what a player wrote, and it can hold anything.",
     todo: "Say it in your notice, above the Send button. No tick box is needed, as far as we know.",
-    notice: `Only we read your message. It's deleted after [${FEEDBACK_DAYS.sent}] days at the latest, and you can delete it sooner.`,
+    notice: `Only we read your message. It's deleted after [${FEEDBACK_DAYS.sent}] days at the latest, and you can delete it sooner. [If you answer: We can answer you once, in the game.]`,
     docs: "/docs/feedback",
     told: "setup",
     children: "player feedback",
@@ -224,7 +240,7 @@ export const NEEDS = {
     who: "Every player who has friends or followers.",
     why: "A friend or a follower sees a player's name, look and scores, and you can read who is friends with whom.",
     todo: "Say it in your notice. Both sides have to agree to a friendship, so no other question is needed, as far as we know. Leave requests and followers off until the player turns them on, and never read the contacts on the phone.",
-    notice: "Your friends see your name and scores, and so do players who follow you if you allow it. We can see who your friends are. You can remove or block anyone at any time.",
+    notice: "Your friends see your name and scores, and so do players who follow you if you allow it. [If your game says it: Your friends can hear that you passed their score, some hours later.] We can see who your friends are. You can remove or block anyone at any time.",
     docs: "/docs/friends",
     told: "setup",
     children: "friends",
@@ -276,15 +292,15 @@ export const NEEDS = {
   sent_checks: {
     name: "Texts and pictures that you send to be checked",
     needs: "notice",
-    who: "Every player whose text or picture you send.",
-    why: "Cloudflare looks at the text or the picture with an AI model. It can do that outside the EU. Your copy doesn't store it.",
-    todo: "Say it in your notice, and beside the button that uploads the picture or saves the text. Send only what other players would see, and no names, player IDs or private messages. Let a person decide about a player.",
-    notice: "Cloudflare checks [avatars and profile texts] with an AI model before other players see them. It can do that outside the EU. You can ask us to have a person look at the result.",
+    who: "Every player whose text or picture you send. If `show` of creations is `after_check`, also every player who publishes one, for its title.",
+    why: "Cloudflare looks at the text, the picture or the title of a creation with an AI model. It can do that outside the EU. Your copy doesn't store what you send to be checked, and it keeps a creation until that is deleted.",
+    todo: "Say it in your notice, and beside the button that uploads the picture, saves the text or publishes the creation. Send only what other players would see, and no names, player IDs or private messages. Let a person decide about a player.",
+    notice: "Cloudflare checks [avatars, profile texts and titles of levels] with an AI model before other players see them. It can do that outside the EU. You can ask us to have a person look at the result.",
     open: "How a transfer outside the EU has to be covered.",
     docs: "/docs/checks#send",
     told: "setup",
     children: "AI checks of texts or pictures",
-    on: ({ checks }) => on(checks?.calls),
+    on: ({ checks, creations }) => on(checks?.calls || creations?.show === "after_check"), // The title of a creation goes the same way.
   },
   upload_checks: {
     name: "The AI check of uploaded pictures",
@@ -415,9 +431,9 @@ export const NEEDS = {
     name: "The time zone of a player",
     needs: "notice",
     who: "Every player whose `utc_offset` you send.",
-    why: "It is used to find the player's own day. It isn't stored, except for a streak with a reminder: there we store when the player's day ends, which shows their time zone, until the streak ends.",
+    why: "It is used to find the player's own day. It isn't stored, except for a streak with a reminder: there we store when the player's day ends, which shows their time zone, until the streak ends. Push stores the zone itself, as long as the player has push on.",
     todo: "Say it in your notice, and use it for days only.",
-    notice: "The game sends your time zone, so that your day ends at your midnight. We don't keep it, except for a streak with a reminder: there we store when your day ends, which shows your time zone, until the streak ends.",
+    notice: "The game sends your time zone, so that your day ends at your midnight. We don't keep it, except for a streak with a reminder: there we store when your day ends, which shows your time zone, until the streak ends. If you turned on push messages, we keep it as long as they are on.",
     docs: "/docs/streaks",
     told: "tick",
   },
@@ -493,6 +509,289 @@ export const NEEDS = {
     docs: "/docs/your-own-copy",
     told: "team",
   },
+  // Messages.
+  inbox: {
+    name: "Messages in the game",
+    needs: "notice",
+    who: "Every player who gets a message from you.",
+    why: "What you send a player is stored until it ends, with what they read and which gifts they took.",
+    todo: "Say it in your notice. Let the player delete a message in the game.",
+    notice: "We can send you messages in the game. You no longer see a message after it ends, 90 days after it was sent at the latest, and we delete it within a week of that. You can delete it sooner. We keep what you read and which gifts you took.",
+    docs: "/docs/messages",
+    told: "setup",
+    on: ({ messages }) => on(messages),
+    calls: ["POST /v1/public/:key/messages/read", "DELETE /v1/public/:key/messages/:message", "POST /v1/public/:key/messages/:message/take", "POST /v1/public/:key/news/:news/take"],
+  },
+  // Push.
+  push: {
+    name: "Push messages",
+    needs: "ask",
+    who: "Every player whose phone or browser may ring.",
+    why: "The address of the device, the time zone and the language are stored, and Apple, Google or the maker of the browser gets each push. The device also has a question of its own, and that one says none of this.",
+    todo: "Ask in the game before you call the device's own question. Send `yes: true` with the device only after the player agreed. Show a switch where they can stop it, and send `push` as `false` then.",
+    notice:
+      "If you agree, we send you push messages. For that we store an address of your device or browser that Apple, Google or the maker of your browser gave us, your time zone and your language. Apple and Google get the text of each push. The maker of a browser gets it encrypted. They can handle it outside the EU. You can stop push in the game at any time, and then we delete the address, the time zone and the language. We also delete an address that we have not seen for 90 days. If you said yes to being counted, we count how many pushes were opened, and not who opened them.",
+    open: "Whether the makers of phones and browsers handle this data for you or for themselves.",
+    docs: "/docs/push",
+    told: "setup",
+    children: "push messages",
+    on: ({ messages }) => on(messages?.push),
+    calls: ["PUT /v1/public/:key/push/devices", "PUT /v1/public/:key/push", "DELETE /v1/public/:key/push/devices/:device"],
+  },
+  news_push: {
+    name: "News and reminders by push",
+    needs: "ask",
+    who: "Every player who agreed to push.",
+    why: "News, sales and a call to come back draw a player to the game or sell something, so they take a yes of their own.",
+    todo: "Ask with a second question, and never tick it before. Send `news: true` only after the player agreed.",
+    notice: "If you also agree to news, we send you push messages about news, offers and events. You can stop these and keep the others.",
+    open: "Whether this yes is enough for offers under the law on advertising in each country.",
+    docs: "/docs/push",
+    told: "setup",
+    children: "news by push",
+    on: ({ messages }) => on(messages?.push),
+  },
+  // Social.
+  play_invites: {
+    name: "Invites to play",
+    needs: "object",
+    who: "Every player who has friends.",
+    why: "A friend can ask a player to play now, and the invite reaches the player. Only friends can do it.",
+    todo: "Put a switch where the player sees their friends, and send `takes_invites` as `false` when they turn it off. Never show the `data` of an invite as text.",
+    notice: "Your friends can invite you to play, and you can turn that off.",
+    docs: "/docs/social#invites",
+    told: "setup",
+    children: "play invites",
+    on: ({ friends, invites }) => on(friends && invites),
+    calls: ["PUT /v1/public/:key/invites/:other", "POST /v1/public/:key/invites/:other/accept", "DELETE /v1/public/:key/invites/:other"],
+  },
+  invite_links: {
+    name: "Invite links",
+    needs: "object",
+    who: "Every player who shares a link, and everybody who joins with one.",
+    why: "Your copy keeps who came by whose link, until 30 days after they joined, and how many new players counted for each player.",
+    todo: "Say it in your notice, and let the player take a link back. Let a new player type the code. If your game reads the install referrer of Google Play, do it only after the player pressed “I have an invite”: it reads something from the device.",
+    notice: "When you share an invite link, we count who joined with it. The link does not show your name before somebody joins. If you install the game from Google Play through such a link, Google gets its code.",
+    open: "Whether reading the install referrer after that press needs a yes.",
+    docs: "/docs/social#links",
+    told: "setup",
+    children: "invite links",
+    on: ({ invite_links }) => on(invite_links),
+    calls: ["POST /v1/public/:key/invite-links", "POST /v1/public/:key/invite-links/use", "DELETE /v1/public/:key/invite-links/:code"],
+  },
+  groups: {
+    name: "Groups on boards",
+    needs: "object",
+    who: "Every player who is in a group, such as a city, a school or a club.",
+    why: "A group says something about a person, such as where they live. The others in it see their name and scores, and a player can choose another group and read that one too.",
+    todo: "Let the player choose or leave it out, and give them a switch that sends `on` as `false`. Set the group of a school or a class from your server. Never make groups of something sensitive, such as a religion or health, and never take a city from GPS without a yes.",
+    notice: "You can compare yourself with players in the same [city, school or club]. We keep which one you chose. Other players can see that you are in it. You can leave at any time.",
+    docs: "/docs/social#groups",
+    told: "setup",
+    children: "groups",
+    on: ({ groups = [] }) => groups.flatMap(({ key, off }) => (off ? [] : [`group ${key}`])),
+    calls: ["PUT /v1/public/:key/player/groups", "PUT /v1/players/:id/groups"],
+  },
+  open_groups: {
+    name: "Groups that anybody can see",
+    needs: "object",
+    who: "Every player who is in a group with `open`.",
+    why: "Everybody can read the ranking of each group, also somebody who doesn't play.",
+    todo: "Say it before the player chooses a group. If you open a group that players chose before, tell them first.",
+    notice: "Anybody can see that you are in this group.",
+    docs: "/docs/social#groups",
+    told: "setup",
+    on: ({ groups = [] }) => groups.flatMap(({ key, off, open }) => (off || !open ? [] : [`group ${key}`])),
+    calls: ["GET /v1/public/:key/boards/:board/groups/:group"],
+  },
+  player_cards: {
+    name: "Player cards",
+    needs: "object",
+    who: "Every player.",
+    why: "Any player of the game can see the name, the look and what else you choose of another one, in one place.",
+    todo: "Say it in your notice, and show the switch that hides a player from public boards: `PUT /v1/public/:key/player/hidden`. It takes the card away too.",
+    notice: "Other players can see your [level, badges, streak and numbers]. You can hide yourself at any time.",
+    docs: "/docs/social#cards",
+    told: "setup",
+    on: ({ player_cards }) => on(player_cards),
+    calls: ["POST /v1/public/:key/player-cards", "POST /v1/player-cards"],
+  },
+  player_card_numbers: {
+    name: "Numbers on player cards",
+    needs: "object",
+    who: "Every player.",
+    why: "A streak or a counter on a card can tell others on which days somebody plays.",
+    todo: "Show only numbers that players expect others to see. The switch that hides a player from public boards also takes the card away.",
+    docs: "/docs/social#cards",
+    told: "setup",
+    children: "numbers on player cards",
+    on: ({ player_cards }) => (player_cards?.numbers ?? []).map((name) => `number ${name}`),
+  },
+  recent_players: {
+    name: "Recent players",
+    needs: "object",
+    who: "Every player who plays with others.",
+    why: "People who played together see each other's name for 7 days, so that they can become friends.",
+    todo: "Put a switch where the player sees the list, and send `in_recent` as `false` when they turn it off.",
+    notice: "For 7 days, people you played with can see your name and ask to be friends. You can turn that off.",
+    docs: "/docs/social#recent",
+    told: "setup",
+    children: "recent players",
+    on: ({ friends, recent_players }) => on(friends && recent_players),
+    calls: ["POST /v1/played-together"],
+  },
+  // Items.
+  items: {
+    name: "Items that players own",
+    needs: "notice",
+    who: PLAYERS,
+    why: "What a player owns and how they got it is stored with their player ID.",
+    todo: "Say it in your notice.",
+    notice: "We keep what you own in the game and how you got it, with your player ID.",
+    docs: "/docs/items",
+    calls: ["POST /v1/public/:key/items/buy", "POST /v1/public/:key/items/use"],
+    told: "setup",
+    on: ({ items }) => (items ?? []).filter(({ off }) => !off).map(({ key }) => key),
+  },
+  gift_codes: {
+    name: "Gift codes",
+    needs: "notice",
+    who: "Every player who redeems a code.",
+    why: "It is stored which batch of codes a player used, so that each counts once.",
+    todo: "Say it in your notice when you make gift codes.",
+    notice: "We keep which gift codes you used, with your player ID. To limit wrong tries, we also keep a code made from your player ID until the next day at the latest.",
+    docs: "/docs/items#gift-codes",
+    calls: ["POST /v1/public/:key/redeem"],
+    told: "tick",
+  },
+  worn_items: {
+    name: "Worn items that others see",
+    needs: "notice",
+    who: PLAYERS,
+    why: "Other players see on boards and among friends what somebody put on.",
+    todo: "Say it in your notice, and tell players where others see it.",
+    notice: "Other players can see what you wear in the game.",
+    docs: "/docs/items#who",
+    calls: ["PUT /v1/public/:key/worn/:slot"],
+    told: "setup",
+    children: "worn items that others see",
+    on: ({ item_use }) => on(item_use?.show),
+  },
+  // Purchases.
+  purchases: {
+    name: "Purchases",
+    needs: "notice",
+    who: "Every player who buys something in the game.",
+    why: "Your copy checks the purchase with Apple or Google, and keeps a mark of it, so that it counts once and a refund can be handled.",
+    todo: "Say it in your notice, and name Google if you sell there: it gets the purchase token that it made itself. Tell players about their right to withdraw from a purchase.",
+    notice: "We check your purchases with Apple or Google, and keep a mark of each one so that it counts once and a refund can be handled. To limit how many you can send, we also keep a code made from your player ID until the next day at the latest. If you delete your data, a code made from the purchase stays for up to 180 days, or 400 days after a refund, without your player ID.",
+    open: "Whether the mark may stay for 180 days after a deletion.",
+    docs: "/docs/purchases",
+    told: "setup",
+    person: true,
+    children: "the check of purchases at Apple or Google",
+    on: ({ purchases }) => on(purchases),
+    calls: ["POST /v1/public/:key/purchases", "POST /v1/public/:key/purchases/apple"],
+  },
+  // Rooms.
+  rooms: {
+    name: "Matches in live rooms",
+    needs: "notice",
+    who: "Every player who starts or joins a match.",
+    why: "The others in a match see the player's public name, look, public handle, rating and moves, and whether they are connected.",
+    todo: "Say it in your notice. Never put a text that a player wrote into a move: nobody checks moves.",
+    notice: "In a match, the other players see your public name, your look, your rating, your moves and whether you are connected. We delete the record of a match 24 hours after it ends, or after 7 days at most when our server decides the result. Cloudflare's history of the storage can hold it for up to 30 days more. We keep who played in a match and how it ended for 7 days. A rating is worked out from your results, by rules, and it decides whom you meet.",
+    open: "Whether a rating that decides whom a player meets needs more than a sentence in the notice.",
+    docs: "/docs/rooms",
+    calls: ["POST /v1/public/:key/rooms", "POST /v1/public/:key/rooms/join", "DELETE /v1/public/:key/rooms/:room", "GET /v1/public/:key/rooms/:room/connect"],
+    told: "setup",
+    children: "live rooms",
+    on: ({ rooms = [], ladders = [] }) => [...rooms.flatMap((one) => (one.off ? [] : [`room ${one.key}`])), ...ladders.flatMap((one) => (one.off ? [] : [`ladder ${one.key}`]))],
+  },
+  matchmaking: {
+    name: "Matches with strangers",
+    needs: "ask",
+    who: "Every player, before their first match with somebody they don't know.",
+    why: "Players who don't know each other meet, and see the name, look, rating and moves of the others. The same is true when your server puts strangers in one room.",
+    todo: "Show once in the game what the others will see, and connect to the line only after the player pressed. Nobody sees them before that.",
+    notice: "If you look for a match, you meet players you don't know.",
+    docs: "/docs/rooms",
+    calls: ["GET /v1/public/:key/matchmaking/:kind/connect", "POST /v1/rooms"],
+    told: "setup",
+    children: "matches with strangers",
+    on: ({ rooms = [] }) => rooms.flatMap((one) => (one.matchmaking && !one.off ? [`room ${one.key}`] : [])),
+  },
+  // Tournaments.
+  tournaments: {
+    name: "Tournaments",
+    needs: "notice",
+    who: "Every player who signs up.",
+    why: "The other players see their public name, their opponents and their results. With `public`, anybody does.",
+    todo: "Say it in your notice, and show it beside the button that signs a player up. If your server signs players up, ask them first.",
+    notice: "When you enter a tournament, the other players see your name and your results. [If a tournament is public: Anybody can see them, for example on our website.] If you hide yourself from public lists, only your opponents still see you. We delete a tournament with its players and results 90 days after it ends.",
+    open: "Whether a public tournament needs a way to say no besides hiding.",
+    docs: "/docs/tournaments",
+    calls: ["PUT /v1/public/:key/tournaments/:id/me", "DELETE /v1/public/:key/tournaments/:id/me", "PUT /v1/public/:key/tournaments/:id/ready"],
+    told: "setup",
+    children: "tournaments",
+    on: ({ tournaments = [] }) => tournaments.flatMap((one) => (one.off ? [] : [`tournament ${one.key}`, ...(one.public ? [`public tournament ${one.key}`] : [])])),
+  },
+  // Health.
+  crashes: {
+    name: "Crash reports",
+    needs: "ask",
+    who: "Everybody whose game sends a report.",
+    why: "The game reads what went wrong on the player's device and sends it to you. The law in the EU asks for a yes unless the game needs it to work.",
+    todo: "Ask in the game first, or show a Send button after a crash. The game works the same after a no. Put no player ID, name or device ID in a report.",
+    notice: `If you say yes, the game sends us a report when it crashes: what went wrong, the game's version and the platform. We don't store who sent it. We delete each report after ${CRASH_DAYS.sample} days. We keep the kind of error, its place in the program and counts until ${CRASH_DAYS.counts} days after the last report of the same kind.`,
+    open: "Whether a report without an ID needs a yes in every country.",
+    docs: "/docs/health",
+    calls: ["POST /v1/public/:key/crashes"],
+    told: "setup",
+    children: "crash reports",
+    on: ({ crashes }) => on(crashes),
+  },
+  experiments: {
+    name: "A/B tests",
+    needs: "object",
+    who: PLAYERS,
+    why: "Some players get other values than others, and we count who does more. Your copy keeps a mark that a player did it, until the day the test was planned to end or the player says no.",
+    todo: "Say it in your notice. The no to player segments is also the no to tests: `PUT /v1/public/:key/player/segments`. Never test a price for a person, a chance to win or anything that costs a player money.",
+    notice: "We sometimes show players different versions of the game to see which works better. You can say no.",
+    open: "Which legal ground fits.",
+    docs: "/docs/health#tests",
+    told: "setup",
+    children: "A/B tests",
+    on: ({ experiments = [] }) => experiments.flatMap((one) => (one.off ? [] : [`experiment ${one.key}`])),
+  },
+  game_versions: {
+    name: "Game versions",
+    needs: "nothing",
+    who: "Nobody.",
+    why: "The game sends its own version and platform to learn whether it still works. Your copy stores neither.",
+    todo: "Nothing to ask.",
+    docs: "/docs/health#versions",
+    told: "setup",
+  },
+  // Creations.
+  creations: {
+    name: "Things that players build and share",
+    needs: "notice",
+    who: "Every player who publishes something, and every player who likes or reports it.",
+    why: "Other players see what a player built, with their public name. Your copy also stores what each player opened, liked and reported.",
+    todo: "Say it in your notice, and beside the button that publishes. Put a way to report in the game and answer the address in `contact`, also to people without the game. Nobody checks the content, so let a person look at what is reported.",
+    notice: "When you publish a level, other players see it with your public name. We store which levels you played, liked and reported with your account. You can delete your levels at any time. Players can report a level, and a person of ours decides what happens to it.",
+    open: "Which duties a service has that shows what players built, such as how fast a report needs an answer.",
+    docs: "/docs/creations",
+    told: "setup",
+    children: "creations that players share",
+    on: ({ creations }) => on(creations),
+    calls: [
+      "POST /v1/public/:key/creations", "PUT /v1/public/:key/creations/:code", "DELETE /v1/public/:key/creations/:code", "POST /v1/public/:key/creations/:code/hidden",
+      "POST /v1/public/:key/creations/:code/play", "POST /v1/public/:key/creations/:code/like", "POST /v1/public/:key/creations/:code/report",
+    ],
+    person: true,
+  },
 } satisfies Record<string, Line>;
 export type Feature = keyof typeof NEEDS;
 
@@ -501,8 +800,10 @@ export const FEATURES = Object.keys(NEEDS) as Feature[];
 export const lineOf = (name: Feature) => LINES[name];
 /** Whether an agent needs its person's yes before it turns this on. */
 export const asksPerson = (name: Feature) => LINES[name].needs === "ask" || !!LINES[name].person;
+/** What an agent never turns on: a person does it on the page of the app. */
+const BY_A_PERSON: Feature[] = ["push", "news_push"];
 /** The same in words, for what a setup turns on: the docs and the guide say for what `save_setup` refuses once. */
-export const REFUSED_ONCE = FEATURES.filter((name) => LINES[name].told === "setup" && asksPerson(name)).map((name) => LINES[name].children!);
+export const REFUSED_ONCE = FEATURES.filter((name) => LINES[name].told === "setup" && asksPerson(name) && !BY_A_PERSON.includes(name)).map((name) => LINES[name].children!);
 
 /** A setup as it is after a save, as far as this list reads it: what a board leaves out stays, and `complete` turns off what the file does not name. worker/app-object/setup.ts and board.ts do the save itself. */
 export function after(sent: Read, saved: Read): Read {
@@ -520,7 +821,7 @@ export function after(sent: Read, saved: Read): Read {
   const gone = sent.complete ? { off: true } : undefined;
   return {
     ...saved,
-    ...Object.fromEntries((["names", "feedback", "friends", "online", "show_platforms", "unique_visitors", "saves"] as const).flatMap((name) => (sent[name] === undefined ? [] : [[name, sent[name]]]))),
+    ...Object.fromEntries((["names", "feedback", "friends", "online", "show_platforms", "unique_visitors", "saves", "messages", "item_use", "purchases", "invites", "invite_links", "player_cards", "recent_players", "crashes", "game_versions", "creations"] as const).flatMap((name) => (sent[name] === undefined ? [] : [[name, sent[name]]]))),
     checks: { ...saved.checks, ...sent.checks },
     sign_in: { ...saved.sign_in, ...sent.sign_in },
     boards: items(merged, saved.boards, sent.complete ? { archived: true } : undefined),
@@ -530,6 +831,13 @@ export function after(sent: Read, saved: Read): Read {
     rules: items(sent.rules, saved.rules, gone),
     // A file from before there were segments does not turn them off.
     segments: items(sent.segments, saved.segments, sent.segments && gone),
+    items: items(sent.items, saved.items), // They stay on, also with `complete`.
+    groups: items(sent.groups, saved.groups, sent.groups && gone),
+    // The same for A/B tests.
+    experiments: items(sent.experiments, saved.experiments, sent.experiments && gone),
+    ...((sent.rooms || saved.rooms) && { rooms: items(sent.rooms, saved.rooms, sent.rooms && gone) }),
+    ...((sent.ladders || saved.ladders) && { ladders: items(sent.ladders, saved.ladders, sent.ladders && gone) }),
+    ...((sent.tournaments || saved.tournaments) && { tournaments: items(sent.tournaments, saved.tournaments, sent.tournaments && gone) }),
     studio_from: sent.studio_from ?? (sent.complete ? [] : saved.studio_from),
   };
 }
@@ -550,8 +858,11 @@ const CHILD = "A child's own yes may not count. Ask a parent, or leave this off.
 export const NEED_WORDS = { ask: "Ask players first", object: "Players can say no", notice: "Say it in your notice", nothing: "Nothing to ask" } as const;
 /** What to do for a feature, with what is open. */
 const todoOf = ({ needs, todo, open, children }: Line, child = true) => [todo, open && `A lawyer hasn't confirmed this: ${open[0]!.toLowerCase()}${open.slice(1)}`, child && needs === "ask" && CHILD, children && "Not for games made for children."].filter(Boolean).join(" ");
-/** One sentence or a few for a tool, a schema, a field or a call. */
-export const needLine = (name: Feature) => `${NEED_WORDS[LINES[name].needs]}. ${LINES[name].why} ${todoOf(LINES[name])}`;
+/** One sentence or a few for a tool, a schema, a field or a call. The need comes first, unless what to do begins with the same words. */
+export const needLine = (name: Feature) => {
+  const { needs, why, todo } = LINES[name];
+  return `${todo.startsWith(NEED_WORDS[needs]) ? "" : `${NEED_WORDS[needs]}. `}${why} ${todoOf(LINES[name])}`;
+};
 /** The same under a heading that says the need, and the sentence on children, once for all. */
 export const shortLine = (name: Feature) => `${LINES[name].why} ${todoOf(LINES[name], false)}`;
 /** The same as data, for the answer of a save. `at` is the address of the docs. */
@@ -570,7 +881,7 @@ export const noticeText = (names: Feature[]) =>
     `${noticeOf(FEATURES.filter((name) => LINES[name].told === "always")).join(" ")} Our servers run at Cloudflare, which handles the data for us. Databases and backups are stored in the EU. Requests, short caches, logs and email can be handled elsewhere.`,
     ...noticeOf(names.filter((name) => !["always", "team"].includes(LINES[name].told))),
     "How long: If you don't play for [24] months, we delete your data. Guests are deleted after [guest_days] days. Backups can hold older data for up to 30 days more. It can be longer if a new backup can't be made or a restore hasn't finished. If you ask us to delete your data, we keep a code made from your player ID for 60 days, so that it stays deleted. [If you use the webhook player.deleted: A message with your player ID tells our server about the deletion. It's deleted 30 days after the last try to send it at the latest.]",
-    "Your rights: You can ask for a copy, a correction or deletion, and say no to [public leaderboards, player segments]. You can take back a yes at any time. Write to [email], or use [place in the game]. You can also complain to your data protection authority.",
+    "Your rights: You can ask for a copy, a correction or deletion, and say no to [public leaderboards, player segments and A/B tests]. You can take back a yes at any time. Write to [email], or use [place in the game]. You can also complain to your data protection authority.",
     "Legal grounds: [Your choice. Ask a lawyer.]",
   ].join("\n\n");
 /** Texts of the docs page and of the guide for agents, which both show. */
@@ -582,17 +893,22 @@ export const ABOUT = {
     "A copy of their data: `GET /v1/players/:id`. A game without a server can get it with `GET /v1/public/:key/player`. The game's copy leaves out marks on unusual scores. If the player asks for everything, use `GET /v1/players/:id`.",
     "A correction: send a new `look` or `name` with `PUT /v1/players/:id`. In a game where players choose their names, they do it with `PUT /v1/public/:key/player/name`. Or remove a wrong entry with `DELETE /v1/players/:id/entries`.",
     "Deletion: `DELETE /v1/players/:id`, or `DELETE /v1/public/:key/player` from a game without a server. Players who signed in can do it themselves in the browser, at `/play/PUBLIC_KEY/delete` in your copy. It takes a code by email if your copy can send one, Google and Apple once the sign-in page has their IDs, and a code from the game. Set `contact` and `privacy_url`, because it shows them.",
+    "What stays after a deletion: if the app counts purchases, a code made from each one-time purchase stays for up to 180 days, so that it can't count twice, and one of any refunded purchase for 400 days. No player ID is with it. `purchase_marks` in the response says how many there are. Tell the player.",
     "A pause while you look into something: `PUT /v1/players/:id/restricted`. The player is still on public boards, so hide them too if you have to.",
     "A no to public boards: the game sends `PUT /v1/public/:key/player/hidden` with `on: true`. Your server sends `PUT /v1/players/:id/hidden` with `from: public` and `by_player: true`. Only the same player can take that back.",
     "Removing their name: `PUT /v1/public/:key/player/name` or `PUT /v1/players/:id`, each with `name: null`.",
-    "A no to player segments: `PUT /v1/public/:key/player/segments` from the game, or `PUT /v1/players/:id/segments`, each with `on: false`.",
+    "A no to player segments and A/B tests: `PUT /v1/public/:key/player/segments` from the game, or `PUT /v1/players/:id/segments`, each with `on: false`.",
     "Turning off online status, friend requests or followers: `PUT /v1/public/:key/friends` from the game, or `PUT /v1/players/:id/friends`, with `show_online`, `takes_requests` or `takes_followers` as `false`.",
+    "A no to invites and to recent players: `PUT /v1/public/:key/friends` from the game, or `PUT /v1/players/:id/friends`, with `takes_invites` or `in_recent` as `false`.",
+    "A no to push: `PUT /v1/public/:key/push` from the game, or `PUT /v1/players/:id/push`, with `push: false`. It removes every device, the time zone and the language. `news: false` stops only news and reminders.",
+    "Leaving groups: `PUT /v1/public/:key/player/groups` from the game, or `PUT /v1/players/:id/groups`. `on: false` leaves all of them for good, and `null` for one kind leaves only that one.",
+    "Taking an invite link back: `DELETE /v1/public/:key/invite-links/:code` from the game, or `DELETE /v1/players/:id/invite-links/:code`.",
     "Deleting one save or one message: `DELETE /v1/public/:key/saves/:slot` or `DELETE /v1/public/:key/feedback/:feedback` from the game. Your server has the same calls under `/v1/players/:id`.",
     "Taking back a yes to your other games: `PUT /v1/players/:id/studio` with `on: false`. For opens and unique visitors, the game calls `countOpen(false)`.",
     "Taking back a yes to Steam: `DELETE /v1/public/:key/player/steam` from the game, or `DELETE /v1/players/:id/steam`. Your copy deletes the SteamID and asks Steam to remove the scores.",
     "A deleted Steam account: your copy asks Steam once a day which accounts were deleted. It deletes a player who had no other way into your game. Everyone else stays, and only the SteamID goes. If they have another sign-in or an ID of your own, the Steam sign-in goes too.",
   ],
-  always: "Some calls work even when a spending limit is reached or the app is stopped: deleting a player, a save or a message, removing a name, a sign-in or a friend, restricting a player, ending a player's secrets, and a no to public boards, segments, online status, Steam or your other games. Only while a backup is being loaded do you have to try again later. A copy of the data can be refused while the limit for calls or reads is reached.",
+  always: "Some calls work even when a spending limit is reached or the app is stopped: deleting a player, a save or a message, removing a name, a sign-in, a friend, a device or an invite link, restricting a player, ending a player's secrets, and a no to public boards, segments and A/B tests, groups, invites, push, online status, Steam or your other games. Only while a backup is being loaded do you have to try again later. A copy of the data can be refused while the limit for calls or reads is reached.",
   leak: [
     "Stop the key first. Secret and public keys are under “Keys and webhooks”, copy keys are in the studio's settings, and agent keys are under “Agents”.",
     "Work out what it opened. A secret key opens every player of its app, and a copy key opens every player of the studio. A public key ships in your game anyway.",
@@ -612,7 +928,7 @@ export const ABOUT = {
   ],
   browser: "An embed, a board page and a score card set no cookie and keep nothing in the browser. They load from your copy at Cloudflare, which sees the visitor's IP address, so say that in the privacy notice of the page that shows them.",
   banner: "As it comes, nothing here needs a banner, as far as we know. A lawyer hasn't confirmed it. Ask players first when you use one of these:",
-  others: "Players can say no to public boards and to player segments. Most of the rest is a sentence in your privacy notice. What counts is where your players are. This is not legal advice.",
+  others: "Players can say no to public boards, and to player segments and A/B tests. Most of the rest is a sentence in your privacy notice. What counts is where your players are. This is not legal advice.",
   signal: "A browser that sends Do Not Track or Global Privacy Control has said no. The code doesn't ask there, removes what it kept and sends nothing. Your copy also ignores an open from the game with such a header.",
   tool: "Does your game have a consent tool already? Then leave out the question and its code. Call `countOpen(true)` when the tool reports a yes for statistics, on each load and on each change, and `countOpen(false)` for a no and when an answer expires.",
   both: "Both buttons look the same, and the game works without an answer. Keep the button for changing the answer in the settings or at the foot of the page.",

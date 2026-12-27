@@ -55,7 +55,7 @@ const waiting = (store: Store, { id, key }: Board) =>
   );
 
 /** The worst entries of one period, with all that hangs on them. */
-function dropEntries(store: Store, board: Board, period: string, most: number) {
+export function dropEntries(store: Store, board: Board, period: string, most: number) {
   const entries = store.all<Pick<Entry, "period" | "segment" | "score" | "tiebreak"> & { player: number }>(
     "SELECT player, period, segment, score, tiebreak FROM entry WHERE board = ? AND period = ? ORDER BY score, tiebreak, player DESC LIMIT ?",
     board.id,

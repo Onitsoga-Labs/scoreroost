@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { isOwner } from "../worker/mail";
 import { homeOf } from "../worker/limit";
 import { cleanD1 } from "../worker/jobs";
-import { auth } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport, auth } from "@modelcontextprotocol/client";
 import { Agent, MCP, Person, SITE, call, countingLimit, worker } from "./agent";
 
 const everything = async () => {
@@ -205,6 +205,64 @@ describe("an agent connects", () => {
     expect((await worker("https://evil.test/mcp", { method: "POST" })).status).toBe(404);
     const visit = await worker(MCP, { headers: { Accept: "text/html" } });
     expect(await visit.text()).toContain("for coding agents");
+  });
+
+  it("names only addresses that exist", async () => {
+    const about = await (await worker(`${SITE}/.well-known/oauth-authorization-server/auth`)).json<Record<string, unknown>>();
+    const named = Object.entries(about).filter(([name]) => name.endsWith("_endpoint"));
+    expect(named.length).toBeGreaterThan(3);
+    for (const [name, url] of named) expect((await worker(url as string, { method: name.startsWith("authorization") ? "GET" : "POST" })).status, name).not.toBe(404);
+    expect(Object.keys(about).join()).not.toContain("introspection");
+  });
+
+  it("keeps no hidden sign of the name that an agent gives itself", async () => {
+    const named = async (client_name: string) => {
+      const { client_id } = await (await new Person("eve@evil.test").post("/auth/oauth2/register", { ...new Agent().clientMetadata, client_name })).json<{ client_id: string }>();
+      return env.DB.prepare("SELECT name FROM oauthClient WHERE clientId = ?").bind(client_id).first<string | null>("name");
+    };
+    // Our pages show "nothing" for an agent without a name.
+    for (const empty of ["\u200b \u202e", "\u3164", "\n\t"]) expect(await named(empty)).toBeNull();
+    expect(await named(" Good\u202e\n agent\u200b ")).toBe("Good agent");
+  });
+
+  it("gives tokens for a code once, and a second try with it ends the first tokens", async () => {
+    const agent = new Agent();
+    await auth(agent, { serverUrl: MCP, fetchFn: agent.send });
+    const { back } = await new Person("ann@scoreroost.test").answer(agent.url!);
+    const body = { grant_type: "authorization_code", code: back.searchParams.get("code")!, code_verifier: agent.store.verifier, client_id: agent.store.client.client_id, redirect_uri: agent.redirectUrl, resource: MCP };
+    const redeem = () => agent.send(`${SITE}/auth/oauth2/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(body) });
+    const first = await (await redeem()).json<{ access_token: string; refresh_token: string }>();
+    expect((await call(first.access_token)).status).toBe(200);
+    const second = await redeem();
+    expect(second.status).toBe(400);
+    expect(await second.text()).not.toMatch(/access_token|refresh_token/);
+    // Somebody else may have used the code first, so nobody keeps what it gave.
+    expect((await call(first.access_token)).status).toBe(401);
+    expect((await agent.renew(first.refresh_token)).status).toBe(400);
+  });
+
+  it("speaks the version of 2026-07-28 with an agent that asks for it, and the older one with the others", async () => {
+    const agent = new Agent();
+    await agent.ask(new Person("ann@scoreroost.test"));
+    const status = async (client: Client) => {
+      await client.connect(new StreamableHTTPClientTransport(new URL(MCP), { authProvider: agent, fetch: agent.send }));
+      const { content } = await client.callTool({ name: "get_status", arguments: {} });
+      expect(JSON.parse((content as { text: string }[])[0]!.text)).toMatchObject({ access: "read and write" });
+      return [client.getNegotiatedProtocolVersion(), client.getProtocolEra()];
+    };
+    expect(await status(new Client({ name: "test", version: "1" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } }))).toEqual(["2026-07-28", "modern"]);
+    expect(await status(new Client({ name: "test", version: "1" }, { versionNegotiation: { mode: "auto" } }))).toEqual(["2026-07-28", "modern"]);
+    expect(await status(new Client({ name: "test", version: "1" }))).toEqual([expect.stringMatching(/^2025-/), "legacy"]);
+  });
+
+  it("holds no request open for an agent that waits for changes, because our tools never change", async () => {
+    const agent = new Agent();
+    await agent.ask(new Person("ann@scoreroost.test"));
+    const _meta = { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": { name: "test", version: "1" }, "io.modelcontextprotocol/clientCapabilities": {} };
+    const res = await call(agent.store.tokens.access_token, "subscriptions/listen", { _meta, notifications: { toolsListChanged: true } }, { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "subscriptions/listen" });
+    expect(res.status).toBe(200);
+    const text = await Promise.race([res.text(), new Promise<string>((done) => setTimeout(done, 3000, "still open"))]);
+    expect(text).toContain('"resultType":"complete"');
   });
 
   it("signs the person in on the way, asks once, and then works", async () => {

@@ -1,8 +1,10 @@
-import type { Condition, Effect, RuleInput, Side } from "../schemas";
+import type { Condition, Effect, Gift, RuleInput, Side } from "../schemas";
 import { type Who, balanceOf } from "./currency";
 import { levelOf } from "./level";
 import { changeCounter, counterValue, sameSpan } from "./counter";
 import { countsWith, passed } from "./goal";
+import { hasTemplate, tell } from "./inbox";
+import { ratingOf } from "./ladder";
 import { tierOf } from "./league";
 import { queue } from "./outbox";
 import { segmentsOf } from "./segment";
@@ -55,6 +57,7 @@ export function read(store: Store, setup: Rules, name: string, { player: { numbe
     return standingOf(streak, rowOf(store, number, streak.id), now, offset).run;
   }
   if (kind === "tier") return tierOf(store, number, named(setup.leagues));
+  if (kind === "rating") return ratingOf(store, number, named(setup.ladders).id);
   if (kind === "segment") return segmentsOf(store, setup, [named(setup.segments)], number, now, before).length;
   const goal = named(setup.goals);
   const [row] =
@@ -102,7 +105,7 @@ export function runRules(
   when: Moment,
   act: (action: string, amount: number) => void,
   send: (app: string, action: string, amount: number) => void,
-  pay: (currency: string, amount: number, why: string) => void,
+  pay: (gives: Gift[], why: string) => void,
   ran: Ran,
 ) {
   const { player, now } = when;
@@ -140,10 +143,13 @@ export function runRules(
       if (effect.add !== undefined) change(effect.add, { add: by(effect.amount) });
       else if (effect.set !== undefined) change(effect.set, { set: effect.to! });
       else if (effect.app !== undefined) send(effect.app, effect.act!, by(effect.amount));
-      else if (effect.points !== undefined) pay(effect.points, by(effect.amount), `rule:${rule.key}`);
+      else if (effect.points !== undefined) pay([{ currency: effect.points, amount: by(effect.amount) }], `rule:${rule.key}`);
+      else if (effect.item !== undefined) pay([{ item: effect.item, amount: by(effect.amount) }], `rule:${rule.key}`);
       else if (effect.act !== undefined) {
         act(effect.act, by(effect.amount));
         ran.acts.set(effect.act, (ran.acts.get(effect.act) ?? 0) + by(effect.amount));
+      } else if (effect.message !== undefined) {
+        if (hasTemplate(store, "rule", effect.message)) tell(store, { player: player.number, kind: "rule", of: effect.message, key: `rule ${rule.key} ${effect.message}`, data: { rule: rule.key }, ends: Infinity, loud: true }, now);
       } else queue(store, "rule.tell", { rule: rule.key, title: rule.title, tell: effect.tell!, player: player.id, amount }, now);
       known.clear();
     }

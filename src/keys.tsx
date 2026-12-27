@@ -5,25 +5,13 @@ import { SIGNING_KEYS } from "../worker/numbers";
 import { Sample, SendAction, troubleOf, useApp, useFirst } from "./app";
 import { api, useAct, useData } from "./api";
 import { Shell, keyLine } from "./first";
+import { KeyHint, START, makeKey, newKey } from "./make-key";
 import type { Thing } from "./signs";
 import "./live.css";
 import { Webhooks } from "./webhooks";
 import type { SecretKind } from "../worker/which-key";
 import { Ask, Button, Code, Empty, Field, Fresh, Icon, Id, Loaded, Page, Part, Pick, Signed, State, When, Wrong, count, since, focusIt, useNextLine, useTell, useWayTo } from "./ui";
 
-/** The browser makes the key. Only its first characters and its hash leave this page. */
-export async function makeKey(kind: "sk" | "ck" | "ak" = "sk") {
-  const key = `sr_${kind}_${btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "")}`;
-  const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key)))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  return { key, prefix: key.slice(0, START), hash };
-}
-const START = 12;
-/** Makes a key and registers it. The key itself goes to the person who asked, and nowhere else. */
-export async function newKey(at: string, name: string, kind: SecretKind = "full") {
-  const { key, prefix, hash } = await makeKey();
-  await api(`${at}/keys`, { method: "POST", body: { name, prefix, hash, kind } });
-  return { key, prefix };
-}
 /** What a secret key opens, in the order of the choice. worker/which-key.ts has each call. */
 const OPENS: { value: SecretKind; sign: Thing; label: string; about: string }[] = [
   { value: "full", sign: "key", label: "Everything", about: "Sends, reads, changes the setup and deletes. For a server that you trust with the whole app." },
@@ -70,10 +58,6 @@ export function Keys() {
     </Page>
   );
 }
-
-/** A key that is worth a look. We never stop one by ourselves. */
-export const KeyHint = ({ of: { hint } }: { of: { hint?: "old" | "unused" } }) =>
-  hint ? <p className="small"><State is="warn">{hint === "old" ? "Older than a year." : "Not used for 90 days."}</State> <span className="quiet">{hint === "old" ? "Replace it with a new one." : "Stop it if nothing needs it."}</span></p> : null;
 
 const COUNTED = { reads: "Reads", lists: "Lists", writes: "Writes", deletions: "Deletions", refused: "Refused" } as const;
 const FEW = 30;
@@ -315,7 +299,7 @@ function Pointed({ onStop }: { onStop?: (key: KeyLine) => void }) {
 }
 
 /** The address of a public read, with a public key of this app in it. */
-export function PublicCall({ end, lines }: { end: "config" | "counters"; lines?: (url: string) => string }) {
+export function PublicCall({ end, lines }: { end: "config" | "counters" | "crashes"; lines?: (url: string) => string }) {
   const { app, at } = useApp();
   const keys = useData<{ keys: PublicKeyLine[] }>(`${at}/public-keys`);
   return (
@@ -327,7 +311,7 @@ export function PublicCall({ end, lines }: { end: "config" | "counters"; lines?:
           <div className="stack tight">
             <Code what={lines ? "the code" : "the address"} wrap>{lines ? lines(url) : url}</Code>
             {key ? (
-              <p className="quiet small">A web page can read it if its address is on the list of the public key. <Link to={`/app/${app.id}/keys`}>See the public keys</Link></p>
+              <p className="quiet small">A web page can call it if its address is on the list of the public key. <Link to={`/app/${app.id}/keys`}>See the public keys</Link></p>
             ) : (
               <p className="small">This app has no public key yet. <Link to={`/app/${app.id}/keys`}>{app.may.manage ? "Make a public key" : "See the keys"}</Link></p>
             )}

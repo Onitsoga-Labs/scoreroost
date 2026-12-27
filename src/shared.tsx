@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { type Problem, api, useAct, useData } from "./api";
-import { useRows } from "./motion";
-import { Button, Field, Go, Page, Trouble, Wrong, addTo } from "./ui";
+import { light, useRows } from "./motion";
+import { Button, Field, Go, Page, Trouble, Wrong, addTo, keepAtTop } from "./ui";
 
 /* What several pages of an app do in the same way. */
 
@@ -125,3 +125,14 @@ export function usePost<T>(read: () => Promise<T>) {
   useEffect(() => void (going.current ?? reload()), []);
   return { data, problem: run.problem, reload, change };
 }
+
+/** The way here that was already gone. A test app's clock draws the page anew, and that must not take the person away from the clock. */
+let arrived = "";
+/** A reward that the address names, such as one that was just saved: the page goes to it, it lights up, and the keyboard goes on from there. */
+export const arrive = (row: HTMLElement | null, way: string) => {
+  if (!row || arrived === way) return;
+  arrived = way;
+  row.focus({ preventScroll: true });
+  keepAtTop(row);
+  light(row);
+};

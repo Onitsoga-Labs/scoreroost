@@ -1,0 +1,100 @@
+/* /multiplayer: one round on two screens, and a search that widens. */
+.open { padding-block: clamp(1.25rem, 4svh, 3.5rem) clamp(2rem, 6svh, 4rem); }
+.open > .strings { position: absolute; }
+.open h1 { font-size: clamp(2.6rem, 4.3vw, 4.75rem); }
+.open .lead { max-width: 70ch; }
+
+/* The two screens stand beside each other, like two phones on a table. */
+.screens { display: grid; grid-template: "you robin" auto "says note" auto / minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-5) var(--gap); margin-top: clamp(1rem, 3svh, 2.5rem); }
+.screen { position: relative; }
+.screen:nth-of-type(2)::before { content: ""; position: absolute; inset: 0 auto 0 calc(var(--gap) / -2); width: 1px; background: var(--hair); }
+.whose { display: flex; align-items: center; justify-content: space-between; gap: var(--s-4); min-height: var(--tap); }
+.whose p { font-size: var(--t-4); font-weight: 650; }
+.whose .button { min-height: var(--tap); }
+.seen { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); color: var(--rail-ink); font-size: var(--t-3); }
+.seen .egg { width: 1rem; height: 1.35rem; margin-right: var(--s-2); vertical-align: -0.25em; overflow: visible; }
+/* No pick to see yet: the place of an egg. */
+.seen .none path { fill: none; stroke: var(--ink-3); stroke-width: 2.5; }
+.screen .lane { height: clamp(5rem, 15svh, 9rem); }
+.still { display: block; }
+.still line { stroke: var(--wire); stroke-width: 2; }
+.open.on .still { visibility: hidden; }
+.under { position: relative; }
+.under > * { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.scale li { font: 500 var(--t-3)/var(--tap) var(--mono); text-align: center; color: var(--rail-ink); }
+.scale li::before { content: ""; display: block; width: 2px; height: 0.5rem; margin: 0.25rem auto; background: var(--wire); }
+.scale:has(+ fieldset:not([hidden])) span { visibility: hidden; }
+#picks { position: absolute; inset: auto 0 0; min-width: 0; margin: 0; padding: 0; border: 0; }
+#picks legend { position: absolute; inset: auto 0 calc(100% + 2.25rem); padding: 0; text-align: center; font-size: var(--t-4); font-weight: 600; }
+#picks .button { justify-content: center; min-width: 0; min-height: var(--tap); margin-inline: 2px; padding-inline: 0; font-family: var(--mono); }
+.screens .says { grid-area: says; max-width: none; }
+.says b, .search b { display: block; font-size: clamp(1.5rem, 2.4vw, 2.25rem); font-weight: 730; letter-spacing: -0.03em; line-height: 1.1; }
+.says span { display: block; margin-top: var(--s-1); color: var(--rail-ink); font-size: var(--t-3); }
+.note { grid-area: note; display: grid; gap: var(--s-3); align-content: start; }
+.note p { color: var(--rail-ink); font-size: var(--t-3); }
+
+/* The line, 9 seconds after the visitor joined it. */
+.search { margin-top: clamp(2rem, 6vh, 4rem); }
+.search > svg { display: block; height: 5.5rem; }
+.search line { stroke: var(--wire); stroke-width: 2; }
+.search .lit { stroke: var(--wire-lit); stroke-width: 4; }
+.search text { fill: var(--ink-2); font: 400 var(--t-2)/1 var(--mono); text-anchor: middle; }
+.search .low { transform: translateY(-2.75rem); }
+.search .high { transform: translateY(-4.25rem); fill: var(--ink); }
+.search .mark:first-of-type { text-anchor: start; }
+.search .mark:last-of-type { text-anchor: end; }
+.search figcaption { max-width: none; margin-top: clamp(3.5rem, 8vh, 4.5rem); }
+.search figcaption > span:not(.sr) { display: block; max-width: 62ch; margin-top: var(--s-2); color: var(--ink-2); font-size: var(--t-3); }
+
+.pair pre { font-size: var(--t-1); }
+.pair .sample + .sample { margin-top: var(--s-6); }
+/* Code that is wider than its column wraps in a wide window too, as it does on a phone (site/frame.css). */
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.line { padding-left: 4ch; text-indent: -4ch; }
+.one { display: inline-block; max-width: 100%; text-indent: 0; }
+
+/* One size for the text of this page, below its headings. */
+.split h2 ~ p { font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+.cases p { font-size: var(--t-3); }
+.after { margin-top: var(--s-5); color: var(--ink-2); font-size: var(--t-3); }
+.lines dd code { display: block; margin-bottom: var(--s-1); color: var(--ink); }
+.pair { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: var(--s-6) var(--gap); margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.pair.even { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); }
+.sample .team { margin-top: 0; }
+#winner .split p b { color: var(--ink); }
+
+/* What happens to a player who is away, by the seconds. */
+.gone { margin-top: clamp(2.5rem, 7vh, 4.5rem); border-top: 1px solid var(--line); }
+.gone li { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: var(--s-2) var(--gap); align-items: center; padding-block: var(--s-5); border-bottom: 1px solid var(--line); }
+.gone .time { font-size: clamp(2.5rem, 6vw, 6rem); font-weight: 750; font-variant-numeric: tabular-nums; letter-spacing: var(--tight); line-height: 1; }
+.gone abbr { color: var(--ink-3); text-decoration: none; }
+.gone h3 { font-size: clamp(1.25rem, 1.9vw, 1.75rem); font-weight: 650; letter-spacing: -0.02em; }
+.gone p { margin-top: var(--s-2); color: var(--ink-2); font-size: var(--t-3); max-width: 56ch; }
+
+.ratings { margin-top: clamp(3.5rem, 9vh, 6rem); }
+.ratings h3 { font-size: clamp(1.625rem, 2.6vw, 2.5rem); font-weight: 720; letter-spacing: -0.03em; line-height: 1.1; }
+.ratings h3 + p { margin-top: var(--s-3); color: var(--ink-2); font-size: var(--t-3); }
+.ratings .sample { margin-top: var(--s-6); }
+.rated tbody th { width: 60%; font-size: var(--t-4); }
+.rated :is(td, thead th:not(:first-child)) { text-align: right; }
+.rated td { color: var(--ink); font-size: clamp(1.75rem, 3.4vw, 3.25rem); font-weight: 730; letter-spacing: -0.03em; line-height: 1; }
+
+@media (max-width: 60rem) {
+  .screens { grid-template: none / minmax(0, 1fr); }
+  .screens > * { grid-area: auto !important; }
+  .screen:nth-of-type(2)::before { inset: calc(var(--s-4) / -2) 0 auto; width: auto; height: 1px; }
+  /* One line for each player, so that a pick moves nothing below it. */
+  .seen { flex-direction: column; }
+  .screen .lane { height: 5rem; }
+  .pair, .pair.even { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 45rem) {
+  .says { min-height: 7rem; }
+  .search .half { display: none; }
+  .search text { font-size: var(--t-1); }
+  .search .me { transform: translate(-1.25rem, -4.25rem); } /* Beside it stands the one of 1280. */
+  .gone li { grid-template-columns: minmax(0, 1fr); }
+  .rated tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rated tbody th { grid-column: 1 / -1; width: auto; }
+  .rated td > b { margin-bottom: var(--s-1); letter-spacing: 0; line-height: 1.45; }
+}

@@ -1,26 +1,44 @@
 import type { Thing } from "../../src/signs";
 
-/* The pages of the website besides the docs, in the order of the menu, the footer and the sitemap. scripts/site.tsx stops when one of them is not written. */
+/* The pages of the website besides the docs, in the order of the menu, the footer and the sitemap. scripts/site.tsx stops when one of them is not written.
+   In the menu only the first four groups show `says` (site/frame.css). There 33 characters fit on one line. */
 
 export type Door = { path: string; nav: string; says: string; sign: Thing };
 export const DOORS: [title: string, doors: Door[]][] = [
   [
-    "For your players",
+    "Compete",
     [
-      { path: "/leaderboards", nav: "Leaderboards", says: "Every player sees their rank and who's just ahead.", sign: "board" },
-      { path: "/achievements", nav: "Achievements & quests", says: "Badges to collect, and quests that reset.", sign: "achievement" },
-      { path: "/currencies", nav: "Currencies & XP", says: "Coins, XP, levels, energy and a shop.", sign: "currency" },
-      { path: "/streaks", nav: "Streaks", says: "Daily and weekly streaks, with freezes.", sign: "streak" },
-      { path: "/leagues", nav: "Leagues & teams", says: "Weekly groups. The best move up a tier.", sign: "league" },
+      { path: "/leaderboards", nav: "Leaderboards", says: "Ranks, and who's just ahead.", sign: "board" },
+      { path: "/leagues", nav: "Leagues & teams", says: "Weekly groups in tiers.", sign: "league" },
+      { path: "/tournaments", nav: "Tournaments", says: "Brackets and score contests.", sign: "tournament" },
+      { path: "/multiplayer", nav: "Multiplayer", says: "Live matches and matchmaking.", sign: "room" },
     ],
   ],
   [
-    "For you",
+    "Rewards",
     [
-      { path: "/agents", nav: "MCP & coding agents", says: "Your coding agent sets up boards and rewards.", sign: "agent" },
-      { path: "/fair-play", nav: "Anti-cheat", says: "Limits and checks that turn fake scores away.", sign: "stop" },
-      { path: "/simulator", nav: "Economy simulator", says: "Test your XP and coins before you launch.", sign: "simulate" },
-      { path: "/embeds", nav: "Embeds & share cards", says: "A leaderboard on your site, in your colors.", sign: "share" },
+      { path: "/achievements", nav: "Achievements & quests", says: "Badges, and quests that reset.", sign: "achievement" },
+      { path: "/streaks", nav: "Streaks", says: "Daily or weekly, with freezes.", sign: "streak" },
+      { path: "/currencies", nav: "Currencies & XP", says: "Coins, levels, energy and a shop.", sign: "currency" },
+      { path: "/items", nav: "Items & purchases", says: "Inventory and gift codes.", sign: "item" },
+    ],
+  ],
+  [
+    "Players",
+    [
+      { path: "/notifications", nav: "Push & inbox", says: "Reminders, news and quiet hours.", sign: "push" },
+      { path: "/invites", nav: "Invites & groups", says: "Invite links and city boards.", sign: "invite" },
+      { path: "/player-levels", nav: "Player-made levels", says: "Players share levels with a code.", sign: "creation" },
+      { path: "/embeds", nav: "Embeds & share cards", says: "Leaderboards on your own site.", sign: "share" },
+    ],
+  ],
+  [
+    "Tools for you",
+    [
+      { path: "/agents", nav: "MCP & coding agents", says: "Your agent sets up the boards.", sign: "agent" },
+      { path: "/simulator", nav: "Economy simulator", says: "Test XP and coins before launch.", sign: "simulate" },
+      { path: "/fair-play", nav: "Anti-cheat", says: "Limits and checks for scores.", sign: "stop" },
+      { path: "/live-ops", nav: "Crashes, tests & updates", says: "Find crashes and test changes.", sign: "crash" },
       { path: "/features", nav: "All features", says: "The full list, on one page.", sign: "app" },
     ],
   ],
@@ -39,6 +57,14 @@ export const DOORS: [title: string, doors: Door[]][] = [
       { path: "/why", nav: "Why ScoreRoost", says: "What you'd have to build without it.", sign: "why" },
       { path: "/your-cloud", nav: "Your Cloudflare account", says: "What runs there, and what it stores.", sign: "cloud" },
       { path: "/deploy", nav: "Deploy to Cloudflare", says: "What you need, and what you get.", sign: "deploy" },
+    ],
+  ],
+  [
+    "Compare",
+    [
+      { path: "/playfab-alternative", nav: "PlayFab alternative", says: "Where PlayFab is better, and what we lack.", sign: "why" },
+      { path: "/lootlocker-alternative", nav: "LootLocker alternative", says: "A hosted backend, or your own copy.", sign: "why" },
+      { path: "/trophy-alternative", nav: "Trophy alternative", says: "Streaks and leaderboards, compared.", sign: "why" },
     ],
   ],
 ];

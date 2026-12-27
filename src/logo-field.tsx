@@ -120,7 +120,7 @@ export function LogoField({ of, what, at, open, onSaved }: { of: Faced; what: "s
             <Button kind="plain" disabled={save.busy} onClick={() => (setDraft(undefined), setOurs(false), save.clear(), read.clear(), box.current!.querySelector<HTMLElement>("button")!.focus())}>Cancel</Button>
           </div>
         )}
-        {open && <p className="quiet small">Everybody who opens this {what} sees it. We take out the place and the camera before it is sent.</p>}
+        {open && <p className="quiet small">Everyone who opens this {what} sees it. We take out the place and the camera before it is sent.</p>}
       </div>
       {asked && (
         <Ask sign="delete" title="Take the logo away?" yes="Take it away" busy={take.busy} problem={take.problem} onYes={take.act} onNo={() => (setAsked(false), take.clear())}>

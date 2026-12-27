@@ -6,6 +6,7 @@ import { pretty } from "../pages";
 import { BUTTON, REPO } from "../../worker/website";
 import { DOORS, doorOf } from "./doors";
 import { Eggs } from "./eggs";
+import { fieldsOf } from "./fields";
 
 /*
  * What the pages of the website share: the bar with its menu, the opening, the end, the footer, and code that wraps.
@@ -208,9 +209,9 @@ export const Line = ({ children }: { children: ReactNode }) => (
 export const Marked = ({ children }: { children: string }) =>
   children.split("\n").map((line, i) => (
     <Line key={i}>
-      {line.split(/(?<=, )(?=")/).map((field, i) => (
+      {fieldsOf(line).map((field, i) => (
         <span key={i} className="one">
-          {field.split("**").map((text, i) => (i % 2 ? <b key={i}>{text}</b> : text))}
+          {field.map(([text, matters], i) => (matters ? <b key={i}>{text}</b> : text))}
         </span>
       ))}
     </Line>

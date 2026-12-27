@@ -1,6 +1,7 @@
 import { useSearchParams } from "react-router";
 import { type Feature, NEEDS, lineOf } from "../worker/consent";
 import type { ChangeLine, Changes } from "../worker/contract";
+import { FIX_REASONS } from "../worker/numbers";
 import { Words } from "./app";
 import "./rooms.css";
 import { usePaged } from "./shared";
@@ -9,8 +10,13 @@ import { Empty, Loaded, Page, Pick, When } from "./ui";
 
 /* Who changed what in the open studio, in words. worker/changes.ts reads the lines. */
 
-const KIND: Record<string, string> = { goal: "achievement or quest", segment: "player segment", wording: "wording of the AI check for" };
-const SETTING: Record<string, string> = { guest_days: "the end date of quiet guests", daily_draw_size: "how many quests are drawn each day", quiet_days: "how long inactive players stay", feedback_days: "how long messages from players stay", ledger_days: "how long the history of points stays", log_days: "how long events stay in the log", names: "player names", checks: "the AI checks", privacy_url: "the address of the privacy notice", unique_visitors: "whether unique visitors are counted", sign_in: "sign-in by email and the sign-in page", show_platforms: "whether players see the platforms", feedback: "messages from players", friends: "friends", online: "online status", saves: "game saves", teams: "teams", studio_from: "the apps that may send actions" };
+const KIND: Record<string, string> = { goal: "achievement or quest", segment: "player segment", wording: "wording of the AI check for", experiment: "A/B test", room: "room kind" };
+const SETTING: Record<string, string> = { messages: "messages to players", languages: "the languages of your texts", crashes: "crash reports", game_versions: "the game versions that can play", guest_days: "the end date of quiet guests", daily_draw_size: "how many quests are drawn each day", quiet_days: "how long inactive players stay", feedback_days: "how long messages from players stay", ledger_days: "how long the history of points and items stays", log_days: "how long events stay in the log", names: "player names", checks: "the AI checks", privacy_url: "the address of the privacy notice", unique_visitors: "whether unique visitors are counted", sign_in: "sign-in by email and the sign-in page", show_platforms: "whether players see the platforms", feedback: "messages from players", friends: "friends", online: "online status", saves: "game saves", teams: "teams", studio_from: "the apps that may send actions", purchases: "whether purchases count", creations: "what players can build and share" };
+const OUTSIDE: Record<string, string> = { apns: "push to Apple devices", fcm: "push with Firebase", web_push: "push to browsers", google_purchases: "Google Play purchases" };
+const outside = (on: string | null) => {
+  const [kind = "", which] = (on ?? "").split(" ");
+  return `${OUTSIDE[kind] ?? "another service"}${which ? ` (${which})` : ""}`;
+};
 /** A value of live config is the one thing that a save removes. */
 const DID = [["Made", "+"], ["Changed", "~"], ["Turned off", "-"], ["Removed", "-value:"]] as const;
 
@@ -58,6 +64,8 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "studio.fetch": () => "Fetched everything in the studio with a copy key.",
   "studio.viewers_on": () => "Let viewers read messages from players.",
   "studio.viewers_off": () => "Viewers no longer read messages from players.",
+  "crash.mark": () => "Marked a crash as fixed, ignored or open.",
+  "crash.delete": () => "Deleted crash reports.",
   "segment.file": (on) => `Saved the players of the player segment \`${on}\` as a file.`,
   "event.file": () => "Saved the last events as a file.",
   "counter.set": (on) => `Set the counter \`${on}\` that all players share.`,
@@ -72,12 +80,24 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "signing_key.end": (on) => `Ended the signing key ${on}.`,
   "copy.add": () => "Made a copy key.",
   "copy.revoke": () => "Stopped a copy key.",
+  "outside.add": (on) => `Added the key for ${outside(on)}.`,
+  "outside.remove": (on) => `Removed the key for ${outside(on)}.`,
   "webhook.save": () => "Set a webhook.",
   "webhook.new_secret": () => "Made a new secret for a webhook.",
   "webhook.remove": () => "Removed a webhook.",
   "clock.forward": () => "Moved the clock of the test app.",
   "clock.reset": () => "Started the test app again.",
   "feedback.delete": () => "Deleted messages from players.",
+  "feedback.answer": () => "Answered a message from a player.",
+  "player.message": asked("send a message to players"),
+  "news.save": () => "Saved news for players.",
+  "news.publish": () => "Published news for players.",
+  "push.test": asked("send a test push to a player"),
+  "news.end": () => "Ended news for players, or deleted a draft.",
+  "creation.keep": (on) => `Kept the creation \`${on}\`.`,
+  "creation.take_down": (on) => `Took the creation \`${on?.split(" ")[0]}\` down.`,
+  "creation.delete": (on) => `Deleted the creation \`${on}\`.`,
+  "player.creations": asked("change whether a player can publish creations"),
   "player.points": asked("change the points of a player"),
   "player.counter": asked("change a counter of a player"),
   "player.streak": asked("change a streak of a player"),
@@ -86,6 +106,15 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "player.entry": asked("take a player off a board"),
   "player.fine": asked("say that an unusual score is fine"),
   "player.proof": asked("decide about a waiting score"),
+  "player.rating": asked("set a player's rating back to the start"),
+  "room.answer": asked("decide the result of a match"),
+  "room.close": asked("close a match for nobody"),
+  "tournament.cancel": asked("cancel a tournament"),
+  "tournament.fix": (on) => {
+    const why = FIX_REASONS[on?.split(" ")[0] as keyof typeof FIX_REASONS];
+    return `Asked to correct who won a match of a tournament.${why ? ` Reason: ${why}.` : ""}`;
+  },
+  "tournament.remove": asked("take a player out of a tournament"),
   "player.hide": asked("change where a player is hidden"),
   "player.restrict": asked("change whether a player is only kept"),
   "player.new_device": asked("make a code for a player's new device"),
@@ -95,10 +124,16 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "player.feedback": asked("change whether a player can send messages"),
   "team.name": asked("decide about the name of a team"),
   "player.save": asked("delete a game save of a player"),
+  "player.links": asked("end the invite links of a player"),
+  "player.groups": asked("take a player out of their groups"),
   "saves.delete": () => "Deleted all game saves.",
   "player.goal": asked("take an achievement or a quest from a player"),
   "player.goal_give": asked("give a player an achievement or a quest"),
   "player.remove_made": asked("remove guests that a game made"),
+  "player.item": asked("give a player an item, or take one"),
+  "gift_code.save": (on) => `Made or changed the gift codes \`${on}\`.`,
+  "gift_code.make": (on) => `Made more codes of the gift codes \`${on}\`.`,
+  "gift_code.delete": (on) => `Deleted the gift codes \`${on}\`.`,
   "workspace.create": () => "Made the studio.",
   "workspace.rename": () => "Gave the studio another name.",
   "workspace.logo": () => "Changed the logo of the studio.",

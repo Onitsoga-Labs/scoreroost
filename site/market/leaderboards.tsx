@@ -122,7 +122,7 @@ export const leaderboards: Show = {
       <section className="part wrap">
         <div className="head">
           <h2>Rank players by country or among friends</h2>
-          <p>It's easier to win a smaller leaderboard. To rank players within their country, turn on <code>segment</code> and send a country with each score. For friends, turn on <a href="/docs/friends">friends in your game</a>. One player reads out a code, the other types it in, and both get a leaderboard with only their friends on it. Do you have your own friends list? Then ask for up to 100 players by id.</p>
+          <p>It's easier to win a smaller leaderboard. To rank players within their country, turn on <code>segment</code> and send a country with each score. For friends, turn on <a href="/docs/friends">friends in your game</a>. One player reads out a code, the other types it in, and both get a leaderboard with only their friends on it. Do you have your own friends list? Then ask for up to 100 players by id. Players can also join a <a href="/invites">city, school or club</a> and compete inside it, if you turn groups on.</p>
         </div>
         <ul className="circles" id="circles">
           {CIRCLES.map(({ key, who, all }) => {
@@ -219,13 +219,13 @@ export const leaderboards: Show = {
             })}
           </tbody>
         </table>
-        <p className="note">These are one player's five scores, in the order they played. Blue means it counts. For a race, set <code>order</code> to <code>low</code> and the fastest time wins.</p>
+        <p className="note">These are one player's five scores, in the order they played. Blue means it counts. For a race, set <code>order</code> to <code>low</code> and the fastest time wins. If your game has a level editor, <a href="/player-levels">every level can have its own leaderboard</a>.</p>
       </section>
 
       <section className="part">
         <div className="wrap top">
           <h2>Daily, weekly and seasonal leaderboards</h2>
-          <p>Boards reset on their own, and you can still read the old ones. For a “hot right now” list, a board can also cover <a href="/docs/boards#last-24-hours">the last 24 hours or 7 days</a>. One event can go to up to 10 boards, so the same score can count for today, this week and all time. Here's where a score from December 22 counts. The date on the right is the period you'd ask for in the API. If a player was offline, send the score with <code>occurred_at</code>. It counts for the day they played, up to 7 days later.</p>
+          <p>Boards reset on their own, and you can still read the old ones. For a “hot right now” list, a board can also cover <a href="/docs/boards#last-24-hours">the last 24 hours or 7 days</a>. One event can go to up to 10 boards, so the same score can count for today, this week and all time. Here's where a score from December 22 counts. The date on the right is the period you'd ask for in the API. If a player was offline, send the score with <code>occurred_at</code>. It counts for the day they played, up to 7 days later. Want sign-up, an entry fee and prizes? Run a <a href="/tournaments">score contest</a> on a board.</p>
         </div>
         <ul className="hung">
           {PERIODS.map(({ period, says, lists, name }) => (
@@ -242,7 +242,7 @@ export const leaderboards: Show = {
       <section className="part wrap">
         <div className="head">
           <h2>Three players tie for first, and all three get the prize</h2>
-          <p>Tied players share a rank, so the next player is 4th. When the week ends, the top players get their prize once, in your game's own <a href="/currencies">currency</a>.</p>
+          <p>Tied players share a rank, so the next player is 4th. When the week ends, the top players get their prize once: <a href="/currencies">coins, XP</a> or an <a href="/items">item</a>.</p>
         </div>
         <ol className="paid">
           {WEEK.map((score, i) => {

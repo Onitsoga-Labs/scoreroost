@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import { appObject } from "./app-object";
 import { type Actor, type App, trail } from "./apps";
-import type { Profile, ProfileWords } from "./contract";
+import type { Profile, ProfilePage, ProfileWords } from "./contract";
 import { NEEDED, plain } from "./listing-words";
 import type { screenshots } from "./schemas";
 import { allowed } from "./webhooks";
@@ -45,8 +45,8 @@ const slugOf = (name: string) =>
 export const SLUG = "iif(EXISTS (SELECT 1 FROM listing WHERE slug = ?2 AND app <> ?1), ?2 || '-' || lower(hex(randomblob(2))), ?2)";
 export { slugOf };
 
-type Left = { messages: number; saves: number; proofs: number };
-const some = (left?: Left) => (left && (left.messages || left.saves || left.proofs) ? { left } : {});
+type Left = NonNullable<ProfilePage["left"]>;
+const some = (left?: Left) => (left && (left.messages || left.saves || left.proofs || left.creations) ? { left } : {});
 /** For the page. An app that is made for children also hears what its players wrote and saved before: it stays until somebody deletes it or its end date comes. */
 export async function profilePage(env: Env, app: App) {
   const profile = await profileOf(env.DB, app.id);
@@ -65,7 +65,7 @@ export async function saveProfile(env: Env, actor: Omit<Actor, "role"> | null, a
   if (site) site.hash = "";
   const words: ProfileWords = { ...asked, url: site && site.href, platforms: asked.platforms.map(({ platform, url }) => ({ platform, url: url && new URL(url).href })) };
   if (words.board !== null) {
-    const chosen = (await appObject(env, app).boards()).find((one) => one.key === words.board && one.public && !one.unchecked);
+    const chosen = (await appObject(env, app).boards()).find((one) => one.key === words.board && one.public && !one.unchecked && !one.creations);
     if (!chosen) return { refused: "unknown_board" as const };
     // Its title stands on the page too.
     if (!plain(chosen.title)) return { refused: "board_title_not_listable" as const };

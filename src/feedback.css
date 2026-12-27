@@ -4,6 +4,7 @@
 .msgs > li { display: grid; gap: var(--s-2); min-width: 0; padding-block: var(--s-4); border-bottom: 1px solid var(--line); }
 .msg-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-4); font-size: var(--t-1); }
 .msg-top .state { align-items: baseline; }
+.msg-top .state .icon { translate: 0 0.15em; }
 .msg-top b { color: var(--ink); font-size: var(--t-2); }
 /* As the player wrote it. A word without an end breaks. */
 .msg-text { max-width: 72ch; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }

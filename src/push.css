@@ -1,0 +1,8 @@
+/* Push: what rings on the devices of players. */
+
+/* Two times of the day, side by side where there is room. */
+.quiet-hours { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--s-4); }
+.quiet-hours > .field { flex: 1 1 9rem; min-width: 0; max-width: 14rem; }
+@media (max-width: 40rem) {
+  .table.rang td:first-child { padding-bottom: var(--s-2); }
+}

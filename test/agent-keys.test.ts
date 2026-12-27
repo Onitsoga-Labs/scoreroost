@@ -9,6 +9,7 @@ import { createApp, createTestApp } from "../worker/apps";
 import type { ChangeLine, MyAgents, StudioAgents } from "../worker/contract";
 import { deletePerson, deleteStudio } from "../worker/deletion";
 import type { Role } from "../worker/gate";
+import { GUIDE, guide } from "../worker/guide";
 import { AGENT_KEY_DAYS, MOST_AGENT_KEYS } from "../worker/plans";
 import { notify } from "../worker/mail";
 import { REASONS } from "../worker/reasons";
@@ -167,11 +168,25 @@ it("gives out nothing that lives on after it, and may stop keys", async () => {
     save_webhook: { app: app.id, url: "https://hooks.example.com/in", events: ["period.closed"] },
   };
   for (const tool of without) expect(await use(key, tool, inputs[tool]), tool).toEqual({ error: "not_with_a_key", message: REASONS.not_with_a_key });
+  // The reason comes before a missing field.
+  for (const tool of without) expect((await use(key, tool)).error, tool).toBe("not_with_a_key");
+  // No topic of the guide sends it to a tool that it does not have, and the person hears where to make the key.
+  for (const topic of Object.keys(GUIDE) as (keyof typeof GUIDE)[]) {
+    const text = guide(topic, SITE, true);
+    for (const tool of without) expect(text, topic).not.toContain(tool);
+    expect(text + guide(topic, SITE), topic).not.toMatch(/[⟦⟧]/);
+  }
+  const { text } = (await answer(key, "tools/call", { name: "guide", arguments: { topic: "key" } })).content[0];
+  expect(text).toContain(`Ask the person to make a secret key on ${SITE}/app/APP_ID/keys`);
+  expect(text).not.toContain("make-key.mjs");
+  expect((await agent.use("guide", { topic: "key" })).text).toContain("make-key.mjs");
   expect(await all("SELECT 1 FROM api_key WHERE app = ?1 UNION ALL SELECT 1 FROM public_key WHERE app = ?1", app.id)).toEqual([]);
   // The next step that it reads is one that it can do.
   await use(key, "save_boards", { app: app.id, boards: [{ key: "b", title: "B", mode: "best" }] });
-  expect((await use(key, "get_status", { app: app.id })).next).toMatch(/^Ask the person to make a secret key/);
-  expect((await use(key, "create_test_app", { app: app.id })).next).not.toMatch(/add_key|save_webhook/);
+  expect((await use(key, "get_status", { app: app.id })).next).toContain(`Ask the person to make a secret key on ${SITE}/app/${app.id}/keys. “Sending only”`);
+  const test = await use(key, "create_test_app", { app: app.id });
+  expect(test.next).not.toMatch(/add_key|save_webhook/);
+  expect(test.next).toContain(`${SITE}/app/${test.app}/keys`);
   expect((await createTestApp(env, actor, app)) as object).toMatchObject({ test_of: app.id });
 
   expect((await agent.use("add_key", inputs.add_key)).body.added).toBe(true);

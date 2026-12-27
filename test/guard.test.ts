@@ -11,9 +11,10 @@ import { guestScores, startGuest } from "../worker/app-object/made";
 import { guestMove } from "../worker/app-object/signed-in";
 import { countEvent } from "../worker/app-object/score";
 import type { Store } from "../worker/app-object/store";
+import { runCup } from "../worker/app-object/tournament";
 import { createApp } from "../worker/apps";
 import { recordDeletion } from "../worker/players";
-import { board, gameSave, importBatch, setup } from "../worker/schemas";
+import { board, codeBatch, gameSave, importBatch, newsInput, playerMessage, setup } from "../worker/schemas";
 import { madeStudio, studioOf } from "./agent";
 import { room } from "./room";
 
@@ -49,12 +50,21 @@ async function whole(name: string) {
     const { store } = app;
     const said = await app.saveSetup(
       setup.parse({
-        names: true, friends: "open", teams: { size: 5 }, feedback: true, saves: { from: "game" },
-        boards: [{ key: "b0", title: "B", mode: "best", public: true }, { key: "g", title: "G", mode: "best", ...OPEN }],
+        names: true, crashes: true, friends: "open", teams: { size: 5 }, feedback: true, messages: { push: {} }, saves: { from: "game" }, creations: { from: "server", show: "at_once", contact: "https://game.example/report" },
+        invites: {}, invite_links: { referral: { on: null, counts_as: "tap" } }, recent_players: true, groups: [{ key: "city", title: "City" }],
+        boards: [{ key: "b0", title: "B", mode: "best", public: true }, { key: "g", title: "G", mode: "best", ...OPEN }, { key: "ratings", title: "Ratings", mode: "latest" }],
         currencies: [{ key: "coins", title: "Coins" }],
+        products: [{ key: "pack", title: "Pack", kind: "once", apple: "pack", gives: [{ currency: "coins", amount: 1 }] }], purchases: { apple: ["com.example.game"] },
         streaks: [{ key: "daily", title: "Daily", on: "play", every: "day" }],
         goals: [{ key: "ten", title: "Ten", steps: [{ on: "tap", count: 10 }] }],
         counters: [{ key: "taps", title: "Taps" }, { key: "all", title: "All", for: "everyone" }],
+        items: [{ key: "hat", title: "Hat", slot: "head" }, { key: "potion", title: "Potion", stack: true, price: { currency: "coins", amount: 1 } }],
+        rooms: [
+          { key: "chat", title: "Chat", seats: { least: 2, most: 4 }, moves: "free", matchmaking: { wait_seconds: 60 } },
+          { key: "judged", title: "Judged", seats: { least: 2, most: 2 }, moves: "free", referee: "server" },
+        ],
+        ladders: [{ key: "ranked", title: "Ranked", board: "ratings", referee: "server" }],
+        tournaments: ["opens", "runs"].map((key) => ({ key, title: key, kind: "knockout", starts: new Date(NOON + HOUR).toISOString(), sign_up_minutes: 120, from: "signed_in" })),
       }) as never,
       LOTS,
     );
@@ -67,19 +77,56 @@ async function whole(name: string) {
     score(store, "new", 1);
     await app.setSwitches({ id: "p" }, { takes_followers: true }, LOTS);
     const { code: friendly } = (await app.friendCode({ id: "mate" }, LOTS)) as { code: string };
+    score(store, "pal", 1);
+    for (const id of ["mate", "p"]) await app.relate({ id: "pal" }, { id }, { as: "friend", agreed: true }, LOTS);
+    await app.invite({ id: "mate" }, { id: "pal" }, null, LOTS);
+    const { code: link } = (await app.makeInviteLink({ id: "guest" }, null, LOTS)) as { code: string };
+    await app.useInviteLink({ id: "mate" }, link, LOTS);
+    await app.setGroups({ id: "guest" }, { groups: { city: "lisbon" } }, LOTS);
     const { player } = startGuest(store, LOTS, NOON) as { player: string };
+    for (const item of ["hat", "potion"]) await app.changeItem("p", { item, amount: 1, to_zero: false, reason: "start" }, `start-${item}`, LOTS);
+    await app.points("p", { currency: "coins", amount: 5, to_zero: false, reason: "start" }, "start-coins", LOTS);
+    await app.wearItem({ id: "p" }, "head", "hat", LOTS);
+    await app.saveGiftCodes("launch", codeBatch.parse({ title: "Launch", gives: [{ item: "hat", amount: 1 }], ends: "2042-04-01T00:00:00Z" }), LOTS);
     const { code } = (await app.moveCode("p", "move", LOTS)) as { code: string };
     const { code: guestly } = (await app.guestCode(player, LOTS)) as { code: string };
     store.change(NOON, () => store.all("UPDATE meta SET studio_from = '[\"other\"]'"));
+    const built = async (id: string) => ((await app.publishCreation({ id }, { title: "Ice cave", tags: [], content: "x" }, `built ${id}`, LOTS)) as { code: string }).code;
+    const [own, theirs, away] = [await built("p"), await built("mate"), await built("foe")];
+    await app.hideCreation({ id: "foe" }, away, true, LOTS);
+    await app.likeCreation({ id: "p" }, theirs, true, LOTS);
     const { run } = (await app.guestRun(player, "g", LOTS)) as { run: string };
     await app.signIn({ ...proof("pl_one", "google", "n1"), server: false }, LOTS);
     const { code: first } = (await app.linkCode(proof("pl_one", "google", "n2"), LOTS)) as { code: string };
     await app.link(proof("pl_two", "apple", "n3"), first, undefined, LOTS);
     const { code: joins } = (await app.linkCode(proof("pl_one", "google", "n4"), LOTS)) as { code: string };
     store.change(NOON, () => (store.all("INSERT INTO steam_state (one, steam_app) VALUES (1, 480)"), store.all("INSERT INTO steam_player (player, steam, sign_in, yes, sent_json) SELECT number, external_id, 'pl_x', 1, '{\"boards\":{\"1\":2}}' FROM player WHERE external_id IN ('p', ?)", player)));
+    store.change(NOON, () => store.all("INSERT INTO crash (id, kind, created, day) VALUES ('AAAAAAAAAAAAAAAA', 'error', ?, '2026-09-23')", NOON));
     const { handle } = store.all<{ handle: string }>("SELECT handle FROM player WHERE external_id = 'p'")[0]!;
+    // Rooms: one with a code, one that is over, and one that waits for the server.
+    const { player: other } = startGuest(store, LOTS, NOON) as { player: string };
+    const { room: private_, code: door } = (await app.makeRoom(player, { kind: "chat" }, "mine", LOTS)) as { room: string; code: string };
+    const { room: over } = (await app.makeRoom(other, { kind: "chat" }, "over", LOTS)) as { room: string };
+    await app.roomOver(over, { why: "empty", result: null, gone: [], disputed: [] }, [], { rows: 0, requests: 0, busy: 0 }, LOTS);
+    const { room: judged } = (await app.serverRoom({ key: "j", kind: "judged", players: ["guest", "new"] }, LOTS)) as { room: string };
+    await app.roomStarts(judged, [0, 1]);
+    await app.roomOver(judged, { why: "server", result: null, gone: [], disputed: [] }, [], { rows: 0, requests: 0, busy: 0 }, LOTS);
     await app.saveSetup(setup.parse({ names: { from: "everyone" } }) as never, LOTS); // Now, because an event sets no name after it.
-    return { app: object, player, code, guestly, friendly, joins, run, handle };
+    const hello = playerMessage.parse({ title: "Hello", text: "A gift for you", gift: [{ currency: "coins", amount: 5 }] });
+    await app.sendMessages({ players: ["p"], message: hello }, "gift", LOTS);
+    const { id: message } = store.all<{ id: number }>("SELECT id FROM inbox")[0]!;
+    const { id: news } = (await app.saveNews(newsInput.parse({ message: hello, ends: new Date(Date.now() + DAY).toISOString() }), {}, LOTS)) as { id: number };
+    for (const id of [{ id: "p" }, { holder: player }]) await app.setPush(id, { push: true, news: true }, LOTS);
+    const { id: asked } = (await app.feedback("p", { ...text, occurred_at: Date.now() } as never, "asked", LOTS)) as { id: string };
+    // Tournaments: one that is open, and one that runs.
+    const cups = () => store.all<{ id: string; key: string }>("SELECT cup.id, key FROM cup JOIN extra ON extra.id = tournament ORDER BY key").map(({ id }) => id) as [string, string];
+    for (const { ref } of store.all<{ ref: string }>("SELECT ref FROM timer WHERE kind = 'cup'")) store.change(NOON, () => runCup(store, ref, NOON, LOTS));
+    const [cup, runs] = cups();
+    for (const [id, tournament] of [["new", cup], ["pal", runs], ["guest", runs]] as const) expect(await app.joinCup({ id }, tournament, LOTS)).toMatchObject({ in: true });
+    store.change(NOON, () => runCup(store, runs, NOON + HOUR, LOTS));
+    store.change(NOON, () => store.all("UPDATE player SET device = 2 WHERE external_id = 'pal'"));
+    const pal = { id: "pal", handle: store.all<{ handle: string }>("SELECT handle FROM player WHERE external_id = 'pal'")[0]!.handle, until: NOON + DAY };
+    return { app: object, cup, runs, pal, own, theirs, away, message, news, asked, hello, player, code, guestly, friendly, link, joins, run, handle, other, room: private_, door, over, judged };
   });
 }
 
@@ -89,8 +136,11 @@ const AT = new Date(NOON).toISOString();
 const text = { kind: "bug", text: "It stops here." };
 const proof = (id: string, provider: "google" | "apple" | "steam", nonce: string) => ({ id, provider, nonce, ends: NOON + HOUR });
 
+const BOUGHT = { store: "apple", id: "one", app: "com.example.game", product: "pack", kind: "once", quantity: 1, test: false, bought: NOON, ends: null, said: NOON, refunded: null };
+
 /** These give or turn on, so they need room. Each has the arguments of a call that would work if there was some. The budget is `BUDGET`. */
 const NEED_ROOM: Calls = {
+  countOpened: ({ player }) => [player, { kind: "direct" }, BUDGET],
   record: () => [{ player: "p", key: "k", at: NOON, scores: [{ board: "b0", score: 9 }] }, BUDGET],
   look: () => ["p", { avatar: 1 }, NOON, BUDGET],
   decideName: () => ["p", "allow", BUDGET],
@@ -123,15 +173,28 @@ const NEED_ROOM: Calls = {
   finishFeedback: () => ["AAAAAAAAAAAAAAAA", false, BUDGET],
   stopFeedback: () => ["p", false, BUDGET],
   putSave: () => [{ id: "p" }, "main", { base: 0, data: "x" }, BUDGET],
+  publishCreation: () => [{ id: "p" }, { title: "Ice cave", tags: [], content: "x" }, "k", BUDGET],
+  changeCreation: ({ own }) => [{ id: "p" }, own, { version: 1, content: "y" }, BUDGET],
+  playCreation: ({ theirs }) => [{ id: "p" }, theirs, BUDGET],
+  reportCreation: ({ theirs }) => [{ id: "p" }, theirs, "other", BUDGET],
   friendCode: () => [{ id: "p" }, BUDGET],
   takeFriendCode: ({ friendly }) => [{ id: "new" }, friendly, BUDGET],
   giveGoal: () => ["p", "ten", 1, "k", BUDGET],
+  invite: () => [{ id: "p" }, { id: "pal" }, null, BUDGET],
+  makeInviteLink: () => [{ id: "p" }, null, BUDGET],
+  useInviteLink: ({ link }) => [{ id: "new" }, link, BUDGET],
+  confirmReferral: () => ["mate", BUDGET],
+  acceptInvite: () => [{ id: "pal" }, { id: "mate" }, BUDGET],
+  playedTogether: () => [["mate", "pal"], BUDGET],
   saveBoards: () => [[board.parse({ key: "b9", title: "B", mode: "best" })], false, BUDGET],
   saveSetup: () => [setup.parse({ boards: [{ key: "b9", title: "B", mode: "best" }] }), BUDGET],
   studio: () => ["p", true, BUDGET],
+  countPurchase: () => [{ id: "p" }, BOUGHT, { isTest: false, strangers: false }, BUDGET],
+  purchaseNews: () => [[{ ...BOUGHT, id: "early", what: "refunded", at: NOON, refunded: NOON }], false, BUDGET],
   points: () => ["p", { currency: "coins", amount: 5 }, "k", BUDGET],
   streak: () => ["p", { streak: "daily", freezes: 1, utc_offset: 0 }, "k", BUDGET],
   counter: () => ["p", { counter: "taps", add: 1 }, "k", BUDGET],
+  markCrash: () => ["AAAAAAAAAAAAAAAA", { state: "ignored" }, BUDGET],
   setTotal: () => [{ counter: "all", set: 1 }, BUDGET],
   fromStudio: () => ["other", 1, { player: "p", action: "go", amount: 1 }, BUDGET],
   saveWebhook: () => [{ url: "https://game.example/hook", events: ["level.up"] }, BUDGET],
@@ -139,21 +202,52 @@ const NEED_ROOM: Calls = {
   addSigningKey: () => [BUDGET],
   sendAgain: () => [1, BUDGET],
   sendSteamAgain: () => [BUDGET],
+  readUpTo: () => [{ id: "p" }, undefined, BUDGET],
+  takeGift: ({ message }) => [{ id: "p" }, message, BUDGET],
+  takeNews: ({ news }) => [{ id: "p" }, news, BUDGET],
+  sendMessages: ({ hello }) => [{ players: ["p"], message: hello }, "k", BUDGET],
+  saveNews: ({ hello }) => [newsInput.parse({ message: hello, ends: new Date(Date.now() + DAY).toISOString() }), {}, BUDGET],
+  answerFeedback: ({ asked }) => [asked, "It works now.", BUDGET],
   testWebhook: () => ["AAAAAAAAAAAAAAAA", BUDGET],
+  changeItem: () => ["p", { item: "hat", amount: 1, to_zero: false, reason: "shop" }, "k", BUDGET],
+  buyItem: () => [{ id: "p" }, { item: "potion", amount: 1, price: { currency: "coins", amount: 1 } }, "k", BUDGET],
+  consumeItem: () => [{ id: "p" }, { item: "potion", amount: 1 }, "k", BUDGET],
+  saveGiftCodes: () => ["more", codeBatch.parse({ title: "More", gives: [{ item: "hat", amount: 1 }], ends: "2042-04-01T00:00:00Z" }), BUDGET],
+  makeGiftCodes: () => ["launch", 5, "k", BUDGET],
+  redeemCode: () => [{ id: "p" }, "NONE", { player: false, guests: false }, "k", BUDGET],
+  makeRoom: ({ player }) => [player, { kind: "chat" }, "new", BUDGET],
+  joinRoom: ({ other, door }) => [other, { code: door }, BUDGET],
+  serverRoom: () => [{ key: "k", kind: "judged", players: ["guest", "new"] }, BUDGET],
+  answerRoom: ({ judged }) => [judged, null, BUDGET],
+  enterLine: () => [{ player: "p", ended: 0 }, "chat", BUDGET],
+  rematch: ({ over }) => [over, [0], BUDGET],
+  resetRating: () => ["p", "ranked", BUDGET],
+  joinCup: ({ cup }) => [{ id: "mate" }, cup, BUDGET],
+  readyCup: ({ pal, runs }) => [pal, runs, "1-1", BUDGET],
+  resultOfMatch: ({ runs }) => [runs, "1-1", { game: 1, winner: "guest" }, BUDGET],
 };
 /** These need room only for the half that gives. What takes away stands in the next list. */
 const NEED_ROOM_FOR_A_YES: Calls = {
   hide: () => ["p", "nobody", BUDGET],
   restrict: () => ["kept", false, BUDGET],
   chooseSegments: () => ["p", true, BUDGET],
+  likeCreation: ({ theirs }) => [{ id: "new" }, theirs, true, BUDGET],
+  hideCreation: ({ away }) => [{ id: "foe" }, away, false, BUDGET],
+  decideCreation: ({ theirs }) => [theirs, { decision: "keep", version: 1, changed_at: NOON }, BUDGET],
+  stopCreations: () => ["new", false, BUDGET],
   setSwitches: () => [{ id: "new" }, { takes_requests: true }, BUDGET],
   relate: () => [{ id: "p" }, { id: "new" }, { as: "friend", agreed: true }, BUDGET],
+  setGroups: () => [{ id: "p" }, { groups: { city: "porto" } }, BUDGET],
   guestChoice: ({ player }) => [player, "segments", true, BUDGET],
   setGuestName: ({ player }) => [player, { name: "Wrenna", check: false }, BUDGET],
+  wearItem: () => [{ id: "p" }, "head", "hat", BUDGET],
+  setPush: () => [{ id: "guest" }, { push: true }, BUDGET],
 };
 /** These take away, so nothing stops them, and the same again writes nothing. */
 const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknown[]]> = {
   "a player's no to segments": ["chooseSegments", () => ["p", false, BUDGET]],
+  "a player's no to push": ["setPush", () => [{ id: "p" }, { push: false }, BUDGET]],
+  "a player's no to news by push": ["setPush", ({ player }) => [{ holder: player }, { news: false }, BUDGET]],
   "a guest's no to segments": ["guestChoice", ({ player }) => [player, "segments", false, BUDGET]],
   "a guest who hides": ["guestChoice", ({ player }) => [player, "hidden", true, BUDGET]],
   "a player who hides, by the server": ["hide", () => ["p", "public", BUDGET, null, true]],
@@ -171,11 +265,22 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
   leaveSteam: ["leaveSteam", () => [{ user: "u", workspace: "w", role: "owner" }]],
   "messages that are stopped": ["stopFeedback", () => ["p", true, BUDGET]],
   "a message that is done": ["finishFeedback", () => ["AAAAAAAAAAAAAAAA", true, BUDGET]],
+  "an item that a player takes off": ["wearItem", () => [{ id: "p" }, "head", null, BUDGET]],
+  deleteGiftCodes: ["deleteGiftCodes", () => ["launch"]],
+  "a like that is taken back": ["likeCreation", ({ theirs }) => [{ id: "p" }, theirs, false, BUDGET]],
+  "a creation that its maker hides": ["hideCreation", ({ own }) => [{ id: "p" }, own, true, BUDGET]],
+  "a creation that is taken down": ["decideCreation", ({ theirs }) => [theirs, { decision: "take_down", reason: "other", version: 1, changed_at: NOON }, BUDGET]],
+  "a maker who is stopped": ["stopCreations", () => ["p", true, BUDGET]],
+  removeCreation: ["removeCreation", ({ own }) => [{ id: "p" }, own]],
   hide: ["hide", () => ["p", "everyone", BUDGET]],
   "a player whom the developer only keeps": ["restrict", () => ["p", true, BUDGET]],
   "a player who is blocked": ["relate", () => [{ id: "p" }, { id: "foe" }, { as: "block" }, BUDGET]],
   "a friend who is removed": ["unrelate", () => [{ id: "p" }, { id: "mate" }, BUDGET]],
   "a player who takes no followers": ["setSwitches", () => [{ id: "p" }, { takes_followers: false }, BUDGET]],
+  "an invite to play that is declined": ["removeInvite", () => [{ id: "pal" }, { id: "mate" }]],
+  "a link that is taken back": ["removeInviteLink", ({ link }) => [{ id: "guest" }, link]],
+  "a player who leaves a group": ["setGroups", () => [{ id: "guest" }, { groups: { city: null } }, BUDGET]],
+  "a player's no to groups": ["setGroups", () => [{ id: "guest" }, { on: false }, BUDGET]],
   leaveTeam: ["leaveTeam", () => ["t", "p"]],
   deleteTeam: ["deleteTeam", () => ["t"]],
   "a sign-in that the player takes away": ["unlink", () => [proof("pl_one", "google", "n"), "pl_two"]],
@@ -183,15 +288,22 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
   "a player who leaves with a sign-in": ["leave", () => [proof("pl_two", "google", "n2"), BUDGET]],
   removePasskey: ["removePasskey", () => ["p", "AAAA"]],
   removeFeedback: ["removeFeedback", () => [{ id: "p" }, "AAAAAAAAAAAAAAAA"]],
+  removeMessage: ["removeMessage", ({ message }) => [{ id: "p" }, message]],
+  endNews: ["endNews", ({ news }) => [news]],
   clearFeedback: ["clearFeedback", () => [{ done: true }]],
   deleteSave: ["deleteSave", () => [{ id: "p" }, "main", NOON]],
   clearSaves: ["clearSaves", () => []],
   removeEntry: ["removeEntry", () => ["p", "b0", ""]],
   "a mark that a person calls fine": ["markFine", () => ["p", "b0", ""]],
   removeGoal: ["removeGoal", () => ["p", "ten"]],
+  clearCrashes: ["clearCrashes", () => [{ all: true }]],
   dropPicture: ["dropPicture", () => ["AAAAAAAAAAAAAAAA"]],
   removeWebhook: ["removeWebhook", () => ["AAAAAAAAAAAAAAAA"]],
   endSigningKey: ["endSigningKey", () => [1]],
+  leaveRoom: ["leaveRoom", ({ player, room }) => [player, room]],
+  closeRoom: ["closeRoom", ({ judged }) => [judged]],
+  "a player who leaves a tournament": ["leaveCup", ({ cup }) => [{ id: "new" }, cup]],
+  stopCup: ["stopCup", ({ cup }) => [cup]],
   removeGuests: ["removeGuests", () => [{ from: NOON - 1000, to: NOON + 1000, check: false }]],
   eraseGuest: ["eraseGuest", ({ player }) => [player, BUDGET]],
   erase: ["erase", () => ["p", NOON, BUDGET]],
@@ -201,9 +313,12 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
  * `endSecrets` takes away and is never refused. The same again writes, because a player can have signed in again in between: test/player-sign-in.test.ts. `countKey` counts a call that was answered already: test/traces.test.ts.
  * `connectSteam` writes one row, for an owner who has the key of a Steam app: test/steam-sync.test.ts.
  * `newSteamKey` ends a pause, for an admin who gave Steam a key that it took: the same file.
+ * `addCrash` has a cap of its own and never tells the game that the room is full: test/crashes.test.ts.
+ * What a room asks of its app: a running match counts what it used also on a full day, and hears then that it has to end, and a result waits for the next day. A group from the line gets its refusal in a field of its own: test/rooms.test.ts.
+ * `setDevice` needs a key in D1 before it writes, and `removeDevice` a device: test/push.test.ts.
  * `setMailCode` writes one row for each mail, and the number of mails is the limit: test/player-mail.test.ts.
  */
-const BY_THEMSELVES = ["setMailCode", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "forward", "resetClock", "connectSteam", "newSteamKey"];
+const BY_THEMSELVES = ["setMailCode", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "forward", "resetClock", "connectSteam", "newSteamKey", "addCrash", "roomFromLine", "roomStarts", "roomReport", "roomOver", "unseat", "roomTurn", "setDevice", "removeDevice"];
 
 const callOf = (made: Fixture, method: string, args: unknown[]) => runInDurableObject(made.app, (app) => (app as unknown as Record<string, (...args: unknown[]) => Promise<any>>)[method]!(...args));
 
@@ -219,9 +334,10 @@ describe("every method that writes", () => {
     const made = await whole("full");
     await callOf(made, "record", [{ player: "kept", key: "k-kept", at: NOON, actions: [{ name: "go", amount: 1 }], scores: [] }, LOTS]);
     for (const [method, args] of Object.entries(NEED_ROOM_FOR_A_YES)) {
-      if (method === "setSwitches" || method === "relate") continue; // The next list has their no.
+      if (method === "setSwitches" || method === "relate" || method === "setGroups") continue; // The next list has their no.
+      if (["likeCreation", "hideCreation", "decideCreation"].includes(method)) continue; // So has it theirs.
       if (method === "setGuestName") continue; // It says no to nothing: to take a name away stands in the next list.
-      const no = method === "hide" ? ["p", "everyone", LOTS] : method === "guestChoice" ? [...args(made).slice(0, 2), false, LOTS] : [...args(made).slice(0, 1), method === "restrict", LOTS];
+      const no = method === "hide" ? ["p", "everyone", LOTS] : method === "guestChoice" ? [...args(made).slice(0, 2), false, LOTS] : method === "wearItem" ? [{ id: "p" }, "head", null, LOTS] : [...args(made).slice(0, 1), method === "restrict", LOTS];
       expect(await callOf(made, method, no), method).not.toHaveProperty("refused");
     }
     await inside("full", (store) => setRows(store, BUDGET.rows));
@@ -243,11 +359,13 @@ describe("every method that writes", () => {
     for (const [what, [method, args]] of Object.entries(TAKE_AWAY)) {
       const said = await callOf(made, method, args(made));
       if (said && typeof said === "object") expect([what, said.refused]).not.toEqual([what, "over_budget"]);
+      // A word to a room goes out beside the answer, and is written off when it is sent.
+      await vi.waitFor(async () => expect(await inside("away", (store) => store.all("SELECT ref FROM timer WHERE kind = 'room'"))).toEqual([]));
       const before = await inside("away", written);
       await callOf(made, method, args(made));
       expect([what, await inside("away", written)]).toEqual([what, before]);
     }
-    expect(await inside("away", (store) => store.all("SELECT external_id FROM player ORDER BY 1"))).toEqual(["foe", "guest", "mate", "new", "pl_one"].map((external_id) => ({ external_id })));
+    expect(await inside("away", (store) => store.all("SELECT external_id FROM player ORDER BY 1"))).toEqual(["foe", "guest", "mate", "new", "pal", "pl_one"].map((external_id) => ({ external_id })));
   });
 });
 

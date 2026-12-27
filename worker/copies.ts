@@ -104,7 +104,7 @@ async function* profileLines(env: Env, app: string) {
 /* Copy keys. The browser makes a key, and only its first characters and its hash arrive here. */
 
 const COPY_KEY = /^sr_ck_[A-Za-z0-9_-]{43}$/;
-export const COPY_PREFIX = new RegExp(`^sr_ck_[A-Za-z0-9_-]{${PREFIX - 6}}$`);
+export const COPY_PREFIX = /^sr_ck_[A-Za-z0-9_-]{6}$/; // PREFIX of apps.ts, written out: these files load each other, so it may not be there yet.
 
 export const copyKeysOf = async (db: D1Database, workspace: string) =>
   (await db.prepare("SELECT prefix, created, last_used FROM copy_key WHERE workspace = ? AND revoked IS NULL ORDER BY created").bind(workspace).all<CopyKeyLine>()).results.map((key) => ({ ...key, ...hintOf(key) }));

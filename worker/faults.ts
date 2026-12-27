@@ -49,6 +49,7 @@ export const EVENTS: Record<string, Meaning> = {
   restore_failed: { says: "The copy of a chosen minute failed, and the app did not come back to now. It stays closed, and nothing is lost.", next: "Nothing at first. The job restores tries again every hour. If it fails there too, docs/RESTORE.md says what to look at." },
   not_brought_back: { says: "An app that was being deleted could not be brought back from an earlier minute first. It was emptied where it stood.", next: "Nothing. If the app is still in the list tomorrow, delete it again." },
   usage_failed: { says: "An app could not report its use, so its limits are a little behind.", next: AGAIN },
+  rooms_not_ended: { says: "Some match rooms of a deleted app did not answer.", next: "Nothing. Each deletes itself within 7 days." },
   online_not_closed: { says: "Players who are connected for online status were not disconnected. They cannot connect again.", next: "Nothing. They count as offline after an hour." },
   alarm_failed: { says: "Work that an app does by itself failed, such as closing a board or sending a webhook.", next: AGAIN },
   alarm_stuck: { says: "An app has work to do and gets nothing done. Boards may close late and webhooks may wait.", next: `Look for other errors of the same app. It tries again every hour. ${UPDATE}` },
@@ -61,6 +62,23 @@ export const EVENTS: Record<string, Meaning> = {
   picture_left: { says: "The file of a picture that was taken away is still stored. Nobody can see it.", next: AGAIN },
   export_failed: { says: "The file with the data of an app or a studio was not finished.", next: "Whoever asked for it can try again." },
   directory_wire_failed: { says: "The directory could not show the board of one app.", next: AGAIN },
+  // Messages.
+  // Push.
+  push_key_refused: { says: "Apple, Google or a browser maker refused the key that sends push messages, so nothing rings on those devices.", next: "Look at the key in the studio's settings. A key that was deleted at Apple or Google has to be replaced, and so does one that was copied for another team or project." },
+  push_channel_down: { says: "Apple, Google or a browser maker answered slowly or not at all, three times in a row. Push messages wait, and some may end before they ring.", next: AGAIN },
+  // Social.
+  // Items.
+  // Purchases.
+  google_key_failed: { says: "Google refused the key that checks purchases of an app, so purchases from Google Play are not counted and refunds are not taken back.", next: "Look at the key on the Purchases page of the app. In the Play Console, its service account needs the rights to see financial data and to manage orders and subscriptions." },
+  purchase_held_back: { says: "A player paid, and the app had no room left today to count the purchase. The game sends it again, but Google gives the money back after 3 days without a confirmation.", next: "Raise the limits of the app today, or make sure that there is room after midnight UTC. Then the next start of the game counts the purchase." },
+  purchase_unconfirmed: { says: "A purchase counted, but Google did not take our confirmation. Google gives the money back after 3 days without one.", next: "The game sends the purchase again at its next start, and your copy confirms it then. If this comes again, look at the rights of the service account in the Play Console." },
+  // Rooms.
+  room_stuck: { says: "A match could not say how it ended, or could not read what it kept. Its result may not count.", next: "Nothing at first. It tries again every hour, and is deleted after a day. When it goes on for new matches too, look for other errors of the same app." },
+  line_failed: { says: "The line where players wait for a match failed for a moment. They can join it again.", next: AGAIN },
+  // Tournaments.
+  tournament_failed: { says: "A step of a tournament failed, such as a round, a prize or a refund. Everything else in the app goes on.", next: "Nothing at first. It tries again every hour, and nobody is paid twice. If it comes again, update your copy." },
+  // Health.
+  // Creations.
 };
 
 const UNKNOWN: Meaning = { says: "ScoreRoost does not know this one.", next: `Read what failed, and where. ${UPDATE}` };

@@ -129,3 +129,10 @@ it("answers a request it cannot read with 400, and logs no failure", async () =>
   expect(await res.json()).toMatchObject({ error: "bad_request" });
   expect(logged()).toBe("");
 });
+
+it("ends the stream of a file when only its head was asked for", async () => {
+  const cancel = vi.fn();
+  const files = new Hono().get("/", () => new Response(new ReadableStream({ cancel })));
+  expect(await (await files.request("/", { method: "HEAD" })).text()).toBe("");
+  expect(cancel).toHaveBeenCalledOnce(); // Hono before 5.0.5 left it open.
+});

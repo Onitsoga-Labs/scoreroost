@@ -1,8 +1,9 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
-import { appObject } from "../worker/app-object";
+import { type AppObject, appObject } from "../worker/app-object";
 import { readSetup } from "../worker/app-object/setup";
+import { firstCup, runCup } from "../worker/app-object/tournament";
 import { type Actor, type App, createApp, createTestApp } from "../worker/apps";
 import { ANSWER_FIRST, childrenInWords, featureWords, featuresOn } from "../worker/children";
 import { FEATURES, lineOf } from "../worker/consent";
@@ -121,14 +122,20 @@ describe("each feature on the list", () => {
   const GAME = { key: "open", title: "Open", order: "high", mode: "best", period: "all", unchecked: true, run_code: true, least_seconds: 5, most: 100 };
   const AWAY = { key: "send", title: "Send", on: "win" };
   /** How each is turned on and off. `other` is an app of the same studio. */
+  const DUEL = { key: "duel", title: "Duel", seats: { least: 2, most: 2 }, moves: "free" };
+  const CUP = { key: "cup", title: "Cup", kind: "knockout", starts: "2099-01-01T10:00:00Z", sign_up_minutes: 60, from: "signed_in" };
   const TURNS: Record<string, (other: string) => [on: object, off: object]> = {
+    rooms: () => [{ rooms: [DUEL] }, { rooms: [{ ...DUEL, off: true }] }],
+    matchmaking: () => [{ rooms: [{ ...DUEL, matchmaking: { wait_seconds: 60 } }] }, { rooms: [{ ...DUEL, off: true }] }],
     email_codes: () => [{ sign_in: { email: true }, privacy_url: "https://game.example/privacy" }, { sign_in: { email: false } }],
     sign_in_page: () => [{ sign_in: { contact: "help@game.example", page: { ways: ["email"] } }, privacy_url: "https://game.example/privacy" }, { sign_in: { page: null } }],
     unique_visitors: () => [{ unique_visitors: true, privacy_url: "https://game.example/privacy" }, { unique_visitors: false }],
     studio: (other) => [{ studio_from: [other], rules: [{ ...AWAY, do: [{ app: other, act: "won", amount: 1 }] }] }, { studio_from: [], rules: [{ ...AWAY, off: true, do: [{ app: other, act: "won", amount: 1 }] }] }],
+    tournaments: () => [{ tournaments: [CUP] }, { tournaments: [{ ...CUP, off: true }] }],
     unusual_scores: () => [{ boards: [{ key: "marked", title: "Marked", mode: "best", unusual: 4 }] }, { boards: [{ key: "marked", title: "Marked", mode: "best", unusual: null }] }],
     score_proofs: () => [{ boards: [{ ...GAME, proof: true }] }, { boards: [{ ...GAME, proof: false, archived: true }] }],
     segments: () => [{ segments: [{ key: "gone", title: "Gone", when: ["player.days_away", ">", 9] }] }, { segments: [{ key: "gone", title: "Gone", off: true, when: ["player.days_away", ">", 9] }] }],
+    worn_items: () => [{ item_use: { from: "server", show: true } }, { item_use: { from: "server", show: false } }],
     names: () => [{ names: true }, { names: false }],
     name_checks: () => [{ checks: { names: true } }, { checks: { names: false } }],
     name_country: () => [{ checks: { names: true, country: true } }, { checks: { names: false, country: false } }],
@@ -138,6 +145,20 @@ describe("each feature on the list", () => {
     feedback_checks: () => [{ checks: { feedback: true } }, { checks: { feedback: false } }],
     sent_checks: () => [{ checks: { calls: true } }, { checks: { calls: false } }],
     saves: () => [{ saves: { from: "game" } }, { saves: null }],
+    purchases: () => [{ purchases: {} }, { purchases: null }],
+    play_invites: () => [{ friends: "codes", invites: {} }, { friends: null }],
+    invite_links: () => [{ invite_links: {} }, { invite_links: null }],
+    push: () => [{ messages: { push: {} } }, { messages: { push: null } }],
+    news_push: () => [{ messages: { push: { web: true } } }, { messages: null }],
+    groups: () => [{ groups: [{ key: "city", title: "City" }] }, { groups: [{ key: "city", title: "City", off: true }] }],
+    player_card_numbers: () => [{ streaks: [{ key: "days", title: "Days", on: "play" }], player_cards: { numbers: ["streak.days"] } }, { player_cards: null }],
+    recent_players: () => [{ friends: "codes", recent_players: true }, { friends: null }],
+    crashes: () => [{ crashes: true }, { crashes: false }],
+    experiments: () => {
+      const test = { key: "faster", title: "Faster", variants: [{ speed: 2 }], goal: { action: "win" } };
+      return [{ config: [{ key: "speed", value: 1 }], experiments: [test] }, { experiments: [{ ...test, off: true }] }];
+    },
+    creations: () => [{ creations: { contact: "https://game.example/report" } }, { creations: null }],
     guest: () => [{ boards: [GAME] }, { boards: [{ ...GAME, archived: true }] }],
   };
 
@@ -151,7 +172,7 @@ describe("each feature on the list", () => {
       const made = await newApp(`both-${name}`);
       await env.DB.prepare("UPDATE workspace SET player_mail = 1 WHERE id = ?").bind(made.actor.workspace).run();
       const [on, off] = turn((await createApp(env.DB, made.actor, "Other"))!.id);
-      const no = name === "online" ? refused("friends", name) : name === "name_country" ? refused("name_checks", name) : name === "score_proofs" ? refused(name, "guest") : refused(name); // Each needs the other.
+      const no = name === "online" || name === "play_invites" || name === "recent_players" ? refused("friends", name) : name === "name_country" ? refused("name_checks", name) : name === "score_proofs" ? refused(name, "guest") : name === "matchmaking" ? refused("rooms", name) : name === "push" || name === "news_push" ? refused("push", "news_push") : refused(name); // Each needs the other.
       expect((await children(made, true)).status).toBe(200);
       for (const check of [true, false]) expect(await setUp(made, { ...on, check })).toEqual(no);
       expect((await children(made, false)).status).toBe(200);
@@ -160,6 +181,21 @@ describe("each feature on the list", () => {
       expect((await setUp(made, off)).body.saved).toBe(true);
       expect((await children(made, true)).status).toBe(200);
     });
+
+  it("a tournament that was turned off, but is still open, stands in the way until it is cancelled", async () => {
+    const made = await newApp("open-cup");
+    expect((await setUp(made, { tournaments: [{ ...CUP, starts: new Date(Math.ceil(Date.now() / 3_600_000) * 3_600_000 + 3_600_000).toISOString(), sign_up_minutes: 1440 }] })).body.saved).toBe(true);
+    const inside = <T>(run: (object: AppObject) => T) => runInDurableObject(appObject(env, made.app), run);
+    await inside(({ store }) => {
+      store.change(store.now(), () => runCup(store, firstCup(store)!.ref, store.now(), null));
+      store.all("INSERT INTO cup_player (cup, player, joined) SELECT id, 1, 0 FROM cup");
+      store.all("UPDATE cup SET players = 1");
+    });
+    expect((await setUp(made, { tournaments: [{ ...CUP, off: true }] })).body.saved).toBe(true);
+    expect(await children(made, true)).toEqual(refused("tournaments"));
+    await inside((object) => object.stopCup(object.store.all<{ id: string }>("SELECT id FROM cup")[0]!.id));
+    expect((await children(made, true)).status).toBe(200);
+  });
 
   it("names stay off in every form of their setting, and null and false are off", async () => {
     const made = await newApp("names-form");
@@ -222,7 +258,7 @@ describe("the answer", () => {
 
 describe("the texts", () => {
   it("say what is refused, for each feature that is in the list", async () => {
-    expect(childrenInWords()).toContain("cannot use unique visitors, actions from or for another game, marks on unusual scores, score proofs, player segments, public names of players or teams, AI checks of names, the player's country in AI checks of names, player feedback, friends, online status, scores on another game platform, AI checks of messages, AI checks of texts or pictures, game saves, codes by email, the sign-in page or boards, streaks or achievements that count what the game itself sends.");
+    expect(childrenInWords()).toContain("cannot use unique visitors, actions from or for another game, marks on unusual scores, score proofs, player segments, public names of players or teams, AI checks of names, the player's country in AI checks of names, player feedback, friends, online status, scores on another game platform, AI checks of messages, AI checks of texts or pictures, game saves, codes by email, the sign-in page, boards, streaks or achievements that count what the game itself sends, push messages, news by push, play invites, invite links, groups, numbers on player cards, recent players, worn items that others see, the check of purchases at Apple or Google, live rooms, matches with strangers, tournaments, crash reports, A/B tests or creations that players share.");
     expect(childrenInWords()).toContain("takes no opens that the game sends and no sign-in for players.");
     expect(featureWords(["feedback"])).toBe("player feedback");
   });

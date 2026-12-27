@@ -91,6 +91,13 @@ describe("the page of a board", () => {
     }
   });
 
+  it("refuses a wrong address with the same words for every app and for none", async () => {
+    for (const wrong of ["best?rows=3", "a%20b"]) {
+      const answers = await Promise.all([game.app.id, other.app.id, "AAAAAAAAAAAAAAAA"].map((id) => ask(`/b/${id}/${wrong}`)));
+      for (const { status, text } of answers) expect([status, text]).toEqual([400, answers[0]!.text]);
+    }
+  });
+
   it("still shows an archived board, and says when nobody checks the scores", async () => {
     expect((await ask(at("old"))).status).toBe(200);
     expect((await ask(at("open"))).text).toContain("Not checked: the game sends these scores itself.");

@@ -109,6 +109,17 @@ describe("a switch of a reward", () => {
   });
 });
 
+it("names where points came from and went to, and calls nothing a board that is none", async () => {
+  const { Rewards } = await page("rewards");
+  const from = { "prize:daily": "Prize of the board “daily”", "tournament:friday-cup": "Tournament friday-cup: prizes and fees", "purchase:gems": "Bought at a store: gems", "refund:gems": "Refund of gems", "buy:hat": "Bought: hat", "code:spring": "Gift code spring", news: "Gifts in news", call: "Your server" };
+  const coins = { key: "coins", title: "Coins", levels: null, reads: "" };
+  answer = () => ({ streaks: [], currencies: [coins], goals: [], counters: [], rules: [], leagues: [], flow: Object.keys(from).map((source) => ({ currency: "coins", source, given: 5, taken: 1 })) });
+  const view = show(() => Rewards());
+  await settle();
+  const flow = inside(one(loaded(view.out), "Flow"));
+  expect(all(flow.out, ({ type, props }) => type === "td" && props["data-name"] === "From").map((cell) => words(cell))).toEqual([...Object.values(from), "All sources"]);
+});
+
 describe("an event board", () => {
   it("does not offer a save that would do nothing, and says what is missing", async () => {
     const { EditBoard } = await page("boards");
@@ -214,6 +225,19 @@ describe("a player's page", () => {
     await Promise.all([first, second]);
     await settle();
     expect([shown(), calls.length]).toEqual([3, 3]);
+  });
+
+  it("says in words what was bought and which gift code paid", async () => {
+    const { Progress } = await page("progress");
+    const lines = ["buy:potion", "code:launch"].map((reason, i) => ({ number: i, amount: 5, reason, at: "2026-12-24T10:00:00Z" }));
+    answer = () => ({ streaks: [], currencies: [points], goals: [] });
+    const view = show<any>(() => Progress({ player: "u1" }));
+    await settle();
+    answer = () => ({ player: "u1", lines, next: null });
+    const history = inside(one(view.out, "History"), () => ({ latest: 4 }));
+    one(history.out, "details").props.onToggle({ currentTarget: { open: true } });
+    await settle();
+    expect(all(history.out, ({ props }) => /potion|launch/.test(String(props.children))).map(({ props }) => props.children)).toEqual(["bought `potion`", "with the gift code `launch`"]);
   });
 
   it("reads the history again after a change that comes during \"Show more\"", async () => {

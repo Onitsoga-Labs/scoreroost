@@ -1,0 +1,34 @@
+/* Tournaments: a bracket, the matches of one round, and the prizes. style.css comes after this file, so what changes something of it is named more closely. */
+.bracket { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); }
+.bracket > .scroll { padding: 3px; margin: -3px; } /* Room for the ring of the keyboard. */
+.rounds { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(15.5rem, 1fr); gap: var(--s-5); }
+.rounds > li { display: grid; grid-template-rows: auto 1fr; gap: var(--s-3); min-width: 0; }
+.rounds > li > .ties { align-content: space-around; } /* Each match sits between the two that lead to it. */
+.ties { display: grid; gap: var(--s-3); }
+.ties.side { grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+.tie { position: relative; display: grid; gap: var(--s-1); padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-2); background: var(--raised); color: var(--ink); text-decoration: none; }
+a.tie { min-height: var(--tap); border-color: var(--edge); transition: background-color var(--touch), border-color var(--touch); }
+a.tie:hover { background: var(--hover); border-color: var(--egg); }
+.tie-rows { display: grid; }
+.tie-rows > span { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-2); padding: var(--s-1) 0; }
+.tie-rows > span + span { border-top: 1px solid var(--line); }
+.tie-rows bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tie-rows .icon { color: var(--good); }
+.tie-rows > span > :last-child { grid-column: 4; }
+.tie-rows > .won bdi { font-weight: 700; }
+.cup-prizes { display: grid; border-top: 1px solid var(--line); }
+.cup-prizes > div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--s-4); padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
+.cup-prizes dt { color: var(--ink-2); }
+/* One round at a time: a large bracket always, any other where its rounds don't fit beside each other. */
+.bracket:not(.one) > .field { display: none; }
+.bracket.one .rounds { grid-auto-flow: row; grid-auto-columns: auto; }
+.bracket.one .rounds > li:not(.shown) { display: none; }
+.bracket.one .rounds .ties { grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+@container (max-width: 44rem) {
+  .bracket:not(.one) > .field { display: grid; }
+  .bracket .rounds { grid-auto-flow: row; grid-auto-columns: auto; }
+  .bracket .rounds > li:not(.shown) { display: none; }
+}
+@media (max-width: 40rem) {
+  .cup-prizes > div { grid-template-columns: 6.5rem minmax(0, 1fr); gap: var(--s-3); }
+}

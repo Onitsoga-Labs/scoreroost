@@ -212,6 +212,8 @@ const FREE = [":!.github", ":!README.md"];
 
 /**
  * What the person adds to their repo once. GitHub lets no workflow change a workflow, so this one stays as it is for years. It holds as little as it can: the steps are `update` in the newest version.
+ * The wait stands here and not in `update`, because nothing of a version may run before it is over. GitHub sets the time of a release, and locks the tag of an immutable one. The date of a commit is whatever its author says.
+ * The tag is fetched by its full name: a branch can have the same one, and `git clone --branch` would take that.
  * By itself it does nothing until AUTO_UPDATE in wrangler.jsonc is on. The form of Cloudflare asks for that, and it is off by default (owner).
  */
 export const updateWorkflow = (repo: string) => `name: Update ScoreRoost
@@ -238,8 +240,14 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = schedule ] && ! grep -qiE '^ *"AUTO_UPDATE": *"(${YES})"' ${SETTINGS}; then echo "Automatic updates are off."; exit 0; fi
           tag=$(git ls-remote --tags --refs --sort=-v:refname ${repo}.git | grep -oE 'v[0-9]+\\.[0-9]+\\.[0-9]+$' | head -n 1)
-          git clone -q --depth 1 --branch "$tag" ${repo}.git "$RUNNER_TEMP/new"
+          if [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            old=$(curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/${new URL(repo).pathname.slice(1)}/releases/tags/$tag" | jq '.immutable and (.draft or .prerelease | not) and (.published_at | fromdate) < now - ${WAITS_DAYS * 86_400}')
+            if [ "$old" != true ]; then echo "Version $tag waits until its release is ${WAITS_DAYS} days old and locked."; exit 0; fi
+          fi
+          git init -q "$RUNNER_TEMP/new"
           cd "$RUNNER_TEMP/new"
+          git fetch -q --depth 1 ${repo}.git "refs/tags/$tag"
+          git checkout -q FETCH_HEAD
           bun install --frozen-lockfile --ignore-scripts
           bun scripts/button.ts update "$GITHUB_WORKSPACE"
 `;
@@ -252,7 +260,7 @@ export type Repo = Pick<Hands, "fetch" | "say" | "wait"> & {
   /** Puts the files of the new version in place of the old ones. The .github folder belongs to the person. */
   replace(): void;
   write(file: string, text: string): void;
-  /** When the new version was made, in milliseconds. */
+  /** When the new version was made, in milliseconds, as its commit says. The workflow of version 0.1.1 and before has no other wait. */
   made: number;
 };
 const partsOf = (json: string) => z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }).parse(JSON.parse(json)).version.split(".").map(Number) as [number, number, number];

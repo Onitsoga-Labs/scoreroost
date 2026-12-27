@@ -4,16 +4,22 @@ import { freshSignIn } from "./account";
 import type { Pages } from "./api";
 import { appObject } from "./app-object";
 import { inWords } from "./app-object/board";
+import { GAME_SHARES, SOCIAL_SHARE } from "./app-object/made";
 import type { Refusal } from "./app-object/score";
 import { dateOf, DAY } from "./app-object/store";
 import { noVerdict } from "./calls/check";
+import { purchasesOfApp } from "./calls/purchases";
+import { letter } from "./calls/messages";
+import { pushOfApp } from "./calls/push";
+import { cannotFix } from "./calls/crashes";
 import { hasModel, tryWords } from "./clef";
 import { ownWords, testTry } from "./clef-words";
-import { type App, PREFIX, WHOLE_KEY, addKey, appsFor, changeApp, createApp, createTestApp, keysOf, opensUp, revokeKey, rotateKey, shut, trail, whyNoApp } from "./apps";
+import { type App, WHOLE_KEY, addKey, appsFor, changeApp, createApp, createTestApp, keysOf, opensUp, revokeKey, rotateKey, shut, trail, whyNoApp } from "./apps";
 import { halfRestored, pieces } from "./backup";
-import type { AppInfo, AppLimits, AppLine, Apps, FeedbackDone, FeedbackList, Found, KeyUses, LeagueGroup, ListingPage, NameChecks, PlaceLine, PlayerAccounts, PlayerInfo, PlayerProgress, ProfilePage, PublicKeyLine, RefusedNames, RemovedMade, ReportedNames, Rewards, Segments, SigningKeyLine, SigningKeys, Stats, SteamLeaderboards, SteamSync, TeamInfo, TeamList, TeamTop, Top, Unusual, Waiting, WebhookLine, WordingTried, Webhooks } from "./contract";
+import type { AppInfo, AppLimits, AppLine, Apps, CupOfPlayer, CupPage, CupRooms, Cups, CreationCounts, CreationList, CreationOpened, CrashInfo, Crashes, Experiments, FeedbackDone, FeedbackList, Found, GiftCodes, ItemLog, ItemOwners, ItemUse, ItemsPage, KeyUses, LeagueGroup, ListingPage, NameChecks, NewsList, PlaceLine, PlayerAccounts, PlayerCodes, PlayerExperiments, PlayerInfo, PlayerItems, PlayerProgress, PlayerSocial, ProfilePage, PublicKeyLine, PurchasesOfApp, PurchasesOfPlayer, PushPage, RefusedNames, RemovedMade, ReportedNames, Rewards, RoomList, RoomPage, Rooms, Segments, SigningKeyLine, SigningKeys, SocialCounts, Stats, SteamLeaderboards, SteamSync, TeamInfo, TeamList, TeamTop, Top, Unusual, Waiting, WebhookLine, WordingTried, Webhooks } from "./contract";
 import { file, sendLines } from "./copies";
-import { noteChange } from "./changes";
+import { noteChange, savedAll } from "./changes";
+import { deleteCreation } from "./creations";
 import { countSegments } from "./count-segments";
 import { actionLines, csvLines, eventLines, segmentLines } from "./csv";
 import { deleteApp } from "./deletion";
@@ -22,8 +28,10 @@ import { asLimits, copyOf, full, limitsIn, limitsOfLevel, lowest, mostIn, number
 import { type Right, may, mayOf, whyNot } from "./gate";
 import { endOf } from "./last-day";
 import { maySaveLimits } from "./limit";
+import { withMoves, withRecord } from "./live";
 import { notify } from "./mail";
 import { countJob } from "./meter";
+import { SETUP_BYTES } from "./numbers";
 import { closeOnline } from "./online";
 import { appFor, invitesFor, isFrozen, lineOf, logoOf, placeIn, placesOf } from "./member";
 import { SHOTS } from "./listing-words";
@@ -33,7 +41,7 @@ import { playerAccounts } from "./player-mail";
 import { previewOf, previewed } from "./play-page";
 import { madeForChildren, profilePage, saveProfile, saveScreenshots } from "./profile";
 import { PUBLIC_KEY, addPublicKey, changePublicKey, publicKeysOf, revokePublicKey } from "./public-keys";
-import { actionDays, boardKey, boardPart, eventKey, feedbackId, feedbackPart, forward, goalGift, goneSteamApp, hiddenFrom, leagueKey, madeBetween, moveCode, decisionOn, nothingSent, onlyNamesOff, origins, period, periodsPart, oneSigningKey, oneWebhook, play, playerId, points, pointsPart, profile, proofId, replayChecks, restriction, ruleKey, screenshots, saveBoards, saveSlot, sendAgain, setup, simulate, statsPart, streakChange, takeOff, teamsPage, totalSet, webhook, looks, wordingTry } from "./schemas";
+import { actionDays, boardKey, boardPart, creationCode, creationDecision, creationQueue, creationStop, cupFix, cupReady, editionId, editionPart, crashId, crashList, crashMark, codeBatch, eventKey, feedbackAnswer, feedbackId, feedbackPart, partsPicked, forward, goalGift, goneSteamApp, hiddenFrom, itemChange, itemLogPart, leagueKey, madeBetween, moreCodes, messageId, messageSend, moveCode, newsInput, decisionOn, nothingSent, onlyNamesOff, origins, period, periodsPart, ofCreation, oneSigningKey, oneWebhook, play, playerId, points, pointsPart, profile, proofId, pushTest, replayChecks, restriction, ruleKey, screenshots, saveBoards, saveSlot, sendAgain, setup, simulate, statsPart, streakChange, takeOff, teamsPage, totalSet, webhook, looks, wordingTry, roomAnswer, roomId, roomRecordPart, roomsPart } from "./schemas";
 import { settings } from "./settings";
 import { letGoOfSteam, steamAppFor, steamKeyOf, steamWaits } from "./sign-in-ids";
 import { leaderboardsOf } from "./steam";
@@ -137,7 +145,7 @@ pages.post("/", small, async (c) => {
   return app ? c.json({ id: app.id }) : refuse(c, await whyNoApp(c.env.DB));
 });
 
-const PASSES = /^(GET|HEAD|PATCH) \/api\/apps\/[^/]+$|^DELETE |\/(limits|delete|remove|remove-entry|remove-made|remove-goal|hidden|restricted|end-secrets|revoke|signing-keys\/end|(public-)?keys)$|^POST .*\/setup$/; // Of a setup, only names off: its handler refuses the rest.
+const PASSES = /^(GET|HEAD|PATCH) \/api\/apps\/[^/]+$|^DELETE |\/(limits|delete|close|remove|remove-entry|remove-made|remove-goal|hidden|restricted|end-secrets|players\/links|players\/groups|revoke|signing-keys\/end|(public-)?keys)$|^POST .*\/setup$/; // Of a setup, only names off: its handler refuses the rest.
 /** What a player has a right to. It passes a studio that we stopped, and not while its app is restored. The same on the API: `right` in which-key.ts. Its owner may still do it when we stopped them too: api.ts. */
 export const RIGHTS = /^\/api\/apps\/[^/]+\/players\/(find|copy|delete|restricted|end-secrets)$/;
 /** What still works while the app stands at an earlier minute: worker/backup.ts. The page of the app, its deletion, and what never asks its object. Everything else would show who was deleted since, or be lost on the way back. */
@@ -169,7 +177,7 @@ const makersOf = async (db: D1Database, app: App, studio: string) =>
 pages.get("/:app", can("read"), async (c) => {
   const { app, place } = c.var;
   const may = mayOf(place.role, place.state, place);
-  const [{ boards, today, last, hooks, ahead, feedback }, used, keys, makers, other, reported, for_children] = await Promise.all([
+  const [{ boards, today, last, hooks, ahead, feedback, sells, crashes, ended_tests, creations }, used, keys, makers, other, reported, for_children] = await Promise.all([
     object(c).status(app.room),
     object(c).usage(DAYS + 1), // One more, so that a month of 31 days is whole.
     keysOf(c.env.DB, app),
@@ -205,6 +213,10 @@ pages.get("/:app", can("read"), async (c) => {
     hooks,
     ...(reported.of > 0 && { reported: reported.of }), // How many only: the names have a call of their own.
     ...(feedback?.new && { feedback: feedback.new }),
+    ...(sells && { sells }),
+    ...(crashes?.open && { crashes: crashes.open }),
+    ...(ended_tests.length > 0 && { ended_tests }),
+    ...(creations && { creations }),
     ...(app.test_of !== null ? { test_of: other ?? { id: app.test_of, name: "" }, ahead } : other && { test_app: other.id }),
     for_children,
   } satisfies AppInfo);
@@ -299,8 +311,8 @@ pages.get("/:app/boards/:board/top", can("read"), async (c) => {
   const { board, from, ...part } = asked.ok;
   const said = await object(c).top(board, part, 100, from);
   if ("refused" in said) return answer(c, said);
-  const { shown, unchecked, period, since, of, list, next } = said;
-  return c.json({ board, shown, unchecked, period, since, of, list: list.map(line), next: cursorText(next) } satisfies Top);
+  const { shown, unchecked, period = [], creation, creation_version, since, of, list, next } = said;
+  return c.json({ board, shown, unchecked, period, creation, creation_version, since, of, list: list.map(line), next: cursorText(next) } satisfies Top);
 });
 
 // A POST, although it only reads: a player's id never goes into an address.
@@ -312,8 +324,8 @@ pages.post("/:app/boards/:board/find", can("read"), small, async (c) => {
   const { player, ...part } = asked.ok;
   const said = await object(c).view(board.ok, part, player);
   if ("refused" in said) return answer(c, said);
-  const { shown, unchecked, period, since, of, place, better, list } = said;
-  return c.json({ board: board.ok, shown, unchecked, period, since, of, place, better, list: list.map(line) } satisfies Found);
+  const { shown, unchecked, period = [], creation, creation_version, since, of, place, better, list } = said;
+  return c.json({ board: board.ok, shown, unchecked, period, creation, creation_version, since, of, place, better, list: list.map(line) } satisfies Found);
 });
 
 pages.get("/:app/boards/:board/buckets", can("read"), async (c) => {
@@ -370,8 +382,9 @@ pages.get("/:app/boards/:board/csv", can("clear"), fresh, async (c) => {
   const [first, { names }] = await Promise.all([object(c).top(board, sent, 1), object(c).setup()]);
   if ("refused" in first) return answer(c, first);
   await trail(c.env.DB, c.var.actor, `board.file ${board}`, c.var.app.id, true).run();
-  const part = { ...sent, ...(first.period[0] && { period: first.period }) };
-  return sendLines(c, csvLines(c.env, c.var.app, board, part, !!names), { app: c.var.app.id }, file([board, ...first.period, sent.segment].filter(Boolean).join("-") + ".csv", CSV));
+  const days = first.period ?? []; // None on a board with a list for each creation.
+  const part = { ...sent, ...(days[0] && { period: days }) };
+  return sendLines(c, csvLines(c.env, c.var.app, board, part, !!names), { app: c.var.app.id }, file([board, sent.creation, ...days, sent.segment].filter(Boolean).join("-") + ".csv", CSV));
 });
 
 /* Teams: app-object/team.ts. The developer's server makes them. Here a member of the studio reads them, and answers for a name. */
@@ -434,7 +447,7 @@ pages.post("/:app/players/copy", can("clear"), whole, small, async (c) => {
   if ("no" in asked) return asked.no;
   await noted(c, "player.copy");
   const copy = await object(c).player(asked.ok.player);
-  return copy ? c.body(JSON.stringify(copy, null, 2), 200, file("player-copy.json", "application/json")) : refuse(c, "no_player");
+  return copy ? c.body(JSON.stringify(await withMoves(c.env, c.var.app, copy), null, 2), 200, file("player-copy.json", "application/json")) : refuse(c, "no_player");
 });
 
 pages.post("/:app/players/delete", can("clear"), small, async (c) => {
@@ -446,10 +459,10 @@ pages.post("/:app/players/delete", can("clear"), small, async (c) => {
 
 pages.post("/:app/players/remove-entry", can("clear"), whole, small, async (c) => {
   // A board for all time has no period, and PlayerInfo says null.
-  const asked = await body(c, z.strictObject({ player: playerId, board: boardKey, period: period.nullable().optional() }));
+  const asked = await body(c, z.strictObject({ player: playerId, board: boardKey, period: period.nullable().optional(), ...ofCreation }));
   if ("no" in asked) return asked.no;
   await noted(c, "player.entry");
-  return answer(c, await object(c).removeEntry(asked.ok.player, asked.ok.board, asked.ok.period ?? ""));
+  return answer(c, await object(c).removeEntry(asked.ok.player, asked.ok.board, asked.ok.period ?? "", asked.ok.creation, asked.ok.creation_version));
 });
 
 pages.post("/:app/players/progress", can("read"), small, async (c) => {
@@ -457,6 +470,16 @@ pages.post("/:app/players/progress", can("read"), small, async (c) => {
   if ("no" in asked) return asked.no;
   const said = await object(c).playerProgress(asked.ok.player);
   return said ? c.json(said satisfies PlayerProgress) : refuse(c, "no_player");
+});
+
+/* Purchases: worker/calls/purchases.ts. Whoever may read the app may read these, and nobody can change one. */
+pages.get("/:app/purchases", can("read"), async (c) => c.json((await purchasesOfApp(c.env, c.var.app)) satisfies PurchasesOfApp));
+
+pages.post("/:app/players/purchases", can("read"), small, async (c) => {
+  const asked = await body(c, who);
+  if ("no" in asked) return asked.no;
+  const said = await object(c).purchases(asked.ok.player);
+  return "refused" in said ? answer(c, said) : c.json(said satisfies PurchasesOfPlayer);
 });
 
 // The group of one league in which a player is this week: their progress has the line only.
@@ -592,6 +615,97 @@ pages.post("/:app/feedback/delete", can("clear"), whole, small, async (c) => {
   return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, said, said.removed ? "feedback.delete" : null)); // Not whose they were.
 });
 
+/** The one answer to a message. It goes into the player's inbox. The line in the trail does not say to whom. */
+pages.post("/:app/feedback/answer", can("boards"), live, small, async (c) => {
+  const asked = await body(c, feedbackAnswer.extend({ id: feedbackId }));
+  if ("no" in asked) return asked.no;
+  return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, await object(c).answerFeedback(asked.ok.id, asked.ok.text, c.var.app.room), "feedback.answer"));
+});
+
+/*
+ * News for all players: app-object/news.ts. No page shows the inbox of a player here: it is in the copy of their data.
+ */
+pages.get("/:app/messages", can("read"), async (c) => {
+  const of = (share: number) => Math.floor((c.var.app.room.strangers * share) / 100);
+  return c.json({ ...(await object(c).listNews()), gift_rows: { signed_in: of(SOCIAL_SHARE), everyone: of(GAME_SHARES.open_social) } } satisfies NewsList);
+});
+
+/** To a few players. The line in the trail does not say who they are. */
+pages.post("/:app/messages", can("manage"), live, letter, async (c) => {
+  const asked = await body(c, z.strictObject({ key: eventKey, send: messageSend }));
+  if ("no" in asked) return asked.no;
+  await noted(c, "player.message");
+  return answer(c, await object(c).sendMessages(asked.ok.send, asked.ok.key, c.var.app.room));
+});
+
+// A gift is worth what points are, and a push rings on every device. So who may not give points may write both in a draft only.
+// Without `id` it makes one. What is published over a draft is live, and news that is live never becomes a draft again.
+for (const [path, draft] of [["news", false], ["news/save", true]] as const)
+  pages.post(`/:app/${path}`, can("boards"), live, letter, async (c) => {
+    const asked = await body(c, z.strictObject({ id: messageId.optional(), news: newsInput }));
+    if ("no" in asked) return asked.no;
+    const why = whyNot(c.var.actor.role, "manage", c.var.place.state);
+    if (why && !draft && asked.ok.news.message.gift) return refuse(c, why);
+    const said = await object(c).saveNews(asked.ok.news, { id: asked.ok.id, draft, may_ring: !why }, c.var.app.room);
+    return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, said, `news.${draft ? "save" : "publish"}`));
+  });
+
+pages.post("/:app/news/delete", can("boards"), whole, small, async (c) => {
+  const asked = await body(c, z.strictObject({ id: messageId }));
+  if ("no" in asked) return asked.no;
+  const said = await object(c).endNews(asked.ok.id);
+  return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, said, said.removed ? "news.end" : null));
+});
+
+/* Push: app-object/push.ts. No page says who has a device. */
+pages.get("/:app/push", can("read"), async (c) => c.json((await pushOfApp(c.env, c.var.app)) satisfies PushPage));
+
+pages.get("/:app/push/reach", can("boards"), async (c) => c.json(await object(c).newsReach()));
+
+/** It rings on the phone of a real person. The line in the trail does not say whose. */
+pages.post("/:app/push/test", can("manage"), live, small, async (c) => {
+  const asked = await body(c, pushTest);
+  if ("no" in asked) return asked.no;
+  await noted(c, "push.test");
+  return answer(c, await object(c).testPush(asked.ok.player, asked.ok.device, c.var.app.room));
+});
+
+/* Crash reports and A/B tests: app-object/crash.ts and experiment.ts. Their settings go through the setup. A stranger can write what is in a report, so no agent gets one. */
+pages.get("/:app/crashes", can("read"), async (c) => {
+  const asked = read(c, crashList, c.req.query());
+  return "no" in asked ? asked.no : c.json((await object(c).crashes(asked.ok.state)) satisfies Crashes);
+});
+
+pages.get("/:app/crashes/:crash", can("read"), async (c) => {
+  const id = read(c, crashId, c.req.param("crash"));
+  if ("no" in id) return id.no;
+  const said = await object(c).crash(id.ok);
+  return "refused" in said ? answer(c, said) : c.json(said satisfies CrashInfo);
+});
+
+pages.post("/:app/crashes/mark", can("boards"), live, small, async (c) => {
+  const asked = await body(c, z.strictObject({ crash: crashId, as: crashMark }));
+  if ("no" in asked) return asked.no;
+  const { crash, as } = asked.ok;
+  return cannotFix(c, crash, as) ?? answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, await object(c).markCrash(crash, as, c.var.app.room), "crash.mark"));
+});
+
+pages.post("/:app/crashes/delete", can("clear"), whole, small, async (c) => {
+  const asked = await body(c, z.union([z.strictObject({ crash: crashId }), z.strictObject({ all: z.literal(true) }), z.strictObject({ once: z.literal(true) })]));
+  if ("no" in asked) return asked.no;
+  const said = await object(c).clearCrashes(asked.ok);
+  return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, said, said.removed ? "crash.delete" : null));
+});
+
+pages.get("/:app/experiments", can("read"), async (c) => c.json((await object(c).experiments()) satisfies Experiments));
+
+pages.post("/:app/players/experiments", can("read"), small, async (c) => {
+  const asked = await body(c, who);
+  if ("no" in asked) return asked.no;
+  const said = await object(c).playerExperiments(asked.ok.player);
+  return "refused" in said ? answer(c, said) : c.json(said satisfies PlayerExperiments);
+});
+
 /* Game saves: app-object/saves.ts. The page shows which there are, and never what is in one. */
 
 pages.post("/:app/players/saves/delete", can("clear"), whole, small, async (c) => {
@@ -607,11 +721,159 @@ pages.post("/:app/saves/delete", can("clear"), whole, small, async (c) => {
   return answer(c, await object(c).clearSaves());
 });
 
+/*
+ * What players own, and gift codes: app-object/items.ts and app-object/gift-codes.ts. The items themselves are in the setup.
+ * As for the setup, a member may do it while only the developer's server uses it. What games may use needs an owner or an admin, and so do codes, because whoever has one gets something.
+ */
+const mayManage = (c: Context<Page>) => may(c.var.actor.role, "manage", c.var.place.state);
+
+pages.get("/:app/items", can("read"), async (c) => {
+  const [{ items }, items_owned, setup] = await Promise.all([object(c).itemList(false), object(c).itemsOwned(), object(c).setup()]);
+  return c.json({ items, items_owned, item_use: (setup as { item_use?: ItemUse }).item_use ?? null } satisfies ItemsPage);
+});
+
+pages.get("/:app/items/owners", can("read"), async (c) => c.json((await object(c).itemOwners()) satisfies ItemOwners));
+
+pages.post("/:app/players/items", can("read"), small, async (c) => {
+  const asked = await body(c, who);
+  return "no" in asked ? asked.no : answer(c, (await object(c).itemsOf({ id: asked.ok.player })) satisfies PlayerItems | { refused: string });
+});
+
+pages.post("/:app/players/items/log", can("read"), small, async (c) => {
+  const asked = await body(c, who.extend(itemLogPart.shape));
+  if ("no" in asked) return asked.no;
+  const { player, ...part } = asked.ok;
+  return answer(c, (await object(c).itemLog(player, part)) satisfies ItemLog | { refused: string });
+});
+
+pages.post("/:app/players/items/change", can("boards"), live, small, async (c) => {
+  const asked = await body(c, change.extend(itemChange.shape));
+  if ("no" in asked) return asked.no;
+  if (!mayManage(c) && (((await object(c).setup()) as { item_use?: ItemUse }).item_use?.from ?? "server") !== "server") return refuse(c, "not_allowed");
+  const { player, key, ...sent } = asked.ok;
+  await noted(c, "player.item");
+  return answer(c, await object(c).changeItem(player, sent, key, c.var.app.room));
+});
+
+pages.get("/:app/gift-codes", can("read"), async (c) => c.json((await object(c).giftCodes()) satisfies GiftCodes));
+
+pages.post("/:app/players/gift-codes", can("read"), small, async (c) => {
+  const asked = await body(c, who);
+  return "no" in asked ? asked.no : c.json((await object(c).codesOf(asked.ok.player)) satisfies PlayerCodes);
+});
+
+pages.put("/:app/gift-codes/:batch", can("boards"), live, small, async (c) => {
+  const batch = read(c, ruleKey, c.req.param("batch"));
+  if ("no" in batch) return batch.no;
+  const asked = await body(c, codeBatch);
+  if ("no" in asked) return asked.no;
+  const old = (await object(c).giftCodes()).batches.find(({ key }) => key === batch.ok);
+  if (!mayManage(c) && [asked.ok.from, old?.from ?? "server"].some((from) => from !== "server")) return refuse(c, "not_allowed");
+  const said = await object(c).saveGiftCodes(batch.ok, asked.ok, c.var.app.room);
+  return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, said, "result" in said && said.result === "same" ? null : `gift_code.save ${batch.ok}`));
+});
+
+/** The codes are in this one answer. `key` is of the browser, so that a request that is sent again makes no more of them. */
+pages.post("/:app/gift-codes/:batch/codes", can("manage"), live, small, async (c) => {
+  const batch = read(c, ruleKey, c.req.param("batch"));
+  if ("no" in batch) return batch.no;
+  const asked = await body(c, moreCodes.extend({ key: eventKey }));
+  if ("no" in asked) return asked.no;
+  const said = await object(c).makeGiftCodes(batch.ok, asked.ok.count, asked.ok.key, c.var.app.room);
+  return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, said, `gift_code.make ${batch.ok}`));
+});
+
+pages.delete("/:app/gift-codes/:batch", can("clear"), whole, async (c) => {
+  const batch = read(c, ruleKey, c.req.param("batch"));
+  if ("no" in batch) return batch.no;
+  const said = await object(c).deleteGiftCodes(batch.ok);
+  return c.json(await noteChange(c.env.DB, c.var.actor, c.var.app, said, said.deleted ? `gift_code.delete ${batch.ok}` : null));
+});
+
 pages.post("/:app/players/feedback", can("manage"), live, small, async (c) => {
   const asked = await body(c, who.extend({ stop: z.boolean() }));
   if ("no" in asked) return asked.no;
   await noted(c, "player.feedback");
   return answer(c, await object(c).stopFeedback(asked.ok.player, asked.ok.stop, c.var.app.room));
+});
+
+pages.get("/:app/social", can("read"), async (c) => c.json((await object(c).socialCounts()) satisfies SocialCounts));
+
+pages.post("/:app/players/social", can("read"), small, async (c) => {
+  const asked = await body(c, who);
+  if ("no" in asked) return asked.no;
+  const said = await object(c).socialOf(asked.ok.player);
+  return said ? c.json(said satisfies PlayerSocial) : refuse(c, "no_player");
+});
+
+pages.post("/:app/players/links", can("clear"), whole, small, async (c) => {
+  const asked = await body(c, who);
+  if ("no" in asked) return asked.no;
+  await noted(c, "player.links");
+  const [app, one] = [object(c), { id: asked.ok.player }];
+  const said = await app.inviteLinks(one);
+  if ("refused" in said) return answer(c, said);
+  for (const { code } of said.links) await app.removeInviteLink(one, code);
+  return c.json({ ended: said.links.length });
+});
+
+/** Out of every group, and no more: a no to groups is the player's own word. */
+pages.post("/:app/players/groups", can("clear"), whole, small, async (c) => {
+  const asked = await body(c, who);
+  if ("no" in asked) return asked.no;
+  await noted(c, "player.groups");
+  const [app, one] = [object(c), { id: asked.ok.player }];
+  const said = await app.groups(one);
+  if ("refused" in said) return answer(c, said);
+  const keys = Object.keys(said.groups);
+  const now = keys.length ? await app.setGroups(one, { groups: Object.fromEntries(keys.map((key) => [key, null])) }, c.var.app.room) : said;
+  return "refused" in now ? answer(c, now) : c.json({ left: keys.length });
+});
+
+/*
+ * What players build and share: app-object/creations.ts. Its words need the same right as messages. A viewer without it sees the counts. No log has a title.
+ */
+const wordsOfPlayers: MiddlewareHandler<Page> = async (c, next) => (readsMessages(c) ? next() : refuse(c, whyNot(c.var.place.role, "messages", c.var.place.state) ?? "not_allowed"));
+const whichCreation = z.strictObject({ code: creationCode });
+
+pages.get("/:app/creations/counts", can("read"), async (c) => c.json((await object(c).creationCounts()) satisfies CreationCounts));
+
+pages.get("/:app/creations", can("read"), wordsOfPlayers, async (c) => {
+  const asked = read(c, creationQueue, c.req.query());
+  if ("no" in asked) return asked.no;
+  const said = await object(c).creationQueue(asked.ok);
+  return "refused" in said ? answer(c, said) : c.json({ creations: said.creations, next: said.cursor ?? null } satisfies CreationList);
+});
+
+pages.get("/:app/creations/:code", can("read"), wordsOfPlayers, async (c) => {
+  const code = read(c, creationCode, c.req.param("code"));
+  if ("no" in code) return code.no;
+  const said = await object(c).creation(code.ok);
+  return "refused" in said ? answer(c, said) : c.json(said satisfies CreationOpened);
+});
+
+pages.post("/:app/creations/decide", can("boards"), live, small, async (c) => {
+  const asked = await body(c, creationDecision.safeExtend(whichCreation.shape));
+  if ("no" in asked) return asked.no;
+  const { code, ...sent } = asked.ok;
+  const said = await object(c).decideCreation(code, sent, c.var.app.room);
+  return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, said, sent.decision === "keep" ? `creation.keep ${code}` : `creation.take_down ${code} ${sent.reason}`));
+});
+
+pages.post("/:app/creations/delete", can("clear"), whole, small, async (c) => {
+  const asked = await body(c, whichCreation);
+  if ("no" in asked) return asked.no;
+  const { code } = asked.ok;
+  const player = await object(c).makerOfCreation(code);
+  const said = player === null ? { deleted: false } : await deleteCreation(c.env, c.var.app, { id: player }, code);
+  return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, said, "deleted" in said && said.deleted ? `creation.delete ${code}` : null));
+});
+
+pages.post("/:app/players/creations", can("manage"), live, small, async (c) => {
+  const asked = await body(c, who.extend(creationStop.shape));
+  if ("no" in asked) return asked.no;
+  await noted(c, "player.creations");
+  return answer(c, await object(c).stopCreations(asked.ok.player, asked.ok.stop, c.var.app.room));
 });
 
 /*
@@ -718,10 +980,10 @@ pages.get("/:app/steam/leaderboards", can("manage"), async (c) => {
 
 // Boards too, so that a template is saved whole. `complete` stays with the API. A replay only checks.
 const asked = replayChecks(
-  setup.pick({ boards: true, streaks: true, currencies: true, goals: true, counters: true, rules: true, leagues: true, segments: true, config: true, guest_days: true, daily_draw_size: true, quiet_days: true, feedback_days: true, ledger_days: true, log_days: true, names: true, checks: true, check_config: true, show_platforms: true, feedback: true, friends: true, online: true, privacy_url: true, unique_visitors: true, sign_in: true, saves: true, teams: true, studio_from: true, check: true, replay: true }),
+  setup.pick({ boards: true, streaks: true, currencies: true, goals: true, counters: true, rules: true, leagues: true, segments: true, config: true, guest_days: true, daily_draw_size: true, quiet_days: true, feedback_days: true, ledger_days: true, log_days: true, names: true, checks: true, check_config: true, show_platforms: true, feedback: true, friends: true, online: true, privacy_url: true, unique_visitors: true, sign_in: true, saves: true, teams: true, studio_from: true, ...partsPicked, check: true, replay: true }),
 );
 
-pages.post("/:app/setup", can("boards"), live, upTo(64 * 1024), async (c) => {
+pages.post("/:app/setup", can("boards"), live, upTo(SETUP_BYTES), async (c) => {
   const sent = await body(c, asked);
   if ("no" in sent) return sent.no;
   const stop = onlyNamesOff(sent.ok) ? null : full(c.var.app, { writes: false, stranger: false });
@@ -731,7 +993,7 @@ pages.post("/:app/setup", can("boards"), live, upTo(64 * 1024), async (c) => {
     if (reachesOut(sent.ok, saved) || opensUp(sent.ok, saved)) return refuse(c, "not_allowed");
   }
   if (sent.ok.replay) return answer(c, await object(c).replay(sent.ok, c.var.app.room));
-  return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, await object(c).saveSetup(sent.ok, c.var.app.room)));
+  return answer(c, savedAll(sent.ok, await noteChange(c.env.DB, c.var.actor, c.var.app, await object(c).saveSetup(sent.ok, c.var.app.room))));
 });
 
 /* Player segments: app-object/segment.ts. Everybody in the studio may see how many players are in one. Who they are is for whoever may take data out. */
@@ -760,7 +1022,7 @@ pages.post("/:app/counters", can("manage"), live, small, async (c) => {
 });
 
 /** Made-up players over some days, on a test app. The setup is the test app's own. */
-pages.post("/:app/simulate", can("boards"), live, upTo(64 * 1024), async (c) => {
+pages.post("/:app/simulate", can("boards"), live, upTo(SETUP_BYTES), async (c) => {
   const sent = await body(c, simulate.omit({ setup: true }));
   if ("no" in sent) return sent.no;
   return c.var.app.test_of === null ? refuse(c, "not_a_test_app") : answer(c, await object(c).simulate(sent.ok, c.var.app.room));
@@ -786,7 +1048,8 @@ pages.post("/:app/webhooks", can("manage"), live, small, async (c) => {
   if ("no" in asked) return asked.no;
   const said = await noteChange(c.env.DB, c.var.actor, c.var.app, await object(c).saveWebhook(asked.ok, c.var.app.room), "webhook.save");
   if (!("secret" in said)) return answer(c, said);
-  const { secret: _, ...hook } = said;
+  const { secret: _, moved, ...hook } = said;
+  if (moved) c.executionCtx.waitUntil(notify(c.env, c.var.actor.user, "webhook"));
   return c.json(hook satisfies WebhookLine);
 });
 
@@ -884,7 +1147,7 @@ pages.get("/:app/events/csv", can("clear"), fresh, async (c) => {
 
 /* Keys. A key is made in the browser, and only its name, prefix, hash and kind arrive here. */
 
-const prefix = z.string().regex(new RegExp(`^sr_sk_[A-Za-z0-9_-]{${PREFIX - 6}}$`), "Send only the first 12 characters of the key.");
+const prefix = z.string().regex(/^sr_sk_[A-Za-z0-9_-]{6}$/, "Send only the first 12 characters of the key.");
 export const hash = z.string().regex(/^[0-9a-f]{64}$/, "Send the SHA-256 hash in hex, 64 characters.");
 
 /** How much each key did on each day: worker/key-use.ts. Counts only. */
@@ -983,6 +1246,90 @@ pages.post("/:app/listing/ask", can("manage"), live, small, async (c) => {
 
 // Also on a suspended app: it only takes away.
 pages.delete("/:app/listing", can("clear"), small, async (c) => answer(c, await removeListing(c.env, c.var.actor, c.var.app)));
+
+/* Live rooms and ratings: app-object/rooms.ts. Players stand in the body of a request, never in an address. */
+
+pages.get("/:app/rooms", can("read"), async (c) => {
+  const asked = read(c, roomsPart, c.req.query());
+  if ("no" in asked) return asked.no;
+  const { rooms: list, next } = await object(c).serverRooms(asked.ok);
+  return c.json(asked.ok.state ? ({ list, next } satisfies RoomList) : ({ ...(await object(c).roomNumbers()), list, next } satisfies Rooms));
+});
+/** Everybody in the studio sees the seats. The moves of the players are for an owner or an admin only. */
+pages.get("/:app/rooms/:room", can("read"), async (c) => {
+  const asked = read(c, roomRecordPart.extend({ room: roomId }), { ...c.req.query(), room: c.req.param("room") });
+  if ("no" in asked) return asked.no;
+  const known = await object(c).roomFor(asked.ok.room);
+  if ("refused" in known) return answer(c, known);
+  return c.json((may(c.var.actor.role, "manage", c.var.place.state) ? await withRecord(c.env, c.var.app, known, asked.ok.from) : { ...known, settings: null, data: null, lines: null, next: null }) as RoomPage);
+});
+/** A person decides when the server is down. */
+pages.post("/:app/rooms/:room/result", can("manage"), live, small, async (c) => {
+  const room = read(c, roomId, c.req.param("room"));
+  if ("no" in room) return room.no;
+  const asked = await body(c, roomAnswer);
+  if ("no" in asked) return asked.no;
+  await noted(c, "room.answer");
+  return answer(c, await object(c).answerRoom(room.ok, asked.ok.result ?? null, c.var.app.room));
+});
+pages.post("/:app/rooms/:room/close", can("clear"), whole, small, async (c) => {
+  const room = read(c, roomId, c.req.param("room"));
+  if ("no" in room) return room.no;
+  await noted(c, "room.close");
+  return answer(c, await object(c).closeRoom(room.ok));
+});
+pages.post("/:app/players/ratings", can("read"), small, async (c) => {
+  const asked = await body(c, who);
+  return "no" in asked ? asked.no : answer(c, await object(c).ratings({ id: asked.ok.player }));
+});
+/** Back to the start: 1,000. The number of matches stays. */
+pages.post("/:app/players/rating", can("manage"), live, small, async (c) => {
+  const asked = await body(c, z.strictObject({ player: playerId, ladder: ruleKey }));
+  if ("no" in asked) return asked.no;
+  await noted(c, "player.rating");
+  return answer(c, await object(c).resetRating(asked.ok.player, asked.ok.ladder, c.var.app.room));
+});
+
+/* Tournaments: app-object/tournament.ts. Players stand in the body of a request, never in an address. Whoever may read sees all of it, and only an owner or an admin steps in. */
+
+pages.get("/:app/tournaments", can("read"), async (c) => answer(c, (await object(c).listCups({ server: true })) satisfies Cups | Refusal));
+pages.get("/:app/tournaments/:id", can("read"), async (c) => {
+  const asked = read(c, editionPart.extend({ id: editionId }), { ...c.req.query(), id: c.req.param("id") });
+  if ("no" in asked) return asked.no;
+  const { id, ...part } = asked.ok;
+  return answer(c, (await object(c).readCup(id, part, { server: true })) satisfies CupPage | Refusal);
+});
+pages.get("/:app/tournaments/:id/rooms", can("read"), async (c) => {
+  const asked = read(c, cupReady.extend({ id: editionId }), { ...c.req.query(), id: c.req.param("id") });
+  return "no" in asked ? asked.no : answer(c, (await object(c).roomsOfCup(asked.ok.id, asked.ok.match)) satisfies CupRooms | Refusal);
+});
+pages.post("/:app/tournaments/:id/cancel", can("clear"), whole, small, async (c) => {
+  const id = read(c, editionId, c.req.param("id"));
+  if ("no" in id) return id.no;
+  await noted(c, "tournament.cancel");
+  return answer(c, await object(c).stopCup(id.ok));
+});
+/** A person corrects who won, until the break after the round is over. */
+pages.post("/:app/tournaments/:id/fix", can("manage"), live, small, async (c) => {
+  const id = read(c, editionId, c.req.param("id"));
+  if ("no" in id) return id.no;
+  const asked = await body(c, cupFix);
+  if ("no" in asked) return asked.no;
+  await noted(c, `tournament.fix ${asked.ok.reason}`);
+  return answer(c, await object(c).resultOfMatch(id.ok, asked.ok.match, { fix: asked.ok.winner }, c.var.app.room));
+});
+pages.post("/:app/tournaments/:id/remove", can("clear"), whole, small, async (c) => {
+  const id = read(c, editionId, c.req.param("id"));
+  if ("no" in id) return id.no;
+  const asked = await body(c, who);
+  if ("no" in asked) return asked.no;
+  await noted(c, "tournament.remove");
+  return answer(c, await object(c).leaveCup({ id: asked.ok.player }, id.ok));
+});
+pages.post("/:app/players/tournaments", can("read"), small, async (c) => {
+  const asked = await body(c, who);
+  return "no" in asked ? asked.no : answer(c, (await object(c).cupsOf(asked.ok.player)) satisfies { tournaments: CupOfPlayer[] } | Refusal);
+});
 
 /** Everything in the app, a piece at a time, so that a large app is never whole in memory. */
 pages.get("/:app/export", can("clear"), fresh, async (c) => {

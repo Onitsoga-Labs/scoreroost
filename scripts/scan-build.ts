@@ -39,6 +39,7 @@ const ALLOWED: { file: RegExp; word: string; why: string }[] = [
   { file: /\/docs\/(your-own-copy\.(html|md)|search\.json)$/, word: "PLAYER_HASH_KEY", why: "Whoever runs a copy must know which line of their own file never changes." },
   { file: /\/docs\/(your-own-copy\.(html|md)|search\.json)$/, word: "PLAYER_SECRET_KEY", why: "And which line they change after a leak." },
   { file: /\/docs\/your-data\.(html|md)$/, word: "PLAYER_HASH_KEY", why: "And which line they keep with their export, to know their signed-in players again on another server." },
+  ...["code_batch", "news_taken"].map((word) => ({ file: /\/docs\/(your-data\.(html|md)|search\.json)$/, word, why: "Two kinds of line in a file of a studio have the name of their table, and whoever reads the file needs it." })),
   { file: /\/docs\/(cost\.(html|md)|search\.json)$/, word: "Durable Objects", why: "Whoever runs a copy finds this name on the bill and beside the second spending limit." },
   ...["OPS_ROOT_EMAIL", "AUTH_ORIGIN", "MAIL_FROM", "PLAYER_MAIL_FROM", "SIGN_IN", "AUTO_UPDATE"].map((word) => ({ file: /\/docs\/(your-own-copy\.(html|md)|search\.json)$/, word, why: "Whoever has a copy from the deploy button writes this one at Cloudflare or in wrangler.jsonc." })),
 ];

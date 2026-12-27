@@ -1,4 +1,4 @@
-import { Fragment, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, Suspense, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useMatch, useParams } from "react-router";
 import { DAY } from "../worker/app-object/day";
 import type { AppInfo, BoardLine, DayLine, EventLine, Rewards } from "../worker/contract";
@@ -7,14 +7,17 @@ import { useData } from "./api";
 import { Bars } from "./chart";
 import { Change, MOST_KEPT, codesOf, covered, fixOf, kindsOf } from "./events";
 import { OF_EVENTS } from "./find";
-import { FirstSteps } from "./first";
 import { Live } from "./live";
 import { go } from "./motion";
-import { ClosedPlayers } from "./players";
+import { page } from "./page";
 import { actionsOf } from "./setup-form";
 import { useApps } from "./shell";
 import { TestBar } from "./test-app";
 import { Button, Code, Figure, Go, Icon, Loaded, Logo, Page, Part, Pick, Sign, Trouble, When, count } from "./ui";
+
+// Both bring many other pages with them, and few openings of an app show one.
+const FirstSteps = page(() => import("./first").then((file) => file.FirstSteps));
+const ClosedPlayers = page(() => import("./players").then((file) => file.ClosedPlayers));
 
 const AppContext = createContext<{ app: AppInfo; at: string; reload: () => Promise<void> }>(null!);
 /** The open app. `at` is where its calls start. */
@@ -54,7 +57,7 @@ export function AppPages() {
     return (
       <Page title={line.name} logo={<Logo of={line} size={40} />}>
         <p className="quiet">This app stays closed for as long as its studio is stopped.</p>
-        <ClosedPlayers at={at} studio={line.workspace} />
+        <Suspense><ClosedPlayers at={at} studio={line.workspace} /></Suspense>
       </Page>
     );
   return (
@@ -73,8 +76,8 @@ export function AppPages() {
 
 /** Why something was refused, in the words that the API uses too. */
 export const why = (code: string) => REASONS[code as Reason] ?? code;
-/** Marks what stands between backticks. */
-export const Words = ({ children }: { children: string }) => <>{children.split("`").map((text, i) => (i % 2 ? <code key={i}>{text}</code> : text))}</>;
+/** Marks what stands between backticks, and writes a time of the API as the fields do: "2027-03-01 18:00 UTC". */
+export const Words = ({ children }: { children: string }) => <>{children.replace(/(\d{4}-\d\d-\d\d)T(\d\d:\d\d):00\.000Z/g, "$1 $2 UTC").split("`").map((text, i) => (i % 2 ? <code key={i}>{text}</code> : text))}</>;
 
 /**
  * What a first event can be for: a board that takes results, or an action that a reward listens to.
@@ -82,7 +85,7 @@ export const Words = ({ children }: { children: string }) => <>{children.split("
  */
 export function useFirst() {
   const { app, at } = useApp();
-  const board = app.boards.find(({ archived }) => !archived);
+  const board = app.boards.find(({ archived, creations }) => !archived && !creations);
   const setup = useData<Rewards>(board ? null : `${at}/setup`, 30_000);
   const action = setup.data && actionsOf(setup.data)[0];
   return { board, action, wait: !board && !setup.data ? setup : undefined };
@@ -138,7 +141,7 @@ export function Overview() {
         </Live>
       </div>
       {first.wait && <Loaded from={first.wait}>{() => null}</Loaded>}
-      {steps && <FirstSteps none={none} board={first.board} action={first.action} />}
+      {steps && <Suspense><FirstSteps none={none} board={first.board} action={first.action} /></Suspense>}
       {came && (
         <div ref={rest} className="page">
           <Today events={events} wire={wire} onShow={show} />
@@ -206,6 +209,22 @@ function Notes() {
           </p>
         </div>
       )}
+      {!!app.crashes && (
+        <div className="note">
+          <Sign of="crash" />
+          <p>
+            <b>{app.crashes === 1 ? "A crash is open." : `${count(app.crashes)} crashes are open.`}</b> <Link to="crashes">Look at {app.crashes === 1 ? "it" : "them"}</Link>
+          </p>
+        </div>
+      )}
+      {app.ended_tests?.map(({ experiment, title }) => (
+        <div className="note" key={experiment}>
+          <Sign of="test" />
+          <p className="long">
+            <b>An A/B test ended.</b> <Link to={`config/+tests#test-${experiment}`}>See what {title} came to</Link>
+          </p>
+        </div>
+      ))}
     </>
   );
 }

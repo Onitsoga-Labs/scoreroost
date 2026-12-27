@@ -4,8 +4,10 @@ import type { Role } from "./gate";
 import type { CopyLimits, Known, Per, Plan, Product } from "./guard-words";
 import type { NEEDED, SHOTS } from "./listing-words";
 import type { looksOf } from "./looks";
-import type { BoardInput, FeedbackInput, BoardSettings, Shown, CounterInput, CurrencyInput, GoalInput, LeagueInput, NameSettings, RuleInput, SegmentInput, SignInNow, StreakInput, Json, Provider, profile } from "./schemas";
+import type { BoardInput, FeedbackInput, BoardSettings, Gift, Shown, CounterInput, CurrencyInput, GoalInput, LadderInput, TournamentInput, LeagueInput, NameSettings, RoomKindInput, ProductInput, PushSetting, RuleInput, SegmentInput, SignInNow, StreakInput, Json, Provider, TemplateInput, profile, purchaseSettings, GameVersions } from "./schemas";
+import type { Texts } from "./texts";
 import type { SecretKind } from "./which-key";
+import type { CreationReason } from "./numbers";
 
 /**
  * What our pages and the Worker agree on. Only types, so that the pages can import this file.
@@ -75,6 +77,16 @@ export type PlayerAccounts = { ways: Record<Provider | "page", string>; mail: "r
  * `steam`: the App IDs at Steam, each with a publisher key that no answer has. PUT /api/studios/:workspace/steam { app_id, key } asks Steam once and then adds one or replaces its key. It needs `manage`.
  * 409 steam_refused, 503 steam_unavailable, 429 too_many_steam_tries, 422 too_many_steam_apps: then nothing is saved. DELETE { app_id, take_off } takes it away, for whoever may `clear`. Both answer { steam }. `take_off` as in SteamSync. */
 export type SignInWays = SignInIds & { play_games: string[]; steam: number[] };
+/**
+ * GET /api/studios/:workspace/outside-keys → { keys: OutsideKeyInfo[] }, for whoever may `clear`: the keys at Apple and Google, for push and for purchases. No answer has a key.
+ * POST adds one and answers { id }. It needs `manage`. { kind: "apns", key_id, team, bundles, key }: `key` is the text of the .p8 file. { kind: "fcm", file } and { kind: "google_purchases", app, package, file }:
+ * `file` is the text of the service account's JSON file. { kind: "web_push", app }: we make the pair. 422 bad_outside_key, 409 too_many_outside_keys, 404 no_app: then nothing is saved. DELETE { id } takes one away, for `clear`, and answers { keys }.
+ */
+export type OutsideKind = "apns" | "fcm" | "web_push" | "google_purchases";
+/** What is no secret. `apns`: `key_id`, `team` and `bundles`. `fcm`: `project` and `email`. `web_push`: `public_key`. `google_purchases`: `package` and `email`. The email is that of the service account. */
+export type OutsideIds = { key_id?: string; team?: string; bundles?: string[]; project?: string; email?: string; package?: string; public_key?: string };
+/** `app`: the one app that uses it, or null for all apps of the studio. `wrong`: why Apple or Google refused it last, until it works again. */
+export type OutsideKeyInfo = { id: string; kind: OutsideKind; app: string | null; ids: OutsideIds; wrong: string | null; created: number };
 /** GET /api/studios/:workspace/steam, for whoever may `clear`: which of its apps sends scores to which Steam app, so that the page asks about them before a key or the studio goes. Also one whose scores come off now. */
 export type SteamUses = { uses: { app_id: number; app: string }[] };
 /**
@@ -170,6 +182,10 @@ export type AppInfo = {
   hooks?: Pick<WebhookLine, "off" | "failing_since">[]; // Only when the app has a webhook.
   reported?: number; // How many player names visitors reported and nobody answered. Only above 0.
   feedback?: number; // How many messages of players the developer has not finished. Only above 0.
+  sells?: true; // It has products, or takes purchases.
+  crashes?: number; // How many crashes are open. Only above 0, and only while reports are on.
+  ended_tests?: { experiment: string; title: string }[]; // A/B tests that came to their end in the last 7 days.
+  creations?: number; // How many creations of players wait for a person, are held or were reported. Only above 0.
   /** On a test app: the live app that it copies, and how far its clock is ahead of ours in milliseconds. */
   test_of?: { id: string; name: string };
   ahead?: number;
@@ -186,14 +202,14 @@ export type Saved = { saved: boolean; needs?: FeatureNeed[]; for_children?: stri
 
 /** GET /api/apps/:app/boards/:board/top?period=&segment=&from= . POST …/find { player, period?, segment? } answers Found. GET …/buckets?period=&segment= answers Buckets. */
 // GET …/boards/:board/csv?period=&segment= → the whole list as a file, for who may take data out: worker/csv.ts.
-export type Top = { board: string; shown: Shown; unchecked?: true; period: string[]; since?: string; of: number; list: PlaceLine[]; next: string | null }; // `unchecked`: the game sends these scores itself. `since`: only on a board for the last 24 hours or 7 days. No score on the list is from before.
-export type Found = { board: string; shown: Shown; unchecked?: true; period: string[]; since?: string; of: number; place: number | null; better: number | null; list: PlaceLine[] };
+export type Top = { board: string; shown: Shown; unchecked?: true; period: string[]; creation?: string; creation_version?: number; since?: string; of: number; list: PlaceLine[]; next: string | null }; // `unchecked`: the game sends these scores itself. `since`: only on a board for the last 24 hours or 7 days. No score on the list is from before. `creation`: on a board with a list for each creation, where `period` is empty and the address needs `creation=<code>`.
+export type Found = { board: string; shown: Shown; unchecked?: true; period: string[]; creation?: string; creation_version?: number; since?: string; of: number; place: number | null; better: number | null; list: PlaceLine[] };
 export type PlaceLine = { place: number; player: string; handle: string; name?: string; tag?: number; label: string; score: number; tiebreak: number; period: string | null; hidden?: "public" | "everyone" }; // `name` and `tag`: only for a player with a name. `label`: the text to show.
 /**
  * GET /api/apps/:app/boards/:board/unusual → Unusual, for who may read. Only while the board's setting `unusual` is a number, else the list is empty. The one that is furthest out comes first, 100 at most.
  * A line goes when a person says that it is fine, when the entry is removed, when the player is hidden from everyone, or after 30 days.
  * POST …/unusual/fine { player, period } → { fine }, for who may `manage`. `period` as in the line, null on a board for all time. `fine: false`: there was no such mark any more.
- * To remove the score: POST …/players/remove-entry { player, board, period }. To hide the player: POST …/players/hidden { player, from }. `public` keeps the line here, with `hidden`.
+ * To remove the score: POST …/players/remove-entry { player, board, period, creation?, creation_version? }. To hide the player: POST …/players/hidden { player, from }. `public` keeps the line here, with `hidden`.
  * It is a sign for a person, never a proof. Never show it to a player.
  */
 export type Unusual = { board: string; list: UnusualLine[] };
@@ -238,10 +254,11 @@ export type PlayerInfo = {
   can_change_name?: boolean; // Now, by the player or with `by_player`. Only while names are on.
   next_name_change_at?: string | null;
   no_feedback?: true; // The developer stopped messages of this player.
+  no_creations?: true; // The same for what they publish.
   feedback?: FeedbackMessage[]; // What they wrote to the developer, newest first. Only on our page, and only for who may `messages`.
   saves?: { slot: string; version: number; saved_at: string; bytes: number }[]; // Their game saves. What is in one is only in the copy of the player's data.
   friends?: { friends: number; following: number; followers: number; blocked: number }; // How many of each. Who they are is only in the copy of the player's data. Not there when all are 0.
-  no_segments?: true; // They said no to player segments, so they are in none.
+  no_segments?: true; // They said no to player segments and A/B tests, so they are in none.
   restricted_since?: string | null; // The developer only keeps them since then: nothing new about them is taken.
   segments?: string[]; // The titles of the player segments that they are in now.
   first_event_at: string;
@@ -255,9 +272,9 @@ export type PlayerInfo = {
   signed_in?: true; // They signed in inside the game, with Google, Apple, Game Center, Play Games, Steam or a code by email.
   signed_in_with?: Provider; // The one of their first sign-in. Not there for a player with an id of the developer, or a guest who got a sign-in later.
   sign_ins?: { id: string; provider: Provider; added_at: string; used_at?: string }[]; // Oldest first. Only for who has or had more than one, and then it says it all: `signed_in_with` can be gone from it. No page can join or remove one, because nobody at a studio can prove whose it is.
-  entries: { board: string; title: string; period: string | null; segment: string | null; score: number; tiebreak: number; place: number | null; of: number; occurred_at: string; shown?: Shown; unchecked?: true }[]; // `shown` and `unchecked` only on /v1.
+  entries: { board: string; title: string; period: string | null; creation?: string; creation_version?: number; segment: string | null; score: number; tiebreak: number; place: number | null; of: number; occurred_at: string; shown?: Shown; unchecked?: true }[]; // `shown` and `unchecked` only on /v1.
 };
-/** POST …/players/delete { player } → { deleted, studio?, sign_ins? }. `studio`: they had said yes to the other games too. `sign_ins`: the ids of their joined sign-ins, told only now. In the other games the same person can be a player under each. POST …/players/remove-entry { player, board, period } → { removed }. */
+/** POST …/players/delete { player } → { deleted, studio?, sign_ins? }. `studio`: they had said yes to the other games too. `sign_ins`: the ids of their joined sign-ins, told only now. In the other games the same person can be a player under each. POST …/players/remove-entry { player, board, period, creation?, creation_version? } → { removed }. */
 
 /**
  * POST …/players/progress { player } → PlayerProgress. Days are those of UTC.
@@ -377,7 +394,7 @@ export type WordingTried = { yours: Tried; ours: Tried };
  * POST …/players/feedback { player, stop } → { stopped }, or 404 no_player. For who may `manage`. It stops new messages, and leaves those that are there.
  */
 export type FeedbackKind = FeedbackInput["kind"];
-export type FeedbackMessage = { id: string; kind: FeedbackKind; text: string; version: string | null; marked?: true; sent_at: string; done_at: string | null; ends_at: string };
+export type FeedbackMessage = { id: string; kind: FeedbackKind; text: string; version: string | null; marked?: true; sent_at: string; answered_at?: string; done_at: string | null; ends_at: string };
 export type FeedbackLine = FeedbackMessage & { player: string; handle: string; stopped?: true };
 /** `of`: how many in this state and of this kind, without the marked ones when they are hidden. `marked`: how many of them the AI check marked, whether they are hidden or not. `empty_guests`: how many, in all, are from guests that the game made and that have nothing else. */
 export type FeedbackList = { of: number; marked: number; empty_guests: number; list: FeedbackLine[]; next: string | null };
@@ -415,7 +432,7 @@ export type Segments = { segments: { segment: string; title: string; reads: stri
  * `online` in the setup: whether friends see who of them is online. Any change needs the right to manage. The answer of a check and of a save has `online: { reads, result }`.
  * It needs `friends`, now or in the same save: else 409 friends_off. `friends: null` turns it off too, and the answer then has a line for both. Off ends what each player chose, so ask before that.
  */
-export type Rewards = { segments: SegmentLine[]; streaks: StreakLine[]; currencies: CurrencyLine[]; goals: GoalLine[]; counters: CounterLine[]; rules: RuleLine[]; leagues: LeagueLine[]; guest_days: number; daily_draw_size: number; quiet_days: number; feedback_days: number; ledger_days: number; log_days: number; names: NameSettings | null; checks: { names: boolean; feedback: boolean; calls: boolean; country: boolean }; check_config: CheckConfig; show_platforms: boolean; feedback: boolean; friends: "codes" | "open" | null; friends_ending: boolean; online: boolean; privacy_url: string | null; unique_visitors: boolean; sign_in: SignInNow; saves: SavesSetup | null; teams: { size: number } | null; studio_from: string[]; config: ConfigLine[]; flow: FlowLine[] };
+export type Rewards = { segments: SegmentLine[]; streaks: StreakLine[]; currencies: CurrencyLine[]; goals: GoalLine[]; counters: CounterLine[]; rules: RuleLine[]; leagues: LeagueLine[]; guest_days: number; daily_draw_size: number; quiet_days: number; feedback_days: number; ledger_days: number; log_days: number; names: NameSettings | null; checks: { names: boolean; feedback: boolean; calls: boolean; country: boolean }; check_config: CheckConfig; show_platforms: boolean; feedback: boolean; friends: "codes" | "open" | null; friends_ending: boolean; online: boolean; privacy_url: string | null; unique_visitors: boolean; sign_in: SignInNow; saves: SavesSetup | null; teams: { size: number } | null; studio_from: string[]; creations: CreationsSetup | null; creations_end_at: string | null; config: ConfigLine[]; flow: FlowLine[]; crashes: boolean; experiments: { key: string }[]; game_versions: GameVersions | null; products: ProductInput[]; purchases: z.output<typeof purchaseSettings> | null; messages: { inbox_days: number; push: PushSetting | null } | null; templates: TemplateLine[]; languages: string[]; rooms: RoomKindLine[]; ladders: LadderLine[]; items: ItemLine[]; tournaments: TournamentLine[] } & SocialSetup;
 /**
  * Game saves, or null when they are off and none is left. `from`: who may save, or null while they are off. The setup takes `saves: { from, room_mb }` or null, and any change needs the right to manage.
  * `bytes`: of all saves. `guest_bytes`: of them, those of players that games made, which can have half of the room. 1 MB is 1,000,000 bytes.
@@ -428,7 +445,7 @@ export type SavesSetup = { from: "server" | "game" | null; room_mb: number; byte
 export type ConfigLine = { key: string; value: Json; note: string | null; for: { segment: string; value: Json }[] | null; changed_at: string }; // `for`: other values for the players of a segment, the first match counts.
 /**
  * What one currency gave and took in the last 30 days, by UTC, from one source: `call` for your server, `app` for a change on our pages,
- * or `on:`, `goal:`, `rule:` or `prize:` and a key. It names no player. A currency that nothing moved has no line.
+ * or `on:`, `goal:`, `rule:`, `prize:`, `buy:` or `code:` and a key. It names no player. A currency that nothing moved has no line.
  */
 export type FlowLine = { currency: string; source: string; given: number; taken: number };
 /**
@@ -436,7 +453,7 @@ export type FlowLine = { currency: string; source: string; given: number; taken:
  * `docs` is a whole address. `for_children` beside it is a question: the profile does not say yet if the app is made for children, and what this turns on is not for them.
  */
 export type FeatureNeed = { feature: string; needs: "ask" | "object" | "notice" | "nothing"; who: string; why: string; todo: string; docs: string };
-export type SavedRewards = { saved: boolean; needs?: FeatureNeed[]; for_children?: string } & Record<Exclude<keyof Rewards, "guest_days" | "daily_draw_size" | "quiet_days" | "feedback_days" | "ledger_days" | "log_days" | "names" | "checks" | "check_config" | "show_platforms" | "feedback" | "friends" | "friends_ending" | "online" | "privacy_url" | "unique_visitors" | "sign_in" | "saves" | "teams" | "studio_from" | "config" | "flow" | "segments"> | "boards", { key: string; reads: string; result: "created" | "changed" | "same" }[]> & { segments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; config?: { key: string; reads: string; result: "created" | "changed" | "same" | "removed" }[]; check_config?: { key: AppPart; reads: string; result: "changed" | "same" }[] };
+export type SavedRewards = { saved: boolean; needs?: FeatureNeed[]; for_children?: string } & Record<Exclude<keyof Rewards, "guest_days" | "daily_draw_size" | "quiet_days" | "feedback_days" | "ledger_days" | "log_days" | "names" | "checks" | "check_config" | "show_platforms" | "feedback" | "friends" | "friends_ending" | "online" | "privacy_url" | "unique_visitors" | "sign_in" | "saves" | "teams" | "studio_from" | "creations" | "creations_end_at" | "purchases" | "config" | "flow" | "segments" | "messages" | "languages" | "crashes" | "experiments" | "game_versions" | "rooms" | "ladders" | "tournaments" | keyof SocialSetup> | "boards", { key: string; reads: string; result: "created" | "changed" | "same" }[]> & { segments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; rooms?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; ladders?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; tournaments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; config?: { key: string; reads: string; result: "created" | "changed" | "same" | "removed" }[]; check_config?: { key: AppPart; reads: string; result: "changed" | "same" }[]; experiments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; game_versions?: { reads: string; result: "changed" | "same" } };
 /** What the events of the log count, with the setup of now and with the draft. Counts only. */
 export type Counted = {
   points: { currency: string; amount: number; players: number }[];
@@ -530,6 +547,246 @@ export type KeyUses = { days: { day: string; key: string; reads: number; lists: 
  * GET /api/studios/:workspace/copy-keys → { keys }. POST { prefix, hash } answers { prefix }. POST …/copy-keys/revoke { prefix } answers { revoked: true }.
  */
 export type CopyKeyLine = KeyHint & { prefix: string; created: number; last_used: number | null };
+
+/* Messages. */
+export type MessageGift = { currency: string; amount: number } | { item: string; amount: number };
+/** One message of one player. `title` is null for the developer's answer, `picture` and `icon` are addresses, `about` is the handle of the friend whom it names. */
+export type InboxMessage = { id: number; kind: string; title: string | null; text: string; data: object | null; picture: string | null; icon: string | null; group: string | null; gift: MessageGift[] | null; taken: boolean; ends: string; read: boolean; about: string | null };
+export type InboxNews = { id: number; title: string; text: string; data: object | null; picture: string | null; icon: string | null; gift: MessageGift[] | null; taken: boolean; starts: string; ends: string; read: boolean };
+/** How many got it, and who did not. `off`: they turned this text off. */
+export type MessagesSent = { sent: number; unknown: string[]; full: string[]; restricted: string[]; off: string[] };
+/** A text that the app sends by itself, in the form of a save, with what it does in words. A save of one sends `messages: { inbox_days, templates: [it] }`, and the others stay. Any change needs the right to manage. */
+export type TemplateLine = TemplateInput & { reads: string };
+/** News for its developer, with `message` as a save takes it. */
+export type NewsLine = {
+  id: number; state: "draft" | "live" | "ended"; shown: boolean; template: string | null; segment: string | null; from: "signed_in" | "everyone"; starts: string; ends: string; created: string;
+  message: { title: Texts; text: Texts; picture: string | null; icon: string | null; group: string | null; data: object | null; gift: MessageGift[] | null; sound?: false };
+  sent: number; failed: number; opened: number; taken: number; push: NewsPushLine | null;
+};
+/**
+ * POST /api/apps/:app/messages { key, send } → MessagesSent, for who may `manage`, because a gift in it is worth something. `send` is what POST /v1/messages takes.
+ * GET /api/apps/:app/messages → NewsList, for everybody in the studio: the newest first, with drafts and what ended.
+ * POST …/news { id?, news } publishes and POST …/news/save { id?, news } keeps a draft → { id }, for who may `boards`. `news` is what POST /v1/news takes. A gift or a push needs `manage` to publish, else 403 not_allowed. 409 news_is_live for a draft over news that is live.
+ * POST …/news/delete { id } → { removed }: it ends news, and deletes a draft. For who may `boards`. While the studio closes, only a key can do it.
+ * POST …/feedback/answer { id, text } → { answered }, for who may `boards`, or 409 already_answered. The message then has `answered_at`.
+ */
+/** `gift_rows`: what players may write about their own inbox in a day, by who can take a gift. `takesADay` in worker/messages.ts makes players of it. */
+export type NewsList = { news: NewsLine[]; gift_rows: { signed_in: number; everyone: number } };
+/* Push. */
+/**
+ * GET /api/apps/:app/push → PushPage, for everybody in the studio. `days`: the last 30, the oldest first, and only kinds that something happened to.
+ * GET …/push/reach → { players, devices }: how many said yes to news by push, for who may `boards`. It reads every player, so ask it only before news goes out.
+ * POST …/push/test { player, device? } → PushTested, for who may `manage`. It rings at once. No line means that the player gave no yes or has no device. 429 slow_down after 20 in an hour. 409 part_off, player_restricted. 404 no_player.
+ */
+/** `on`: push is on in the setup. `names`: the bundle IDs or the project, and none for browsers. `wrong`: why Apple or Google refused the key last, until it works again. */
+export type PushPage = PushCounts & { on: boolean; keys: { channel: DeviceLine["channel"]; names: string[]; wrong: string | null }[] };
+/** What a player chose about push. `push` and `news` are null until the player was asked. `off`: what they turned off, of `kinds`. No device has its address here. */
+export type PushChoices = { push: boolean | null; news: boolean | null; off: string[]; kinds: string[]; language: string | null; zone: string | null; devices: DeviceLine[] };
+export type DeviceLine = { id: string; channel: "apns" | "fcm" | "web"; app: string; seen: string };
+/** How often what rang, for each UTC day. `sent` and `failed` count devices. `dropped` counts messages that did not go out, because of a limit, a no or their end. */
+export type PushCounts = { days: { day: string; kind: string; sent: number; failed: number; dropped: number; opened: number }[] };
+/** One line for each device of the player. `status` is what Apple, Google or the browser's maker answered, or 0 without an answer. */
+export type PushTested = { results: { id: string; channel: DeviceLine["channel"]; status: number; reason: string }[] };
+/** What a news says of its push: when it rings as it was sent, and when the next players hear it. Null without one. */
+export type NewsPushLine = { at: string | null; local: string | null; next: string | null };
+/* Social. */
+/**
+ * GET /api/apps/:app/social → SocialCounts, for everybody in the studio. Only what is not 0 is there, and each count stops at 10,000.
+ * `invites_today`: invites to play of this UTC day. `referrals`: new players of the last 30 days who were confirmed. `groups`: players in each kind that is on.
+ * POST …/players/social { player } → PlayerSocial, or 404 no_player. No page says who invited whom.
+ * POST …/players/links { player } → { ended }, how many links of the player end. POST …/players/groups { player } → { left }, how many groups the player leaves. Both for who may `clear`. The player can make a new link and choose a group again.
+ */
+/**
+ * What GET …/setup says of this part. Each goes back under its own name, and null or false turns it off. `groups_ending`: values of a group that was turned off are still being removed, and that group can't come back before.
+ * `invites` and `recent_players` need `friends`, now or in the same save: else 409 friends_off. `friends: null` turns both off.
+ */
+export type SocialSetup = {
+  invites: { minutes: number } | null;
+  invite_links: { days: number; open?: string; web?: string; referral?: { on: string | null; counts_as: string; most: number } } | null;
+  groups: GroupLine[];
+  groups_ending: boolean;
+  player_cards: { level: string | null; goals: string[]; numbers: string[] } | null;
+  recent_players: boolean;
+};
+/** `off` deletes who is in it. `open`: anybody can read the ranking of each value. */
+export type GroupLine = { key: string; title: string; off: boolean; from: "server" | "player"; values?: string[]; least: number; open: boolean };
+export type SocialCounts = { invites_today?: number; open_links?: number; referrals?: number; groups?: Record<string, number> };
+export type PlayerSocial = { groups: Record<string, string>; open_links: number; referred: number; no_invites: boolean; no_groups: boolean; no_recent: boolean };
+/* Items. */
+
+/** Something that a player got or a batch gives. An achievement or a quest has no amount. */
+export type GiftLine = { currency: string; amount: number } | { item: string; amount: number } | { goal: string };
+/**
+ * One item, as the developer reads it. A bundle has `holds`, and nobody owns it. The rest has `stack`, `most` and `slot`. The game reads the same without `secret` and `off`: GET /v1/public/:key/items.
+ * Items are changed with POST /api/apps/:app/setup.
+ */
+export type ItemLine = ReturnType<typeof looksOf> & { key: string; title: string; kind: string | null; holds?: GiftLine[]; stack?: boolean; most?: number; slot?: string | null; price: { currency: string; amount: number } | null; starts: string | null; ends: string | null; secret?: boolean; off?: boolean };
+/** Who can buy, use and wear items in the game, and whether others see what is worn. Null: only the server, and nobody sees it. */
+export type ItemUse = { from: "server" | "signed_in" | "everyone"; show: boolean } | null;
+/** GET /api/apps/:app/items → ItemsPage. `items_owned`: how many different things all players own together. 10,000 stands for that many or more. */
+export type ItemsPage = { items: ItemLine[]; items_owned: number; item_use: ItemUse };
+/** GET …/items/owners → ItemOwners, for the page of the items: how many players own each one. An item that nobody owns has no line. It reads all that players own, so ask once. */
+export type ItemOwners = { owners: Record<string, number> };
+/** What POST …/setup answers about items, beside SavedRewards. */
+export type SavedItems = { items?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; needs?: FeatureNeed[] };
+/** POST /api/apps/:app/players/items { player } → PlayerItems. `ends_at`: when an item of a subscription goes. */
+export type PlayerItems = { items: { item: string; title: string; icon: string | null; amount: number; worn: boolean; ends_at: string | null }[] };
+/** POST …/players/items/log { player, limit?, from? } → ItemLog, newest first. `why`: `call:<reason>` for the server and our page, `buy:<item>`, `use`, `goal:<key>`, `rule:<key>`, `prize:<board>`, `code:<batch>`, `merge` or `ended`. `next` is the `from` of the page after it. */
+export type ItemLog = { log: { item: string; amount: number; why: string; at: string }[]; next: number | null };
+/* POST …/players/items/change { player, key, item, amount, to_zero?, reason? } → { duplicate, item, amount, changed, gave? }. A member may while only the server uses items. `key` is made by the browser. */
+
+/** One batch of gift codes. Never a code. `shared`: one code for many players. `left`: how often codes of it can still be used. */
+export type GiftBatch = { key: string; title: string; gives: GiftLine[]; shared: boolean; most: number | null; from: "server" | "signed_in" | "everyone"; starts: string | null; ends: string; used: number; made: number; left: number };
+/**
+ * GET /api/apps/:app/gift-codes → GiftCodes. PUT …/gift-codes/:batch { title, gives, code?, most?, from?, starts?, ends } → { result: "created" | "changed" | "same", batch }: a member may while `from` is `server`.
+ * POST …/gift-codes/:batch/codes { count, key } → { codes }, once and never again. DELETE …/gift-codes/:batch → { deleted }. Both need an owner or an admin.
+ */
+export type GiftCodes = { batches: GiftBatch[] };
+/** POST /api/apps/:app/players/gift-codes { player } → PlayerCodes: the batches that this player used a code of, and when. Never the code. */
+export type PlayerCodes = { codes: { batch: string; title: string; used_at: string }[] };
+/* Purchases. */
+/** A purchase as the pages show it: the key of its product and never the store's id, a token or a price. `short`: what a refund could not take back, because it was used up. */
+export type PurchaseShown = { product: string; store: "apple" | "google"; quantity: number; bought_at: string; test: boolean; refunded_at: string | null; ends_at: string | null; short: Gift[] };
+/**
+ * GET /api/apps/:app/purchases, for everyone who can read the app. The products and the settings are in GET …/setup, and the key goes in at POST /api/studios/:workspace/outside-keys.
+ * `last`: the newest ones, and whose they are. `player` is null when the player was deleted. `today`: bought or renewed since midnight UTC, and refunded.
+ * `google_key.wrong`: `refused`, `no_access`, `no_confirm` (it reads purchases and may not confirm them), `unreachable` or null. `apple_address`: what the developer types in at App Store Connect. Null without a live public key.
+ */
+export type PurchasesOfApp = { on: boolean; today: PurchaseCounts; last: (PurchaseShown & { player: string | null })[]; google_key: { package: string; wrong: string | null } | null; apple_address: string | null };
+export type PurchaseCounts = { bought: number; refunded: number };
+/** POST /api/apps/:app/players/purchases { player } → those of one player, the newest first. */
+export type PurchasesOfPlayer = { purchases: PurchaseShown[] };
+/* Rooms. */
+
+/**
+ * GET /api/apps/:app/rooms → Rooms, for who may read. `?state=waits` → RoomList: only those, without the numbers, and `&from=` is the `next` of the page before. The numbers count every room of 7 days, so ask at most once a minute. In a large app they can be up to an hour old.
+ * GET /api/apps/:app/rooms/:room → RoomPage. `?from=` the `next` of the lines. `lines` is null for who may not manage the app: a record has the moves of players.
+ * POST …/rooms/:room/result { result } or { void: true } → { duplicate, result, ratings? }, for who may manage. The first answer stands. Only a room in `waits` takes one, else 409 room_not_over.
+ * POST …/rooms/:room/close {} → { closed: true }, for who may clear. The match counts for nobody, and its record goes at once.
+ * POST …/players/ratings { player } → { ratings: RatingLine[] }, for who may read. 404 no_player.
+ * POST …/players/rating { player, ladder } → { reset }, for who may manage: back to 1,000. False when the player has no rating there.
+ * The kinds and the ladders are in the setup, as `rooms` and `ladders`: GET and POST /api/apps/:app/setup.
+ */
+export type RoomKindLine = RoomKindInput & { reads: string };
+export type LadderLine = LadderInput & { reads: string };
+export type TournamentLine = TournamentInput & { reads: string };
+export type RoomState = "open" | "running" | "waits" | "over";
+type RoomCounts = { open: number; running: number; waits: number; ended_7d: number; disputed_7d: number; stopped_7d: number; too_long_7d: number };
+/** `ladders`: how many players have a rating from `from` up to 99 more. */
+export type Rooms = RoomCounts & { kinds: Record<string, RoomCounts>; ladders: { ladder: string; steps: { from: number; players: number }[] }[] } & RoomList;
+export type RoomList = { list: RoomLine[]; next: string | null };
+export type RoomLine = { room: string; kind: string; state: RoomState; ref: string | null; made_at: string };
+type RoomResult = { seat: number; place: number; score?: number }[];
+export type RoomPage = RoomLine & {
+  ranked: boolean;
+  seats: { seat: number; player: string }[];
+  /** `counts` is "later" while the match waits for the server or for the next day. */
+  outcome: { why: string; counts: boolean | "later"; result: RoomResult | null; ratings?: { seat: number; rating: number; change: number }[] } | null;
+  settings: object | null;
+  data: object | null;
+  /** Each line has more by its `type`, such as `move` and `round`. `at` is in milliseconds. */
+  lines: { n: number; at: number; type: string; seat?: number; only?: number; [more: string]: unknown }[] | null;
+  next: number | null;
+};
+export type RatingLine = { ladder: string; rating: number; games: number; provisional: boolean; disputes: number };
+/* Tournaments. */
+
+/**
+ * GET /api/apps/:app/tournaments → Cups, for who may read. Each tournament of the setup with what is open, runs, and the last 10 that ended.
+ * GET /api/apps/:app/tournaments/:id → CupPage, for who may read. `?from=` the `next` of the players, `?round=` another round of `swiss`. Ask again at `next_at`, and at most every 15 seconds.
+ * POST …/tournaments/:id/cancel {} → { state: "cancelled", given_back }, for who may clear: how many players get their fee back. The same again says the same. 409 tournament_over once it is done.
+ * GET …/tournaments/:id/rooms?match= → CupRooms, for who may read: the live rooms of one match.
+ * POST …/tournaments/:id/fix { match, winner, reason } → CupSaid, for who may manage. `winner` is the id of a player, and `reason` a key of FIX_REASONS. 409 too_late_to_fix after the break of the round.
+ * POST …/tournaments/:id/remove { player } → { in: false, given_back }, for who may clear. After the start it is a loss of the open match, and the fee stays.
+ * POST …/players/tournaments { player } → { tournaments: CupOfPlayer[] }, for who may read. 404 no_player.
+ * The settings are in the setup, as `tournaments`: GET and POST /api/apps/:app/setup.
+ */
+export type CupState = "open" | "running" | "done" | "cancelled";
+type CupKind = "score" | "knockout" | "swiss";
+/** Why it was cancelled, or why it ended early. */
+export type CupWhy = "too_few" | "stopped" | "too_late" | "day_full" | "restored";
+type CupFacts = { tournament: string; title: string; description: string | null; icon: string | null; banner: string | null; kind: CupKind };
+export type CupLine = { id: string; state: CupState; starts_at: string; ends_at: string | null; sign_up_from: string; players: number; most: number; why?: CupWhy };
+export type Cups = { tournaments: (CupFacts & { off: boolean; editions: CupLine[] })[] };
+type CupSide = { player?: string; handle: string; label: string; seed: number | null } | { deleted: true } | { hidden: true } | null;
+/** `winner`: null while it is open. `how` says what decided it, such as `played`, `forfeit` or `fixed`. */
+export type CupMatch = { match: string; round: number; a: CupSide; b: CupSide; wins: number[]; winner: "a" | "b" | "draw" | "nobody" | null; how: string | null; starts_at?: string; ends_at?: string };
+export type CupEntrant = { place: number | null; player?: string; hidden?: true; handle: string; name?: string | null; tag?: number | null; label: string; seed?: number; score?: number | null; points?: number; out?: number };
+export type CupPage = CupFacts &
+  CupLine & {
+    fee: { currency: string; amount: number } | null;
+    prizes: { to: number; gives: object[] }[];
+    least: number;
+    best_of?: number;
+    round?: number;
+    rounds?: number | null;
+    next_at: string | null;
+    players_list?: CupEntrant[];
+    next?: number | null;
+    matches?: CupMatch[];
+  };
+/** `kind`: of the room, or null when the server sends the results. `game`: which game of the match it was. */
+export type CupRooms = { kind: string | null; rooms: { room: string; state: RoomState; game: number; made_at: string }[] };
+export type CupSaid = { duplicate: boolean; match: string; wins: number[]; winner: "a" | "b" | "draw" | "nobody" | null; how: string | null };
+/** `fee`: what they paid. `paid`: the prize came, or the fee went back. */
+export type CupOfPlayer = { id: string; tournament: string; title: string; starts_at: string; state: CupState; place: number | null; out: number | null; fee: number; paid: boolean; score?: number | null; points?: number };
+/* Health. */
+/** One crash. `count` is of the last 30 days, and with `about` an estimate. `title`: null when nothing says what it was. `crash` is `other` for all that found no room. */
+export type CrashLine = { crash: string; kind: string; title: string | null; state: "open" | "fixed" | "ignored"; fixed_in: string | null; again: number; first_at: string; last_day: string; count: number; about: boolean };
+/** GET /api/apps/:app/crashes?state= `open` (the default), `fixed`, `ignored` or `all`. The newest day first, and all of them. */
+export type Crashes = { crashes: CrashLine[] };
+/**
+ * GET /api/apps/:app/crashes/:crash, or 404 no_crash. The texts come from a game, and anybody can write one: show them as plain text, never as a link.
+ * POST …/crashes/mark { crash, as: { state: "fixed", fixed_in } or { state: "open" | "ignored" } } → CrashLine, for who may change boards. POST …/crashes/delete { crash }, { all: true } or { once: true } → { removed }, for who may `clear`. `once`: those that came one time and that nobody marked.
+ */
+export type CrashInfo = CrashLine & {
+  days: { day: string; version: string; platform: string; count: number }[];
+  samples: { version: string; platform: string; engine: string | null; message: string | null; stack: string | null; at: string }[];
+};
+type TestValues = Record<string, unknown>;
+/** GET /api/apps/:app/experiments: the running ones first, then the planned ones, then the ended ones. A save of the setup makes, changes or stops one. */
+export type Experiments = {
+  experiments: {
+    experiment: string;
+    title: string;
+    state: "planned" | "running" | "ended";
+    starts: string; // Days of UTC. `until` is the first day after it.
+    until: string;
+    ended_at: string | null;
+    share: number; // Percent of the players.
+    goal: { action: string } | { goal: string } | { back: number };
+    variants: { variant: string; values: TestValues; seen: number; did: number }[]; // `seen` have played since the start, `did` have done what is counted.
+    waiting?: number; // Only for `back`: new players whose day has not come.
+    verdict: "too_early" | "no_clear_difference" | "better" | "uneven"; // Before the end always `too_early`.
+    winner: string | null;
+    applied: boolean; // The values of the winner are now live config for everybody.
+    stopped: "person" | "restore" | null;
+    by_game: boolean; // A game sent some of what was counted, or could have, so a stranger can bend the numbers.
+    reads: string; // The result in words, for the page.
+  }[];
+};
+/** POST /api/apps/:app/players/experiments { player } → PlayerExperiments, or 404 no_player. The tests that the player is in now, worked out at this moment. `did`: null where we store nothing of the kind. */
+export type PlayerExperiments = { experiments: { experiment: string; title: string; variant: string; did: boolean | null }[] };
+/* Creations. */
+
+/**
+ * GET /api/apps/:app/creations?state=waiting|held|reported|down|shown&limit&cursor → CreationList. GET …/creations/:code → CreationOpened, or 404 unknown_creation. For who may `messages`, else 403 not_allowed. 409 part_off while creations are off.
+ * GET …/creations/counts → CreationCounts, for who may read. All zero while creations are off.
+ * POST …/creations/decide { code, decision: "keep" | "take_down", version, changed_at, reason?, note? } → CreationFull, for who may `boards`. `version` and `changed_at` are those of the answer that the person saw, or it is 409 creation_changed. `take_down` needs a `reason`.
+ * POST …/creations/delete { code } → { deleted }, for who may `clear`. For good, also while creations are off.
+ * POST …/players/creations { player, stop } → { stopped }, or 404 no_player, for who may `manage`. It stops new creations and changes, and leaves those that are there.
+ */
+/** `by` is null for a maker who is hidden. `reports`: of known players, since a person last looked. `reasons`: of every report. `look`: what the AI check of the title said, null when none was asked. `open`: whether others can open it now. `stopped`: its maker publishes nothing more. */
+export type CreationFull = {
+  code: string; title: string; tags: string[]; version: number; plays: number; likes: number; made_at: string; changed_at: string; by: { handle: string; label: string; name?: string; tag?: number } | null;
+  player: string; state: "waiting" | "shown" | "held" | "down"; hidden: boolean; open: boolean; stopped?: true; bytes: number; reports: number; reasons: Partial<Record<CreationReason, number>>; look: string | null; reason: CreationReason | null; note: string | null;
+};
+export type CreationList = { creations: CreationFull[]; next: string | null }; // `next` is the `cursor` of the page after.
+/** What the setup says, or null while they are off. `creations_end_at`: when what is left goes, while they are off. */
+export type CreationsSetup = { from: "server" | "signed_in" | "everyone"; show: "at_once" | "after_check" | "after_person"; contact: string; tags: { key: string; title: string }[]; reports: number; room_mb: number };
+export type CreationOpened = CreationFull & { content: string };
+/** `room_percent`: of `room_mb`, or of the half for guests when that is fuller. `oldest_waiting_at` is in milliseconds. */
+export type CreationCounts = { shown: number; waiting: number; held: number; reported: number; oldest_waiting_at: number | null; room_percent: number };
 
 /* ---- People: /api/people ---- */
 
@@ -713,8 +970,8 @@ export type WholeProfile = Profile & { logo: string | null; banner: string | nul
  * POST /apps/:app/profile/screenshots/:shape with the file → { id }. PUT /apps/:app/profile/screenshots { screenshots: [{ id, alt }] } names it, and says the order.
  * It has to name every screenshot that is there. DELETE /apps/:app/profile/screenshots/:id takes one away. GET shows one to who may read the app, also before our yes.
  */
-/** `left`: what players wrote and saved before the app was marked as made for children, when there is any. The Feedback page and the page of the game saves delete it. `proofs`: scores with a proof that still wait. They go when they are answered, or after 7 days. */
-export type ProfilePage = { profile: Profile | null; left?: { messages: number; saves: number; proofs: number } };
+/** `left`: what players wrote and saved before the app was marked as made for children, when there is any. The Feedback page and the page of the game saves delete it. `proofs`: scores with a proof that still wait. They go when they are answered, or after 7 days. `creations`: what players built, and when it goes. */
+export type ProfilePage = { profile: Profile | null; left?: { messages: number; saves: number; proofs: number; creations?: { count: number; ends_at: string | null } } };
 
 export type ListingState = "draft" | "waiting" | "shown" | "refused" | "down";
 /**

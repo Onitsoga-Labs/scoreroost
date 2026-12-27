@@ -88,7 +88,7 @@ export function AiChecks({ setup: { checks, check_config: config, names, feedbac
   });
   const wrong = (which: Name) => save.problem && !asked && last === which && <Wrong>{save.problem.message}</Wrong>;
   return (
-    <Part title="AI checks" id="checks">
+    <Part sign="check" title="AI checks" id="checks">
       <p className="quiet">An AI model on Cloudflare can look at what players write, before you or other players see it. It makes mistakes, so you have the last word, and no player is ever banned by it. Each check is off until you turn it on. <a href="/docs/checks">How the checks work</a></p>
       {!app.may.manage && <p className="quiet">An owner or an admin of {app.workspace.name} can change these.</p>}
       {app.for_children && <p className="quiet">This app is made for children, so these stay off.</p>}
@@ -250,7 +250,7 @@ export function NamesCheck() {
   if (!from.data?.on) return null;
   const { waiting, running, left } = from.data;
   return (
-    <Part title="AI check of names">
+    <Part sign="check" title="AI check of names">
       <p className="quiet">New names are checked by themselves. Names from before the check was on are only checked when you ask for it.</p>
       {waiting > 0 && <p><State is="wait">{count(waiting)} new {waiting === 1 ? "name waits" : "names wait"}</State> <span className="quiet small">Nobody else sees {waiting === 1 ? "it" : "them"} until the check is done.</span></p>}
       {running && <p role="status">Checking the names that are here. <b className="mono">{count(left)}</b> to go.</p>}

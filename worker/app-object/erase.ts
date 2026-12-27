@@ -5,6 +5,8 @@ import { queue, removeMessages } from "./outbox";
 import { type Entry, type Refusal, overBudget, recount } from "./score";
 import { removeProgress } from "./progress";
 import { dropSaves } from "./saves";
+import { lives } from "./parts";
+import { marksLeft } from "./purchases";
 import { rowsOf } from "./sign-ins";
 import { forgetSteam } from "./steam";
 import type { Store } from "./store";
@@ -14,8 +16,8 @@ import { dropProofs } from "./waiting";
 import { removeRecent, windowBoards } from "./window";
 import type { Room } from "../guard";
 
-/** `sign_ins`: the ids of the sign-ins that were joined to the player. */
-type Erased = { deleted: boolean; hash: string; studio?: true; sign_ins?: string[] };
+/** `sign_ins`: the ids of the sign-ins that were joined to the player. `purchase_marks`: how many marks of purchases stay without them. */
+type Erased = { deleted: boolean; hash: string; studio?: true; sign_ins?: string[]; purchase_marks?: number };
 /**
  * Removes a player and every row about them. A hash of the id stays on the deleted list, so that a late event cannot bring them back.
  * A player whose first event is newer than the deletion stays: they came back after it. The caller must hear that, or a wrong clock would hide a deletion that did nothing.
@@ -39,10 +41,11 @@ export function erase(store: Store, id: string, at: number, budget: Room, now: n
     if (newer) return { refused: "newer_player", hash };
     // Read before the rows go: in another game the same person can be a player under each of these ids.
     const signIns = player ? rowsOf(store, player.number).map((one) => one.id) : [];
+    const marks = player ? marksLeft(store, player.number) : 0;
     if (player) remove(store, [{ number: player.number, id }]);
     if (player) tellDeleted(store, id, counts === "events" ? "developer" : "player", player.studio === 1, now, signIns);
     // `studio` tells the developer's server to delete them in the other games too: we delete in this app only.
-    return { deleted: player !== undefined, hash, ...(player?.studio ? { studio: true as const } : {}), ...(signIns.length > 0 && { sign_ins: signIns }) };
+    return { deleted: player !== undefined, hash, ...(player?.studio ? { studio: true as const } : {}), ...(signIns.length > 0 && { sign_ins: signIns }), ...(marks > 0 && { purchase_marks: marks }) };
   };
   return store.change(now, run, counts === "events" ? undefined : counts);
 }
@@ -63,9 +66,11 @@ export function listDeleted(store: Store, hash: string, at: number, now: number)
  * The tables that say whether a player has anything that is worth keeping. A feature that gives a player something adds its table here.
  * Two questions go by it: may a guest that the game made go early (clean.ts), and may an account take a guest in (signed-in.ts).
  */
-export const HOLDS = ["entry", "balance", "streak", "progress", "counter", "rank", "feedback", "save", "bond", "waiting_score"];
+export const HOLDS = ["entry", "balance", "streak", "progress", "counter", "rank", "feedback", "save", "bond", "waiting_score", "owned", "purchase", "rating", "cup_player", "creation", "creation_mark"];
+/** A gift in the inbox that nobody took is worth keeping too. The rest of an inbox is not, or a welcome text would keep every empty guest. */
+const HAS_OPEN_GIFT = "EXISTS (SELECT 1 FROM inbox WHERE inbox.player = player.number AND gift_json IS NOT NULL AND taken IS NULL)";
 /** The same as SQL, about the row of `player` in the statement around it. */
-const has = (tables: string[]) => `(${tables.map((table) => `EXISTS (SELECT 1 FROM ${table} WHERE ${table}.player = player.number)`).join(" OR ")})`;
+const has = (tables: string[]) => `(${tables.map((table) => `EXISTS (SELECT 1 FROM ${table} WHERE ${table}.player = player.number)`).join(" OR ")} OR ${HAS_OPEN_GIFT})`;
 export const HAS_ANYTHING = has(HOLDS);
 export const HAS_MORE_THAN_FEEDBACK = has(HOLDS.filter((table) => table !== "feedback"));
 /** A block goes along with a guest in any case, so an account that has only blocks is still empty for one: signed-in.ts. */
@@ -73,7 +78,7 @@ export const HAS_MORE_THAN_BLOCKS = `(${has(HOLDS.filter((table) => table !== "b
 export const HAS_MORE_THAN_SAVES = has(HOLDS.filter((table) => table !== "save"));
 export const hasAnything = (store: Store, number: number, what = HAS_ANYTHING) => store.all(`SELECT 1 FROM player WHERE number = ? AND ${what}`, number).length > 0;
 
-/** Every row about these players, in every table. A new table with player data joins this list. `renamed`: no message names them any more, and to look for one reads all that have a list. */
+/** Every row about these players, in every table. A new table with player data joins this list, or `remove` of its part: parts.ts. `renamed`: no message names them any more, and to look for one reads all that have a list. */
 export function remove(store: Store, players: { number: number; id: string }[], renamed = false) {
   if (!players.length) return;
   const moving = windowBoards(store);
@@ -97,6 +102,7 @@ export function remove(store: Store, players: { number: number; id: string }[], 
     store.all("DELETE FROM event_key WHERE player = ?", number);
     store.all("DELETE FROM event_log WHERE json_extract(event_json, '$.player') = ?", id);
     store.logged = undefined;
+    for (const life of lives()) life.remove?.(store, number, store.now()); // While the row of the player is there.
     store.all("DELETE FROM name_check WHERE team = 0 AND number = ?", number);
     store.leave(store.all<{ handle: string }>("DELETE FROM player WHERE number = ? RETURNING handle", number)); // An open connection ends with them.
   }

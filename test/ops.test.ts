@@ -612,15 +612,16 @@ it("puts what needs the owner in order, the worst first, and says nothing when t
     ["job", "The job backup did not run in 26 hours."],
     ["job", "The job restores did not run in 26 hours."],
     ["job", "The job goodbyes did not run in 26 hours."],
+    ["job", "The job voided did not run in 26 hours."],
     ["alerts", "No warning mail can reach you. The copy has no sender address for email."],
     ["budget", "52% of today's limit for scores and changes is used."],
   ]);
-  expect(list.map(({ to }) => to)).toEqual(["/ops/errors", "/ops/limits", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/settings", "/ops/limits"]);
+  expect(list.map(({ to }) => to)).toEqual(["/ops/errors", "/ops/limits", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/settings", "/ops/limits"]);
   await env.DB.prepare("UPDATE app SET limits_json = NULL").run();
   await clear("ops_setting");
 
   const jobs = (await desk<OpsErrors>("/errors")).body.jobs;
-  expect(jobs.map(({ job, late }) => [job, late])).toEqual([["clean", false], ["logins", true], ["finish_deletions", true], ["studios", true], ["steam_deleted", true], ["backup", true], ["watch", false], ["restores", true], ["goodbyes", true]]);
+  expect(jobs.map(({ job, late }) => [job, late])).toEqual([["clean", false], ["logins", true], ["finish_deletions", true], ["studios", true], ["steam_deleted", true], ["backup", true], ["watch", false], ["restores", true], ["goodbyes", true], ["voided", true]]);
   expect(jobs[0]!.runs).toEqual([{ started: now, ended: now, ok: false, note: null }]);
 });
 
@@ -664,7 +665,7 @@ it("watches for the limits of the copy, late jobs, the backup and a jump", async
     env.DB.prepare("INSERT INTO job_run (job, started, ended, ok) VALUES ('clean', ?, ?, 1), ('watch', ?, NULL, NULL)").bind(now - 27 * HOUR, now - 27 * HOUR, now),
   ]);
   await env.DB.prepare("UPDATE usage_day SET rows_written = 100001 WHERE app = ? AND day = ?").bind(bobs.app, dateOf(now)).run();
-  expect(await watch(env, now)).toBe("1 near a limit, 8 late jobs, backup fine, 1 jumps");
+  expect(await watch(env, now)).toBe("1 near a limit, 9 late jobs, backup fine, 1 jumps");
   const subjects = () => post.sent.map(({ subject }) => subject);
   // Ann's app is over the part of the copy's day that one studio may use.
   expect(post.sent.filter(({ to }) => to === ann.email)).toMatchObject([{ subject: "A limit of your studio is reached" }]);
@@ -679,6 +680,7 @@ it("watches for the limits of the copy, late jobs, the backup and a jump", async
     "ScoreRoost: the job backup is late",
     "ScoreRoost: the job restores is late",
     "ScoreRoost: the job goodbyes is late",
+    "ScoreRoost: the job voided is late",
     "ScoreRoost: an app writes far more than before",
   ]);
   expect(post.sent[0]!.text).toBe(`60% of today's limit for scores and changes is used: 300,001 of 500,000.\nAt 70% of what one day may use, this stops first: Calls straight from your games are refused then when they save something. Boards still show, and your own server still gets through. At 90% of what one day may use it counts as full. Nothing new is saved then: no scores, no players and no changes. Boards still show, and players can still be deleted.\nChange it on the desk: ${SITE}/ops/limits`);

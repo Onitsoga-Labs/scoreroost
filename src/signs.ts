@@ -10,14 +10,24 @@ export const SIGN = {
   shared: "handshake", // One for all players.
   friends: "handshake",
   online: "browser", // The game is open there now.
+  invite: "paper-plane-tilt", // To play, or with a link. Also groups and player cards together with it.
   streak: "flame",
   freeze: "snowflake",
   currency: "coins",
   level: "stairs",
   league: "shield-star",
+  item: "treasure-chest", // What players own, and a bundle of it.
+  giftCode: "ticket",
   counter: "gauge",
   rule: "lightning",
   config: "toggle-right", // Live config.
+  test: "arrows-split", // An A/B test. Our own drawing.
+  crash: "bug",
+  errors: "bug", // Those of a copy, on the desk.
+  version: "download-simple", // Of the game: players get a newer one.
+  room: "joystick", // A live match, and the kinds of it.
+  ladder: "ladder", // Ratings from matches. Our own drawing.
+  tournament: "bracket", // Our own drawing. A trophy is for rewards.
   secret: "eye-slash",
   locked: "lock-simple",
   gives: "gift",
@@ -69,14 +79,17 @@ export const SIGN = {
   steam: "user-circle", // Any way to sign in. The set has no logo of theirs, and we draw none.
   email: "envelope-simple",
   feedback: "envelope-simple", // What players write to the developer.
+  message: "chat-text", // What the developer writes to players: messages and news.
+  push: "bell", // It rings on a phone or in a browser.
   limit: "chart-bar",
   check: "magnifying-glass", // An AI check looks at it.
   audit: "scroll",
   desk: "toolbox",
+  purchase: "shopping-bag", // What a player bought at Apple or Google, and the products.
+  creation: "puzzle-piece", // What a player built for others, such as a level. Also a puzzle game, on the website.
   // Only on the desk, so their files are in src/ops/icons.
   overview: "house",
   cost: "receipt",
-  errors: "bug",
   backup: "hard-drives",
   // Only in the docs, in site/icons.
   call: "brackets-curly",
@@ -86,8 +99,8 @@ export const SIGN = {
   deploy: "upload-simple", // No cloud: beside the name of Cloudflare it would pass for their logo.
   cloud: "cloud", // Somebody's own Cloudflare account.
   why: "lightbulb",
-  puzzle: "puzzle-piece",
-  arcade: "joystick",
+  puzzle: "puzzle-piece", // Its file is with those of the app.
+  arcade: "joystick", // As a room, so its file is in src/icons.
   learning: "graduation-cap",
   // What a person does.
   add: "plus",

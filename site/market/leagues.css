@@ -59,14 +59,12 @@
 .asked { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-5) var(--gap); margin-top: clamp(2.5rem, 7vh, 4.5rem); }
 .asked blockquote { margin: 0; padding-top: var(--s-4); font-size: var(--t-4); line-height: 1.5; }
 
-.team { width: 100%; margin-top: clamp(2rem, 6vh, 4rem); border-collapse: collapse; text-align: left; }
-.team :is(th, td) { padding: var(--s-4) var(--s-5) var(--s-4) 0; border-bottom: 1px solid var(--line); vertical-align: baseline; }
-.team thead th { padding-block: var(--s-3); font-size: var(--t-2); font-weight: 600; color: var(--ink-2); }
+/* The table of site/frame.css, with large figures. */
 .team tbody th { width: 38%; font-size: var(--t-4); font-weight: 600; line-height: 1.3; }
-.team td { font-size: clamp(1.25rem, 2.6vw, 2.5rem); letter-spacing: -0.03em; line-height: 1; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.team td { font-size: clamp(1.25rem, 2.6vw, 2.5rem); letter-spacing: -0.03em; line-height: 1; }
 .team td span + span::before { content: " + "; color: var(--ink-3); }
 .team .new { color: var(--ink); font-weight: 700; }
-.team :is(th, td):last-child { padding-right: 0; text-align: right; }
+.team :is(th, td):last-child { text-align: right; }
 .team td:last-child { font-size: clamp(2.5rem, 5vw, 5rem); font-weight: 760; letter-spacing: -0.045em; color: var(--ink); }
 .team tr:last-child td:last-child { color: var(--egg); }
 .after { margin-top: var(--s-5); color: var(--ink-2); font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
@@ -91,8 +89,7 @@
   .names li:nth-child(2) { padding-left: 24%; }
   .names li:nth-child(3) { padding-left: 16%; }
   .names li:nth-child(4) { padding-left: 8%; }
-  .team thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .team tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: var(--s-4); border-bottom: 1px solid var(--line); }
-  .team :is(tbody th, td) { width: auto; padding: 0; border: 0; }
-  .team tbody th { grid-column: 1 / -1; padding-bottom: var(--s-3); }
+  .team tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .team td { margin-top: 0; }
+  .team tbody th { grid-column: 1 / -1; width: auto; padding-bottom: var(--s-3); }
 }

@@ -25,9 +25,9 @@ export const HOOK = (key: string) => ({ app: "Tz5rVb2LkQ9sWc3n", url: `https://g
 export const SHORT = "sr_sk_a-made-up-key…";
 
 /* The tools of the MCP server, and what none of them does. */
-export const LOOKS = ["guide", "get_status", "get_limits", "get_setup", "get_profile", "read_board", "get_stats", "list_events"];
-export const MAKES = ["create_app", "create_test_app", "save_boards", "save_setup", "simulate", "count_segments", "save_profile", "save_webhook", "add_key", "rotate_key", "revoke_key", "add_public_key", "revoke_public_key"];
-export const NOBODY = ["Send a score", "Delete a player", "Delete an app or a board", "Import old scores", "Upload a picture", "Change a spending limit"];
+export const LOOKS = ["guide", "get_status", "get_limits", "get_setup", "get_profile", "read_board", "get_stats", "list_events", "list_news", "push_stats", "rooms"];
+export const MAKES = ["create_app", "create_test_app", "save_boards", "save_setup", "simulate", "count_segments", "save_profile", "save_webhook", "save_news", "add_key", "rotate_key", "revoke_key", "add_public_key", "revoke_public_key", "close_room"];
+export const NOBODY = ["Send a score", "Delete a player", "Delete an app or a board", "Import old scores", "Upload a picture", "Change a spending limit", "Send a push", "Publish news", "Write to a player", "Approve a player's level", "Cancel a tournament"];
 
 /** What read_board answers after the first round. The handle is another one each time. */
 export const READ = { board: "fastest", period: "2026-12-23", players: 1, list: [{ place: 1, score: ROUND, tiebreak: 0, handle: "XXGu6xg4KS-W" }] };

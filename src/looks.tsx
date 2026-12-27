@@ -12,7 +12,7 @@ import { Button, Field, Wrong } from "./ui";
 const IconField = lazy(() => import("./icon-field")); // It has the words of every drawing.
 
 /** A picture that was chosen goes out only with the save. */
-type Chosen = { value: string | null; file?: Blob };
+export type Chosen = { value: string | null; file?: Blob };
 
 /** A wide picture. `shown` is the address of the one that is there, and `file` one that was chosen and not sent yet. */
 export function BannerField({ shown, file, hint, onChange }: { shown: string | null; file?: Blob; hint: string; onChange: (file?: Blob) => void }) {
@@ -33,13 +33,23 @@ export function BannerField({ shown, file, hint, onChange }: { shown: string | n
   );
 }
 
+/** Sends a chosen picture, and gives its name for the save. A second try of the same save does not send it again. */
+export function useUpload() {
+  const { at } = useApp();
+  const sent = useRef(new Map<Blob, string>());
+  return async (what: "icon" | "banner", { value, file }: Chosen) => {
+    if (!file) return value;
+    if (!sent.current.has(file)) sent.current.set(file, (await api<Record<string, string>>(`${at}/pictures/${what}`, { method: "POST", body: file }))[what]!);
+    return sent.current.get(file)!;
+  };
+}
+
 /** `preview` draws the thing with an icon, the name of a drawing or an address. Without it, it is the icon beside the title. */
 export function useLooks(kind: Thing, old: Partial<Looks> | undefined, { title, hint = "Optional. Players read it under the title.", preview }: { title: string; hint?: string; preview?: (icon: string) => ReactNode }) {
-  const { at } = useApp();
+  const named = useUpload();
   const [description, setDescription] = useState(old?.description ?? "");
   const [icon, setIcon] = useState<Chosen>({ value: old?.icon ?? null });
   const [banner, setBanner] = useState<Chosen>({ value: old?.banner ?? null });
-  const sent = useRef(new Map<Blob, string>()); // A second try of the same save does not send a picture again.
   const beside = (icon: string) => (
     <div className="row beside">
       <Token icon={icon} />
@@ -61,11 +71,6 @@ export function useLooks(kind: Thing, old: Partial<Looks> | undefined, { title, 
       </details>
     </>
   );
-  const named = async (what: "icon" | "banner", { value, file }: Chosen) => {
-    if (!file) return value;
-    if (!sent.current.has(file)) sent.current.set(file, (await api<Record<string, string>>(`${at}/pictures/${what}`, { method: "POST", body: file }))[what]!);
-    return sent.current.get(file)!;
-  };
   /** The pictures go out first, so that the save can name them. */
   const withPictures = async <Item extends object>(item: Item) => ({ ...item, icon: await named("icon", icon), banner: await named("banner", banner) });
   return { fields, description: description.trim(), settings: { description: description.trim() || null, icon: icon.value, banner: banner.value }, withPictures };

@@ -1,0 +1,23 @@
+{
+  "boards": [
+    { "key": "ratings", "title": "Ratings", "mode": "latest", "public": true },
+    { "key": "finals", "title": "Finals", "mode": "latest" }
+  ],
+  "ladders": [
+    { "key": "ranked", "title": "Ranked", "board": "ratings", "referee": "agree" },
+    { "key": "finals", "title": "Finals", "board": "finals", "referee": "server" }
+  ],
+  "streaks": [{ "key": "matches", "title": "Matches in a row", "on": "match_played", "unchecked": true }],
+  "rooms": [
+    {
+      "key": "duel", "title": "Duel", "seats": { "least": 2, "most": 2 },
+      "moves": "turns", "turn_seconds": 30, "referee": "agree", "ladder": "ranked",
+      "matchmaking": { "wait_seconds": 60, "match_on": ["language"] },
+      "counts_as": { "played": "match_played" }
+    },
+    {
+      "key": "final", "title": "Final", "seats": { "least": 2, "most": 2 },
+      "moves": "together", "round_seconds": 30, "referee": "server", "ladder": "finals"
+    }
+  ]
+}

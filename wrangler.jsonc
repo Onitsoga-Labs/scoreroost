@@ -19,10 +19,16 @@
     "binding": "ASSETS",
     // An address without a file gets 404.html. public/_redirects names the pages of the app.
     "not_found_handling": "404-page",
-    "run_worker_first": ["/api", "/api/*", "/auth", "/auth/*", "/mcp", "/mcp/*", "/.well-known/*", "/v1", "/v1/*", "/health", "/health/*", "/embed/*", "/b/*", "/card/*", "/play/*", "/picture/*", "/apps", "/apps/*", "/assets/ops-*"]
+    "run_worker_first": ["/api", "/api/*", "/auth", "/auth/*", "/mcp", "/mcp/*", "/.well-known/*", "/v1", "/v1/*", "/health", "/health/*", "/embed/*", "/b/*", "/card/*", "/play/*", "/i/*", "/picture/*", "/apps", "/apps/*", "/assets/ops-*"]
   },
   "d1_databases": [{ "binding": "DB", "database_name": "scoreroost-db", "database_id": "00000000-0000-0000-0000-000000000000", "jurisdiction": "eu", "migrations_dir": "migrations" }],
-  "durable_objects": { "bindings": [{ "name": "APPS", "class_name": "AppObject" }] },
+  "durable_objects": {
+    "bindings": [
+      { "name": "APPS", "class_name": "AppObject" },
+      { "name": "ROOMS", "class_name": "LiveRoom" }, // Live matches: worker/live.ts.
+      { "name": "MATCHMAKING", "class_name": "MatchLine" } // Who waits for one.
+    ]
+  },
   "r2_buckets": [
     { "binding": "BACKUPS", "bucket_name": "scoreroost-backups", "jurisdiction": "eu" },
     { "binding": "PICTURES", "bucket_name": "scoreroost-pictures", "jurisdiction": "eu" } // Logos: worker/pictures.ts. Apart from the backups.
@@ -39,7 +45,7 @@
     { "name": "LIMIT_PUBLIC", "namespace_id": "50773103", "simple": { "limit": 1200, "period": 60 } }, // For each app: once for visitors, once for sign-ins with a passkey, once for the options of those. Only for reads that the cache does not answer.
     { "name": "LIMIT_PLAYERS", "namespace_id": "50773108", "simple": { "limit": 30000, "period": 60 } }, // For each app: once for all reads with a player token, once for the scores, run codes and tokens of its games. High, because at a launch all players come at once. LIMIT_PLAYER and LIMIT_VISITOR hold back a single one, and worker/guard.ts the bill.
     { "name": "LIMIT_PLAYER", "namespace_id": "50773104", "simple": { "limit": 60, "period": 60 } }, // For each player with a token. Also the list of apps that one person reads on our pages.
-    { "name": "LIMIT_VISITOR", "namespace_id": "50773106", "simple": { "limit": 300, "period": 60 } }, // For each visitor and app: once without a token, once for reads with one, once for what a game sends. So one of them cannot use up LIMIT_PUBLIC, and many guests of one address not LIMIT_PLAYERS. The same for the pictures that one visitor asks for, and for what one person reads on our pages.
+    { "name": "LIMIT_VISITOR", "namespace_id": "50773106", "simple": { "limit": 300, "period": 60 } }, // For each visitor and app: once without a token, once for reads with one, once for what a game sends. So one of them cannot use up LIMIT_PUBLIC, and many guests of one address not LIMIT_PLAYERS. The same for the pictures that one visitor asks for, and for what one person reads on our pages. And for the news of purchases that Apple sends.
     { "name": "LIMIT_MOVE", "namespace_id": "50773105", "simple": { "limit": 60, "period": 60 } }, // Tries of a move code, for each app.
     { "name": "LIMIT_STEAM", "namespace_id": "50773107", "simple": { "limit": 5, "period": 60 } } // For each visitor and Steam app, while Steam refuses many tickets: worker/calls/sign-in.ts.
   ],
@@ -59,6 +65,8 @@
   "secrets": { "required": ["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET", "OPS_ROOT_EMAIL"] },
   "exports": {
     "AppObject": { "type": "durable-object", "storage": "sqlite" },
+    "LiveRoom": { "type": "durable-object", "storage": "sqlite" },
+    "MatchLine": { "type": "durable-object", "storage": "sqlite" },
     "PublicBoards": { "type": "worker", "cache": { "enabled": true } } // Only this entry point is cached. worker/public.ts checks the key before it.
   }
 }

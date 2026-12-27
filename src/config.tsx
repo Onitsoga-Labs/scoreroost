@@ -9,10 +9,10 @@ import { Rules } from "./boards";
 import { PublicCall } from "./keys";
 import { useRows } from "./motion";
 import { wrongName } from "./reward-kit";
-import { arrive } from "./rewards";
 import { type Draft, type ValueKind, draftOf, kindOfValue, readDraft } from "./setup-form";
-import { Gone, SaveRow, keyOf } from "./shared";
+import { Gone, SaveRow, arrive, keyOf } from "./shared";
 import "./live.css";
+import { SIGN } from "./signs";
 import { Ask, Button, Code, Empty, Field, Go, Icon, Loaded, Page, Part, Pick, Sign, When, Wrong, count, putIn, takeOut, useTell } from "./ui";
 
 /* Live config: named values that a game reads when it starts. worker/app-object/config.ts keeps them. */
@@ -80,7 +80,14 @@ export function Config() {
     <Page
       title="Live config"
       about="Named values that your game reads when it starts. Change one here, and players get it without a new build."
-      action={change && !!values?.length && values.length < CONFIG_LIMITS.values && <Go to="+new" icon="plus">New value</Go>}
+      action={
+        !!values?.length && (
+          <div className="row">
+            <Go to="+tests" icon={SIGN.test}>A/B tests</Go>
+            {change && values.length < CONFIG_LIMITS.values && <Go to="+new" icon="plus">New value</Go>}
+          </div>
+        )
+      }
     >
       <Loaded from={setup} height="24rem">
         {({ config, segments }) => (
@@ -220,7 +227,7 @@ const HINTS: Record<Exclude<ValueKind, "flag">, string> = {
 };
 
 /** The field for a value of one type. */
-const ValueField = ({ label, hint = true, kind, draft, onChange }: { label: string; hint?: boolean; kind: ValueKind; draft: Draft; onChange: (draft: Draft) => void }) => {
+export const ValueField = ({ label, hint = true, kind, draft, onChange }: { label: string; hint?: boolean; kind: ValueKind; draft: Draft; onChange: (draft: Draft) => void }) => {
   if (kind === "flag") return <Pick label={label} hint={hint && "Your game gets true or false."} value={draft.on ? "on" : "off"} onChange={(to) => onChange({ ...draft, on: to === "on" })} options={[{ value: "on", label: "On" }, { value: "off", label: "Off" }]} />;
   const read = readDraft(kind, draft);
   return <Field key={kind} label={label} hint={hint && HINTS[kind]} className="mono" autoComplete="off" {...(kind === "number" ? { inputMode: "text" as const } : { rows: kind === "json" ? 8 : 3 })} value={draft[kind]} onChange={(to) => onChange({ ...draft, [kind]: to })} wrong={"wrong" in read ? read.wrong : undefined} />;

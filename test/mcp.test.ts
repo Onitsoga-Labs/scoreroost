@@ -9,8 +9,9 @@ import { APP_TABLES } from "../worker/end-dates";
 import type { Role } from "../worker/gate";
 import { GUIDE, MAKE_KEY, guide } from "../worker/guide";
 import { mcpHandler } from "../worker/mcp";
+import { SETUP_BYTES } from "../worker/numbers";
 import { REASONS } from "../worker/reasons";
-import { board } from "../worker/schemas";
+import { board, setup } from "../worker/schemas";
 import { Agent, MCP, Person, SITE, call, countingLimit, forgetKeys, worker } from "./agent";
 import { authenticator } from "./authenticator";
 import type { Made } from "./node";
@@ -57,16 +58,16 @@ function runner(keys: Record<string, string>, pk = "") {
   return { run, said };
 }
 
-it("shows twenty-one tools that say what they do, and none that sends, imports, pays or deletes", async () => {
+it("shows twenty-six tools that say what they do, and none that sends, imports, pays or deletes", async () => {
   const client = await ann.connect();
   const { tools } = await client.listTools();
   expect(client.getInstructions()).toContain("get_status");
   await client.close();
-  expect(tools.map(({ name }) => name).sort()).toEqual(["add_key", "add_public_key", "count_segments", "create_app", "create_test_app", "get_limits", "get_profile", "get_setup", "get_stats", "get_status", "guide", "list_events", "read_board", "revoke_key", "revoke_public_key", "rotate_key", "save_boards", "save_profile", "save_setup", "save_webhook", "simulate"]);
+  expect(tools.map(({ name }) => name).sort()).toEqual(["add_key", "add_public_key", "close_room", "count_segments", "create_app", "create_test_app", "get_limits", "get_profile", "get_setup", "get_stats", "get_status", "guide", "list_events", "list_news", "push_stats", "read_board", "revoke_key", "revoke_public_key", "rooms", "rotate_key", "save_boards", "save_news", "save_profile", "save_setup", "save_webhook", "simulate"]);
   for (const { name, title, description, annotations, inputSchema } of tools) {
     expect(title, name).toBeTruthy();
     expect(description!.length, name).toBeGreaterThan(40);
-    expect(annotations, name).toMatchObject({ readOnlyHint: ["guide", "get_status", "get_limits", "get_profile", "get_setup", "get_stats", "read_board", "list_events"].includes(name), openWorldHint: false });
+    expect(annotations, name).toMatchObject({ readOnlyHint: ["guide", "get_status", "get_limits", "get_profile", "get_setup", "get_stats", "read_board", "list_events", "list_news", "push_stats", "rooms"].includes(name), openWorldHint: false });
     expect(inputSchema.additionalProperties, name).toBe(false);
   }
   const boards = tools.find(({ name }) => name === "save_boards")!.inputSchema.properties!.boards as { items: { required: string[] } };
@@ -111,6 +112,12 @@ it("goes from nothing to a counted score with one agent, and says each next step
   ]);
   const refused = (await ann.use("list_events", { app: app.app, refused: true, limit: 2 })).body.events;
   expect(refused).toEqual([events[0], events[1]]); // A board that refused, and an event that was refused as a whole.
+  // One that is too old was looked at, so it is listed. One that we could not read is not.
+  await send("p4", "r5", { occurred_at: "2020-01-01T00:00:00Z" });
+  await send("p4", "r6", { scores: "x" });
+  const [old, before] = (await ann.use("list_events", { app: app.app })).body.events;
+  expect([old, before]).toEqual([{ received_at: expect.any(String), result: "refused", board: null, reason: "too_old", message: REASONS.too_old }, events[0]]);
+  expect((await ann.use("read_board", { app: app.app, board: "dayli" })).body).toEqual({ error: "unknown_board", message: "This app has no board with this key. It has `daily`.", board: "dayli" });
   const daily1 = (await ann.use("read_board", { app: app.app, board: "daily" })).body;
   expect(daily1).toMatchObject({ players: 1, list: [{ place: 1, score: 7, handle: expect.any(String) }] });
   expect(daily1).not.toHaveProperty("since");
@@ -124,7 +131,7 @@ it("goes from nothing to a counted score with one agent, and says each next step
     api: `${SITE}/v1`,
     boards: [{ key: "daily", locked: true }],
     keys: [{ name: "live server", prefix, kind: "full", last_used: expect.any(String) }],
-    today: { events: 5, players: 2, used: null, refused: { closed: 1, unknown_board: 2 } },
+    today: { events: 6, players: 2, used: null, refused: { closed: 1, unknown_board: 2, too_old: 1 } },
   });
   expect((await ann.use("save_boards", { app: app.app, boards: [{ ...daily, mode: "best" }] })).body).toMatchObject({ error: "board_in_use", board: "daily", fields: ["mode"] });
 
@@ -338,9 +345,13 @@ it("sets up streaks, points and goals, makes a test app and a webhook, and never
 
   const test = (await dan.use("create_test_app", { app })).body;
   expect(test).toMatchObject({ name: "Habits (test)", test_of: app });
-  expect((await dan.use("create_test_app", { app })).body.app).toBe(test.app);
+  // Both parts of the answer name the test app, and never the live one as `app`.
+  const { content } = await dan.client!.callTool({ name: "create_test_app", arguments: { app } });
+  expect((content as { text: string }[]).map(({ text }) => JSON.parse(text).app)).toEqual([test.app, test.app]);
+  expect(await status()).toMatchObject({ app, test_app: test.app });
   expect((await dan.use("create_test_app", { app: test.app })).body).toMatchObject({ error: "bad_request", message: expect.stringContaining("live app") });
   expect((await dan.use("get_status", { app: test.app })).body).toMatchObject({ test_of: app, streaks: ["days"], goals: ["first"] });
+  expect((await dan.use("get_status", { app: test.app })).body).not.toHaveProperty("test_app");
 
   const hook = { app, url: "https://game.example/in/PATH-secret", events: ["goal.done"] };
   expect(await dan.use("save_webhook", { ...hook, url: "http://game.example/hook" })).toMatchObject({ isError: true, body: { error: "bad_webhook_url" } });
@@ -424,6 +435,17 @@ it("lets an agent do no more than its person may", async () => {
   // A member changes rules. Keys, apps, webhooks and the days of a guest are for an owner or an admin.
   // So are a rule that reaches another app, and `studio_from`.
   expect(await all("member")).toEqual([...Array(5).fill("not_allowed"), undefined, "not_allowed", "not_allowed", "not_allowed", undefined, "not_allowed", "not_allowed", "not_a_test_app"]);
+  // A text for players that an agent adds or changes is off until a person looked at it. One that stays the same stays on.
+  const own = { key: "hello", on: "server", title: "Hello", text: "Welcome back." };
+  const texts = async () => ((await appObject(env, { id: app, jurisdiction: "eu" }).setup()) as unknown as { messages: { templates: { off: boolean; text: string }[] } }).messages.templates.map(({ off, text }) => [off, text]);
+  expect(await as("member", "save_setup", { app, messages: { templates: [own] }, check: true })).toBe("not_allowed");
+  expect(await as("admin", "save_setup", { app, messages: { templates: [own] } })).toBe(undefined);
+  expect(await texts()).toEqual([[true, own.text]]);
+  await appObject(env, { id: app, jurisdiction: "eu" }).saveSetup(setup.parse({ messages: { templates: [own] } }) as never, room(1e9));
+  await as("admin", "save_setup", { app, messages: { inbox_days: 9, templates: [own] } });
+  expect(await texts()).toEqual([[false, own.text]]);
+  await as("admin", "save_setup", { app, messages: { templates: [{ ...own, text: "New" }] } });
+  expect(await texts()).toEqual([[true, "New"]]);
   // Player names, and a board that the game sends to, open the app to the world: a member changes neither, and saves what stays.
   const open = { key: "open", title: "Open", mode: "best", most: 100, run_code: true, least_seconds: 5, unchecked: true };
   expect(await as("member", "save_setup", { app, names: false, check: true })).toBe(undefined);
@@ -521,7 +543,7 @@ it("answers a broken call without its cause", async () => {
   expect(said.mock.calls.map(([text]) => JSON.parse(String(text)))).toContainEqual(expect.objectContaining({ event: "tool_failed", tool: "get_status", app, request: line.request })); // The same id leads from one line to the other.
   said.mockRestore();
   const token = ann.store.tokens.access_token;
-  expect((await call(token, "tools/call", { name: "guide", arguments: { topic: "x".repeat(70_000) } })).status).toBe(413);
+  expect((await call(token, "tools/call", { name: "guide", arguments: { topic: "x".repeat(SETUP_BYTES) } })).status).toBe(413);
   // Many calls in one request would count as one.
   const batch = await worker(MCP, {
     method: "POST",
@@ -563,7 +585,7 @@ it("saves counters, rules and leagues, tries them on real events, and answers co
   // Both tools that save boards say what a left-out setting does. An agent that expects the default would leave a board public.
   for (const { name, description } of tools) if (name === "save_boards" || name === "save_setup") for (const setting of LIVE) expect(description, name).toContain(`\`${setting}\``);
   await client.close();
-  expect(Object.keys(save.inputSchema.properties!).sort()).toEqual(["app", "boards", "check", "check_config", "checks", "complete", "config", "counters", "currencies", "daily_draw_size", "feedback", "feedback_days", "friends", "goals", "guest_days", "leagues", "ledger_days", "log_days", "names", "online", "person_agreed", "privacy_url", "quiet_days", "replay", "rules", "saves", "segments", "show_platforms", "sign_in", "streaks", "studio_from", "teams", "unique_visitors"]);
+  expect(Object.keys(save.inputSchema.properties!).sort()).toEqual(["app", "boards", "check", "check_config", "checks", "complete", "config", "counters", "crashes", "creations", "currencies", "daily_draw_size", "experiments", "feedback", "feedback_days", "friends", "game_versions", "goals", "groups", "guest_days", "invite_links", "invites", "item_use", "items", "ladders", "languages", "leagues", "ledger_days", "log_days", "messages", "names", "online", "person_agreed", "player_cards", "privacy_url", "products", "purchases", "quiet_days", "recent_players", "replay", "rooms", "rules", "saves", "segments", "show_platforms", "sign_in", "streaks", "studio_from", "teams", "tournaments", "unique_visitors"]);
   expect(JSON.stringify(save.inputSchema.properties!.rules)).toContain('"title":"condition"');
   for (const word of ["`check: true`", "`turned_off`", "Show both to the person"]) expect(save.description).toContain(word);
   expect((await fay.use("save_setup", { app, rules: [{ ...sent.rules[0], when: ["counter.energy", "~", 0] }] })).isError).toBe(true);
@@ -742,12 +764,15 @@ describe("the guide", () => {
 
   it("has a script for a key that stores it and never prints it", async () => {
     const made = await (await fetch(`${inject("loader")}make-key`, { method: "POST", body: MAKE_KEY })).json<Made>();
-    for (const [how, { said, key }] of Object.entries(made)) {
+    for (const how of ["file", "run"] as const) {
+      const { said, key } = made[how];
       expect(key, how).toMatch(/^sr_sk_[A-Za-z0-9_-]{43}$/);
       expect(JSON.parse(said), how).toEqual({ prefix: key.slice(0, 12), hash: createHash("sha256").update(key).digest("hex") });
       expect(said, how).not.toContain(key.slice(12));
     }
     expect(made.file.key).not.toBe(made.run.key);
+    // Without a repository it stores nothing, and says why.
+    expect(made.none).toMatch(/^git finds no repository in this folder.* No key was stored\.$/m);
   });
 
   it("says after the sample that deletes to delete at the source too", () => {
@@ -780,9 +805,20 @@ describe("the guide", () => {
     const body = { player: "u1", occurred_at: new Date().toISOString(), scores: [{ board: "daily", period: new Date().toISOString().slice(0, 10), score: 27 }] };
     for (const field of Object.keys(body)) expect(send).toContain(`${field}:`);
     expect(send).toContain(`fetch("${SITE}/v1/events"`);
-    expect((await v1(key, "POST", "/events", body, { "Idempotency-Key": "x" })).status).toBe(200);
+    // The two responses in the guide have the fields of the real ones.
+    const [said, shown] = blocks("events", "json").map((code) => JSON.parse(code));
+    const fields = (one: any) => [Object.keys(one).sort(), Object.keys((one.scores ?? one.list)[0]).sort()];
+    const counted = await v1(key, "POST", "/events", body, { "Idempotency-Key": "x" });
+    expect(counted.status).toBe(200);
+    expect(fields(said)).toEqual(fields(await counted.json()));
     const path = /\/v1(\/boards[^"]+)"/.exec(show!)![1]!.replace("2026-12-22", body.scores[0]!.period);
     expect(await (await v1(key, "GET", `${path}u1`)).json()).toMatchObject({ place: 1, of: 1, better: 0, list: [{ place: 1, score: 27, player: "u1", handle: expect.any(String) }] });
+    expect(fields(shown)).toEqual(fields(await (await v1(key, "GET", `${path}u1`)).json()));
+    // `guest: true` with every event: it marks a new player, and nobody who has an event already.
+    for (const [player, id] of [["u1", "y"], ["g1", "z"], ["g1", "z2"]]) await v1(key, "POST", "/events", { ...body, player, guest: true }, { "Idempotency-Key": id! });
+    const guests = await Promise.all(["u1", "g1"].map(async (player) => (await (await v1(key, "GET", `/players/${player}`)).json<{ guest?: boolean }>()).guest === true));
+    expect(guests).toEqual([false, true]);
+    await v1(key, "DELETE", `/players/g1?occurred_at=${encodeURIComponent(new Date().toISOString())}`);
     const { run } = runner({ SCOREROOST_KEY: key });
     const waiting = ["u2", "u3"].map((player) => ({ id: `queued-${player}`, player, finishedAt: new Date(), score: 9 }));
     expect(await run(several!, { waiting }, "results")).toMatchObject([{ duplicate: false }, { duplicate: false }]);
@@ -886,6 +922,11 @@ describe("the guide", () => {
     const { token } = await (await v1(live.key, "POST", "/player-tokens", { player: "u1" })).json<{ token: string }>();
     const [, , , progress, card] = blocks("web", "js");
     expect(await run(progress!, { token }, "progress")).toMatchObject({ handle: expect.any(String), streaks: [{ streak: "puzzle-days" }], currencies: expect.any(Array), goals: expect.any(Array) });
+    // A token of somebody without an event reads what is set up, with nothing reached.
+    const early = (await (await v1(live.key, "POST", "/player-tokens", { player: "nobody-yet" })).json<{ token: string }>()).token;
+    const nothing = await run(progress!, { token: early }, "progress");
+    expect(nothing).toMatchObject({ handle: null, streaks: [{ streak: "puzzle-days", run: 0 }] });
+    expect(nothing.goals.find(({ goal }: any) => goal === "puzzler")).toMatchObject({ level: 0, done: false });
     const address = await run(card!, { user }, "url");
     expect((await worker(address)).status).toBe(200);
     const frame = /src="([^"]+)"/.exec(blocks("web", "html")[0]!)![1]!.replace("PUBLIC_KEY", pk);

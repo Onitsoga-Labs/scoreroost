@@ -4,6 +4,7 @@ import { APP_TABLES } from "../end-dates";
 import type { LeagueInput } from "../schemas";
 import type { Who } from "./currency";
 import { MOST, mondayOf } from "./day";
+import { wornOf } from "./items";
 import { type Move, moveOf } from "./league-move";
 import { queue } from "./outbox";
 import type { Refusal } from "./score";
@@ -114,12 +115,12 @@ export function countLeagues(store: Store, leagues: League[], player: Who, total
 
 /* ---- Reads ---- */
 
-type Member = NameRow & { player: number; score: number; external_id: string; look_json: string | null; hidden: number };
+type Member = NameRow & { player: number; score: number; external_id: string; look_json: string | null; worn_json: string | null; hidden: number; restricted: number };
 
 /** The players of one group, best first. At most 50 rows: `size` cannot be more. */
 const groupOf = (store: Store, league: number, { week, grp }: Rank) =>
   store.all<Member>(
-    `SELECT seat.player, score, external_id, handle, look_json, name, name_tag, name_late, hidden FROM seat JOIN player ON player.number = seat.player
+    `SELECT seat.player, score, external_id, handle, look_json, worn_json, restricted IS NOT NULL AS restricted, name, name_tag, name_late, hidden FROM seat JOIN player ON player.number = seat.player
      WHERE league = ? AND week = ? AND grp = ? ORDER BY score DESC, seat.player`,
     league,
     week,
@@ -180,6 +181,7 @@ export function readPublicLeague(store: Store, key: string, id: string, now: num
   const player = numberOf(store, id) ?? null;
   const { line, group } = standingIn(store, league, player, now);
   const all = allNumbered(store);
+  const worn = (member: Member) => wornOf(store, member);
   return {
     ...line,
     list: group
@@ -190,6 +192,7 @@ export function readPublicLeague(store: Store, key: string, id: string, now: num
         ...named(member, all),
         score: member.score,
         look: member.look_json === null ? null : (JSON.parse(member.look_json) as Small),
+        ...(worn(member) && { worn: worn(member) }),
         ...(member.player === player && { me: true as const }),
       })),
   };

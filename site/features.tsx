@@ -10,11 +10,13 @@ import { DEFAULT_ICONS, MOST_PICTURES } from "../worker/looks";
 import { CARD_DAYS } from "../worker/end-dates";
 import { FRAME_SETTINGS, type GUIDE, WEBHOOK_KINDS } from "../worker/guide";
 import type { Reason } from "../worker/reasons";
+import { STORES_CHANGE, STORE_RULES, type StoreRule } from "../worker/store-rules";
 import { REPO } from "../worker/website";
 import { ALL_CALLS, FIELDS, EXAMPLE_NOW, EXAMPLE_SETUP, LIMITS, APP } from "../worker/reference";
 import { DAILY_DRAW, UNUSUAL } from "../worker/numbers";
 import * as s from "../worker/schemas";
 import { Code, Json, type Page, T, sample } from "./layout";
+import { terminal } from "./pages";
 import { Fields, jsonOf } from "./reference";
 
 /*
@@ -40,6 +42,19 @@ const block = (topic: keyof typeof GUIDE, language: "json" | "html") => sample(t
 export const ForAdults = ({ of }: { of: Feature }) => (
   <p>
     {forAdults(of)} Here's <a href="/docs/privacy#children">everything it can't use</a>.
+  </p>
+);
+/** What the app stores say about a feature. */
+export const Stores = ({ of }: { of: StoreRule }) => (
+  <p>
+    {STORE_RULES[of].says} {STORES_CHANGE}{" "}
+    {STORE_RULES[of].from.map(({ name, url }, i) => (
+      <Fragment key={url}>
+        {i > 0 && " and "}
+        <a href={url}>{name}</a>
+      </Fragment>
+    ))}
+    .
   </p>
 );
 export const Rule = ({ children }: { children: string }) => (
@@ -136,7 +151,7 @@ const streaks: Page = {
 
       <h2 id="warning">Warn players before a streak breaks</h2>
       <p>
-        Set <code>warn_before</code>, and you get a <code>streak.at_risk</code> <a href="/docs/webhooks">webhook</a> that lists players who could lose their streak and haven't played yet. ScoreRoost doesn't send the reminder itself, so your server does.
+        Set <code>warn_before</code>, and you get a <code>streak.at_risk</code> <a href="/docs/webhooks">webhook</a> that lists players who could lose their streak and haven't played yet. The app can also send the reminder itself: write a <a href="/docs/messages#templates">text</a> for <code>streak.ends</code>. It goes to the inbox in your game, and it can also <a href="/docs/push">ring by push</a>.
       </p>
       <p>
         You get one warning for each day that needs an action. If a freeze covers a missed day, the next day gets its own warning. When the streak ends, the warnings end too. A player whose data is restricted isn't in the list, and there's no warning while the streak is off.
@@ -253,7 +268,7 @@ const points: Page = {
           `An app can have up to ${inside(s.setup, "currencies").maxItems} currencies.`,
         ]}
         cannot={[
-          "It doesn't handle real money, and players can't send points to each other.",
+          "It takes no payments, and players can't send points to each other.",
           "You don't get a webhook when a player's level drops.",
           <>
             Adding points doesn't create a player. Send an event for them first, or you get <Err of="no_player" />.
@@ -270,6 +285,8 @@ const points: Page = {
 /* ---- Achievements and quests: `goals` in the API ---- */
 
 const GOALS = (JSON.parse(block("goals", "json")) as { goals: z.input<typeof s.goal>[] }).goals;
+/** It needs nothing else in the setup, so that it works when somebody copies it. The test sends it to a new app. */
+export const FIRST_GOAL = { goals: [{ key: "first-puzzle", title: "First puzzle", steps: [{ on: "puzzle_done", count: 1 }] }] } satisfies z.input<typeof s.setup>;
 const ITS_STREAKS = [s.streak.parse(EXAMPLE_SETUP.streaks[0])];
 
 const goals: Page = {
@@ -289,11 +306,13 @@ const goals: Page = {
       </p>
 
       <h2 id="set-up">Set up achievements and quests</h2>
+      <p>The smallest achievement needs one action and a count. This one is earned with the first puzzle:</p>
+      <Code what="Terminal">{terminal({ method: "POST", url: `${APP}/v1/setup`, headers: ["Authorization: Bearer $SCOREROOST_KEY", "Content-Type: application/json"], body: FIRST_GOAL })}</Code>
+      <Check />
       <p>
-        This example gives a freeze for the <a href="/docs/streaks">daily streak</a> and pays in the <a href="/docs/points">coins</a> from those pages, so set them up first.
+        Here are bigger ones: levels, a quest for one weekend, a shared achievement and a daily quest. They give a freeze for the <a href="/docs/streaks">daily streak</a> and pay in the <a href="/docs/points">coins</a> from those pages, so set those up first.
       </p>
       <Json what="In the body of POST /v1/setup">{{ goals: GOALS }}</Json>
-      <Check />
       {GOALS.map((one) => (
         <Rule key={one.key}>{goalInWords(s.goal.parse(one), ITS_STREAKS)}</Rule>
       ))}
@@ -312,7 +331,7 @@ const goals: Page = {
         Send <code>actions</code> with an event, the same way as for a <a href="/docs/streaks#send">streak</a>. <code>goals</code> in the response lists what the player reached with this event, so you can celebrate it right away.
       </p>
       <p>
-        <Ref id="get-progress">The player's progress</Ref> has every achievement and quest with its steps and level. It also has <code>rare</code>, the number of players who have it.
+        <Ref id="get-progress">The player's progress</Ref> has every achievement and quest with its steps and level. It also has <code>rare</code>, the number of players who have it. That call needs a secret key. A web page reads its own player's progress with a <a href="/docs/player-tokens#progress">player token</a>.
       </p>
       <p>
         To get a <a href="/docs/webhooks">webhook</a> each time a player reaches one, add <code>goal.done</code>.
@@ -848,7 +867,7 @@ const guests: Page = {
       </p>
       <Code what="Your server, in JavaScript">{sample("guests", 0)}</Code>
       <p>
-        When the guest signs in, <Ref id="merge-guest">merge them into their player</Ref>. Their board entries, streaks, points, achievements, quests, counters and league tiers move over, and so do their game saves, messages to you, friends, followers and blocks, and their look if it's newer. The player keeps their own public name, or gets the guest's if they have none. A no to player segments stays a no.
+        When the guest signs in, <Ref id="merge-guest">merge them into their player</Ref>. Their board entries, streaks, points, achievements, quests, counters and league tiers move over, and so do their purchases, items, inbox, groups and invite links, their game saves, shared levels, messages to you, friends, followers and blocks, and their look if it's newer. On a ladder, the rating with more games stays. The player keeps their own public name, or gets the guest's if they have none. A no to player segments stays a no.
       </p>
       <Code what="Your server, in JavaScript">{sample("guests", 1)}</Code>
       <ul className="points">

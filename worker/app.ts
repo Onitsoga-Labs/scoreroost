@@ -19,8 +19,10 @@ import { directory, isOpen } from "./directory";
 import { D1_FULL, copyFull } from "./guard";
 import { NEW_AGENTS, midnight, takeOne, visitorOf } from "./limit";
 import { mcpHandler } from "./mcp";
+import { SETUP_BYTES } from "./numbers";
 import { canMail, notify } from "./mail";
 import { pictures } from "./pictures";
+import { links } from "./link-page";
 import { play } from "./play-page";
 import type { Door } from "./contract";
 import { isFrozen, personOf, pickedFrom, placesOf } from "./member";
@@ -59,6 +61,7 @@ app.route("/embed", embed);
 app.route("/b", boardPage);
 app.route("/card", card);
 app.route("/play", play);
+app.route("/i", links);
 app.route("/picture", pictures); // A logo, with headers of its own.
 
 // The directory writes pages too. While it is off, its addresses fall through and are "not found" like any other.
@@ -136,8 +139,10 @@ const only = async (c: Context, schema: z.ZodType) => {
   return auth.handler(new Request(c.req.url, { method: "POST", headers, body: JSON.stringify(body.data) }));
 };
 const words = z.array(z.string().max(40)).max(5).optional();
+/** The name that an agent gives itself, as a person sees it when they are asked. Without what nobody sees: such a sign can turn the words after it around, and a name of nothing else would look empty. */
+const seen = (name: string) => name.replace(/\s+/g, " ").replace(/[\p{C}\p{Default_Ignorable_Code_Point}\u2800]/gu, "").trim().slice(0, 80) || undefined;
 const agent = z.object({
-  client_name: z.string().transform((name) => name.slice(0, 80)).optional(),
+  client_name: z.string().transform(seen).optional(),
   // The usual mistakes stop here, before a place is taken. Better Auth has the whole rule.
   redirect_uris: z.array(z.string().max(300).refine((uri) => URL.canParse(uri) && !/^(javascript|data|vbscript):/i.test(uri))).min(1).max(10),
   grant_types: words,
@@ -220,11 +225,19 @@ app.post("/auth/oauth2/consent", bodyLimit({ maxSize: 16 * 1024 }), slowly, asyn
   if ((answer.data.scope ?? question.get("scope"))?.split(" ").includes(WRITE)) c.executionCtx.waitUntil(notify(c.env, person.user, "agent"));
   return response;
 });
-app.get("/.well-known/oauth-authorization-server/auth", toAuth);
+// Better Auth also names its call that looks into a token. That one is closed here, so nobody is sent there.
+app.get("/.well-known/oauth-authorization-server/auth", async (c) => {
+  const answer = await toAuth(c);
+  if (!answer.ok) return answer;
+  const about = Object.entries(await answer.json<object>()).filter(([name]) => !name.startsWith("introspection_"));
+  const headers = new Headers(answer.headers);
+  headers.delete("Content-Length");
+  return new Response(JSON.stringify(Object.fromEntries(about)), { status: answer.status, headers });
+});
 app.get("/.well-known/oauth-protected-resource", toAuth);
 app.get("/.well-known/oauth-protected-resource/mcp", toAuth);
 
-app.all("/mcp", bodyLimit({ maxSize: 64 * 1024 }), async (c) => {
+app.all("/mcp", bodyLimit({ maxSize: SETUP_BYTES }), async (c) => {
   const resource = new URL(c.env.MCP_URL);
   if (new URL(c.req.url).host !== resource.host) return c.notFound();
   if (c.req.method === "GET" && !c.req.header("Authorization") && c.req.header("Accept")?.includes("text/html"))

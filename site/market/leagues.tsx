@@ -124,7 +124,7 @@ export const leagues: Show = {
         </ol>
         <div className="hears">
           <p>
-            Your server gets this webhook when a player changes tier. Use it to send a “Welcome to Gold” or hand out a reward. Webhooks are signed and retried, and <a href="/docs/webhooks">the docs show how to receive them</a>.
+            Your server gets this webhook when a player changes tier. Use it to put a “Welcome to Gold” in <a href="/notifications">the player's inbox</a> or hand out a reward. Webhooks are signed and retried, and <a href="/docs/webhooks">the docs show how to receive them</a>.
           </p>
           <Sample what="The webhook league.moved, on Tuesday evening">
             {`{\n  "type": "${MOVED.type}",\n  "created_at": "${MOVED.created_at}",\n  "data": {\n    "league": "weekly", "title": "Weekly league",\n    "player": "${MOVED.data.player}", "from": **${MOVED.data.from}**, "to": **${MOVED.data.to}**\n  }\n}`}
@@ -207,7 +207,7 @@ export const leagues: Show = {
             ))}
           </tbody>
         </table>
-        <p className="after">When someone leaves, the points they earned stay with the team. Teams can work on a <a href="/achievements">shared quest</a> too, and a new member gets the reward only if they add something before it's done.</p>
+        <p className="after">When someone leaves, the points they earned stay with the team. Teams can work on a <a href="/achievements">shared quest</a> too, and a new member gets the reward only if they add something before it's done. For a contest on one evening, run a <a href="/tournaments">tournament</a>. It's for single players, not teams.</p>
       </section>
 
       <End title="Put a weekly league in your game" says="Name your tiers and send the first win. The groups fill up as people play." next={["/learning-apps", "/streaks", "/simulator"]} />

@@ -15,6 +15,8 @@ import { DAY } from "../worker/app-object/store";
 import { type Actor, createApp } from "../worker/apps";
 import { FORMAT } from "../worker/copies";
 import { APP_TABLES, EMPTY_MADE_DAYS, ONLY_SAVES_DAYS, QUIET_PLAYER_DAYS } from "../worker/end-dates";
+import { USUAL } from "../worker/messages";
+import { CRASH_DAYS, CREATIONS, ROOMS } from "../worker/numbers";
 import { playerId, setup as setupSchema } from "../worker/schemas";
 import { FILE, GUEST_DAYS } from "../site/market/your-cloud";
 import { madeStudio, secretFor } from "./agent";
@@ -71,14 +73,25 @@ it("removes on each day of the slider what the real clean-up removes", async () 
     store.all("UPDATE player SET device = 1 WHERE external_id = 'saver'");
     saveSetup(store, setupSchema.parse({ saves: { from: "game" } }), start);
     expect(putSave(store, { id: "saver" }, "main", { base: 0, data: "x" }, start, room(1e9), start)).toHaveProperty("version");
+    // What the other parts keep, each from this day. The player stays longer than all of it.
+    const [{ number }] = store.all<{ number: number }>("SELECT number FROM player WHERE external_id = 'player'") as [{ number: number }];
+    store.all("INSERT INTO inbox (player, id, kind, ends) VALUES (?, 1, 'direct', ?)", number, start + USUAL.inbox_days * DAY + 1);
+    store.all("INSERT INTO receiver (player, id, channel, app, address, seen) VALUES (?, 'device', 'fcm', 'game', 'address', ?)", number, start);
+    store.all("INSERT INTO creation (number, code, player, title, tags_json, version, state, plays, likes, reports, made, changed, ends, bytes, content) VALUES (1, 'ABCDEFGH', ?, 'Level', '[]', 1, 'down', 0, 0, 0, ?, ?, ?, 1, 'x')", number, start, start, start + CREATIONS.down * DAY + 1);
+    store.all("INSERT INTO room (id, kind, state, payer, made, ends) VALUES ('match', 1, 'over', 'server', ?, ?)", start, start + ROOMS.record.days * DAY + 1);
+    store.all("INSERT INTO crash (id, kind, created, day) VALUES ('crash', 'crash', ?, '2026-12-22')", start);
+    store.all("INSERT INTO crash_sample (crash, version, at, platform) VALUES ('crash', '1.0', ?, 'web')", start);
     const has = (sql: string) => store.all(sql).length > 0;
-    const days = { empty: EMPTY_MADE_DAYS, saver: ONLY_SAVES_DAYS, log: (APP_TABLES.event_log as { days: number }).days, keys: (APP_TABLES.event_key as { days: number }).days, guest: GUEST_DAYS, ledger: (APP_TABLES.ledger as { days: number }).days, player: QUIET_PLAYER_DAYS };
+    const days = { empty: EMPTY_MADE_DAYS, saver: ONLY_SAVES_DAYS, log: (APP_TABLES.event_log as { days: number }).days, keys: (APP_TABLES.event_key as { days: number }).days, guest: GUEST_DAYS, ledger: (APP_TABLES.ledger as { days: number }).days, player: QUIET_PLAYER_DAYS, device: (APP_TABLES.receiver as { days: number }).days, level: CREATIONS.down, match: ROOMS.record.days, crash: CRASH_DAYS.counts, sample: CRASH_DAYS.sample };
     for (const day of DAYS) {
       while (clean(store, start + day * DAY));
       const player = (id: string) => has(`SELECT 1 FROM player WHERE external_id = '${id}'`);
       const mine = "player = (SELECT number FROM player WHERE external_id = 'player')";
-      const there = { empty: player("empty"), saver: player("saver"), log: has("SELECT 1 FROM event_log"), keys: has("SELECT 1 FROM event_key"), guest: player("guest"), ledger: has(`SELECT 1 FROM ledger WHERE ${mine}`), player: player("player") };
+      const there = { empty: player("empty"), saver: player("saver"), log: has("SELECT 1 FROM event_log"), keys: has("SELECT 1 FROM event_key"), guest: player("guest"), ledger: has(`SELECT 1 FROM ledger WHERE ${mine}`), player: player("player"), device: has("SELECT 1 FROM receiver"), level: has("SELECT 1 FROM creation"), match: has("SELECT 1 FROM room"), crash: has("SELECT 1 FROM crash"), sample: has("SELECT 1 FROM crash_sample") };
       expect([day, there]).toEqual([day, Object.fromEntries(Object.entries(days).map(([what, days]) => [what, !isGone(days, day)]))]);
+      // The clean-up looks at each inbox on one day of the week, so the page names the last day on which a message can be there.
+      if (day <= USUAL.inbox_days) expect(has("SELECT 1 FROM inbox")).toBe(true);
+      if (isGone(USUAL.inbox_days + 7, day)) expect(has("SELECT 1 FROM inbox")).toBe(false);
     }
   });
 });
@@ -94,4 +107,14 @@ it("shows the lines of a file as the export writes them", async () => {
     const real = playerLine(store, store.all<Player>(`SELECT ${PLAYER} FROM player`)[0]!);
     expect({ ...real, handle: "Tq0bXh6nRZ2a", first_event_at: "2026-11-02T20:14:09.000Z" }).toEqual(player);
   });
+});
+
+it("says what goes out for push", () => {
+  const [page] = Object.values(import.meta.glob<string>("../site/market/your-cloud.tsx", { query: "?raw", import: "default", eager: true }));
+  expect(page).toContain("your copy sends the address of their device or browser, the message and the data that belongs to it");
+});
+
+it("says what goes to Google for purchases", () => {
+  const [page] = Object.values(import.meta.glob<string>("../site/market/your-cloud.tsx", { query: "?raw", import: "default", eager: true }));
+  expect(page).toContain("your copy asks Google about each purchase, confirms it, and asks which ones were refunded");
 });

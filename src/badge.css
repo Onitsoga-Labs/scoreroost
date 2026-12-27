@@ -32,7 +32,7 @@ details > .wall { margin-top: var(--s-4); }
 .icon-field .drawings svg:not(.icon) { width: 2rem; height: 2rem; }
 
 /* The other things: the icon beside the title, as the lists show it. */
-.beside { flex-wrap: nowrap; }
+.row.beside { flex-wrap: nowrap; }
 .beside > div { min-width: 0; }
 .faced { display: flex; align-items: center; gap: var(--s-2); }
 .faced > a { min-width: 0; }

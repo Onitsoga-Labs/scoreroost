@@ -54,8 +54,9 @@ const SCREENS = {
   // The deletion.
   delete_title: "Delete your account in {game}",
   delete_prove: "First, show that the account is yours.",
-  delete_what: "This deletes your nickname, scores, progress, saves and friends in {game} by {developer}. You can’t undo it.",
+  delete_what: "This deletes your nickname, scores, progress, saves, friends and the levels you shared in {game} by {developer}. You can’t undo it.",
   delete_only: "Only your account in {game} is deleted. Accounts in other games stay.",
+  delete_bought: "If you bought something, a code made from the purchase stays for up to 180 days, or 400 days after a refund. It doesn’t have your player ID.", // Only in an app that has products or counts purchases.
   delete_backups: "Backups can hold older data for up to 30 days more. It can be longer if a new backup can't be made or a restore hasn't finished.",
   delete_inside: "You can also delete your account inside {game}, if it has a button for that.", // While the app takes no code from the game.
   delete_sure: "Delete account",

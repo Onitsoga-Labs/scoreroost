@@ -17,25 +17,52 @@ import { limitRows } from "./room";
 /* What a secret key may do: full, only send, or only read. The list is CALLS in worker/which-key.ts, and the gate is in worker/v1.ts. */
 
 /** Every call for a secret key, by the keys with fewer rights that open it. Written out by hand: a new call fails here until somebody decided. */
-const SEND = ["POST /v1/events", "POST /v1/events/batch", "POST /v1/players/:id/feedback", "POST /v1/player-tokens", "POST /v1/runs", "POST /v1/opens", "POST /v1/cards", "POST /v1/check"];
+const SEND = ["POST /v1/events", "POST /v1/events/batch", "POST /v1/players/:id/feedback", "POST /v1/player-tokens", "POST /v1/runs", "POST /v1/opens", "POST /v1/cards", "POST /v1/check", "POST /v1/players/:id/referral", "POST /v1/played-together",
+  "POST /v1/players/:id/creations", "PUT /v1/players/:id/creations/:code", ...["hidden", "play", "like", "report"].map((what) => `POST /v1/players/:id/creations/:code/${what}`),
+  "POST /v1/rooms", "POST /v1/rooms/:room/private", "DELETE /v1/rooms/:room",
+];
 const READ = [
   "GET /v1/boards", "GET /v1/boards/:board/view", "GET /v1/boards/:board/top", "GET /v1/boards/:board/buckets", "GET /v1/boards/:board/periods", "GET /v1/boards/:board/unusual", "POST /v1/boards/:board/among", "GET /v1/boards/:board/teams",
   "GET /v1/teams", "GET /v1/teams/:team",
-  "GET /v1/players/:id", "GET /v1/players/:id/feedback", "GET /v1/players/:id/saves", "GET /v1/players/:id/saves/:slot", "GET /v1/players/:id/config", "GET /v1/players/:id/progress", "GET /v1/players/:id/places", "GET /v1/players/:id/points", "GET /v1/players/:id/leagues/:league",
+  "GET /v1/players/:id", "GET /v1/players/:id/feedback", "GET /v1/players/:id/saves", "GET /v1/players/:id/saves/:slot", "GET /v1/players/:id/purchases", "GET /v1/players/:id/config", "GET /v1/players/:id/progress", "GET /v1/players/:id/places", "GET /v1/players/:id/points", "GET /v1/players/:id/leagues/:league",
+  "GET /v1/news",
+  "GET /v1/push/stats",
   "GET /v1/segments", "GET /v1/segments/:segment/players", "GET /v1/setup", "GET /v1/catalog", "GET /v1/profile", "GET /v1/counters", "GET /v1/trials", "GET /v1/stats",
+  "GET /v1/items", "GET /v1/players/:id/items", "GET /v1/players/:id/items/log", "GET /v1/gift-codes",
+  "GET /v1/players/:id/groups", "GET /v1/boards/:board/groups/:group", "POST /v1/player-cards",
+  "GET /v1/crashes", "GET /v1/crashes/:crash", "GET /v1/experiments",
+  "GET /v1/creations", "GET /v1/creations/:code", "GET /v1/players/:id/creations",
+  "GET /v1/rooms", "GET /v1/players/:id/ratings",
+  "GET /v1/tournaments", "GET /v1/tournaments/:id",
 ];
 const BOTH = ["POST /v1/receipts"];
 const FULL = [
+  "PUT /v1/crashes/:crash",
   "POST /v1/import", "POST /v1/import/progress", "POST /v1/boards", "POST /v1/setup", "PUT /v1/profile", "POST /v1/simulate", "POST /v1/clock", "POST /v1/clock/reset", "POST /v1/segments/count",
   "PUT /v1/teams/:team", "DELETE /v1/teams/:team", "PUT /v1/teams/:team/members/:player", "DELETE /v1/teams/:team/members/:player",
-  "PUT /v1/players/:id", "DELETE /v1/players/:id", "DELETE /v1/players/:id/entries", "DELETE /v1/players/:id/feedback/:feedback", "PUT /v1/players/:id/saves/:slot", "DELETE /v1/players/:id/saves/:slot",
+  "PUT /v1/players/:id", "DELETE /v1/players/:id", "DELETE /v1/players/:id/entries", "DELETE /v1/players/:id/feedback/:feedback", "PUT /v1/players/:id/saves/:slot", "DELETE /v1/players/:id/saves/:slot", "POST /v1/players/:id/purchases",
   "POST /v1/players/:id/merge", "POST /v1/players/:id/move-code", "POST /v1/move-code", "POST /v1/players/:id/passkey-options", "POST /v1/players/:id/passkeys", "POST /v1/passkey-options", "POST /v1/passkeys", "DELETE /v1/players/:id/passkeys/:passkey", "POST /v1/sign-in", "POST /v1/players/:id/sign-ins", "DELETE /v1/players/:id/sign-ins/:signIn", "DELETE /v1/players/:id/steam",
   "PUT /v1/players/:id/hidden", "PUT /v1/players/:id/restricted", "POST /v1/players/:id/end-secrets", "PUT /v1/players/:id/studio", "PUT /v1/players/:id/segments",
   "POST /v1/players/:id/goals/:goal", "DELETE /v1/players/:id/goals/:goal", "POST /v1/players/:id/points", "POST /v1/players/:id/streaks", "POST /v1/players/:id/counters", "POST /v1/counters",
   // Who is friends with whom: no key with fewer rights reads a list, or a board that names the friends.
   "GET /v1/players/:id/friends", "PUT /v1/players/:id/friends", "POST /v1/players/:id/friends", "POST /v1/players/:id/friend-code", "PUT /v1/players/:id/friends/:other", "DELETE /v1/players/:id/friends/:other", "GET /v1/boards/:board/friends",
+  // The same for invites and links, whose codes let somebody in.
+  "GET /v1/players/:id/invites", "PUT /v1/players/:id/invites/:other", "POST /v1/players/:id/invites/:other/accept", "DELETE /v1/players/:id/invites/:other",
+  "GET /v1/players/:id/invite-links", "POST /v1/players/:id/invite-links", "POST /v1/players/:id/invite-links/use", "DELETE /v1/players/:id/invite-links/:code", "PUT /v1/players/:id/groups",
   // Texts of strangers, and a yes that puts a score on a board.
   "GET /v1/proofs", "GET /v1/proofs/:id", "POST /v1/proofs/:id",
+  // What a player owns has a price, and a code gives something to whoever has it.
+  "POST /v1/players/:id/items", "POST /v1/players/:id/items/buy", "POST /v1/players/:id/items/use", "PUT /v1/players/:id/worn/:slot", "POST /v1/players/:id/redeem", "PUT /v1/gift-codes/:batch", "POST /v1/gift-codes/:batch/codes", "DELETE /v1/gift-codes/:batch",
+  // What one player was sent, and what every player reads.
+  "GET /v1/players/:id/push", "PUT /v1/players/:id/push", "PUT /v1/players/:id/push/devices", "DELETE /v1/players/:id/push/devices/:device", "POST /v1/push/test",
+  "GET /v1/players/:id/messages", "POST /v1/players/:id/messages/read", "DELETE /v1/players/:id/messages/:message", "POST /v1/players/:id/messages/:message/take", "POST /v1/players/:id/news/:news/take",
+  "POST /v1/messages", "POST /v1/news", "PUT /v1/news/:news", "DELETE /v1/news/:news", "POST /v1/feedback/:feedback/answer",
+  // What takes something from a player, and a decision about what others see.
+  "DELETE /v1/players/:id/creations/:code", "POST /v1/players/:id/creations/stop", "POST /v1/creations/:code/decision",
+  // What players did together, and a result that moves their ratings.
+  "GET /v1/rooms/:room", "POST /v1/rooms/:room/result",
+  // What leads to a prize, and what takes a player out.
+  "PUT /v1/tournaments/:id/players/:player", "DELETE /v1/tournaments/:id/players/:player", "POST /v1/tournaments/:id/matches/:match", "DELETE /v1/tournaments/:id",
   "GET /v1/webhooks", "POST /v1/webhooks", "DELETE /v1/webhooks/:id", "POST /v1/webhooks/:id/new-secret", "POST /v1/webhooks/send-again", "POST /v1/webhooks/:id/test",
 ];
 const opened = { full: [...SEND, ...READ, ...BOTH, ...FULL], send: [...SEND, ...BOTH], read: [...READ, ...BOTH] };
@@ -168,7 +195,7 @@ describe("the docs", () => {
     for (const kind of ["send", "read"] as const) expect(by(kind).sort()).toEqual([...opened[kind]].sort());
     expect(keyOfCall({ method: "POST", path: "/v1/events" })).toBe("a secret key for sending, or a full one");
     expect(keyOfCall({ method: "GET", path: "/v1/webhooks" })).toBe("a full secret key");
-    expect(callsFor("read")).toBe("`POST /v1/boards/:board/among` and `POST /v1/receipts`");
+    expect(callsFor("read")).toBe("`POST /v1/boards/:board/among`, `POST /v1/receipts` and `POST /v1/player-cards`");
     const page = renderToStaticMarkup(PAGES.find(({ path }) => path === "/docs/reference")!.body);
     expect(page).toContain("Needs a secret key for reading, or a full one.");
   });
@@ -187,8 +214,18 @@ describe("the docs", () => {
     expect(of("events")).toEqual([["POST /v1/events"], ["GET /v1/boards/:board/view"], ["DELETE /v1/players/:id"], ["POST /v1/events/batch"]]);
     expect(of("setup_file")).toEqual([["GET /v1/setup"], ["POST /v1/setup", "POST /v1/setup"]]);
     expect(of("saves")).toEqual([["GET /v1/players/:id/saves/:slot", "PUT /v1/players/:id/saves/:slot"]]);
+    expect(of("items")).toEqual([["POST /v1/players/:id/items/buy", "POST /v1/players/:id/items", "GET /v1/players/:id/items"]]);
+    expect(of("gift_codes")).toEqual([["PUT /v1/gift-codes/:batch"], ["PUT /v1/gift-codes/:batch", "POST /v1/gift-codes/:batch/codes"], ["POST /v1/players/:id/redeem"]]);
+    expect(of("purchases")).toEqual([["POST /v1/players/:id/purchases"]]);
+    expect(of("messages")).toEqual([["POST /v1/messages"], ["POST /v1/news"], ["POST /v1/feedback/:feedback/answer"], ["GET /v1/players/:id/messages", "POST /v1/players/:id/messages/read", "POST /v1/players/:id/messages/:message/take", "DELETE /v1/players/:id/messages/:message"]]);
     expect(of("online")).toEqual([["PUT /v1/players/:id/friends", "POST /v1/player-tokens"]]);
     expect(of("friends")).toEqual([["POST /v1/players/:id/friend-code", "POST /v1/players/:id/friends", "PUT /v1/players/:id/friends/:other", "PUT /v1/players/:id/friends/:other", "DELETE /v1/players/:id/friends/:other", "PUT /v1/players/:id/friends", "GET /v1/players/:id/friends", "GET /v1/boards/:board/friends"]]);
+    expect(of("invites")).toEqual([
+      ["PUT /v1/players/:id/invites/:other", "GET /v1/players/:id/invites", "POST /v1/players/:id/invites/:other/accept", "DELETE /v1/players/:id/invites/:other", "PUT /v1/players/:id/friends"],
+      ["POST /v1/players/:id/invite-links", "GET /v1/players/:id/invite-links", "POST /v1/players/:id/invite-links/use", "DELETE /v1/players/:id/invite-links/:code"],
+    ]);
+    expect(of("groups")).toEqual([["PUT /v1/players/:id/groups", "PUT /v1/players/:id/groups", "GET /v1/players/:id/groups", "GET /v1/boards/:board/groups/:group"]]);
+    expect(of("player_cards")).toEqual([["POST /v1/player-cards", "POST /v1/played-together"]]);
     expect(needsKey('fetch("https://a.example/v1/boards")')).toBeNull();
   });
 });

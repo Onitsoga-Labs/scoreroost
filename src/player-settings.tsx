@@ -18,14 +18,14 @@ type Works = { reload: () => Promise<void>; live: boolean };
 export function PlayerSettings({ setup, reload }: { setup: Rewards; reload: () => Promise<void> }) {
   const { app } = useApp();
   const works = { reload, live: app.status === "live" };
-  useWayTo("names", "feedback", "friends", "online", "saves", "teams", "platforms", "visitors");
+  useWayTo("players", "names", "feedback", "friends", "online", "saves", "teams", "platforms", "visitors");
   return (
     <Part sign="players" title="Players" id="players">
       {app.for_children && <p className="quiet">This app is made for children, so what is not for them stays off. <Link to="#children">Change the answer</Link></p>}
       <div className="turns">
         <PlayerNames names={setup.names} checked={setup.checks.names} {...works} />
         <Messages on={setup.feedback} days={setup.feedback_days} {...works} />
-        <Friends now={setup.friends} ending={setup.friends_ending} online={setup.online} {...works} />
+        <Friends now={setup.friends} ending={setup.friends_ending} online={setup.online} social={!!setup.invites || setup.recent_players} {...works} />
         <Online on={setup.online} friends={!!setup.friends} {...works} />
         <Saves of={setup.saves} {...works} />
         <Teams size={setup.teams?.size} {...works} />
@@ -245,7 +245,7 @@ function Messages({ on, days, reload, live }: Works & { on: boolean; days: numbe
 const FRIENDS_OF = { off: null, codes: "codes", open: "open" } as const;
 
 /** Three choices, so they wait for a button. Less than before deletes something for good, so that asks first. */
-function Friends({ now, ending, online, reload, live }: Works & { now: Rewards["friends"]; ending: boolean; online: boolean }) {
+function Friends({ now, ending, online, social, reload, live }: Works & { now: Rewards["friends"]; ending: boolean; online: boolean; social: boolean }) {
   const { app, at } = useApp();
   const tell = useTell();
   const is = now ?? "off";
@@ -324,6 +324,7 @@ function Friends({ now, ending, online, reload, live }: Works & { now: Rewards["
         >
           <p>{want === "off" ? "This deletes every friend, follower, request and block, for all players. You can't undo it, and if you turn friends on again, everyone starts with none." : "This deletes every open request and every follower, for all players. You can't undo it. Friends and blocks stay."}</p>
           {want === "off" && online && <p>Online status goes off with it, and every player who is online goes offline.</p>}
+          {want === "off" && social && <p>Invites to play and recent players go off with it.</p>}
           <p>Your game stops showing them at once. In a large app, deleting them takes some minutes, and you can't turn {want === "off" ? "friends" : "requests and followers"} on again until it's done.</p>
         </Ask>
       )}

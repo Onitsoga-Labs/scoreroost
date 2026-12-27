@@ -2,6 +2,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, expect, it, vi } from "vitest";
+import { liveRoom, matchLine } from "../worker/live";
 import { type AppObject, appObject } from "../worker/app-object";
 import type { BoardInput } from "../worker/schemas";
 import { board } from "../worker/schemas";
@@ -44,34 +45,66 @@ it("gives a new app every table, with its keys and indexes", () =>
       "balance (player, rule)",
       "board (id) rowid",
       "bond (player, other)",
+      "code_batch (id) rowid",
+      "code_once (code)",
+      "code_used (player, batch)",
       "config (key)",
       "counter (player, counter)",
+      "crash (id)",
+      "crash_day (crash, day, version, platform)",
+      "crash_sample (crash, version)",
+      "creation (number) rowid",
+      "creation_left (period)",
+      "creation_mark (player, code)",
+      "cup (id)",
+      "cup_match (cup, round, slot)",
+      "cup_player (cup, player)",
       "deleted (hash)",
       "endpoint (id)",
       "entry (player, board, period)",
       "event_key (player, key)",
       "event_log (slot) rowid",
+      "experiment (id) rowid",
+      "experiment_day (experiment, day, variant)",
+      "experiment_done (player, experiment)",
       "extra (id) rowid",
       "feedback (id) rowid",
       "flow (day, rule, source)",
+      "grouped (player, kind)",
+      "inbox (player, id)",
+      "invite_link (code)",
       "joined_sign_in (id)",
       "key_day (day, key)",
       "ledger (player, rule, number)",
       "mechanic (id) rowid",
+      "met (player) rowid",
       "meta (one) rowid",
       "move_code (player, kind)",
       "name_check (team, number, state, name_key)",
+      "news (id) rowid",
+      "news_taken (player, news)",
       "open_day (day, country, platform)",
       "outbox (number) rowid",
+      "owned (player, item)",
+      "owned_log (player, number)",
       "passkey (id)",
       "passkey_ask (hash)",
+      "play_invite (player, other)",
       "player (number) rowid",
       "player_code (player, kind)",
       "progress (player, rule)",
+      "purchase (id)",
+      "push (player, kind, key)",
+      "pushed (day, kind)",
       "ran (player, rule)",
       "rank (player, league)",
       "rare (rule, level)",
+      "rating (player, ladder)",
+      "receiver (player, id)",
       "recent (board, slot, player)",
+      "referral (player) rowid",
+      "room (id)",
+      "room_seat (room, seat)",
       "rule (id) rowid",
       "run (hash)",
       "save (player, slot) rowid",
@@ -92,6 +125,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "team_part (team, board, period, player)",
       "team_score (team, board, period)",
       "timer (kind, ref)",
+      "told (player) rowid",
       "trial (rule) rowid",
       "unusual (board, player)",
       "usage_day (day)",
@@ -101,11 +135,28 @@ it("gives a new app every table, with its keys and indexes", () =>
     expect(indexes(storage)).toEqual([
       "board (key) unique",
       "bond (kind, other)",
+      "code_batch (code) unique",
+      "code_batch (key) unique",
+      "creation (changed, number)",
+      "creation (code) unique",
+      "creation (ends)",
+      "creation (likes, number)",
+      "creation (number)",
+      "creation (number)",
+      "creation (player, number)",
+      "creation (plays, number)",
+      "creation_mark (code)",
+      "cup (tournament, starts) unique",
+      "cup_player (player)",
       "entry (board, period, score, tiebreak, player)",
       "entry (board, period, segment, score, tiebreak, player)",
+      "experiment (key) unique",
       "extra (kind, key) unique",
       "feedback (look)",
       "feedback (player, sent)",
+      "grouped (kind, value)",
+      "inbox (about)",
+      "invite_link (player)",
       "joined_sign_in (ifnull(used, added))", // The only one on an expression, and only for `email`.
       "joined_sign_in (player, added)",
       "mechanic (kind, key) unique",
@@ -113,16 +164,30 @@ it("gives a new app every table, with its keys and indexes", () =>
       "name_check (ends)",
       "name_check (name_key)",
       "name_check (state, who, due)",
+      "news (due)",
       "outbox (due)",
       "outbox (endpoint, due)",
+      "outbox (number)",
       "outbox (player)",
+      "owned (ends)",
       "passkey (player)",
+      "play_invite (other)",
       "player (external_id) unique",
       "player (handle) unique",
       "player (name_key, name_tag) unique",
       "player (name_reported)",
       "player (name_was)",
       "player_code (hash) unique",
+      "purchase (bought)",
+      "purchase (goes)",
+      "purchase (player)",
+      "push (about)",
+      "push (due)",
+      "receiver (id) unique",
+      "referral (other)",
+      "room (code) unique",
+      "room (state)",
+      "room_seat (player, room) unique",
       "rule (kind, key) unique",
       "run (player, board)",
       "seat (player)",
@@ -137,6 +202,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "team_part (player)",
       "team_score (board, period, score, team)",
       "timer (due)",
+      "told (zone, player)",
       "waiting_score (player)",
     ]);
     expect(version(storage)).toBe(STEPS.length);
@@ -156,19 +222,40 @@ it("adds what an older app misses, once, and keeps its data", () =>
     expect(version(storage)).toBe(STEPS.length + 2);
   }));
 
+it("gives an app of the first version the tables of the parts, and keeps its rows", () =>
+  runInDurableObject(open("first version"), async ({ store }, state) => {
+    await state.storage.deleteAll();
+    migrate(state.storage, STEPS.slice(0, 1));
+    expect(version(state.storage)).toBe(1);
+    const { sql } = state.storage;
+    sql.exec(ENTRY, 1, "PT", 27, -212);
+    sql.exec("INSERT INTO player (number, external_id, handle, created) VALUES (1, 'p', 'h', 5)");
+    sql.exec("INSERT INTO usage_day (day, events) VALUES ('2026-12-26', 3)");
+    const before = tables(state.storage);
+    expect(before).not.toContain("inbox (player, id)");
+    migrate(state.storage);
+    expect(version(state.storage)).toBe(STEPS.length);
+    expect(before.filter((table) => !tables(state.storage).includes(table))).toEqual([]);
+    expect(tables(state.storage)).toContain("inbox (player, id)");
+    expect(store.all("SELECT player, score FROM entry")).toEqual([{ player: 1, score: 27 }]);
+    expect(store.all("SELECT external_id, created, no_invites, referred, worn_json, creation_day FROM player")).toEqual([{ external_id: "p", created: 5, no_invites: 0, referred: 0, worn_json: null, creation_day: null }]);
+    expect(store.all("SELECT events, messages, creations FROM usage_day")).toEqual([{ events: 3, messages: 0, creations: 0 }]);
+    expect(store.all("SELECT groups_left, creation_bytes, creations_off FROM meta")).toEqual([{ groups_left: 0, creation_bytes: 0, creations_off: null }]);
+  }));
+
 it("still opens an app that a newer version set up, and leaves what it does not know", () =>
   inside("newer", ({ store }) => {
     const settings = rulesOf(store);
     store.change(NOW, () => {
-      for (const kind of ["part", "item", "made up"]) store.all("INSERT INTO extra (kind, key, title, settings_json) VALUES (?, 'one', 'One', ?)", kind, kind === "part" ? "true" : "{}");
-      for (const kind of ["soon", "made up"]) store.all("INSERT INTO timer (kind, ref, due) VALUES (?, 'one', ?)", kind, NOW - 1000);
+      for (const kind of ["part", "made up"]) store.all("INSERT INTO extra (kind, key, title, settings_json) VALUES (?, 'one', 'One', ?)", kind, kind === "part" ? "true" : "{}");
+      for (const kind of ["cup", "made up"]) store.all("INSERT INTO timer (kind, ref, due) VALUES (?, 'one', ?)", kind, NOW - 1000);
     });
     store.rules = undefined;
     expect(rulesOf(store)).toEqual(settings);
     expect(firstTimer(store)).toBeNull(); // Or the object would wake again and again.
     store.change(NOW, () => setTimer(store, "streak", "9:9", NOW - 500));
     expect(store.change(NOW, () => runDue(store, NOW))).toBe(1);
-    expect(store.all("SELECT kind FROM timer WHERE kind <> 'streak' ORDER BY kind")).toEqual([{ kind: "made up" }, { kind: "soon" }]);
+    expect(store.all("SELECT kind FROM timer WHERE kind <> 'streak' ORDER BY kind")).toEqual([{ kind: "cup" }, { kind: "made up" }]);
   }));
 
 it("adds nothing when one step fails", () =>
@@ -190,6 +277,24 @@ it("never shows one app the rows of another", async () => {
 it("names an app's object in one place only", () => {
   const files = import.meta.glob<string>("../worker/**/*.ts", { query: "?raw", import: "default", eager: true });
   expect(Object.keys(files).filter((file) => /\bAPPS\b/.test(files[file]!))).toEqual(["../worker/app-object.ts"]);
+});
+
+it("names the rooms and the line of an app in one place only too", () => {
+  const files = import.meta.glob<string>("../worker/**/*.ts", { query: "?raw", import: "default", eager: true });
+  expect(Object.keys(files).filter((file) => /\.(ROOMS|MATCHMAKING)\b/.test(files[file]!))).toEqual(["../worker/live.ts"]);
+});
+
+it("opens a room and a line in the EU, each with the app in its name", async () => {
+  const asked: unknown[] = [];
+  const space = (kind: string) => ({ getByName: () => expect.unreachable(), jurisdiction: (place: string) => ({ getByName: (name: string) => asked.push([kind, place, name]) }) });
+  vi.stubEnv("DEV", false);
+  const [fake, app] = [{ ROOMS: space("room"), MATCHMAKING: space("line") } as unknown as Env, { id: "a", jurisdiction: "eu" } as const];
+  liveRoom(fake, app, "r1");
+  matchLine(fake, app);
+  expect(asked).toEqual([["room", "eu", "a:r1"], ["line", "eu", "a"]]);
+  vi.unstubAllEnvs();
+  // Both are there, each with a database of its own.
+  for (const stub of [liveRoom(env, app, "r1"), matchLine(env, app)]) expect(await runInDurableObject(stub as DurableObjectStub, (_, state) => state.storage.sql.databaseSize)).toEqual(expect.any(Number));
 });
 
 it("opens an app in the EU, and in a real build there is no way around it", () => {

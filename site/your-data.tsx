@@ -33,6 +33,10 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
       ["league", "The settings of one league."],
       ["rule", "One rule of the app."],
       ["segment", "One player segment: its key, title and condition. It never says who is in it. This isn't the `segment` of a score."],
+      ["part", "One setting of a feature that has settings of its own: `key` is the name of the setting, and `value` is what you set."],
+      ["listed", "One thing from a list that has its own settings, such as an item: `list` is the name of the list in your setup, and `one` is the thing."],
+      ["code_batch", "One batch of gift codes: what it gives, how many were made and used, who can redeem one, and when it ends. `code` is a hash of the code that players share. No file has the code itself."],
+      ["codes_of", "The codes of this batch that work once and weren't used yet, as hashes. They don't work in another copy, so make new ones there."],
       ["config", "One value of live config: its key, the value, your note, the values for player segments in `for`, and when it last changed."],
       ["names", "Player names are on."],
       ["name_settings", "How player names work: who chooses them in `from`, the wait in `change_days`, when a number shows in `number`, the length, spaces, which `characters` a name can have, and your lists of refused and allowed words."],
@@ -47,9 +51,10 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
       ["friends", "Friends are on: `codes`, or `open` for requests and followers too."],
       ["online", "Online status is on. A copy never says who was online or when."],
       ["saves", "Game saves are on: who can save in `from`, and the room in `room_mb`. If you turned them off and some are left, `off_at` is when you did. `cleared_at` is when all saves were last deleted at once."],
+      ["creations_off", "The day you turned shared levels off, while some are left."],
       ["guest_days", "How many days a guest can be inactive before they're deleted."],
       ["daily_draw_size", "How many quests of the daily draw are on each day, if it isn't the default."],
-      ["times", "How long inactive players, messages, the points history and the event log are kept, if you made any of them shorter."],
+      ["times", "How long inactive players, messages, the history of points and items and the event log are kept, if you made any of them shorter."],
       ["signing", "The version numbers of the game's signing keys, and when each was made. The keys themselves aren't in the file."],
       ["studio_from", "The apps in the studio that this app accepts actions from."],
       ["clock", "How far ahead a test app's clock is, in milliseconds."],
@@ -59,13 +64,26 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
     "Players",
     "players",
     [
-      ["player", "One player, by your own id. `handle` is the id that public pages show. `entries` has each score they have on a board, with its period. `recent` has what counts toward a board for the last 24 hours or 7 days: their best score or their sum for each hour, or for each 6 hours. `hidden` says who you hid them from, and `hidden_by_player` that they hid themself from public lists. `no_segments` means that they said no to player segments, and `studio` that they said yes to your other games. `restricted_since` means that you only keep this player. `no_name` and `no_feedback` mean that you stopped their name or their messages. `reserved_name` is their last name, while it's still reserved for them. `signed_in_with` is the provider they first signed in with. `sign_ins` lists the sign-ins they joined, each with an `id`, a `provider` and a date, and for email also with `used_at`, roughly when it was last used (on a Steam sign-in, `used_at` means that the Steam account was deleted), and `joins` counts how often their game brought in the progress of another account. `secrets_ended` is how often their secrets were ended, by you or by removing a sign-in. `has_block` means that they blocked someone or someone blocked them. If they have any, the line also has their look and public name, a name that waits for the AI check in `waiting_name`, the names that you or the check refused in `refused_names`, streaks, balances, achievements, quests, counters, places in leagues, `passkeys`, their `team`, and `team_parts`, which is what they contributed to each team."],
+      ["player", "One player, by your own id. `handle` is the id that public pages show. `entries` has each score they have on a board, with its period. `recent` has what counts toward a board for the last 24 hours or 7 days: their best score or their sum for each hour, or for each 6 hours. On a board with a list for each level, the period is the code and the version of the level, such as `K7MPQ2XR.1`. `hidden` says who you hid them from, and `hidden_by_player` that they hid themself from public lists. `no_segments` means that they said no to player segments, `no_invites`, `no_groups` and `no_recent` that they said no to invites to play, groups and recent players, and `studio` that they said yes to your other games. `restricted_since` means that you only keep this player. `no_name`, `no_feedback` and `no_creations` mean that you stopped their name, their messages or what they publish. `reserved_name` is their last name, while it's still reserved for them. `signed_in_with` is the provider they first signed in with. `sign_ins` lists the sign-ins they joined, each with an `id`, a `provider` and a date, and for email also with `used_at`, roughly when it was last used (on a Steam sign-in, `used_at` means that the Steam account was deleted), and `joins` counts how often their game brought in the progress of another account. `secrets_ended` is how often their secrets were ended, by you or by removing a sign-in. `has_block` means that they blocked someone or someone blocked them. If they have any, the line also has their look and public name, a name that waits for the AI check in `waiting_name`, the names that you or the check refused in `refused_names`, streaks, balances, achievements, quests, counters, places in leagues, `passkeys`, their `team`, and `team_parts`, which is what they contributed to each team."],
       ["team", "One team, by your own id. `handle` is the id that public pages show. The line has its public name, with `waiting_name` and `refused_names` as for a player, and its progress on shared achievements and quests. It doesn't list players."],
       ["keys_of", `The ids of this player's events from the last ${daysOf("event_key")} days, so a late retry can be recognized.`],
       ["ledger_of", `The changes to this player's points in the last ${daysOf("ledger")} days. What one action earned on one UTC day is one line.`],
       ["feedback_of", "One message that this player sent you, with its `kind`, `text` and `version`, when it was sent, when you marked it as done, and when it is deleted. `marked` means that the AI check took it for rude or spam. Players can write anything in it, so treat it as private."],
+      ["inbox_of", "Messages of this player that haven't ended, up to 20 in a line. `told` has their yes or no to push and to news by push, the texts they turned off, and up to when they read. No file has the address of a device, a time zone or a language, so their games send them again after a restore. `news_taken` has the news whose gift they took. A line about another player and your answer to a message aren't in it."],
       ["save", "One game save of this player: its `slot`, `version`, when it was saved, and `data`, exactly as your game sent it."],
+      ["creation", "One level or other creation that a player published, with its `code`, `title`, `tags`, `version` and `content`, exactly as your game sent it. `player` is its maker, by your own id. `state` says whether others see it, and `reason` and `note` why you took it down. `reports` and `reasons` count the reports, and `ends_at` is the day it's deleted. Players can write anything in it, so treat it as untrusted."],
+      ["creation_marks_of", "The creations that this player played, liked or reported, by `code`. A report has its `reason` and when it was sent, and `counted` while it counts toward holding the creation."],
       ["friends_of", "Who this player is connected to, by your own ids in `bonds`. Each has a `kind`: `friend`, `asked`, `follow` or `block`, always from this player's side. `takes_requests`, `takes_followers` and `show_online` are the player's own switches, if they're on. A restore never turns `show_online` on. It says who blocked whom, so treat it as private."],
+      ["owned_by", "The items that this player owns, in `owned`, and what they wear in `worn`. `earned` marks a single item that also came without a purchase."],
+      ["owned_log_of", `How this player's items came and went in the last ${daysOf("ledger")} days.`],
+      ["codes_used_of", "The players who redeemed a gift code of this batch, and when."],
+      ["purchase", "One purchase of this player at Apple or Google: the key of its `product`, the `store`, what it `gave`, whether it was refunded, and until when a subscription runs. `short` is what a refund could not take back. The `id` is made by us, and nothing in the line opens the purchase at the store. A line without a player is from somebody who was deleted, or a refund of a purchase that never came."],
+      ["social_of", "What this player has from invites and groups: `groups` has the group of each kind they're in, and `links` has the invite links that still work, with the `code`, the `data` your game sent, and how often its code was sent in `taken`. Invites to play and recent players aren't in the file, because they end soon."],
+      ["came_by", "Who shared the link that this new player joined with, by your own ids: `came_by` shared it and `player` joined. `confirmed_at` is when the new player counted, or `null`. The line goes at `expires_at`."],
+      ["referred", "How many new players counted for this player, from their first day on."],
+      ["played_of", "The last day this player had a seat in a match, signed up for or played in a tournament, or bought, used or wore an item. It counts as activity, so they are not deleted as inactive."],
+      ["ratings_of", "This player's rating on each ladder, with the number of matches and how often the games disagreed. No file has the matches themselves."],
+      ["cup", "One time that a tournament ran: the key of its `tournament`, its `settings` as they were, when it started and ended, and its `state`. `entrants` has the players by your own ids, with the `score`, the `fee`, and whether the fee or the prize was `paid`. `matches` has each match with `won`: 1 for `a`, 2 for `b`, 3 for a draw and 0 for nobody. A `0` in place of a player is somebody who was deleted. The line goes 90 days after the end."],
       ["warning", "A streak that this player could lose: when your copy checks it next in `at`, and the player's day or week that it's about in `day`. If the player hasn't played by then, it sends the webhook."],
     ],
   ],
@@ -75,6 +93,7 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
     [
       ["shared", "The players' combined progress on an achievement or a quest that everyone shares."],
       ["everyone_counter", "A counter that all players share."],
+      ["experiment", "One A/B test on live config: its settings, its days, what it came to in `result`, and the counts of each day in `days`, where variant 0 is `a`. It never says who was in which variant."],
       ["trial", "How many times a rule on trial would have run."],
       ["flow", "How much of a currency was given out and how much was spent or taken on one day, by source."],
       ["usage", "What the app used on one day, such as events and rows, with the number of active and new players."],
@@ -83,6 +102,7 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
       ["key_use", "How many reads, lists, writes and deletions one secret key made on one day, and how many calls it had no right to make (`refused`). The key is named by its first characters."],
       ["webhook", "A webhook's address and events, without its secret."],
       ["message", "A webhook message that was sent or is waiting, with its content."],
+      ["news", "One news for your players: its texts in `look`, its gift, when it starts and ends, whether it's a draft, and how many players took the gift."],
     ],
   ],
 ];
@@ -117,7 +137,7 @@ export const yourData: Page = {
         { board: { key: "high-score", title: "High score", mode: "best" } },
         { complete: { apps: 1, players: 1204, lines: 2411 } },
       ].map((line) => JSON.stringify(line)).join("\n")}</Code>
-      <p>The file has your player ids, public names, messages from players, friends and blocks, and game saves in it. Protect it like your own database, and delete old files when you delete a player.</p>
+      <p>The file has your player ids, public names, messages from and to players, friends and blocks, game saves, purchases and what players built in it. Protect it like your own database, and delete old files when you delete a player.</p>
 
       <h2 id="lines">File format</h2>
       <p>The first field in each line tells you what kind of line it is. Later versions can add fields and kinds, so skip any you don't know.</p>
@@ -138,7 +158,7 @@ export const yourData: Page = {
           </dl>
         </section>
       ))}
-      <p>The file doesn't include secret keys, public keys, signing keys, webhook secrets, player secrets, scores that still <a href="/docs/no-server#proofs">wait for your server</a>, logos, icons, banners, the people in the studio or the list of recent events. It also leaves out marks on unusual scores, reports of names, run codes and SteamIDs. <code>GET /v1/players/:id</code> with a full key has those for one player.</p>
+      <p>The file doesn't include secret keys, public keys, signing keys, webhook secrets, player secrets, the keys for Google Play, Steam and push, crash reports, matches, invites to play, who played with whom, scores that still <a href="/docs/no-server#proofs">wait for your server</a>, logos, icons, banners, the people in the studio or the list of recent events. It also leaves out marks on unusual scores, reports of names, run codes and SteamIDs. <code>GET /v1/players/:id</code> with a full key has those for one player.</p>
 
       <h2 id="csv">Export a leaderboard as CSV</h2>
       <p>In your copy, an owner or an admin opens a board and presses “Save this list as CSV”. You get the period and the segment that the page is showing.</p>

@@ -8,9 +8,8 @@ import { ExportButton } from "./copies";
 import { Rules } from "./boards";
 import { Need } from "./privacy";
 import { useNames } from "./reward-kit";
-import { arrive } from "./rewards";
 import { Conditions, complete, unwritten } from "./rule-form";
-import { Gone, SaveRow } from "./shared";
+import { Gone, SaveRow, arrive } from "./shared";
 import { type When as Condition, fromCondition, namesOfPlayer, toCondition } from "./setup-form";
 import { Button, Empty, Go, Loaded, Page, Sign, State, When, Wrong, count, useTell } from "./ui";
 

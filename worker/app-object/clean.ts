@@ -4,6 +4,7 @@ import { HAS_ANYTHING, HAS_MORE_THAN_SAVES, remove, tellDeleted } from "./erase"
 import { endSaves } from "./saves";
 import { dropUnused, rowsOf } from "./sign-ins";
 import { dropOldPeriods } from "./old-periods";
+import { lives } from "./parts";
 import { NOT_RESERVED } from "./player";
 import { endMarksNow, guestDays, timesOf } from "./setup";
 import { DAY, type Store, dateOf } from "./store";
@@ -15,11 +16,13 @@ const PLAYERS = 25;
 const LOOK = 50_000;
 /** An entry with its two indexes, its counts and what it gave to a team writes no more than this. */
 const ROWS_OF_ENTRY = 10;
-/** The last sign of a player: an event, an import, a new look, a name that the developer's server sent, a message to the developer that is still here, or a game save. A save is no event, so it leaves `last_day` alone.
+/** The last sign of a player: an event, an import, a new look, a name that the developer's server sent, a message to the developer that is still here, something that they built or reported, a match, an item that they bought, used or wore, a purchase, or a game save. A save is no event, so it leaves `last_day` alone.
  * `save_day` is also there after the save was deleted, and is by our clock. */
-const LAST_SIGN = "max(ifnull(last_day, date(created / 1000, 'unixepoch')), ifnull(loaded, ''), ifnull(date(look_at / 1000, 'unixepoch'), ''), ifnull(date(name_at / 1000, 'unixepoch'), ''), ifnull((SELECT date(max(sent) / 1000, 'unixepoch') FROM feedback WHERE feedback.player = player.number), ''), ifnull(save_day, ''), ifnull((SELECT date(max(saved) / 1000, 'unixepoch') FROM save WHERE save.player = player.number), ''))";
+const LAST_SIGN = "max(ifnull(last_day, date(created / 1000, 'unixepoch')), ifnull(loaded, ''), ifnull(date(look_at / 1000, 'unixepoch'), ''), ifnull(date(name_at / 1000, 'unixepoch'), ''), ifnull((SELECT date(max(sent) / 1000, 'unixepoch') FROM feedback WHERE feedback.player = player.number), ''), ifnull(save_day, ''), ifnull(creation_day, ''), ifnull(played_day, ''), ifnull((SELECT date(max(bought) / 1000, 'unixepoch') FROM purchase WHERE purchase.player = player.number), ''), ifnull((SELECT date(max(saved) / 1000, 'unixepoch') FROM save WHERE save.player = player.number), ''))";
+/** A match over days is no event, and a guest without anything else is still in it. */
+const IN_MATCH = "EXISTS (SELECT 1 FROM room_seat CROSS JOIN room ON room.id = room_seat.room WHERE room_seat.player = player.number AND seat >= 0 AND gone = 0 AND state <> 'over')";
 /** Their end dates are on our clock, also in a test app whose clock moved: see outbox.ts, and Store.now() for the usage days. */
-const OUR_CLOCK = ["usage_day", "open_day", "visitor_day", "key_day", "outbox", "sign_in_nonce", "name_check", "steam_gone", "steam_count"];
+const OUR_CLOCK = ["usage_day", "open_day", "visitor_day", "key_day", "outbox", "sign_in_nonce", "name_check", "steam_gone", "steam_count", "pushed", "receiver", "push"];
 
 type Key = SqlStorageValue[];
 
@@ -37,7 +40,24 @@ export function clean(store: Store, now: number, end: number | null = null, rows
   const last = end === null ? now : now - Math.min(Math.max(0, now - end - store.offset), FETCH_DAYS * DAY);
   const times = timesOf(store);
   const saves = endSaves(store, now); // A change of its own: its rows are not the app's use.
-  const before = store.cleaning?.day === today ? store.cleaning : { step: 0, after: [] };
+  const before = store.cleaning?.day === today ? store.cleaning : { step: 0, after: [], parts: [] };
+  // The ends that the list gives in words. Each part in a change of its own, so that one that fails keeps nothing else from its end date.
+  const parts = [...before.parts];
+  const failed: unknown[] = [];
+  const began = store.rowsRead;
+  for (const life of lives()) {
+    if (!life.clean || parts.includes(life)) continue;
+    try {
+      const left = store.change(now, () => life.clean!(store, now));
+      if (!left) parts.push(life);
+      if (left || store.rowsRead - began >= LOOK) {
+        store.cleaning = { ...before, day: today, parts };
+        return true;
+      }
+    } catch (error) {
+      failed.push(error);
+    }
+  }
   const { at, more } = store.change(now, () => {
     let full = 0; // The share of what one run may remove.
     const steps: ((after: Key) => Key | null)[] = Object.entries(APP_TABLES).flatMap(([table, end]) => {
@@ -61,8 +81,8 @@ export function clean(store: Store, now: number, end: number | null = null, rows
         "player",
         ["number"],
         `((restricted IS NULL AND (${LAST_SIGN} < iif(guest, ?, ?)
-           OR (device = 1 AND guest = 1 AND ${LAST_SIGN} < ? AND NOT ${HAS_ANYTHING})
-           OR (device = 1 AND guest = 1 AND ${LAST_SIGN} < ? AND NOT ${HAS_MORE_THAN_SAVES})))
+           OR (device = 1 AND guest = 1 AND ${LAST_SIGN} < ? AND NOT ${HAS_ANYTHING} AND NOT ${IN_MATCH})
+           OR (device = 1 AND guest = 1 AND ${LAST_SIGN} < ? AND NOT ${HAS_MORE_THAN_SAVES} AND NOT ${IN_MATCH})))
            OR date(restricted / 1000, 'unixepoch') < ?)`,
         [
           // After the days that the developer set. A guest never stays longer than another player.
@@ -105,10 +125,11 @@ export function clean(store: Store, now: number, end: number | null = null, rows
       after = next ?? [];
     }
     const more = saves || step < steps.length;
-    if (!more) store.all("UPDATE meta SET cleaned = ?", today);
-    return { at: { day: today, step, after }, more };
+    if (!more && !failed.length) store.all("UPDATE meta SET cleaned = ?", today);
+    return { at: { day: today, step, after, parts }, more };
   });
-  store.cleaning = more ? at : undefined; // Now that the change stands.
+  store.cleaning = more || failed.length ? at : undefined; // Now that the change stands.
+  if (!more && failed.length) throw failed[0]; // All else is done. The next run of today tries only what failed.
   return more;
 }
 
@@ -123,5 +144,5 @@ function look(store: Store, table: string, key: string[], where: string, values:
   return { found: rows.filter(({ ended }) => ended).map(keyOf), next: rows.length === size ? keyOf(rows.at(-1)!) : null };
 }
 
-/** Whether the app still holds something about a person. When it does not, it needs no alarm: its old counts leave when it is used again. */
-export const holdsPeople = (store: Store) => ["player", "event_key", "event_log", "deleted", "outbox", "passkey_ask", "team", "steam_gone", "steam_count", "sign_in_nonce"].some((table) => store.all(`SELECT 1 FROM ${table} LIMIT 1`).length > 0);
+/** Whether the app still holds something about a person, or a crash: a text in one can be about somebody, and its end date is promised to players. When it does not, it needs no alarm: its old counts leave when it is used again. */
+export const holdsPeople = (store: Store) => ["player", "event_key", "event_log", "deleted", "outbox", "passkey_ask", "team", "steam_gone", "steam_count", "sign_in_nonce", "purchase", "crash"].some((table) => store.all(`SELECT 1 FROM ${table} LIMIT 1`).length > 0);

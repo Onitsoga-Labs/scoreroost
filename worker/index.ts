@@ -3,6 +3,8 @@ import { JOBS, type Job, runJob } from "./jobs";
 import { countJob, countRequest } from "./meter";
 
 export { AppObject } from "./app-object";
+export { LiveRoom } from "./live-room";
+export { MatchLine } from "./match-line";
 export { PublicBoards } from "./public";
 
 export default {

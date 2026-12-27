@@ -98,7 +98,7 @@ const rules: Page = {
 
       <h2 id="shop">Let players buy items</h2>
       <p>
-        A single event takes the coins and gives the item, so a player never pays without getting it. The condition checks that they can afford it, and a counter keeps track of how many they own. The coins are a <a href="/docs/points">currency</a>.
+        A single event takes the coins and gives the item, so a player never pays without getting it. The condition checks that they can afford it, and a counter keeps track of how many they own. The coins are a <a href="/docs/points">currency</a>. If you want a list of items with prices and pictures, use <a href="/docs/items">items</a> instead.
       </p>
       <Json what="In the body of POST /v1/setup">{SHOP}</Json>
       <Reads of={SHOP!} />

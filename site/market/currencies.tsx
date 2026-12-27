@@ -161,7 +161,13 @@ export const currencies: Show = {
             <Sample what="Response to buy_sword, from a player with 120 coins">{answer(BOUGHT)}</Sample>
             <Sample what="Response to a second buy_sword, with 20 coins left">{answer(SHORT)}</Sample>
             <p className="quiet">
-              If <code>buy-sword</code> is listed under <code>rules</code>, the player has the sword. The docs build <a href="/docs/rules#shop">an item shop</a> step by step. These are in-game coins only. ScoreRoost doesn't handle real payments.
+              If <code>buy-sword</code> is listed under <code>rules</code>, the player has the sword. The docs build <a href="/docs/rules#shop">an item shop</a> step by step.
+            </p>
+            <p className="quiet">
+              If players should own, stack or wear what they buy, set up <a href="/items">items</a> instead. Coins that players can't buy with real money can also be the <a href="/tournaments">entry fee of a tournament</a>.
+            </p>
+            <p className="quiet">
+              ScoreRoost doesn't take payments. If you sell something in the App Store or on Google Play, it can <a href="/items#purchases">check that purchase</a> and hand over the coins or the item.
             </p>
           </div>
         </div>
@@ -232,7 +238,7 @@ export const currencies: Show = {
         </div>
       </section>
 
-      <End title="Set up your first currency" says={<>Define it, send an event and look up the balance. Or describe your economy to your coding agent and <a href="/agents">let it set up the currencies over MCP</a>.</>} next={["/simulator", "/achievements", "/leagues"]} />
+      <End title="Set up your first currency" says={<>Define it, send an event and look up the balance. Or describe your economy to your coding agent and <a href="/agents">let it set up the currencies over MCP</a>.</>} next={["/items", "/simulator", "/achievements"]} />
     </>
   ),
 };

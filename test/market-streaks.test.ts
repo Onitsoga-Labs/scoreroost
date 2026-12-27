@@ -57,6 +57,14 @@ it("puts a round on the day that the engine gives it, at both places and with a 
     }
 });
 
+it("has a reminder that can also go out as a push with the usual quiet hours", () =>
+  runInDurableObject(appObject(env, { id: "market-streaks-push", jurisdiction: "eu" }), ({ store }) => {
+    const save = (warn_before: number) =>
+      saveSetup(store, setup.parse({ streaks: [{ ...RULE, warn_before }], messages: { push: {}, templates: [{ key: "ends", on: "streak.ends", of: RULE.key, to: ["inbox", "push"], title: "Your streak ends tonight", text: "Solve today's puzzle to keep it." }] } }), Date.parse("2026-12-20T12:00:00Z"));
+    expect(save(120)).toMatchObject({ refused: "bad_request" });
+    expect(save(RULE.warn_before)).toMatchObject({ saved: true });
+  }));
+
 it("shows the warning that the engine sends, and only to those who have not played", () =>
   runInDurableObject(appObject(env, { id: "market-streaks", jurisdiction: "eu" }), ({ store }) => {
     const send = (player: string, at: string) => {

@@ -56,7 +56,7 @@ body { --sky: var(--dusk); }
 #pages:popover-open { opacity: 1; transform: none; transition: opacity var(--turn), transform var(--turn), display 160ms allow-discrete, overlay 160ms allow-discrete; }
 @starting-style { #pages:popover-open { opacity: 0; transform: translateY(calc(-0.75rem * var(--far))); } }
 #pages::backdrop { background: var(--under); }
-#pages nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-6) var(--gap); padding-block: var(--s-6) var(--s-7); }
+#pages nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-6) var(--gap); padding-block: var(--s-6); }
 #pages h2 { padding-bottom: var(--s-2); border-bottom: 1px solid var(--hair); font-size: var(--t-2); font-weight: 600; letter-spacing: 0; line-height: 1.4; color: var(--rail-ink); }
 #pages nav > p { display: none; }
 #pages a, .end nav a { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); column-gap: var(--s-3); align-content: center; min-height: var(--tap); padding-block: var(--s-3); color: var(--ink); text-decoration: none; }
@@ -65,6 +65,10 @@ body { --sky: var(--dusk); }
 :is(#pages, .end nav) a span { color: var(--rail-ink); font-size: var(--t-1); line-height: 1.4; text-wrap: balance; }
 :is(#pages, .end nav) a:is(:hover, [aria-current]) .icon { color: var(--egg); }
 :is(#pages, .end nav) a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
+#pages a { padding-block: var(--s-2); }
+/* The groups after the first four show names only, so that seven groups fit into a laptop's window. */
+#pages nav > div:nth-of-type(n + 5) a span { display: none; }
+#pages nav > div:nth-of-type(n + 5) a .icon { grid-row: auto; }
 
 /* ---- The opening ---- */
 .open { position: relative; overflow: clip; padding-block: clamp(2rem, 8svh, 5.5rem) clamp(3.5rem, 10svh, 6.5rem); }
@@ -114,6 +118,21 @@ h2 { font-size: clamp(2.1rem, 4.4vw, 4.25rem); font-weight: 730; letter-spacing:
 .lines dd, .lines p { color: var(--ink-2); font-size: var(--t-3); max-width: 56ch; }
 .field .lines, .field .lines > * { border-color: var(--hair); }
 .field .lines :is(dd, p) { color: var(--rail-ink); }
+/* What is missing: one sentence on each line. */
+.lacks li { padding-block: var(--s-3); border-top: 1px solid var(--line); font-size: var(--t-3); }
+.lacks li:last-child { border-bottom: 1px solid var(--line); }
+/* What we have not tried yet (site/market/untried.tsx). It is never quieter than the text around it, also under a heading of .split. */
+:root .untried { color: var(--ink); font-size: var(--t-3); }
+.not-yet { margin-top: clamp(1.5rem, 4svh, 3rem); }
+.not-yet p { max-width: 60ch; }
+/* A table whose rows turn into blocks on a phone. There the heads are hidden, so each cell starts with the name of its column in a <b>, which a wide window doesn't show. */
+.team { width: 100%; margin-top: clamp(2rem, 6vh, 4rem); border-collapse: collapse; text-align: left; }
+.team :is(th, td) { padding: var(--s-4) var(--s-5) var(--s-4) 0; border-bottom: 1px solid var(--line); vertical-align: baseline; font-size: var(--t-3); line-height: 1.45; font-variant-numeric: tabular-nums; }
+.team :is(th, td):last-child { padding-right: 0; }
+.team thead th { padding-block: var(--s-3); font-size: var(--t-2); font-weight: 600; color: var(--ink-2); }
+.team tbody th { font-weight: 650; }
+.team td { color: var(--ink-2); }
+.team td > b { display: none; }
 
 pre { overflow-x: auto; font: 400 var(--t-2)/1.65 var(--mono); tab-size: 2; }
 pre b { font-weight: 650; color: var(--egg); }
@@ -189,7 +208,10 @@ footer li a { display: flex; align-items: center; min-height: var(--tap); color:
 footer li a:hover { color: var(--ink); text-decoration: underline; }
 
 /* ---- Smaller windows ---- */
-@media (max-width: 70rem) { #pages nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } footer .wrap { grid-template-columns: minmax(0, 1fr); } }
+/* Four groups beside each other need smaller names here. */
+@media (max-width: 76rem) { #pages nav { gap: var(--s-6) var(--s-5); } #pages a { column-gap: var(--s-2); } #pages a b { font-size: var(--t-2); } }
+@media (max-width: 70rem) { footer .wrap { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 63rem) { #pages nav { grid-template-columns: repeat(2, minmax(0, 1fr)); } #pages a b { font-size: var(--t-3); } }
 @media (max-width: 60rem) {
   .beside > .wrap, .split, .ask, .top, .cases, .end .wrap { grid-template-columns: minmax(0, 1fr); }
   .open h1, .beside h1 { font-size: clamp(2.6rem, 11.4vw, 5.5rem); }
@@ -206,13 +228,24 @@ footer li a:hover { color: var(--ink); text-decoration: underline; }
   #pages nav > p { display: grid; align-content: start; border-top: 1px solid var(--hair); }
   #pages nav > p .icon { grid-row: auto; }
 }
+@media (max-width: 45rem) {
+  .team thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .team :is(tbody, tr) { display: block; }
+  .team tr { padding-block: var(--s-4); border-bottom: 1px solid var(--line); }
+  .team :is(tbody th, td) { display: block; width: auto; padding: 0; border: 0; }
+  .team tbody th { font-size: var(--t-4); }
+  .team td { margin-top: var(--s-3); }
+  .team td > b { display: block; color: var(--ink); font-size: var(--t-1); font-weight: 650; }
+}
 @media (max-width: 40rem) {
   .verdicts li { grid-template-columns: minmax(0, 1fr) auto; }
   .verdicts p { grid-column: 1 / -1; }
   #bar .wrap { gap: var(--s-3); }
   #bar .name span { display: none; }
   #pages nav { grid-template-columns: minmax(0, 1fr); gap: var(--s-5); }
-  #pages a { padding-block: var(--s-2); }
+  /* No sentences on a phone: one line of 44 px for each page. */
+  #pages a span { display: none; }
+  #pages a .icon { grid-row: auto; }
   footer nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }

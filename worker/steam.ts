@@ -26,7 +26,7 @@ const nameOf = (app: number, key: string) => createHash("sha256").update(`${app}
 export const isPaused = (app: number, key: string) => (refused.get(nameOf(app, key)) ?? 0) > Date.now();
 
 /** At most so many bytes of an answer as JSON, or null when it is longer or no JSON. */
-async function bodyOf(res: Response, most: number): Promise<unknown> {
+export async function bodyOf(res: Response, most: number): Promise<unknown> {
   const parts: Uint8Array[] = [];
   let size = 0;
   for await (const part of res.body ?? []) {

@@ -10,7 +10,7 @@ import { type Room, guards, judge, roomOf } from "./guard";
 import { midnight, takeOne } from "./limit";
 import { OWN, drawingAt } from "./looks";
 import { NEW_APPS_A_DAY, limitsOf } from "./plans";
-import { type Setup, type SignInSettings, setup } from "./schemas";
+import { NEW_LISTS, NEW_SETTINGS, type NewList, type Setup, type SignInSettings, setup } from "./schemas";
 import { type OwnWords, ownAfter } from "./clef-words";
 import { GOES_ON, LAST_DAY, isEnding } from "./settings";
 import type { SecretKind } from "./which-key";
@@ -33,6 +33,8 @@ export type Key = { name: string; prefix: string; kind: SecretKind; created: num
 /** Who makes a change: a person's id, the studio that they are in, and the agent that does it for them. The gate gives this, never the request. */
 export type Actor = { user: string; workspace: string; role: Role; via?: string };
 
+/** Asked again after a wait for somebody outside: what is written once a restore began is gone after it. */
+export const isLive = async (db: D1Database, app: string) => (await db.prepare("SELECT 1 FROM app WHERE id = ? AND status = 'live'").bind(app).first()) !== null;
 /** Why an app takes nothing now, or null when it does. While we load a backup, the game's server must try again, and not give up. */
 export const shut = ({ status }: App) => (status === "live" ? null : status === "restoring" ? "closed_for_now" : "suspended");
 
@@ -50,6 +52,8 @@ export const WHOLE_KEY = /sr_[sca]k_[A-Za-z0-9_-]{20,}/;
 export const hashOfKey = (key: string) => createHash("sha256").update(key).digest("hex");
 export const newId = () => randomBytes(12).toString("base64url");
 
+/** Who stands in the trail for what we do. */
+export const US = "scoreroost";
 /** One line for a change, for the batch that makes the change. When the statement before it changed nothing, no line is written, unless `always`. */
 export const trail = (db: D1Database, { user, workspace, via }: Omit<Actor, "role">, what: string, app: string | null = null, always = false) =>
   db
@@ -123,7 +127,7 @@ export const appOfPage = async (db: D1Database, id: string, more = "NULL") =>
     : null;
 
 type Mechanic = { key: string; unchecked?: boolean; off?: boolean; steam?: unknown };
-type Sent = { [time in Time]?: number } & { guest_days?: number; names?: Setup["names"]; checks?: Setup["checks"]; check_config?: Setup["check_config"]; show_platforms?: boolean; feedback?: boolean; friends?: Setup["friends"]; online?: boolean; unique_visitors?: boolean; sign_in?: SignInSettings; privacy_url?: string | null; saves?: Setup["saves"]; complete?: boolean; config?: { key: string; value: unknown; note?: string | null; for?: object[] | null }[]; segments?: { key: string; when: object; off?: boolean }[]; boards?: { key: string; unchecked?: boolean; archived?: boolean; public?: boolean; page?: boolean; steam?: unknown; keep_periods?: number | null }[]; streaks?: Mechanic[]; goals?: Mechanic[]; counters?: { key: string; for: string; public?: boolean; secret: boolean; off: boolean }[] };
+type Sent = { [time in Time]?: number } & { guest_days?: number; names?: Setup["names"]; checks?: Setup["checks"]; check_config?: Setup["check_config"]; show_platforms?: boolean; feedback?: boolean; friends?: Setup["friends"]; online?: boolean; unique_visitors?: boolean; sign_in?: SignInSettings; privacy_url?: string | null; saves?: Setup["saves"]; complete?: boolean; config?: { key: string; value: unknown; note?: string | null; for?: object[] | null }[]; segments?: { key: string; when: object; off?: boolean }[]; boards?: { key: string; unchecked?: boolean; archived?: boolean; public?: boolean; page?: boolean; steam?: unknown; keep_periods?: number | null; creations?: boolean }[]; streaks?: Mechanic[]; goals?: Mechanic[]; counters?: { key: string; for: string; public?: boolean; secret: boolean; off: boolean }[] };
 
 /**
  * Whether a save changes how long things stay, turns player names on or off or changes how they work, turns an AI check on or off or changes its wording, shows players the platforms, lets players send messages, turns friends on or off or changes who may ask, turns online status on or off, counts unique visitors, changes sign-in by email or the sign-in page, changes where the privacy notice is, changes game saves, opens a total to everybody, opens a board's own page, marks a board, a streak or an achievement with `unchecked`, changes one that has it, changes live config, which every copy of the game reads, or changes who is in a player segment that live config names. Each needs the right to manage the app.
@@ -132,7 +136,8 @@ type Sent = { [time in Time]?: number } & { guest_days?: number; names?: Setup["
  * By value, so that a member may send back what is stored. A field that is left out stays, or gets its default, which `sent` already has.
  * With `complete`, a board without `archived` is open, and a board that is left out is closed: worker/app-object/setup.ts.
  */
-export const opensUp = ({ names, checks, check_config, show_platforms, feedback, friends, online, unique_visitors, sign_in, privacy_url, saves, complete, config, segments, guest_days, streaks = [], goals = [], boards = [], counters = [], ...times }: Sent, saved: Sent) => {
+export const opensUp = (all: Sent, saved: Sent) => {
+  const { names, checks, check_config, show_platforms, feedback, friends, online, unique_visitors, sign_in, privacy_url, saves, complete, config, segments, guest_days, streaks = [], goals = [], boards = [], counters = [], ...times } = all;
   if (guest_days !== undefined && guest_days !== saved.guest_days) return true;
   if (TIME_NAMES.some((time) => times[time] !== undefined && times[time] !== (saved[time] ?? TIMES[time].most))) return true; // Fewer days delete, and more keep things longer.
   if (names !== undefined && !!names !== !!saved.names) return true;
@@ -158,6 +163,7 @@ export const opensUp = ({ names, checks, check_config, show_platforms, feedback,
     if (value === null || !old) return value !== null || !!old;
     return JSON.stringify(value) !== JSON.stringify(old.value) || (note !== undefined && note !== (old.note ?? null)) || (by !== undefined && JSON.stringify(by) !== JSON.stringify(old.for ?? null));
   });
+  if (partsChange(all, saved, !!complete)) return true;
   if (sets || (complete && config && saved.config?.some(({ key }) => !config.some((one) => one.key === key)))) return true;
   // A value has others for the players of a segment, so who is in that segment decides which value they get.
   const named = new Set(saved.config?.flatMap((one) => ((one.for ?? []) as { segment: string }[]).map(({ segment }) => segment)));
@@ -173,6 +179,7 @@ export const opensUp = ({ names, checks, check_config, show_platforms, feedback,
     sent.some(({ key, steam }) => steam !== undefined && JSON.stringify(steam) !== JSON.stringify(saved.find((one) => one.key === key)?.steam ?? null));
   if (maps(boards, saved.boards) || maps(goals, saved.goals)) return true;
   const stored = new Map(saved.boards?.map((board) => [board.key, board]));
+  if (boards.some(({ key, creations }) => creations !== undefined && creations !== !!stored.get(key)?.creations)) return true; // Players then share what they made.
   if (boards.some(({ key, keep_periods: keep }) => keep !== undefined && keep !== (stored.get(key)?.keep_periods ?? null))) return true; // As the times above: a smaller number deletes.
   const changes = boards.some((board) => {
     const old = stored.get(board.key) as Record<string, unknown> | undefined;
@@ -184,6 +191,23 @@ export const opensUp = ({ names, checks, check_config, show_platforms, feedback,
   const closes = !!complete && (saved.boards ?? []).some(({ key, unchecked, archived }) => unchecked && !archived && !boards.some((board) => board.key === key));
   return changes || closes || moved(streaks, saved.streaks, !!complete) || moved(goals, saved.goals, !!complete);
 };
+
+/** Whether a save changes a new part: its settings or a thing in its lists. Items are open to a member too, while only the server uses them. */
+function partsChange(sent: object, saved: object, complete: boolean) {
+  const [now, old] = [sent, saved] as Record<string, unknown>[] as [Record<string, unknown>, Record<string, unknown>];
+  const differs = (value: unknown, is: unknown) => value !== undefined && JSON.stringify(value) !== JSON.stringify(is ?? null) && !(value === false && !is);
+  if (NEW_SETTINGS.some((name) => differs(now[name], old[name]))) return true;
+  const byServer = ((old.item_use as { from?: string } | undefined)?.from ?? "server") === "server";
+  return [...(Object.keys(NEW_LISTS) as NewList[]), "experiments"].some((list) => {
+    if (!now[list] || (list === "items" && byServer)) return false;
+    const [things, had] = [now[list], old[list] ?? []] as Record<string, unknown>[][] as [Record<string, unknown>[], Record<string, unknown>[]];
+    if (complete && list !== "items" && list !== "products" && had.some(({ key, off }) => !off && !things.some((one) => one.key === key))) return true; // It turns off what it leaves out.
+    return things.some((one) => {
+      const before = had.find(({ key }) => key === one.key);
+      return !before || Object.entries(one).some(([field, value]) => differs(value, before[field]));
+    });
+  });
+}
 
 /** The same for streaks and achievements. A save has the times of a goal as numbers, and what is stored has them as texts. */
 function moved(sent: Mechanic[], saved: Mechanic[] = [], complete: boolean) {
@@ -260,7 +284,10 @@ export async function createTestApp(env: Env, actor: Actor, app: App): Promise<A
   const lists = Object.values(await appObject(env, test).setup()).filter((list) => Array.isArray(list));
   if (lists.every((list) => !list.length)) {
     // Its game has to ask by itself, so unique visitors start off. `studio_from` names live apps, and nothing of a live app reaches a test app. A copy is not refused for an app that is gone.
-    const saved = await appObject(env, test).saveSetup(setup.parse({ ...(await appObject(env, app).setup()), studio_from: undefined, unique_visitors: undefined }), test.room, true);
+    // An A/B test runs where the players are.
+    const copy = await appObject(env, app).setup();
+    if ("experiments" in copy) delete copy.experiments;
+    const saved = await appObject(env, test).saveSetup(setup.parse({ ...copy, studio_from: undefined, unique_visitors: undefined }), test.room, true);
     if ("refused" in saved) return saved; // Such as a limit that is full. The test app is there, and the next call copies the setup.
   }
   return test;

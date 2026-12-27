@@ -240,7 +240,7 @@ export async function decide(env: Env, app: string, decision: Decision) {
 /* ---- What the page says about an app ---- */
 
 type SetUp = {
-  boards: { key: string; title: string; public?: boolean; archived?: boolean; unchecked?: boolean }[];
+  boards: { key: string; title: string; public?: boolean; archived?: boolean; unchecked?: boolean; creations?: boolean }[];
   streaks: { every?: string; off?: boolean }[];
   currencies: { off?: boolean }[];
   goals: { off?: boolean; secret?: boolean; resets?: string; starts?: unknown; ends?: unknown }[];
@@ -258,7 +258,7 @@ const open = <Rule extends { off?: boolean; secret?: boolean }>(rules: Rule[] = 
  * A board whose scores the game sends itself is left out: nothing checks them, and our page would stand behind them.
  */
 export function summarize({ boards, streaks, currencies, goals, counters, leagues }: SetUp): Summary {
-  const seen = boards.filter((board) => board.public && !board.unchecked);
+  const seen = boards.filter((board) => board.public && !board.unchecked && !board.creations);
   const runs = open(streaks);
   const quests = open(goals).filter(isQuest).length;
   const sets = [

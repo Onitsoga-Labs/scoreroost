@@ -4,7 +4,7 @@ import type { BoardLine, Saved } from "../worker/contract";
 import { Sample, SendAction, useApp } from "./app";
 import { api, useAct } from "./api";
 import { STARTS, keyFrom } from "./boards";
-import { newKey } from "./keys";
+import { newKey } from "./make-key";
 import { useMe } from "./shell";
 import { Button, Code, Icon, Part, Pick, Signed, State, Wrong, focusIt } from "./ui";
 

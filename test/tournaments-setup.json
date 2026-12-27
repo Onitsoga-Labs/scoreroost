@@ -1,0 +1,36 @@
+{
+  "currencies": [{ "key": "gold", "title": "Gold" }],
+  "boards": [{ "key": "race", "title": "Race", "mode": "best", "public": true }],
+  "rooms": [
+    { "key": "final", "title": "Final", "seats": { "least": 2, "most": 2 }, "moves": "free", "referee": "server" }
+  ],
+  "tournaments": [
+    {
+      "key": "friday-cup", "title": "Friday cup", "kind": "knockout",
+      "starts": "2026-01-02T19:00:00Z", "repeats": "week", "sign_up_minutes": 10080,
+      "from": "signed_in", "public": true,
+      "ready_minutes": 5, "round_minutes": 30, "break_minutes": 2,
+      "seed_by": "balance.gold",
+      "fee": { "currency": "gold", "amount": 10 },
+      "prizes": [
+        { "to": 1, "gives": [{ "currency": "gold", "amount": 500 }] },
+        { "to": 4, "gives": [{ "currency": "gold", "amount": 100 }] }
+      ]
+    },
+    {
+      "key": "league-night", "title": "League night", "kind": "swiss",
+      "starts": "2026-01-02T19:00:00Z", "repeats": "week", "sign_up_minutes": 10080, "rounds": 2
+    },
+    {
+      "key": "sprint", "title": "Sprint", "kind": "score", "board": "race",
+      "starts": "2026-01-02T19:00:00Z", "repeats": "week", "sign_up_minutes": 10080, "lasts_minutes": 60, "late": true,
+      "from": "signed_in", "public": true,
+      "prizes": [{ "to": 1, "gives": [{ "currency": "gold", "amount": 50 }] }]
+    },
+    {
+      "key": "duels", "title": "Duels", "kind": "knockout", "room": "final",
+      "starts": "2026-01-02T19:00:00Z", "repeats": "week", "sign_up_minutes": 10080,
+      "from": "signed_in"
+    }
+  ]
+}

@@ -621,7 +621,7 @@ describe("the calls", () => {
     await ask("PUT", at, one.secret, { base: 0, data: "x" });
     await ask("GET", at, one.secret);
     await ask("DELETE", at, one.secret);
-    expect(spy.mock.calls.map(([{ key }]) => key)).toEqual([`${made.id} saves`, `${made.id} save reads`]);
+    expect(spy.mock.calls.map(([{ key }]) => key)).toEqual([`${made.id} saves guests`, `${made.id} save reads guests`]);
     vi.restoreAllMocks();
     countingLimit("LIMIT_PLAYER", 0);
     for (const method of ["GET", "DELETE"]) expect((await ask(method, at, one.secret)).body.error).toBe("slow_down");

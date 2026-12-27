@@ -16,7 +16,7 @@ export const MCP = env.MCP_URL;
 export const worker = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => exports.default.fetch(new Request(input as RequestInfo, init), { redirect: "manual" });
 
 /** A limiter that lets each key through `most` times. The real one starts again each minute, and a test that waits for it fails when a minute ends in between. */
-export function countingLimit(name: "LIMIT_OPEN" | "LIMIT_MCP" | "LIMIT_PLAYER" | "LIMIT_PLAYERS" | "LIMIT_PUBLIC" | "LIMIT_STEAM", most = 2) {
+export function countingLimit(name: "LIMIT_OPEN" | "LIMIT_MCP" | "LIMIT_PLAYER" | "LIMIT_PLAYERS" | "LIMIT_PUBLIC" | "LIMIT_STEAM" | "LIMIT_VISITOR", most = 2) {
   const seen = new Map<string, number>();
   return vi.spyOn(env[name], "limit").mockImplementation(async ({ key }) => (seen.set(key, (seen.get(key) ?? 0) + 1), { success: seen.get(key)! <= most }));
 }
@@ -176,11 +176,11 @@ export const call = (token: string | undefined, method = "tools/list", params: o
   });
 
 /** One made-up row of a player in any table of an app, for a test that must know every table. */
-export function fill(store: Store, table: string, player: number) {
-  const known: Record<string, SqlStorageValue> = { player, kind: "move", segment: null, ends: Number.MAX_SAFE_INTEGER };
-  const columns = store.all<{ name: string; type: string; needed: number }>('SELECT name, type, ("notnull" OR pk) AS needed FROM pragma_table_info(?)', table).filter(({ name, needed }) => needed || name === "player");
-  const value = ({ name, type }: { name: string; type: string }) => (name in known ? known[name]! : type === "TEXT" ? (name.endsWith("_json") ? "[0]" : `${table}-${player}`) : 1);
-  store.all(`INSERT INTO ${table} (${columns.map(({ name }) => name)}) VALUES (${columns.map(() => "?")})`, ...columns.map(value));
+export function fill(store: Store, table: string, player: number, more: Record<string, SqlStorageValue> = {}) {
+  const known: Record<string, SqlStorageValue> = { player, kind: "move", segment: null, ends: Number.MAX_SAFE_INTEGER, ...more };
+  const columns = store.all<{ name: string; type: string; needed: number }>('SELECT name, type, ("notnull" OR pk) AS needed FROM pragma_table_info(?)', table).filter(({ name, needed }) => needed || name === "player" || name in more);
+  const value = ({ name, type }: { name: string; type: string }) => (name in known && !(name === "kind" && type === "INTEGER") ? known[name]! : type === "TEXT" ? (name.endsWith("_json") ? "[0]" : `${table}-${player}`) : 1);
+  store.all(`INSERT INTO ${table} (${columns.map(({ name }) => `"${name}"`)}) VALUES (${columns.map(() => "?")})`, ...columns.map(value));
 }
 
 let ahead = 0;

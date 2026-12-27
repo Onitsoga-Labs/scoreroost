@@ -4,7 +4,7 @@ import { looksOf } from "../looks";
 import * as s from "../schemas";
 import { type OwnWords, ownAfter } from "../clef-words";
 import { configLines, restoreConfig } from "./config";
-import { type Currency, type Who, award, balanceOf, earn, restoreFlow } from "./currency";
+import { type Currency, type Who, balanceOf, earn, restoreFlow } from "./currency";
 import { levelOf } from "./level";
 import { counterHoldings, counterLines, removeCounters, restoreCounters, sharedCounterLines } from "./counter";
 import { nothingRan, ranAnswer, ranHoldings, removeRan, restoreRan, restoreTrial, runRules, trialLines } from "./custom";
@@ -12,15 +12,17 @@ import { MOST } from "./day";
 import { saveSigning, signingLine } from "./waiting";
 import { drawOf, drawSize, drawnOn } from "./draw";
 import { type Goal, type Progress, type Reached, countGoals, countsWith, giveLevels, levelsOf, passed, progressOfPlayer, removeGoals, setProgress, takesGames, uncheckedOf } from "./goal";
+import { giveAll } from "./items";
 import { type Counted, countLeagues, leagueLines } from "./league";
 import { queueAway } from "./outbox";
 import { feedbackOn } from "./feedback";
 import { friendsMode, onlineOn, restoreMode, restoreOnline } from "./friends";
 import { restoreSetting, savesLine } from "./saves";
 import { checksSent, ownWording, saveWording } from "./name-check";
+import { type Parts, savePart } from "./parts";
 import { platformsShown } from "./platforms";
 import { type NameRow, allNumbered, named, namesOn } from "./player";
-import { type Rules, guestDays, noticeAt, rulesOf, saveRule, shorterTimes, timesOf, sentCounter, sentCurrency, sentGoal, sentLeague, sentRule, sentSegment, sentStreak } from "./setup";
+import { type Rules, guestDays, noticeAt, rulesOf, saveRule, shorterTimes, timesOf, sentCounter, sentCurrency, sentGoal, sentLeague, sentListed, sentRule, sentSegment, sentStreak } from "./setup";
 import { type Refusal, playerCall } from "./score";
 import { joinedOf } from "./sign-ins";
 import { countsVisitors } from "./stats";
@@ -37,17 +39,21 @@ import { DAILY_DRAW } from "../numbers";
 export type Action = z.output<typeof s.action>;
 
 /** Gives or takes points, for a goal or a rule. A currency that is off counts nothing. `count` hears what was added. */
-const payer = (store: Store, player: Who, currencies: Currency[], now: number, count?: (currency: Currency, added: number) => void) => (key: string, amount: number, why: string) => {
-  const currency = currencies.find((one) => one.key === key)!;
-  if (currency.off) return;
-  const { added } = award(store, player, currency, amount, why, now);
-  count?.(currency, added);
+const payer = (store: Store, player: Who, currencies: Currency[], now: number, count?: (currency: Currency, added: number) => void) => (gives: s.Gift[], why: string) => {
+  // One after the other, because an answer also names a currency of which nothing came: the player has the most of it.
+  for (const give of gives) {
+    const gave = giveAll(store, player, [give], why, now);
+    if (!count) continue;
+    const named = "currency" in give && currencies.find((one) => one.key === give.currency && !one.off);
+    if (named) count(named, 0);
+    for (const [kind, id, added] of gave) if (kind === "currency") count(currencies.find((one) => one.id === id)!, added);
+  }
 };
 
 /** What each level of a goal gives: points, and a freeze for a streak. An event, a gift by hand and a merge pay the same. */
 export function payLevels(store: Store, player: Who, levels: Reached[], { currencies, streaks }: Pick<Rules, "currencies" | "streaks">, now: number, pay = payer(store, player, currencies, now), freeze = (streak: Streak) => mark(store, player.number, streak, now, 0, now, true)) {
   for (const { goal } of levels) {
-    for (const give of goal.gives) pay(give.currency, give.amount, `goal:${goal.key}`);
+    pay(goal.gives, `goal:${goal.key}`);
     const streak = streaks.find(({ key, off }) => key === goal.freeze && !off);
     if (streak) freeze(streak);
   }
@@ -403,6 +409,15 @@ export function mechanicLines(store: Store, after: number) {
   ]);
 }
 
+/** The settings and lists of the new parts, before the players, who have things of them. */
+export function partLines(store: Store) {
+  const setup = rulesOf(store);
+  return [
+    ...Object.entries(setup.parts).map(([key, value]) => ({ part: { key, value } })),
+    ...(Object.keys(s.NEW_LISTS) as s.NewList[]).flatMap((list) => setup[list].map((one) => ({ listed: { list, one: sentListed(one) } }))),
+  ];
+}
+
 /** What belongs to the app and not to a player: the shared counts, the counters for everyone, the counts of the rules on trial, and after how long a guest goes. The rare counts are made again from the players. */
 export function appLines(store: Store) {
   const days = guestDays(store);
@@ -461,6 +476,9 @@ export const LINES = [
   z.strictObject({ counter: s.counter.safeExtend({ refill_from: s.moment.optional(), off_at: s.moment.optional(), pauses: z.array(z.tuple([s.moment, s.moment])).optional() }) }),
   z.strictObject({ rule: s.customRule }),
   z.strictObject({ segment: s.playerSegment }),
+  // As with live config: a setting that was saved must load.
+  z.strictObject({ part: z.strictObject({ key: z.enum(s.NEW_SETTINGS), value: z.union([z.literal(true), z.array(text), z.record(z.string(), z.json())]) }) }),
+  z.strictObject({ listed: z.strictObject({ list: z.enum(Object.keys(s.NEW_LISTS) as [s.NewList, ...s.NewList[]]), one: z.object({ key: text, title: z.string(), off: z.boolean() }).catchall(z.json()) }) }),
   z.strictObject({ everyone_counter: counterHolding }),
   z.strictObject({ trial: z.strictObject({ rule: text, times: z.int().min(1), last_at: s.moment }) }),
   z.strictObject({ shared: z.strictObject({ goal: text, ...goalCounts }) }),
@@ -497,7 +515,7 @@ type Line = z.output<(typeof LINES)[number]>;
 export function restorer(store: Store, now: number) {
   let ids: Map<string, number> | null = null;
   const idOf = (kind: "streaks" | "currencies" | "goals" | "counters" | "rules", key: string) => {
-    ids ??= new Map(Object.entries(rulesOf(store)).flatMap(([list, rules]) => (rules as { key: string; id: number }[]).map((rule) => [`${list} ${rule.key}`, rule.id] as const)));
+    ids ??= new Map(Object.entries({ ...rulesOf(store), parts: [] }).flatMap(([list, rules]) => (rules as { key: string; id: number }[]).map((rule) => [`${list} ${rule.key}`, rule.id] as const)));
     const id = ids.get(`${kind} ${key}`);
     if (id === undefined) throw new Error("The copy has data of a rule that it does not have.");
     return id;
@@ -542,7 +560,13 @@ export function restorer(store: Store, now: number) {
       else if ("league" in value) rule("leagues", value.league as z.output<typeof s.league>);
       else if ("counter" in value) rule("counters", value.counter as z.output<typeof s.counter>);
       else if ("segment" in value) rule("segments", value.segment as z.output<typeof s.playerSegment>);
-      else if ("rule" in value) rule("rules", value.rule as z.output<typeof s.customRule>);
+      else if ("part" in value) {
+        const { key, value: is } = (value as Extract<Line, { part: unknown }>).part;
+        savePart(store, key, is as Parts[typeof key]);
+      } else if ("listed" in value) {
+        const { list, one } = (value as Extract<Line, { listed: unknown }>).listed;
+        rule(list, one);
+      } else if ("rule" in value) rule("rules", value.rule as z.output<typeof s.customRule>);
       else if ("everyone_counter" in value) restoreCounters(store, 0, [(value as Extract<Line, { everyone_counter: unknown }>).everyone_counter], (key) => idOf("counters", key));
       else if ("trial" in value) restoreTrial(store, (value as Extract<Line, { trial: unknown }>).trial, (key) => idOf("rules", key));
       else if ("shared" in value) {

@@ -67,6 +67,7 @@ const NOTICES = {
   key_rotated: ["A secret key of your app was changed", `A secret key of one of your apps got a new secret, and the old one stops.\n\n${UNDO} sign in the way you always do and stop the key.`],
   key_revoked: ["A secret key of your app was stopped", `A secret key of one of your apps was stopped. A server that still has it is refused.\n\n${UNDO} sign in the way you always do and look at the keys and the people of your studio.`],
   key_down: ["We stopped a secret key of your app", "We stopped a secret key of one of your apps, because the person who runs this copy decided so. A server that still has it is refused.\n\nThe app and its other keys go on as they were."],
+  webhook: ["A webhook of your app has a new address", `A webhook was added to one of your apps, or it got another address. The messages that go there name players.\n\n${UNDO} sign in the way you always do, open Keys and webhooks in the app and remove it.`],
   copy_key: ["A new copy key for your studio", "The owner of the studio {studio} made a copy key. Whoever has it can fetch everything in the studio, with all its players.\n\nIf the owner meant to do this, there is nothing to do. If not, sign in the way you always do and stop the key in the settings of the studio."],
   agent: ["An agent can now change your apps", `An agent was allowed to set up and change your apps.\n\n${UNDO} sign in the way you always do and stop it under Agents.`],
   agent_key: ["A new agent key for your studio", `An agent key was made for you in the studio {studio}. An agent that has it works there without a sign-in.\n\n${UNDO} sign in the way you always do and stop it under Agents.`],
@@ -88,11 +89,11 @@ const NOTICES = {
 } as const;
 
 /** What opens a studio to a key, or takes one away. Such a notice goes on when strangers have used up their part of the mails, or a stranger could keep it from arriving. So whatever a stranger can cause has the rank `last`, the codes of worker/code.ts too. */
-const LASTING = new Set<keyof typeof NOTICES>(["key", "key_rotated", "key_revoked", "key_down", "copy_key", "agent", "agent_key", "agent_ended", "handed_over", "studio_deleted", "no_owner", "new_email", "deleted"]);
+const LASTING = new Set<keyof typeof NOTICES>(["key", "key_rotated", "key_revoked", "key_down", "webhook", "copy_key", "agent", "agent_key", "agent_ended", "handed_over", "studio_deleted", "no_owner", "new_email", "deleted"]);
 const NOTICES_AN_HOUR = 5; // For one person. An agent that makes and stops keys in a loop must not use up the mails that sign-in needs.
 
 /** Each of these has a count of its own, so that no other notice uses up its place, and it takes none from the mails about new keys. */
-const OWN_COUNT = new Set<keyof typeof NOTICES>(["copy_key", "agent_key", "key_revoked", "key_down", "agent_ended"]);
+const OWN_COUNT = new Set<keyof typeof NOTICES>(["webhook", "copy_key", "agent_key", "key_revoked", "key_down", "agent_ended"]);
 
 /** What stands in a notice. The studio is named only to somebody who is in it, or was. A date is in milliseconds. */
 type Words = { studio?: string; from?: number; until?: number };

@@ -1,6 +1,7 @@
 import { looksOf } from "../looks";
 import { z } from "zod";
 import type { counterChange, CounterInput, totalSet } from "../schemas";
+import { hasTemplate, later } from "./inbox";
 import { startOf } from "./period";
 import { type Refusal, oneCall, playerCall } from "./score";
 import { rulesOf } from "./setup";
@@ -77,7 +78,24 @@ export function changeCounter(store: Store, player: number, counter: Counter, { 
   const value = held(counter, set ?? before.value + add!);
   const changed = value !== before.value;
   if (changed) write(store, holder, counter, value, before.at);
+  if (changed && holder && value < counter.most && (counter.refill?.amount ?? 0) > 0 && hasTemplate(store, "counter.full", counter.key)) {
+    const full = fullAt(counter, value, before.at, now);
+    if (full !== null) later(store, { player, kind: "counter.full", of: counter.key, key: `counter ${counter.key}`, data: { counter: counter.key }, ends: Infinity, loud: true }, full, now);
+  }
   return { value, changed };
+}
+/** When a refill makes this value full, with nothing taken meanwhile. Null when a reset comes first. */
+function fullAt(counter: Counter, value: number, at: number, now: number) {
+  const { refill, refill_from = 0, pauses = [], most } = counter;
+  const full = momentAfter(pauses, Math.max(at, refill_from), Math.ceil((most - value) / refill!.amount) * refill!.every_seconds * 1000);
+  return reset(counter, full, now) ? null : full;
+}
+/** When this counter of a player is full, or now when it is. Null when nothing fills it up. */
+export function fullAgain(store: Store, key: string, player: number, now: number): number | null {
+  const counter = rulesOf(store).counters.find((one) => one.key === key && !one.off);
+  if (!counter || (counter.refill?.amount ?? 0) <= 0) return null;
+  const { value, at } = standing(counter, rowOf(store, holderOf(counter, player), counter), now);
+  return value >= counter.most ? now : fullAt(counter, value, at, now);
 }
 const write = (store: Store, holder: number, counter: Counter, value: number, at: number) =>
   void store.all("INSERT INTO counter (player, counter, value, at) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET value = excluded.value, at = excluded.at", holder, counter.id, value, at);

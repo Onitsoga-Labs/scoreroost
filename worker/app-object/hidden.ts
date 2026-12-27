@@ -1,12 +1,17 @@
 import { boardFor } from "./board";
+import { relist } from "./creations";
 import { removeEntries } from "./erase";
 import { moveSeats } from "./league";
 import { goOn } from "./name-check";
+import { dropPush } from "./push";
+import { cutRooms, hideInRooms } from "./rooms";
 import { type Entry, type Refusal, enter, overBudget } from "./score";
+import { rulesOf } from "./setup";
 import { markSteam, takeOff } from "./steam";
 import { windowOf } from "./day";
 import type { Store } from "./store";
 import { turnParts } from "./team";
+import { restrictCups } from "./tournament";
 import { workOut } from "./window";
 import type { Room } from "../guard";
 import type { Reason } from "../reasons";
@@ -25,7 +30,9 @@ export const levelOf = (from: HiddenFrom | undefined) => (from === "everyone" ? 
 export function setSelfHidden(store: Store, player: number, on: boolean) {
   const changed = store.all<{ handle: string }>("UPDATE player SET hidden_self = ?1 WHERE number = ?2 AND hidden_self <> ?1 RETURNING handle", Number(on), player);
   store.leave(changed);
+  if (changed.length) relist(store, player);
   if (on && changed.length) takeOff(store, player);
+  if (on && changed.length) hideInRooms(store, player);
   if (!on && changed.length) markSteam(store, player); // They stand on Steam again.
 }
 export const hidSelf = (store: Store, player: number) => store.all("SELECT 1 FROM player WHERE number = ? AND hidden_self = 1", player).length > 0;
@@ -38,7 +45,9 @@ export function setHidden(store: Store, player: number, level: number) {
   const entries = moves ? entriesOf(store, player) : [];
   if (moves) removeEntries(store, player);
   store.leave(store.all("UPDATE player SET hidden_dev = ? WHERE number = ? RETURNING handle", level, player)); // A connection remembers whether it counts: online.ts.
+  relist(store, player);
   if (level) takeOff(store, player); // Steam shows a score to everybody.
+  if (level) hideInRooms(store, player);
   // `enter` and `workOut` look at the mark, so each entry lands in the right pool.
   for (const entry of entries) {
     const board = boardFor(store, entry.key)!;
@@ -62,7 +71,12 @@ export function restrictPlayer(store: Store, id: string, on: boolean, now: numbe
   store.change(now, () => {
     store.leave(store.all("UPDATE player SET restricted = ? WHERE number = ? RETURNING handle", on ? now : null, player.number));
     store.waiting = undefined; // Their scores take no place meanwhile: waiting.ts.
-    if (on) return;
+    relist(store, player.number);
+    if (on) {
+      if (rulesOf(store).tournaments.length) restrictCups(store, player.number, now);
+      if (store.extras && rulesOf(store).rooms.length) cutRooms(store, player.number, "gone");
+      return dropPush(store, player.number);
+    }
     goOn(store, player.number);
     markSteam(store, player.number); // Nothing was sent meanwhile.
   });

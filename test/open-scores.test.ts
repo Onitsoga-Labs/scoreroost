@@ -366,7 +366,7 @@ describe("a game without a server", () => {
 
     for (const path of ["/players", "/player-tokens", "/runs", "/events", "/move-code", "/moves", "/player"]) {
       const asked = await game(made, path, { method: "OPTIONS", headers: { Origin: GAME, "Access-Control-Request-Method": path === "/player" ? "DELETE" : "POST" } });
-      expect([asked.status, Object.fromEntries(asked.headers)], path).toEqual([204, expect.objectContaining({ "access-control-allow-origin": GAME, "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS", "access-control-allow-headers": "Authorization, Content-Type, Idempotency-Key", vary: "Origin" })]);
+      expect([asked.status, Object.fromEntries(asked.headers)], path).toEqual([204, expect.objectContaining({ "access-control-allow-origin": GAME, "access-control-allow-methods": "GET, POST, PUT, DELETE, OPTIONS", "access-control-allow-headers": "Authorization, Content-Type, Idempotency-Key, Game-Version", vary: "Origin" })]);
       expect((await game(made, path, { method: "OPTIONS", headers: { Origin: "https://evil.example" } })).status).toBe(403);
     }
     // The wrong method, and a call that there is not.
@@ -425,8 +425,9 @@ describe("a game without a server", () => {
     // A new player is dear: a whole IPv6 site counts as one.
     expect(await counts("/players", { body: {} })).toEqual([`LIMIT_OPEN new ${id} 2001:db8:1`]);
     expect(await counts("/moves", { body: { code: "AAAAAAAA" } })).toEqual([`LIMIT_OPEN move ${id} 2001:db8:1`, `LIMIT_PUBLIC ${id} move`]);
-    for (const path of ["/runs", "/events", "/move-code", "/player-tokens"]) expect(await counts(path, { bearer: guest.secret, body: {} }), path).toEqual([...own, `LIMIT_PLAYERS ${id} sends`]);
-    expect(await counts("/saves", { method: "GET", bearer: guest.secret })).toEqual([...own, expect.stringMatching(/^LIMIT_PUBLIC /)]); // Only the calls above have the high number.
+    for (const path of ["/runs", "/events", "/move-code", "/player-tokens"]) expect(await counts(path, { bearer: guest.secret, body: {} }), path).toEqual([...own, `LIMIT_PLAYERS ${id} sends guests`]);
+    expect(await counts("/saves", { method: "GET", bearer: guest.secret })).toEqual([`LIMIT_VISITOR parts ${id} 2001:db8:1:ab`, own[1], expect.stringMatching(/^LIMIT_PUBLIC .* guests$/)]); // Only the calls above have the high number, and a count of the address that nothing else uses up.
+    expect((await counts("/push", { method: "GET", bearer: guest.secret })).at(-1)).toBe(`LIMIT_PLAYERS ${id} push reads guests`); // Each game asks when it starts.
     expect(await counts("/runs", { bearer: "sr_ps_junk", body: { board: "g" } })).toEqual([visitor]);
 
     const slow = async (path: string, sent: Sent) => {

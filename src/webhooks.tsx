@@ -18,8 +18,22 @@ const KINDS: Record<(typeof WEBHOOK_EVENTS)[number], string> = {
   "league.moved": "A player went up or down a league",
   "rule.tell": "A rule of yours tells your server",
   "feedback.sent": "A player sent you a message",
+  "message.gift_taken": "A player took a gift from a message",
   "score.waiting": "A score waits for your server",
+  "room.finished": "A match ended",
   "player.deleted": "A player was deleted",
+  "gift_code.redeemed": "A player redeemed a gift code",
+  "purchase.counted": "A purchase counted",
+  "purchase.refunded": "A purchase was refunded",
+  "invite.sent": "A player invited a friend to play",
+  "referral.done": "A new player from an invite link was confirmed",
+  "crash.opened": "The game reported a new crash",
+  "experiment.ended": "An A/B test ended",
+  "creation.waiting": "A creation waits for a person",
+  "creation.reported": "A creation was reported",
+  "creation.decided": "A creation was kept or taken down",
+  "tournament.round": "A round of a tournament started",
+  "tournament.ended": "A tournament ended",
 };
 /** A line from the server names its kind as text. */
 const wordsFor = (kind: string) => (kind === "test" ? "A test from here or your server" : ((KINDS as Record<string, string>)[kind] ?? kind));

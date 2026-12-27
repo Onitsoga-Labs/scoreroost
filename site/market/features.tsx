@@ -1,14 +1,15 @@
 import type { Thing } from "../../src/signs";
 import { ICONS } from "../../worker/icons";
-import { MOST_SIGN_INS } from "../../worker/numbers";
+import { MOST_LANGUAGES } from "../../worker/messages";
+import { EXPERIMENTS, MOST_SIGN_INS, RECENT, ROOMS, TOURNAMENTS } from "../../worker/numbers";
 import { LIMITS } from "../../worker/reference";
 import { WEBHOOK_EVENTS, setup } from "../../worker/schemas";
 import { Sign } from "../layout";
 import { count, inside } from "../features";
+import { Untested } from "./control";
 import { End, Opening, type Show } from "./frame";
 
 type One = [name: string, says: string, to: string];
-const EVENTS = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"][WEBHOOK_EVENTS.length];
 /** How many of a thing one app can have. */
 const most = (name: string) => inside(setup, name).maxItems;
 const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]][] = [
@@ -25,8 +26,24 @@ const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]
       ["Ties", "Tied players share a rank, or you send a tiebreaker.", "/docs/boards"],
       ["Country rankings", "Also rank the same scores by country, or by any group you choose.", "/docs/boards"],
       ["Friends leaderboards", "Rank a player among their friends. Players add friends with a code, or your server sends up to 100 ids.", "/docs/friends"],
-      ["Prizes", "Give the top players coins or XP when a week closes. Each prize is paid once.", "/docs/points"],
+      ["Prizes", "Give the top players coins, XP or items when a week closes. Each prize is paid once.", "/docs/points"],
       ["Late and duplicate scores", "A late score counts for the day it was played, and a retry never counts twice.", "/why"],
+    ],
+  ],
+  [
+    "play",
+    "Multiplayer and tournaments",
+    "room",
+    "Live matches, matchmaking, brackets and score contests.",
+    [
+      ["Live matches", `${ROOMS.seats.least} to ${ROOMS.seats.most} players, taking turns or all at once. It isn't made for shooters.`, "/multiplayer"],
+      ["Private rooms", "One player opens a room, and friends join with its code.", "/multiplayer"],
+      ["Matchmaking", "Finds players with a similar rating. A player says yes first, because they may meet strangers.", "/multiplayer#line"],
+      ["Ratings", "Each rated match moves a rating up or down, and a leaderboard shows it.", "/multiplayer#winner"],
+      ["Reconnecting", "A player who loses the connection can come back to the same match.", "/multiplayer#signal"],
+      ["Brackets and Swiss rounds", `Up to ${TOURNAMENTS.players.matches} players. Your server sends who won each game.`, "/tournaments"],
+      ["Score contests", `Up to ${count(TOURNAMENTS.players.score)} players try for the best score, or the highest total, in a set time.`, "/tournaments"],
+      ["Entry fees and prizes", "In a currency from your game that players can't buy with real money. A prize can be an item too.", "/tournaments"],
     ],
   ],
   [
@@ -36,7 +53,7 @@ const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]
     "You set the limits, and you have the last word.",
     [
       ["Spending limits", "Limit what your copy uses at Cloudflare. It emails you when a limit is close and when one is reached, once you have set up email. A limit can't stop every cost.", "/your-cloud#limits"],
-      ["AI checks", "A model on Cloudflare looks at new names, messages, profile texts and avatars. It makes mistakes and never bans a player. Off by default.", "/fair-play#names"],
+      ["AI checks", "A model on Cloudflare looks at new names, messages, profile texts, avatars and level titles. It makes mistakes and never bans a player. Off by default.", "/fair-play#names"],
       ["Privacy and consent", "Which features need a yes from your players, which need a way to say no and which need a line in your notice.", "/docs/privacy"],
       ["Export or delete a player", "One call returns a player's data in one game. Another deletes the player from it.", "/docs/players"],
       ["Players can hide themselves", "A switch you add to your game takes them off public leaderboards, and they still see their own rank.", "/docs/fair-play#hide-myself"],
@@ -46,7 +63,7 @@ const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]
   ],
   [
     "progress",
-    "Achievements, streaks and currencies",
+    "Achievements, streaks, currencies and items",
     "streak",
     "Reward players for what they do, and for coming back.",
     [
@@ -59,6 +76,9 @@ const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]
       ["In-game currencies", "Players earn and spend coins, and every change is logged with its reason.", "/currencies"],
       ["XP and levels", "Set a leveling curve, or list the exact XP for each level.", "/currencies"],
       ["Energy", "It refills over time, and the API says when the next point is due.", "/currencies"],
+      ["Items", "Players own, stack, use and wear them. Sell them for in-game coins, alone or in a bundle.", "/items"],
+      ["Gift codes", "One code for everyone, or a list of codes that each work once.", "/items#codes"],
+      ["Purchase checks", "Checks App Store and Google Play purchases before it hands over coins or items. A refund takes back what's left.", "/items#purchases"],
       ["Pity timer", "Counts how many draws in a row a player has lost, so your server can make the tenth a win.", "/currencies"],
       ["Custom rules", "When a player does something and your condition is true, run up to five effects.", "/docs/rules"],
       ["Weekly leagues", "Small groups with tiers. The top players move up, and the bottom ones move down.", "/leagues"],
@@ -78,11 +98,17 @@ const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]
       ["One account across sign-ins", `With a code, a player joins up to ${MOST_SIGN_INS} sign-ins, such as Google and Apple, and keeps one progress on every device.`, "/docs/sign-in#join"],
       ["Friends and followers", "Players add friends with a code, and can block anyone. If you allow it, they can also send requests and follow each other.", "/docs/friends"],
       ["Online status", "Friends who both turned it on can see who's online. ScoreRoost doesn't store when someone was there.", "/docs/online"],
+      ["Play invites", "A friend gets an invite to join a game now. It ends by itself, and a player can turn invites off.", "/invites"],
+      ["Invite links", "Each player has a link and a code. An invite counts when a new player does what you picked, such as finishing the tutorial.", "/invites"],
+      ["Groups", "Players join a city, a school or a club, and your leaderboards can rank them inside it.", "/invites"],
+      ["Player cards", "A small profile with a level, badges and what the player wears.", "/docs/social#cards"],
+      ["Recent players", `The last ${RECENT.players} people someone played with, for ${RECENT.days} days, so they can add them as friends.`, "/docs/social#recent"],
+      ["Player-made levels", "Players publish levels and open them with a code. By default a level shows after you approve it.", "/player-levels"],
       ["Player names", "Until you turn them on, players show up as something like Wise Hoopoe 79. Then your server sends nicknames or players pick their own, and a second Ann shows as Ann#7310.", "/docs/names"],
       ["One player in several games", "Use the same player ID everywhere. If the player agrees, what they do in one game can count in another.", "/docs/studio"],
       ["Game saves", "A copy of each player's progress, in up to 5 slots of 64 KB. Save it from your server or from the game.", "/docs/saves"],
-      ["Messages from players", "Bug reports and ideas sent from inside your game. Your studio reads them, and it isn't a chat.", "/docs/feedback"],
-      ["Player segments", "Groups such as players who've been away for 14 days, for rules and live config. A player can say no.", "/docs/rules#segments"],
+      ["Messages from players", "Bug reports and ideas sent from inside your game. Your studio can answer each one once, in the player's inbox. It isn't a chat.", "/docs/feedback"],
+      ["Player segments", "Groups such as players who've been away for 14 days, for rules, news and live config. A player can say no.", "/docs/rules#segments"],
     ],
   ],
   [
@@ -97,10 +123,26 @@ const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]
       [`${ICONS.length} built-in icons`, "For boards, badges and coins. Upload your own and add banners, then read them all in one call.", "/docs/looks"],
       ["Public API keys", "A web page or a game can read your public boards with a key that isn't a secret.", "/docs/reading"],
       ["Secret keys with fewer rights", "A key can do everything, only send, or only read. If a smaller one leaks, it does less harm.", "/docs#keys"],
-      ["Games without a server", "The game sends its scores itself, and the board tells visitors that they aren't checked. It can count streaks and achievements too. Players could fake those, so they can't give points or currencies.", "/arcade-games"],
+      ["Games without a server", "The game sends its scores itself, and the board tells visitors that they aren't checked. It can count streaks and achievements too. Players could fake those, so they can't give points, currencies or items.", "/arcade-games"],
       ["Unity and Godot", "Complete code to copy for both. It calls the API over HTTPS, with no SDK.", "/arcade-games"],
       ["Live config", "Change a value, such as double XP, without a new build. Your game reads it when it starts.", "/docs/no-server#config"],
       ["Public totals", "One number that all your players add to, such as puzzles solved today. Off by default.", "/docs/stats#total"],
+    ],
+  ],
+  [
+    "live",
+    "Messages and live ops",
+    "message",
+    "Tell players what's new, and see what breaks.",
+    [
+      ["Inbox", "Messages that a player reads in your game. One can carry a gift.", "/notifications"],
+      ["News", `Write once for all players or one segment, in up to ${MOST_LANGUAGES} languages.`, "/notifications"],
+      ["Messages that send themselves", "For example when a streak is about to end, or when a friend passes someone's score.", "/notifications"],
+      ["Push notifications", "To phones, Macs and browsers. Phones and Macs need your own Apple and Google keys. Players opt in first, and separately for news.", "/notifications"],
+      ["Quiet hours", "By default, no push goes out at night in the player's time zone. Messages to one player have a daily limit, and news has its own.", "/notifications"],
+      ["Crash reports", "Your game sends what went wrong, once the player agrees. Reports of the same crash are counted together.", "/live-ops"],
+      ["A/B tests", "Give players different values of a live config setting and compare the groups. A player can say no.", "/live-ops"],
+      ["Game versions", "Offer an update to old versions, or require it.", "/live-ops"],
     ],
   ],
   [
@@ -129,11 +171,11 @@ const GROUPS: [id: string, title: string, sign: Thing, says: string, ones: One[]
     [
       ["MCP server", "Your coding agent sets up boards, rewards and rules, and you can see what it changed.", "/agents"],
       ["Setup in Git", "One file in your repo, checked in every pull request.", "/docs/setup-file"],
-      ["Webhooks", `${EVENTS} event types for your server, signed and retried.`, "/docs/webhooks"],
+      ["Webhooks", `${WEBHOOK_EVENTS.length} event types for your server, signed and retried.`, "/docs/webhooks"],
       ["Player analytics", "See your active, new and returning players, what they do, where they stop and how often your game is opened.", "/docs/stats"],
       ["CSV files", "Download a leaderboard, your daily counts or the latest events as a spreadsheet file.", "/docs/stats#files"],
       ["Studios and roles", `A studio is your team and its games, with up to ${count(LIMITS.apps)} apps and four roles.`, "/docs/limits"],
-      ["Export a studio", "All its apps, boards, players and scores in one file. Keys, logos, icons and banners aren't included.", "/docs/your-data"],
+      ["Export a studio", "All its apps, boards, players and scores in one file. Keys, logos, icons, banners, crash reports, matches and devices for push aren't included.", "/docs/your-data"],
       ["Nightly backups", "Kept for up to 30 days in your own Cloudflare storage. You can restore one app at a time.", "/your-cloud"],
       ["Two ways to sign in", "Cloudflare's login for your team, or codes by email.", "/docs/your-own-copy"],
       ["Admin page", "Only you can open it. Open sign-ups there, or block a person and their agents.", "/docs/your-own-copy"],
@@ -145,12 +187,12 @@ const all = GROUPS.reduce((sum, [, , , , ones]) => sum + ones.length, 0);
 export const everything: Show = {
   path: "/features",
   title: "Gamification API: the full feature list | ScoreRoost",
-  description: `All ${all} features on one page: leaderboards, achievements, streaks, in-game currencies, XP, leagues, embeds, an economy simulator and an MCP server.`,
+  description: `All ${all} features on one page: leaderboards, achievements, streaks, currencies, items, tournaments, messages, live ops and an MCP server.`,
   sky: "dusk",
   files: ["features.css"],
   body: (
     <>
-      <Opening title="Everything you can build with ScoreRoost" lead="Start with one leaderboard, and add achievements, streaks or in-game currencies when your game or app needs them. It's one self-hosted gamification API with spending limits, AI checks and privacy tools, and a single event can carry the scores and everything else the player did." more={["/docs", "Quick start in the docs"]}>
+      <Opening title="Everything you can build with ScoreRoost" lead="Start with one leaderboard, and add achievements, streaks, items or multiplayer when your game or app needs them. It's one self-hosted gamification API with spending limits, AI checks and privacy tools, and a single event can carry the scores and everything else the player did." more={["/docs", "Quick start in the docs"]}>
         <nav className="jump wrap" aria-label="On this page">
           {GROUPS.map(([id, title, sign]) => (
             <a key={id} href={`#${id}`}>
@@ -179,8 +221,9 @@ export const everything: Show = {
       <section className="part wrap room">
         <h2>How much one app can hold</h2>
         <p>
-          Each app can have {LIMITS.boards} leaderboards, {most("streaks")} streaks, {most("currencies")} currencies, {most("goals")} achievements and quests, {most("rules")} rules and {most("leagues")} leagues. You can set a spending limit for each app in your own copy. The docs list all the <a href="/docs/limits">API limits</a>.
+          Each app can have {LIMITS.boards} leaderboards, {most("streaks")} streaks, {most("currencies")} currencies, {most("items")} items, {most("goals")} achievements and quests, {most("rules")} rules, {most("leagues")} leagues, {ROOMS.kinds} kinds of match and {EXPERIMENTS.open} A/B tests at a time. You can set a spending limit for each app in your own copy. The docs list all the <a href="/docs/limits">API limits</a>.
         </p>
+        <Untested />
       </section>
       <End title="Run all of it in your own Cloudflare account" says="Every feature on this page comes with your copy. Set up one leaderboard first, and the rest can wait until you need it." next={["/why", "/simulator", "/daily-puzzles"]} />
     </>

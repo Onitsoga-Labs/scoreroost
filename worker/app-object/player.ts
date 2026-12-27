@@ -505,6 +505,9 @@ export function reportedNames(store: Store) {
   return { of: of + teams.of, list: rows.map((row) => ({ player: row.player, name: row.name, tag: row.name_tag!, label: labelOf(row, all), ...atHome(row) })), ...(teams.of && { teams: teams.list }) };
 }
 
+/** Notes that a player had a seat in a match or did something with an item. Neither has to be an event, and what they leave goes long before the player would. By our clock, and one row a day at most. */
+export const playedToday = (store: Store, player: number) => void store.all("UPDATE player SET played_day = ?1 WHERE number = ?2 AND ifnull(played_day, '') < ?1", dateOf(Date.now()), player);
+
 /** Notes that a player was here, and says their last day before this. Only the first event of a day writes. A player that the game made, or who signed in there, is counted apart too, so that a plan can leave them out. */
 export function seen(store: Store, player: number, now: number) {
   const today = dateOf(now);

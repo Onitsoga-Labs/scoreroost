@@ -10,14 +10,15 @@ export type Kind = "secret" | "public" | "player" | "guest" | "copy";
  * `takes`: it takes away, or can. It passes when a spending limit is full, and the app's object has the last word: a player has a right to be deleted.
  * `right`: a player has a right to it, whatever became of the app: a copy, a deletion, and taking a yes back. It passes a studio or an app that we stopped, the end of the service and a stop of new data.
  * Never a restore, which would lose it. Where the same call can also say yes, its handler asks `noYes`. The limits hold for it as for the others.
+ * `any_version`: a version of the game that is too old may still send it, because the player has paid already. For the same reason it still passes when a limit stops strangers.
  * `kinds`: which secret keys with fewer rights open it too. A full key opens every call for `secret`. A call that says nothing here is for a full key only.
  * A key that only reads gets no call that makes or gives out a token, a code or a secret, also when that writes nothing: GET /v1/webhooks has the secrets of the webhooks.
  * A key that only sends reads no list, and deletes no player, score or save. For a player whom it can name, it makes a player token and a score card, and an event can change or remove their look and name and answers with their places, streaks and points.
  * `lists`: the answer names several players, so a stolen key gets many with one call: worker/key-use.ts.
  * `copy` is the copy key of a studio. It fetches the one file and nothing else, and no other key fetches that.
- * `guest` is the secret of a guest that a game without a server made, or of a player who signed in there. With it the game writes to boards, streaks and achievements with `unchecked`, and sends, lists and deletes the player's own messages and saves. It also takes the player's choice about player segments and public lists, sets, reads and removes their own name, and gives the player a copy of their data. It reads nothing else.
+ * `guest` is the secret of a guest that a game without a server made, or of a player who signed in there. With it the game writes to boards, streaks and achievements with `unchecked`, and sends, lists and deletes the player's own messages and saves. It also takes the player's choice about player segments and public lists, sets, reads and removes their own name, and gives the player a copy of their data. It buys, uses, wears and lists the player's items and redeems gift codes, as far as the developer lets a game do that. It reads the player's inbox, and says whether and where push may ring for them. It reads nothing else.
  */
-export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; takes?: true; right?: true; lists?: true; kinds?: Exclude<SecretKind, "full">[] }> = {
+export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; takes?: true; right?: true; any_version?: true; lists?: true; kinds?: Exclude<SecretKind, "full">[] }> = {
   "POST /v1/events": { by: ["secret"], kinds: ["send"], writes: true },
   "POST /v1/events/batch": { by: ["secret"], kinds: ["send"], writes: true },
   "POST /v1/import": { by: ["secret"], writes: true },
@@ -171,7 +172,150 @@ export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; ta
   "POST /v1/public/:key/sign-in/link-code": { by: ["public"], writes: true },
   "POST /v1/public/:key/sign-in/link": { by: ["public"], writes: true },
   "POST /v1/public/:key/sign-in/unlink": { by: ["public"], writes: true, takes: true, right: true },
+  // Messages. A key with fewer rights opens no inbox: what a player was sent is more than any board says. News is the same for everybody, so a key that reads gets the list.
+  "GET /v1/players/:id/messages": { by: ["secret"], right: true },
+  "POST /v1/players/:id/messages/read": { by: ["secret"], writes: true },
+  "DELETE /v1/players/:id/messages/:message": { by: ["secret"], writes: true, takes: true, right: true },
+  "POST /v1/players/:id/messages/:message/take": { by: ["secret"], writes: true },
+  "POST /v1/players/:id/news/:news/take": { by: ["secret"], writes: true },
+  "POST /v1/messages": { by: ["secret"], writes: true },
+  "GET /v1/news": { by: ["secret"], kinds: ["read"] },
+  "POST /v1/news": { by: ["secret"], writes: true },
+  "PUT /v1/news/:news": { by: ["secret"], writes: true },
+  "DELETE /v1/news/:news": { by: ["secret"], writes: true, takes: true },
+  "POST /v1/feedback/:feedback/answer": { by: ["secret"], writes: true },
+  "GET /v1/public/:key/messages": { by: ["guest"], right: true },
+  "POST /v1/public/:key/messages/read": { by: ["guest"], writes: true },
+  "DELETE /v1/public/:key/messages/:message": { by: ["guest"], writes: true, takes: true, right: true },
+  "POST /v1/public/:key/messages/:message/take": { by: ["guest"], writes: true },
+  "POST /v1/public/:key/news/:news/take": { by: ["guest"], writes: true },
+  "GET /v1/public/:key/news": { by: ["public"] },
+  // Push. As for messages: whether a player's phone rings, and where, is for a full key. A `PUT` also takes a no, so its handler decides about the rest.
+  "GET /v1/players/:id/push": { by: ["secret"], right: true },
+  "PUT /v1/players/:id/push": { by: ["secret"], writes: true, takes: true, right: true },
+  "PUT /v1/players/:id/push/devices": { by: ["secret"], writes: true },
+  "DELETE /v1/players/:id/push/devices/:device": { by: ["secret"], writes: true, takes: true, right: true },
+  "POST /v1/push/test": { by: ["secret"], writes: true },
+  "GET /v1/push/stats": { by: ["secret"], kinds: ["read"] },
+  "GET /v1/public/:key/push": { by: ["guest"], right: true },
+  "PUT /v1/public/:key/push": { by: ["guest"], writes: true, takes: true, right: true },
+  "PUT /v1/public/:key/push/devices": { by: ["guest"], writes: true },
+  "DELETE /v1/public/:key/push/devices/:device": { by: ["guest"], writes: true, takes: true, right: true },
+  "POST /v1/public/:key/push/opened": { by: ["guest"], writes: true },
+  "GET /v1/public/:key/push-key": { by: ["public"] },
+  // Social. Invites, links and groups: calls/invites.ts and calls/groups.ts. Who invites whom is no more for a key that only reads than who is friends with whom.
+  "GET /v1/players/:id/invites": { by: ["secret"], right: true, lists: true },
+  "PUT /v1/players/:id/invites/:other": { by: ["secret"], writes: true },
+  "POST /v1/players/:id/invites/:other/accept": { by: ["secret"], writes: true },
+  "DELETE /v1/players/:id/invites/:other": { by: ["secret"], writes: true, takes: true, right: true },
+  "GET /v1/players/:id/invite-links": { by: ["secret"], right: true },
+  "POST /v1/players/:id/invite-links": { by: ["secret"], writes: true },
+  "POST /v1/players/:id/invite-links/use": { by: ["secret"], writes: true },
+  "DELETE /v1/players/:id/invite-links/:code": { by: ["secret"], writes: true, takes: true, right: true },
+  "POST /v1/players/:id/referral": { by: ["secret"], kinds: ["send"], writes: true },
+  "GET /v1/players/:id/groups": { by: ["secret"], kinds: ["read"], right: true },
+  "PUT /v1/players/:id/groups": { by: ["secret"], writes: true, takes: true, right: true }, // To put somebody into a group is refused in its handler, as everywhere.
+  "GET /v1/boards/:board/groups/:group": { by: ["secret"], kinds: ["read"], lists: true },
+  "POST /v1/player-cards": { by: ["secret"], kinds: ["read"], lists: true },
+  "POST /v1/played-together": { by: ["secret"], kinds: ["send"], writes: true },
+  "GET /v1/public/:key/invites": { by: ["guest"], right: true },
+  "PUT /v1/public/:key/invites/:other": { by: ["guest"], writes: true },
+  "POST /v1/public/:key/invites/:other/accept": { by: ["guest"], writes: true },
+  "DELETE /v1/public/:key/invites/:other": { by: ["guest"], writes: true, takes: true, right: true },
+  "GET /v1/public/:key/invite-links": { by: ["guest"], right: true },
+  "POST /v1/public/:key/invite-links": { by: ["guest"], writes: true },
+  "POST /v1/public/:key/invite-links/use": { by: ["guest"], writes: true },
+  "DELETE /v1/public/:key/invite-links/:code": { by: ["guest"], writes: true, takes: true, right: true },
+  "GET /v1/public/:key/player/groups": { by: ["guest"], right: true },
+  "PUT /v1/public/:key/player/groups": { by: ["guest"], writes: true, takes: true, right: true },
+  "GET /v1/public/:key/boards/:board/groups/:group": { by: ["public", "player"] },
+  "POST /v1/public/:key/player-cards": { by: ["public", "player"] },
+  // Items: calls/items.ts. No key with fewer rights gives, takes, buys or makes a code. `PUT` takes something off where a limit is full. The rest is refused in its handler.
+  "GET /v1/items": { by: ["secret"], kinds: ["read"] },
+  "GET /v1/players/:id/items": { by: ["secret"], kinds: ["read"] },
+  "GET /v1/players/:id/items/log": { by: ["secret"], kinds: ["read"] },
+  "POST /v1/players/:id/items": { by: ["secret"], writes: true },
+  "POST /v1/players/:id/items/buy": { by: ["secret"], writes: true },
+  "POST /v1/players/:id/items/use": { by: ["secret"], writes: true },
+  "PUT /v1/players/:id/worn/:slot": { by: ["secret"], writes: true, takes: true },
+  "GET /v1/gift-codes": { by: ["secret"], kinds: ["read"] },
+  "PUT /v1/gift-codes/:batch": { by: ["secret"], writes: true, setup: true },
+  "POST /v1/gift-codes/:batch/codes": { by: ["secret"], writes: true, setup: true },
+  "DELETE /v1/gift-codes/:batch": { by: ["secret"], writes: true, takes: true },
+  "POST /v1/players/:id/redeem": { by: ["secret"], writes: true },
+  "GET /v1/public/:key/items": { by: ["public"] },
+  "GET /v1/public/:key/items/mine": { by: ["player", "guest"] },
+  "POST /v1/public/:key/items/buy": { by: ["guest"], writes: true },
+  "POST /v1/public/:key/items/use": { by: ["guest"], writes: true },
+  "PUT /v1/public/:key/worn/:slot": { by: ["guest"], writes: true, takes: true },
+  "POST /v1/public/:key/redeem": { by: ["guest"], writes: true },
+  // Purchases.
+  "POST /v1/players/:id/purchases": { by: ["secret"], writes: true },
+  "GET /v1/players/:id/purchases": { by: ["secret"], kinds: ["read"], right: true },
+  "POST /v1/public/:key/purchases": { by: ["guest"], writes: true, any_version: true },
+  // Apple tells of refunds. No key and no secret: its signature is the proof. It takes away, so it passes when a limit is full.
+  "POST /v1/public/:key/purchases/apple": { by: ["public"], writes: true, takes: true },
+  // Rooms: calls/rooms.ts and calls/game-rooms.ts. The record says what players did together, so it is for a full key, and so is the result, which moves ratings.
+  "POST /v1/rooms": { by: ["secret"], kinds: ["send"], writes: true },
+  "GET /v1/rooms": { by: ["secret"], kinds: ["read"] },
+  "GET /v1/rooms/:room": { by: ["secret"], lists: true },
+  "POST /v1/rooms/:room/result": { by: ["secret"], writes: true },
+  "POST /v1/rooms/:room/private": { by: ["secret"], kinds: ["send"], writes: true },
+  "DELETE /v1/rooms/:room": { by: ["secret"], kinds: ["send"], writes: true, takes: true },
+  "GET /v1/players/:id/ratings": { by: ["secret"], kinds: ["read"] },
+  "GET /v1/public/:key/rooms": { by: ["guest"] },
+  "POST /v1/public/:key/rooms": { by: ["guest"], writes: true },
+  "POST /v1/public/:key/rooms/join": { by: ["guest"], writes: true },
+  "DELETE /v1/public/:key/rooms/:room": { by: ["guest"], writes: true, takes: true },
+  "GET /v1/public/:key/ratings": { by: ["guest"] },
+  // Both open a WebSocket. Without a player token they open nothing.
+  "GET /v1/public/:key/rooms/:room/connect": { by: ["public", "player"] },
+  "GET /v1/public/:key/matchmaking/:kind/connect": { by: ["public", "player"] },
+  // Tournaments: calls/tournaments.ts and public.ts. A result leads to a prize, so what writes needs a full key. Who leaves takes their name off a public list, so that passes everywhere.
+  "GET /v1/tournaments": { by: ["secret"], kinds: ["read"] },
+  "GET /v1/tournaments/:id": { by: ["secret"], kinds: ["read"], lists: true },
+  "DELETE /v1/tournaments/:id": { by: ["secret"], writes: true, takes: true },
+  "PUT /v1/tournaments/:id/players/:player": { by: ["secret"], writes: true },
+  "DELETE /v1/tournaments/:id/players/:player": { by: ["secret"], writes: true, takes: true, right: true },
+  "POST /v1/tournaments/:id/matches/:match": { by: ["secret"], writes: true },
+  "GET /v1/public/:key/tournaments": { by: ["public", "player"] },
+  "GET /v1/public/:key/tournaments/:id": { by: ["public", "player"] },
+  "PUT /v1/public/:key/tournaments/:id/me": { by: ["guest"], writes: true },
+  "DELETE /v1/public/:key/tournaments/:id/me": { by: ["guest"], writes: true, takes: true, right: true },
+  "PUT /v1/public/:key/tournaments/:id/ready": { by: ["guest"], writes: true },
+  // Health.
+  "POST /v1/public/:key/crashes": { by: ["public"], writes: true },
+  "GET /v1/crashes": { by: ["secret"], kinds: ["read"] },
+  "GET /v1/crashes/:crash": { by: ["secret"], kinds: ["read"] },
+  "PUT /v1/crashes/:crash": { by: ["secret"], writes: true },
+  "GET /v1/experiments": { by: ["secret"], kinds: ["read"] },
+  // Creations. A send key takes what players do in the game, and deletes none. `takes`: to hide one and to take a like back. The rest is refused in its handler.
+  "GET /v1/creations": { by: ["secret"], kinds: ["read"], lists: true },
+  "GET /v1/creations/:code": { by: ["secret"], kinds: ["read"] },
+  "POST /v1/creations/:code/decision": { by: ["secret"], writes: true },
+  "GET /v1/players/:id/creations": { by: ["secret"], kinds: ["read"], right: true }, // The list of friends is refused to a key that only reads.
+  "POST /v1/players/:id/creations": { by: ["secret"], kinds: ["send"], writes: true },
+  "POST /v1/players/:id/creations/stop": { by: ["secret"], writes: true, takes: true },
+  "PUT /v1/players/:id/creations/:code": { by: ["secret"], kinds: ["send"], writes: true },
+  "DELETE /v1/players/:id/creations/:code": { by: ["secret"], writes: true, takes: true, right: true },
+  "POST /v1/players/:id/creations/:code/hidden": { by: ["secret"], kinds: ["send"], writes: true, takes: true },
+  "POST /v1/players/:id/creations/:code/play": { by: ["secret"], kinds: ["send"], writes: true },
+  "POST /v1/players/:id/creations/:code/like": { by: ["secret"], kinds: ["send"], writes: true, takes: true },
+  "POST /v1/players/:id/creations/:code/report": { by: ["secret"], kinds: ["send"], writes: true },
+  "GET /v1/public/:key/creations": { by: ["public"] },
+  "GET /v1/public/:key/creations/:code": { by: ["public", "guest"] }, // With the secret of its maker also one that nobody else can open.
+  "GET /v1/public/:key/player/creations": { by: ["guest"], right: true },
+  "POST /v1/public/:key/creations": { by: ["guest"], writes: true },
+  "PUT /v1/public/:key/creations/:code": { by: ["guest"], writes: true },
+  "DELETE /v1/public/:key/creations/:code": { by: ["guest"], writes: true, takes: true, right: true },
+  "POST /v1/public/:key/creations/:code/hidden": { by: ["guest"], writes: true, takes: true },
+  "POST /v1/public/:key/creations/:code/play": { by: ["guest"], writes: true },
+  "POST /v1/public/:key/creations/:code/like": { by: ["guest"], writes: true, takes: true },
+  "POST /v1/public/:key/creations/:code/report": { by: ["guest"], writes: true },
 };
+
+/** Whether a version of the game that is too old is stopped at this call. Never a read, a right of the player, or what takes something away. */
+export const stopsOld = (call: (typeof CALLS)[string] | undefined) => !!call?.writes && !call.right && !call.takes && !call.any_version;
 
 /** The calls of a key with fewer rights that need naming, for a sentence. Of a key for reading, those that are no GET. */
 export const callsFor = (kind: "send" | "read") =>

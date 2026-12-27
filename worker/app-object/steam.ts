@@ -309,18 +309,21 @@ function endLines(store: Store, now: number) {
   return ended.length;
 }
 
-/** The calls of this wake: removals first, then players with few calls today. Who needs none after all is done here. Call it only inside `store.change`. */
-export function planSteam(store: Store, now: number, scores: boolean): { groups: Group[]; did: number } {
+/** How many calls of this wake are for removals, which go before anything else. */
+export const removalsDue = (store: Store, now: number) => store.all("SELECT 1 FROM steam_gone WHERE due <= ? LIMIT ?", now, CALLS).length;
+
+/** The calls of this wake: removals first, then players with few calls today. Who needs none after all is done here. `most`: so many calls are left. Call it only inside `store.change`. */
+export function planSteam(store: Store, now: number, scores: boolean, most = CALLS): { groups: Group[]; did: number } {
   const [state] = store.all<State>(`SELECT ${STATE} FROM steam_state`);
   if (!state) return { groups: [], did: 0 };
   const room = roomOf(state, now);
   const groups: Group[] = [];
   let did = 0;
-  const lines = store.all<{ steam: string; board: number }>("SELECT steam, board FROM steam_gone WHERE due <= ? ORDER BY due LIMIT ?", now, Math.max(0, Math.min(CALLS, room.removals)));
+  const lines = store.all<{ steam: string; board: number }>("SELECT steam, board FROM steam_gone WHERE due <= ? ORDER BY due LIMIT ?", now, Math.max(0, Math.min(CALLS, most, room.removals)));
   for (const { steam, board } of lines) groups.push({ steam, tasks: [{ kind: "remove", steam, board }], fresh: [] });
   // A look at everybody goes on during a pause, and wakes the app for that.
   if ((state.paused_until ?? 0) > now) return { groups: [], did };
-  let left = Math.min(CALLS - groups.length, room.scores);
+  let left = Math.min(Math.min(CALLS, most) - groups.length, room.scores);
   if (!scores || state.leaving !== null) return { groups, did };
   const rows = [0, 1].flatMap((often) => store.all<Row>(`SELECT ${ROW} FROM steam_player WHERE due <= ? AND often = ? ORDER BY due LIMIT ?`, now, often, LOOKS)).slice(0, LOOKS);
   for (const row of rows) {

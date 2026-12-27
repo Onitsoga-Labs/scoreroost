@@ -84,6 +84,20 @@ const SAYS_NOTHING = {
   joined_sign_in: "a way in too",
   steam_player: "where their scores go, and the scores are there",
   passkey_ask: "a passkey that is being made, for 10 minutes",
+  inbox: "what others told them. A gift that nobody took counts, and test/messages.test.ts has that",
+  told: "what they read and chose about messages",
+  receiver: "a device that rings",
+  push: "what waits to ring, for a day",
+  news_taken: "that a gift of the news was taken, and what it gave is in the others",
+  play_invite: "an invite to play, for a day",
+  invite_link: "a link that they shared, for some days",
+  referral: "by whom they came",
+  grouped: "a choice, such as a city",
+  met: "with whom they played, for a week",
+  owned_log: "explains what they own, and that is there too",
+  code_used: "that a code was used, and what it gave is in the others",
+  room_seat: "a place in a match, which the rating counts",
+  experiment_done: "that a test counted them once",
 };
 
 it("empties every table that names a player, and each one says whether it counts as having something", () =>

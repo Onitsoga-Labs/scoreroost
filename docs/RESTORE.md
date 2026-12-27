@@ -2,6 +2,11 @@
 
 How to get data back. There are two tools: our own copies, and Cloudflare's history.
 
+## After a way back to 0.1.1
+
+- Restore only copies from before the update, or update again first. 0.1.1 refuses a copy with a board that has an item as a prize or a list for each creation.
+- Copies that 0.1.1 makes in that time hold none of the new parts, such as items, messages and creations. A restore of one after the next update brings these back empty.
+
 ## Which one
 
 | What happened | Use |
@@ -15,7 +20,7 @@ How to get data back. There are two tools: our own copies, and Cloudflare's hist
 ## What our copies hold
 
 - Every night, each app that changed: `apps/<id>/<date>.jsonl`. An app without changes gets a copy each week. The daily clean-up alone is no change. A restore is one.
-- An app's copy holds boards with their open periods, players, entries, streaks with their warnings, points, goals, counters, rules, player segments, live config, leagues with tiers and seats, teams with their members and parts, webhooks with their messages (the news of a deletion only while it waits), event keys and daily usage. It does not hold the event log, any code or secret, any name of a player or a team, or any message of a player to the developer. It does hold which players and teams may have no name, and which players may send no message. Cloudflare's history of the database can keep a removed name for up to 30 days.
+- An app's copy holds boards with their open periods, players, entries, streaks with their warnings, points, goals, counters, rules, player segments, live config, leagues with tiers and seats, teams with their members and parts, webhooks with their messages (the news of a deletion only while it waits), event keys and daily usage. It also holds the inbox of players without answers and without lines that name another player, their choices about push and news, news, items with their history, gift codes as keyed hashes, purchases, groups, open invite links with their codes, who came by a link, ratings, tournaments with their players, A/B tests, and creations with their content and marks. It does not hold the event log, any code for a sign-in, a move or a recovery, any secret, any name of a player or a team, or any message of a player to the developer. It has no device for push, no time zone or language of a player, no crash report, no match, no invite to play and no recent player. It does hold which players and teams may have no name, and which players may send no message. Cloudflare's history of the database can keep a removed name for up to 30 days.
 - Every night, the accounts and apps of D1: `database/<date>.json`. The spending limits of the copy, the studios and the apps are in it, and the use of each day.
 - One copy a day. A backup that you start by hand never replaces the copy of the same day.
 - An app that is being restored is not copied, also not after a restore that stopped half way, when the app is suspended.
@@ -52,16 +57,19 @@ What the restore does for you:
 - A player who was hidden from everyone after the copy also sits apart in the leagues again.
 - News of a deletion (`player.deleted`) that still waited for a webhook goes out after the restore. All other webhook messages made since the copy are lost.
 - Secrets of a player that were ended stay ended. The higher number of the copy and of now counts.
-- How long inactive players, messages, the points history and the log stay is as it is now, not as in the copy. Only an empty app takes it from the copy.
+- How long inactive players, messages, the history of points and items and the log stay is as it is now, not as in the copy. Only an empty app takes it from the copy.
 - A name that was stopped after the copy stays stopped. So are the messages of a player who was stopped.
-- All of this also holds for a player who first came after the copy: a stopped name, stopped messages, a no to player segments, hiding and a restriction. That player comes back with these marks and nothing else, and goes after the quiet days like everybody.
-- A player who said no to player segments after the copy keeps the no. One who took it back after the copy has the no again, until they take it back once more.
+- All of this also holds for a player who first came after the copy: a stopped name, stopped messages, a no to player segments, invites, recent players or groups, a stop as a maker, hiding and a restriction. That player comes back with these marks and nothing else, and goes after the quiet days like everybody.
+- A player who said no to player segments, invites, the list of recent players or groups after the copy keeps the no. A maker who was stopped stays stopped. One who took it back after the copy has the no again, until they take it back once more.
 - Player segments come from the copy. One is on only if it is on now. A value of live config for a segment that the copy does not have loses that part, and everybody gets the default. No size comes back, so count again.
 - What players wrote to the developer is in no copy. The restore reads the messages that stand now, and puts them back when the players are loaded. One that was deleted does not come back. One of a player who is not in the copy goes. Each message keeps its key, so when the developer sends it again it counts once. The switch for messages is on only if it is on now.
 - Game saves come from the copy. One that was deleted after the copy does not come back, also when its slot was used again. So it is when all saves were deleted at once after the copy, or ended because saves were off, also when saves are on again. The setting for saves stays as it is now. When saves are off, those that came back go on the date that was set, or 30 days after the restore. A device with a newer save than the copy gets `save_conflict`, and the player chooses.
+- What players built (creations) stands as it is now, not as in the copy. So no title, no content and no taken-down level comes back that somebody changed or took away since. One that is only in the copy waits until a person says yes again, and one that was deleted stays away. One whose maker is not in the copy goes. What players played, liked and reported comes from the copy, so what they did since is lost. Only an empty app takes all of them from the copy as they are there, and then each change and each decision since the copy is lost.
 - Codes by email and the settings of the sign-in page (`sign_in`) stay as they are now, also when the copy had them on. In an app that lost everything they are off, and somebody has to set them again. A code that was on its way does not work any more, so the player asks for a new one. So does a code that takes a player from the browser back into the game: no copy has one, and `returns` stays as it is now. The sign-in page (`/play/<public key>`) reads the settings of today too. While the app is restored it says that it is closed, and its page for a deletion opens and asks to try again later. The last use of a joined email sign-in comes back with the player.
 - Online status: every connection closes when the restore starts. The app's setting is the one of now, and off if it was turned off since. `show_online` is off for every player, and each one has to turn it on again.
+- What players bought at Apple or Google stays as it is now. A purchase from after the copy gives again what it gave, also to a player who came later. One that was refunded since is taken back. A purchase that the copy has gives nothing twice.
 - Friends, followers, blocks and the two switches of each player are as they are now, not as in the copy. So no block, no removed friend, no removed follower and no switch that was turned off is undone. They come from the copy `before-restore-<time>`, also on a second try after a first that stopped half way. Only an empty app takes them from the copy, with the setting, and never one made for children. Open requests and codes do not come back. The setting is the one of now, not that of the copy. A player of a block who is in no copy comes back with the block and nothing else.
+- Groups and invite links are as they are now too, so a link that was taken back stays gone. Who came by a link and how many counted come from the copy, as the progress that they earned, so a reward that the restore took back can come again. Invites to play and recent players come from nowhere: they start empty.
 - It pays the prizes of each period that was open in the copy and has closed since. The ledger dates them to when they were due. No second `period.closed` goes out, and no `level.up` for these prizes.
 - It pays only when everything is loaded. Players on the deleted list get nothing. A period that was paid in the copy is not paid again.
 - A board comes back public only if it is public now. A board that was closed after the copy stays closed.
@@ -73,6 +81,11 @@ What the restore does for you:
 - The signing keys of a game are those of now, so a version that was ended stays ended. A board that needs signatures now still needs them after the restore, when it has `unchecked` in the copy. An app that never had a signing key, because it lost everything, takes the versions of the copy. No copy has a key: it is worked out from `PLAYER_HASH_KEY`, the id of the app and the version. So an app with another id, or in another Cloudflare account, has other keys, and its game needs a new build.
 - Actions from or for another game stay off when they were turned off. An app that was taken off `studio_from` stays off it. A rule that sends to another app comes back turned off, unless it is on now and sends there.
 - The counts of what each secret key did stay, also of its refused calls, with the higher number of the copy and of now.
+- The settings of the newer parts stay as they are now: `messages`, `languages`, `invites`, `invite_links`, `player_cards`, `recent_players`, `item_use`, `purchases`, `crashes`, `game_versions` and `creations`. So do the kinds of groups. Items and products come from the copy, as what players own does.
+- Kinds of matches, ladders, tournaments and templates come from the copy. Each one is on only if it is on now.
+- Messages in the inbox, news, and the choices about push and news stay as they are now. Answers to players and messages that name another player are in no copy, so they are lost. Which gifts of news were taken comes from the copy. Devices, time zones and languages are gone until each game sends them again.
+- Gift codes: a batch that was deleted since the copy stays gone. The code, the limit and the end of a batch are those of now, and what it gives comes from the copy. A code that was used in the copy or now stays used.
+- Ratings and tournaments come from the copy. A tournament that was open or running in the copy is cancelled with the reason `restored`, and its fees go back. No match comes back.
 - Live config stays as it is now. No value of the copy comes back, also not one that was changed since: the old value may have held a secret by mistake, and everybody could read it again. If a value of now is wrong, its developer corrects it by hand.
 
 **After a second try** all of this holds too. A file `before-restore-<time>.unfinished` in the bucket says that a restore emptied the app and did not finish. The next try goes by the copy of that name and makes no new one. The file holds the ids of the webhooks that somebody removed in the meantime, so they stay removed. The file goes when a restore finishes. Never remove it by hand. On an app that is live it counts for nothing.
@@ -92,12 +105,16 @@ What the restore does for you:
 - A name that was stopped since the copy is allowed again, so ask the developer to check.
 - All player segments are off, `studio_from` is empty, and each rule that sends to another app is off. The developer turns them on again. In an app made for children they stay off.
 - A no to player segments that came after the copy is lost, and so is a no to public boards. Ask the developer to send each one again. In a game where the player says it, the game has to send it again. So is hiding a player, a restriction, and the end of a player's secrets: a stolen one works again.
+- Purchases are those of the copy. One from after the copy is lost here, but the store still has it: when the game or the server sends it again, it counts. A refund from after the copy is lost too, and Google's list brings back those of the last 30 days only when nobody asked for them since.
 - Friends, followers, blocks and the switches of players are those of the copy. A block, a removal and a switch that was turned off since the copy are lost. Tell the developer, so that players can block again. Friends made since are lost too.
+- A no to push, to news or to single texts from after the copy is lost, so the player's yes from the copy stands again. Devices are in no copy, but a game that reads that yes sends its device again, and it rings. Ask the developer to send each no again, or to let the game ask the players again.
+- Groups and invite links are those of the copy. A link that was taken back since the copy works again until its end.
 - No player is linked with Steam any more, and no board or goal sends anything there. The page can still say that the app is connected, because that is in the database. Nothing is sent and nothing comes off then. Disconnect the app and connect it again. Scores that were on Steam stay there. The developer can clear a leaderboard in Steamworks. Players say yes again.
 - Saves that were all deleted at once since the copy come back. Saves are off, so they go 30 days after the restore. The developer can delete them sooner.
 - The versions of the signing keys are those of the copy. One that was ended since works again, so the developer ends it once more. One that was made since does not work, so a build with it gets `signature_wrong` until the developer makes that version again: the same number gives the same key.
 - The webhooks come from the copy and are turned off, because one of them may have been removed since. The developer turns each one on again.
 - Old results that a board no longer keeps (`keep_periods`) come back with the copy and go again at the next clean-up. The number of today counts. To get results back after a mistake, set it to `null` first, then restore.
+- The settings and the lists of the newer parts come from the copy as they were. In an app made for children the settings stay off, and so do its groups, matches, ladders, tournaments and templates.
 - Live config comes from the copy, but only when nothing at all is set up now: no board, no rule, no webhook and no setting. Tell the developer to look at each value, because one of them may have been removed or replaced since.
 
 Fourteen things stay wrong:
@@ -116,6 +133,8 @@ Fourteen things stay wrong:
 - A team that was deleted since the copy comes back without its name, and a member who left since is in it again. Ask the developer to delete the team or remove the member again.
 - Messages of players that waited for the AI check are not checked any more. They stay, without a mark.
 - Small counts of the day start again: messages of guests, the pace of saves and of name changes, and the Steam calls of a player who said no.
+- Crash reports are in no copy, so a restore takes them away. A crash that was marked as fixed or ignored is new again when it comes, and `crash.opened` can go out once more.
+- A/B tests are those of now, with their counts and results. One that was planned or ran has ended after the restore, without a result, and `experiment.ended` goes out with `stopped: restore`. Live config keeps the values of now. Only an empty app takes the tests from the copy, and not when it is made for children.
 
 **It refuses the copy:** a line does not fit. The app is as it was. Choose another copy, or run the version of the code that made it.
 
@@ -222,7 +241,7 @@ The apps and their players are not in D1. Their objects stay. The control copy b
 1. Make a new D1 database in the EU. Take the newest `database/<date>.json`.
 2. Apply the migrations, then insert the rows in the order of the file.
 3. Set `user.name` to an empty text, because the table needs it.
-4. Skip `api_key`, `copy_key` and `agent_key`. A key cannot work without its hash. Keep the rows of `last_sign_in`: without them each login counts from the day that its account was made. The copy leaves out who was warned, so everybody hears it again before a login goes. Load the column `player_mail` of `workspace` as 0, because a yes can have been taken back after the copy. Turn it on again on `/ops` for each studio that you trust. Skip `play_games_client` and `steam_app` too: the secret of the one and the key of the other are not in the copy. The studio types them in again under “Players sign in with”. An app that was connected with Steam finds no key then. It disconnects itself at its next try, and its scores stay on Steam.
+4. Skip `api_key`, `copy_key` and `agent_key`. A key cannot work without its hash. Keep the rows of `last_sign_in`: without them each login counts from the day that its account was made. The copy leaves out who was warned, so everybody hears it again before a login goes. Load the column `player_mail` of `workspace` as 0, because a yes can have been taken back after the copy. Turn it on again on `/ops` for each studio that you trust. Skip `play_games_client`, `steam_app` and `outside_key` too: their secrets and keys are not in the copy. The studio types them in again: the first two under “Players sign in with”, and in the third the keys of Apple and Google. A row of `outside_key` with the kind `web_push` has a key that we made. The studio makes a new one, and browsers have to register for messages again. An app that was connected with Steam finds no key then. It disconnects itself at its next try, and its scores stay on Steam.
 5. Keep the rows of `barred`. They keep out people whom we stopped.
 6. Do not change `PLAYER_HASH_KEY`. The deleted lists depend on it.
 7. Set the row `studio_moves` of `ops_setting` to `off` before the Worker uses the database.

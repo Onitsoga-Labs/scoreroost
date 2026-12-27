@@ -127,14 +127,18 @@ export const tellOff = (env: Env, app: string, url: string) =>
       `Nothing that your app ${name} sent to ${new URL(url).hostname} arrived for 3 days, so we turned that webhook off.\n\nWe keep the messages that did not arrive for 30 days. When your server is well again, turn the webhook on with POST /v1/webhooks and "off": false, and send them again.\n`,
   );
 
-/** The room for game saves is nearly full: app-object/saves.ts. */
-export const tellFull = (env: Env, app: string, percent: number) =>
+const ROOMS = {
+  saves: { name: "game saves", then: "At 100% new and larger saves are refused. Scores go on, and so do saves that do not grow. You can give saves more room in the setup of the app, or remove guests that games created in a span of time." },
+  creations: { name: "what players share", then: "At 100% new and larger creations are refused. Those that are there stay open. You can give creations more room in the settings on the page Creations, or delete some there." },
+};
+/** The room for game saves or for creations is nearly full: app-object/saves.ts and creations.ts. */
+export const tellFull = (env: Env, app: string, percent: number, kind: keyof typeof ROOMS) =>
   mailOwners(
     env,
     app,
-    "The room for game saves in your app is nearly full",
+    `The room for ${ROOMS[kind].name} in your app is nearly full`,
     (name) =>
-      `The game saves of your app ${name} use ${percent}% of the room that they have. Guests who play without a server can use half of the room, and this counts whichever is fuller.\n\nAt 100% new and larger saves are refused. Scores go on, and so do saves that do not grow. You can give saves more room in the setup of the app, or remove guests that games created in a span of time.\n`,
+      `${kind === "saves" ? `The game saves of your app ${name} use` : `What players share in your app ${name} uses`} ${percent}% of the room that ${kind === "saves" ? "they have" : "it has"}. Guests who play without a server can use half of the room, and this counts whichever is fuller.\n\n${ROOMS[kind].then}\n`,
   );
 
 /** Steam refuses the key, so nothing goes there. Once, until something arrives again: app-object/steam.ts. */

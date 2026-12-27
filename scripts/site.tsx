@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { z } from "zod";
 import { STEPS } from "../site/demo";
 import { guides } from "../site/guides";
+import { howTo } from "../site/how-to";
 import { HOME, Home } from "../site/home";
 import type { Entry } from "../site/find";
 import { FONT, Frame, type Groups, Missing, type Page } from "../site/layout";
@@ -35,13 +36,14 @@ import { CHECK, LIST, PIRSCH, REPO, WEBSITE } from "../worker/website";
 const MENU: [title: string, paths: string[]][] = [
   ["Start", ["/docs", "/docs/your-own-copy", "/docs/cost", "/docs/mcp", "/docs/setup-file", "/docs/templates"]],
   ["Whole games", ["/docs/web-game", "/docs/unity", "/docs/godot"]],
+  ["How to", ["/docs/claude-code-cursor", "/docs/streaks-time-zones", "/docs/firebase-supabase"]],
   ["Boards", ["/docs/boards", "/docs/results", "/docs/no-server", "/docs/reading", "/docs/player-tokens", "/docs/embed"]],
-  ["Progress", ["/docs/streaks", "/docs/points", "/docs/goals", "/docs/leagues", "/docs/rules", "/docs/looks"]],
-  ["Players", ["/docs/players", "/docs/guests", "/docs/names", "/docs/friends", "/docs/online", "/docs/feedback", "/docs/checks", "/docs/saves", "/docs/sign-in", "/docs/player-accounts", "/docs/steam", "/docs/teams", "/docs/studio", "/docs/fair-play", "/docs/privacy"]],
-  ["Test and run", ["/docs/test-app", "/docs/simulator", "/docs/webhooks", "/docs/stats", "/docs/profile", "/docs/your-data"]],
+  ["Progress", ["/docs/streaks", "/docs/points", "/docs/goals", "/docs/leagues", "/docs/rules", "/docs/items", "/docs/rooms", "/docs/tournaments", "/docs/looks"]],
+  ["Players", ["/docs/players", "/docs/guests", "/docs/names", "/docs/friends", "/docs/social", "/docs/online", "/docs/feedback", "/docs/messages", "/docs/push", "/docs/checks", "/docs/saves", "/docs/purchases", "/docs/creations", "/docs/sign-in", "/docs/player-accounts", "/docs/steam", "/docs/teams", "/docs/studio", "/docs/fair-play", "/docs/privacy"]],
+  ["Test and run", ["/docs/test-app", "/docs/simulator", "/docs/webhooks", "/docs/stats", "/docs/health", "/docs/profile", "/docs/your-data"]],
   ["Look up", ["/docs/reference", "/docs/errors", "/docs/limits", "/docs/license"]],
 ];
-const written = new Map([...guides, reference].map((page) => [page.path, page]));
+const written = new Map([...guides, ...howTo, reference].map((page) => [page.path, page]));
 const groups: Groups = MENU.map(([title, paths]) => [
   title,
   paths.map((path) => {
@@ -86,9 +88,9 @@ const NAMED = WEBSITE_PAGES.filter(({ path }) => LIST.open || path !== LIST.at);
 export const fileOf = (path: string) => (path === "/" ? "index.html" : `${path.slice(1)}.html`);
 
 /** What the pages may link to besides each other: files of public/ and of this script, pages of the app (src/main.tsx), and the public repo once there is one. */
-const ELSEWHERE = ["/mark.svg", "/form.js", "/site.css", "/home.css", "/play.js", "/visit.js", ...shows.flatMap(({ files = [] }) => files.map((file) => `/${file}`)), "/docs/docs.css", "/docs/deploy-to-cloudflare.svg", "/docs.js", "/missing.js", FONT, "/llms.txt", "/openapi.json", "/scoreroost.schema.json", ...(ON_WEBSITE ? [] : ["/signin", "/", `${WEBSITE}/docs/license`]), ...(REPO ? [REPO] : []), ...(CONTACT ? [CONTACT] : [])];
-/** The documents of Google, Apple and Valve, for sign-in inside a game, those of Cloudflare about its bill, our own products on /showcase, what Pirsch says about its count, and what Cloudflare says about its check for bots. A person follows such a link, and no page loads anything from there. */
-const OUTSIDE = /^<a (?:class="[^"]*" )?href="https:\/\/(developer\.apple\.com|developers\.cloudflare\.com|developers\.google\.com|support\.google\.com|deploy\.workers\.cloudflare\.com|console\.developers\.google\.com|developer\.android\.com|partner\.steamgames\.com|steamcommunity\.com|lingoladders\.com|dicelinked\.com|docs\.pirsch\.io|pirsch\.io|www\.cloudflare\.com)\/[^"]*"$/;
+const ELSEWHERE = ["/mark.svg", "/push-worker.js", "/form.js", "/site.css", "/home.css", "/play.js", "/visit.js", ...shows.flatMap(({ files = [] }) => files.map((file) => `/${file}`)), "/docs/docs.css", "/docs/deploy-to-cloudflare.svg", "/docs.js", "/missing.js", FONT, "/llms.txt", "/openapi.json", "/scoreroost.schema.json", ...(ON_WEBSITE ? [] : ["/signin", "/", `${WEBSITE}/docs/license`]), ...(REPO ? [REPO] : []), ...(CONTACT ? [CONTACT] : [])];
+/** The documents of Google, Apple and Valve, for sign-in inside a game, those of Cloudflare about its bill, our own products on /showcase, what Pirsch says about its count, what Cloudflare says about its check for bots, Firebase's about its functions, and the pages of other products that a comparison takes its facts from. A person follows such a link, and no page loads anything from there. */
+const OUTSIDE = /^<a (?:class="[^"]*" )?href="https:\/\/(developer\.apple\.com|developers\.cloudflare\.com|developers\.google\.com|support\.google\.com|deploy\.workers\.cloudflare\.com|console\.developers\.google\.com|developer\.android\.com|partner\.steamgames\.com|steamcommunity\.com|lingoladders\.com|dicelinked\.com|docs\.pirsch\.io|pirsch\.io|www\.cloudflare\.com|firebase\.google\.com|developer\.microsoft\.com|docs\.xbox\.com|lootlocker\.com|docs\.lootlocker\.com|trophy\.so|docs\.trophy\.so)\/[^"]*"$/;
 
 export function check(files: Record<string, string>) {
   const wrong: string[] = [];
@@ -120,7 +122,7 @@ export function check(files: Record<string, string>) {
 export function setupSchema() {
   const schema = z.toJSONSchema(setup, { io: "input", unrepresentable: "any" }) as { properties: Record<string, { description?: string; items?: { properties: Record<string, { description?: string }> } }> };
   // An editor shows these beside a setting, so what a feature needs from players stands where it is turned on.
-  for (const name of ["privacy_url", "sign_in", "unique_visitors", "names", "show_platforms", "feedback", "friends", "online", "saves", "studio_from"]) schema.properties[name]!.description = FIELDS[name];
+  for (const name of ["privacy_url", "sign_in", "unique_visitors", "names", "show_platforms", "feedback", "friends", "online", "messages", "languages", "saves", "creations", "studio_from"]) schema.properties[name]!.description = FIELDS[name];
   schema.properties.segments!.description = needLine("segments");
   for (const [list, field, text] of [["boards", "public", FIELDS.public], ["boards", "unchecked", FIELDS.unchecked], ["leagues", "public", needLine("boards")], ["streaks", "warn_before", FIELDS.warn_before]] as const) schema.properties[list]!.items!.properties[field]!.description = text;
   return `${JSON.stringify(schema, null, 2)}\n`;
@@ -240,7 +242,7 @@ if (import.meta.main) {
   for (const old of ON_WEBSITE ? [out] : ["docs", "sitemap.xml"].map((name) => join(out, name))) rmSync(old, { recursive: true, force: true }); // A page that is gone from the list goes from the site too.
   mkdirSync(join(out, "docs/reference"), { recursive: true });
   if (ON_WEBSITE) {
-    cpSync(join(root, "public/mark.svg"), join(out, "mark.svg"));
+    for (const file of ["mark.svg", "push-worker.js"]) cpSync(join(root, "public", file), join(out, file));
     writeFileSync(join(out, "_headers"), headersOf(css("public/_headers"), files));
   }
   for (const [path, text] of Object.entries(files)) writeFileSync(join(out, path), text);

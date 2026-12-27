@@ -119,8 +119,8 @@ describe("the words", () => {
     const files = import.meta.glob<string>(["../worker/**/*.ts"], { query: "?raw", import: "default", eager: true });
     const lines = Object.entries(files)
       .filter(([path]) => !/ops\.ts$|reference|guide|contract/.test(path))
-      .flatMap(([, text]) => [...text.matchAll(/["'`]((?:app|key|public_key|copy_key|signing_key|webhook|clock|player|workspace|studio|invite|member|handover|agent|listing|profile|board|setup|feedback|saves|segment)\.[a-z_]+)(?=["'` ])/g)].map(([, what]) => what!.replace("copy_key.", "copy.")));
-    const other = ["app.restore", "app.minute", "workspace.offer", "workspace.owner", "workspace.delete", "studio.wait", "studio.warn", "studio.unheard", "studio.budgets_wait", "level.up", "streak.at_risk", "player.days_away", "player.days_known", "player.guest", "feedback.id", "feedback.player", "feedback.sent", "player.deleted", "segment.away"]; // Not in the list of a studio, or no line at all.
+      .flatMap(([, text]) => [...text.matchAll(/["'`]((?:app|key|public_key|copy_key|outside_key|signing_key|webhook|clock|player|workspace|studio|invite|member|handover|agent|listing|profile|board|setup|feedback|news|saves|segment|gift_code|crash|creation|room|push|tournament)\.[a-z_]+)(?=["'` ])/g)].map(([, what]) => what!.replace("copy_key.", "copy.").replace("outside_key.", "outside.")));
+    const other = ["app.restore", "app.minute", "workspace.offer", "workspace.owner", "workspace.delete", "studio.wait", "studio.warn", "studio.unheard", "studio.budgets_wait", "level.up", "streak.at_risk", "player.days_away", "player.days_known", "player.guest", "feedback.id", "feedback.player", "feedback.sent", "player.deleted", "invite.sent", "segment.away", "board.starts", "board.ends", "gift_code.redeemed", "crash.opened", "creation.waiting", "creation.reported", "creation.decided", "room.outcome_json", "room.finished", "push.at", "tournament.round", "tournament.ended"]; // Not in the list of a studio, or no line at all.
     const known = new Set(lines.filter((what) => !other.includes(what)));
     expect(known.size).toBeGreaterThan(40);
     expect([...known].filter((what) => !Object.hasOwn(SAYS, what))).toEqual([]);
@@ -138,6 +138,7 @@ describe("the words", () => {
     expect(wordsOf({ what: "setup.save", on: "~unique_visitors !unique_visitors,later" })).toMatch(/An agent turned this on and said that its person agreed: Unique visitors, later\.$/);
     expect(["full", "send", "read", null].map((on) => wordsOf({ what: "key.add", on }))).toEqual(["Added a secret key.", "Added a secret key for sending only.", "Added a secret key for reading only.", "Added a secret key."]);
     expect(["add", "show", "end"].map((did) => wordsOf({ what: `signing_key.${did}`, on: "2" }))).toEqual(["Made the signing key 2.", "Looked at the signing key 2.", "Ended the signing key 2."]);
+    expect(["result (asked for)", "(asked for)"].map((on) => wordsOf({ what: "tournament.fix", on }))).toEqual(["Asked to correct who won a match of a tournament. Reason: The wrong result was sent.", "Asked to correct who won a match of a tournament."]);
     expect(wordsOf({ what: "not.known", on: null })).toBe("not.known");
     expect(renderToStaticMarkup(createElement("p", null, wordsOf({ what: "constructor", on: null })))).toBe("<p>constructor</p>");
   });

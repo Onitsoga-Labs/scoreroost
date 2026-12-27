@@ -58,6 +58,29 @@ describe("keys", () => {
     expect((await call(mine.key, "GET", "/players/secret-player")).status).toBe(200);
   });
 
+  it("takes no other app from the address or from a header", async () => {
+    const [mine, theirs] = [await newApp("address-a"), await newApp("address-b")];
+    const [asked, header] = [`?app=${mine.app.id}`, { "X-App-Id": mine.app.id }];
+    await call(mine.key, "POST", "/boards", { boards: [{ key: "daily", title: "Mine", mode: "first", period: "day" }] });
+    await call(mine.key, "POST", "/events", { player: "hidden-player", occurred_at: now(), scores: [{ board: "daily", score: 77 }] }, { "Idempotency-Key": "mine" });
+    // Both apps have a board of this name, so an answer from the wrong one would show.
+    expect((await call(theirs.key, "POST", "/boards", { boards: [{ key: "daily", title: "Theirs", mode: "first", period: "day" }] })).body.saved).toBe(true);
+    const event = { player: "their-player", occurred_at: now(), scores: [{ board: "daily", score: 5 }] };
+    const said = [
+      await call(theirs.key, "GET", `/boards/daily/view${asked}`),
+      await call(theirs.key, "GET", "/boards/daily/view", undefined, header),
+      await call(theirs.key, "GET", `/players/hidden-player${asked}`),
+      await call(theirs.key, "GET", "/players/hidden-player", undefined, header),
+      await call(theirs.key, "POST", `/events${asked}`, event, { "Idempotency-Key": "query" }),
+      await call(theirs.key, "POST", "/events", event, { "Idempotency-Key": "header", ...header }),
+    ];
+    expect(said.map(({ status, body }) => [status, body.error])).toEqual([[400, "bad_request"], [200, undefined], [404, "no_player"], [404, "no_player"], [200, undefined], [200, undefined]]);
+    expect(JSON.stringify(said)).not.toMatch(/"score":77|hidden/);
+    expect(JSON.stringify((await call(mine.key, "GET", "/boards/daily/view")).body)).toContain('"score":77'); // So the look above can find it.
+    // What was sent is in the app of the key only.
+    expect([(await call(theirs.key, "GET", "/players/their-player")).status, (await call(mine.key, "GET", "/players/their-player")).status]).toEqual([200, 404]);
+  });
+
   it("refuses a key that is missing, wrong, revoked or of a suspended app, at the next request", async () => {
     const { app, key } = await newApp("keys");
     const works = async (sent: string | null, headers = {}) => (await call(sent, "GET", "/boards", undefined, headers)).status;

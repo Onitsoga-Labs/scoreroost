@@ -256,7 +256,7 @@ export const simulator: Show = {
               <T>{ruleInWords(s.customRule.parse(TRIAL))}</T>
             </blockquote>
             <p>
-              Your players won't notice. When the count looks right, save the rule again with <code>trial</code> set to false. Here's <a href="/docs/rules#trial">how a rule on trial works</a>.
+              Your players won't notice. When the count looks right, save the rule again with <code>trial</code> set to false. Here's <a href="/docs/rules#trial">how a rule on trial works</a>. To compare two values with real players, run <a href="/live-ops">an A/B test</a>.
             </p>
           </div>
         </div>

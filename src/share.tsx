@@ -37,6 +37,13 @@ export function Share() {
   const board = app.boards.find((one) => one.key === key);
   const keys = useData<{ keys: PublicKeyLine[] }>(`${at}/public-keys`);
   const back = `/app/${app.id}/boards/${key}`;
+  if (board?.creations)
+    return (
+      <Page title="Share">
+        <p className="quiet">A board with a list for each creation has no frame. Your game reads each list with <code>creation</code>.</p>
+        <div><Go to={back}>See the board</Go></div>
+      </Page>
+    );
   if (!board?.public)
     return (
       <Page title="Share">

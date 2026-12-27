@@ -2,6 +2,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appObject } from "../worker/app-object";
+import { inboxLife } from "../worker/app-object/inbox";
+import * as push from "../worker/app-object/push";
+import * as sender from "../worker/app-object/push-send";
 import { steamDue } from "../worker/app-object/steam";
 import { dateOf } from "../worker/app-object/store";
 import type { Store } from "../worker/app-object/store";
@@ -741,6 +744,98 @@ describe("the sending", () => {
     await wake(game, SECOND);
     expect(calls).toHaveLength(45);
     expect(new Set(calls.map(({ steamid }) => steamid)).size).toBe(45);
+  });
+
+  it("makes 45 calls to the outside in one wake of the free plan, and what comes off Steam is among them", async () => {
+    const { game, call } = await linkedUp({ boards: [board("a")] });
+    expect((await call("POST", "/webhooks", { url: "https://hooks.example.com/in", events: ["goal.done"] })).status).toBe(200);
+    const steam = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    let hooks = 0;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => (String(input).startsWith("https://hooks.example.com") ? (hooks++, new Response("ok")) : steam(input, init)));
+    asked = [];
+    writes = fine;
+    await crowd(game, 30);
+    await runInDurableObject(appObject(env, game.app), async (object) => {
+      const { store } = object;
+      store.change(store.now(), () => {
+        const [{ id }] = store.all<{ id: string }>("SELECT id FROM endpoint") as [{ id: string }];
+        for (let i = 1; i <= 100; i++) store.all("INSERT INTO outbox (number, endpoint, kind, body, state, due, ends) VALUES (?, ?, 'goal.done', '{}', 'waiting', ?, ?)", 1000 + i, id, Date.now(), Date.now() + DAY);
+        for (let i = 0; i < 12; i++) store.all("INSERT INTO steam_gone (steam, board, due, ends) VALUES (?, 7001, 0, ?)", `7656119800001${String(i).padStart(4, "0")}`, Date.now() + DAY);
+      });
+      const wakes: [number, number, number][] = [];
+      for (let i = 0; i < 3; i++) {
+        [hooks, calls] = [0, []];
+        await object.alarm();
+        wakes.push([hooks, ...(["remove", "score"] as const).map((kind) => calls.filter(({ call }) => call === kind).length)] as [number, number, number]);
+      }
+      // The scores wait until webhooks leave something, and then they take what is left, 20 at most.
+      expect(wakes).toEqual([[33, 12, 0], [45, 0, 0], [22, 0, 20]]);
+    });
+  });
+
+  it("does something for every part in one wake with the same 45 calls, whatever one of them breaks, and the rest in the next ones", async () => {
+    const { game, call } = await linkedUp({
+      boards: [board("a"), { key: "levels", title: "Levels", mode: "best", creations: true }],
+      groups: [{ key: "city", title: "City", off: true }],
+      creations: { contact: "https://game.example/report" },
+      messages: {},
+      rooms: [{ key: "duel", title: "Duel", seats: { least: 2, most: 2 }, moves: "free" }],
+    });
+    expect((await call("POST", "/webhooks", { url: "https://hooks.example.com/in", events: ["goal.done"] })).status).toBe(200);
+    const steam = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    let [hooks, rings, waiting] = [0, 0, 30];
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => (String(input).startsWith("https://hooks.example.com") ? (hooks++, new Response("ok")) : steam(input, init)));
+    asked = [];
+    writes = fine;
+    await crowd(game, 15);
+    // As the part that rings on devices does it: one call from the budget for each.
+    vi.spyOn(push, "pushDue").mockImplementation((_, now) => (waiting ? now : null));
+    vi.spyOn(sender, "sendPush").mockImplementation(async (_env, _app, _store, calls) => {
+      let went = 0;
+      for (; waiting && calls.left > 0; went++) (calls.left--, waiting--, rings++);
+      return went;
+    });
+    let [tries, news] = [0, true];
+    vi.spyOn(inboxLife, "due").mockImplementation((_, now) => (news ? now : null));
+    vi.spyOn(inboxLife, "work").mockImplementation(() => {
+      if (tries++ === 0) throw new Error("made up");
+      return Number(news) && ((news = false), 1);
+    });
+    const report = vi.spyOn(console, "error").mockImplementation(() => {});
+    await runInDurableObject(appObject(env, game.app), async (object, state) => {
+      const { store } = object;
+      const n = (table: string) => store.all<{ n: number }>(`SELECT count(*) AS n FROM ${table}`)[0]!.n;
+      store.change(store.now(), () => {
+        const [{ id }] = store.all<{ id: string }>("SELECT id FROM endpoint") as [{ id: string }];
+        for (let i = 1; i <= 60; i++) store.all("INSERT INTO outbox (number, endpoint, kind, body, state, due, ends) VALUES (?, ?, 'goal.done', '{}', 'waiting', ?, ?)", 1000 + i, id, Date.now(), Date.now() + DAY);
+        for (let i = 0; i < 12; i++) store.all("INSERT INTO steam_gone (steam, board, due, ends) VALUES (?, 7001, 0, ?)", `7656119800001${String(i).padStart(4, "0")}`, Date.now() + DAY);
+        store.all("INSERT INTO grouped (player, kind, value) SELECT 1, id, 'lisbon' FROM extra WHERE kind = 'group'");
+        store.all("UPDATE meta SET groups_left = 1");
+        store.all("INSERT INTO creation_mark (player, code) VALUES (1, 'AAAAAAAA')");
+        store.all("INSERT INTO creation_left (period, marks) VALUES ('AAAAAAAA.1', 1)");
+        store.all("INSERT INTO timer (kind, ref, due) VALUES ('room', 'line close', 0)");
+      });
+      const wake = async () => {
+        [hooks, rings, calls] = [0, 0, []];
+        await object.alarm();
+        return [hooks, rings, ...(["remove", "score"] as const).map((kind) => calls.filter(({ call }) => call === kind).length)];
+      };
+      const first = await wake();
+      // 12 to take scores off Steam, and half of the rest for webhooks while something rings.
+      expect(first).toEqual([16, 17, 12, 0]);
+      expect([n("grouped"), n("creation_left"), store.all("SELECT 1 FROM timer WHERE kind = 'room'")]).toEqual([0, 0, []]);
+      expect([tries, report.mock.calls.flat().join().match(/alarm_failed/g)?.length]).toEqual([1, 1]);
+      expect(await state.storage.getAlarm()).toBeLessThanOrEqual(Date.now() + MINUTE);
+
+      const all = [first];
+      for (let i = 0; i < 6 && all.at(-1)!.some(Boolean); i++) all.push(await wake());
+      for (const one of all) expect(one.reduce((sum, calls) => sum + calls, 0)).toBeLessThanOrEqual(45);
+      expect([0, 1, 2, 3].map((i) => all.reduce((sum, one) => sum + one[i]!, 0))).toEqual([60, 30, 12, 15]); // Each once.
+      expect([tries, news]).toEqual([1, true]);
+      vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + HOUR + SECOND });
+      await wake();
+      expect([tries, news]).toEqual([2, false]);
+    });
   });
 
   it("starts no call after 6 seconds, and a webhook that is due goes before", async () => {

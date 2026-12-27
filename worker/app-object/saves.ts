@@ -22,7 +22,7 @@ const UNIT = 16 * 1024;
 /** What the game of one player can use of a day. */
 const UNITS_A_DAY = 200;
 const PIECE = 500; // Of saves that end, in one change.
-const TOLD_AT = 80; // Percent of the room.
+export const TOLD_AT = 80; // Percent of the room. Creations take it too.
 
 export type SaveOf = { id: string } | { holder: Holder };
 type Meta = { saves: 0 | 1 | 2; saves_off: number | null; saves_room: number; saves_bytes: number; saves_guest_bytes: number; saves_cleared: number };

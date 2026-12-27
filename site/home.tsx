@@ -10,7 +10,7 @@ import type { Thing } from "../src/signs";
 import { fresh, says, weekdays } from "./home/rules";
 import { Data, Head, Sign } from "./layout";
 import { doorOf } from "./market/doors";
-import { Quota, NAMES, Verdicts } from "./market/control";
+import { Quota, NAMES, Untested, Verdicts } from "./market/control";
 import { Eggs } from "./market/eggs";
 import { Bar, Foot, Line, Marked, Start } from "./market/frame";
 
@@ -173,6 +173,8 @@ const REST: [page: string, sign: Thing, name: string, says: string, shows: React
   ],
 ];
 
+/** The parts that a game adds later. /features has the others. */
+const MORE = ["/multiplayer", "/tournaments", "/items", "/notifications", "/features"];
 /** What a player can ask for, each one call. */
 const RIGHTS: [id: string, says: string][] = [
   ["get-player", "Returns what the game stores about a player."],
@@ -195,7 +197,7 @@ const KEPT: [page: string, sign: Thing, name: string, says: ReactNode, shows: Re
     "check",
     "AI checks for names and messages",
     <>
-      Turn a check on, and an AI model on Cloudflare looks at new player names, messages, profile texts or avatars. It catches most names that are bad everywhere. It misses many local swear words and it makes mistakes, so you have the last word. We haven't measured the checks for messages, profile texts and avatars yet. It never bans a player. Here's <a href="/docs/checks">what it can check</a>.
+      Turn a check on, and an AI model on Cloudflare looks at new player names, messages, profile texts, avatars or the titles of levels that players make. It catches most names that are bad everywhere. It misses many local swear words and it makes mistakes, so you have the last word. We've only measured the check for names. It never bans a player. Here's <a href="/docs/checks">what it can check</a>.
     </>,
     <Verdicts of={NAMES.slice(0, 3)} />,
   ],
@@ -406,7 +408,7 @@ export const Home = () => (
         <div className="sky first" data-at="21:14">
           <div className="opening wrap">
             <h1>
-              <span>Leaderboards, streaks</span> <span>and achievements</span> <span>from one API call</span>
+              <span>Leaderboards, streaks</span> <span>and achievements</span> <span>from one API&nbsp;call</span>
             </h1>
             <p className="lead">
               When a round or a lesson ends, your server sends one event. ScoreRoost updates the player's rank, streak, achievements, coins and XP. It's for games and apps, and it runs in your own Cloudflare account.
@@ -689,6 +691,22 @@ export const Home = () => (
           <p className="quiet made">Both games and their players are made up. In the second one the player is signed in, so their own row is highlighted.</p>
         </section>
 
+        <section className="part wrap games" data-at="04:20">
+          <h2>Add multiplayer, items and messages when you need them</h2>
+          <p>Each one is off until you turn it on.</p>
+          <Untested />
+          <ul>
+            {MORE.map(doorOf).map(({ path, nav, says, sign }) => (
+              <li key={path}>
+                <a href={path}>
+                  <Sign of={sign} />
+                  <b>{nav}</b> <span>{says}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+
         <section className="part wrap games" data-at="04:40">
           <h2>Gamification for games and apps</h2>
           <ul>
@@ -708,7 +726,7 @@ export const Home = () => (
             <h2>Let your coding agent set it up over MCP</h2>
             <div>
               <p>ScoreRoost comes with its own MCP server. Connect Claude Code, Cursor or another MCP client, describe your game, and the agent creates your leaderboards, achievements, streaks and currencies.</p>
-              <p>It can do a dry run first, which saves nothing and tells you in plain words what each part will do. None of its tools can send a score. Scores come from your game or its server.</p>
+              <p>It can do a dry run first, which saves nothing and tells you in plain words what each part will do. None of its tools can send a score or a push. Scores come from your game or its server.</p>
               <p>
                 <a className="to" href="/agents"><Sign of="agent" />See an agent set up a leaderboard over MCP</a>
               </p>

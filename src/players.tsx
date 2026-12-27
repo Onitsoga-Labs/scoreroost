@@ -10,15 +10,23 @@ import { api, download, useAct, useData } from "./api";
 import { useHashId } from "./boards";
 import { Did, FROM_SERVER, MOST_KEPT, codesOf, fixOf, kindsOf, sentByGame } from "./events";
 import { NamesCheck } from "./checks";
+import { StoppedCreations } from "./creations";
 import { MessagesOf } from "./feedback";
+import { PurchasesOf } from "./purchases";
 import { SECRET_REFUSED } from "./find";
+import { CodesOf } from "./gift-codes";
+import { ItemsOf } from "./items";
 import { gapOf, shares } from "./places";
-import { type Entry, goesToo, lasting, momentIn, periodWords, splitEntries, teamAt, toMinute, windowWords } from "./player-place";
+import { type Entry, goesToo, lasting, listAt, momentIn, periodWords, splitEntries, teamAt, toMinute, windowWords } from "./player-place";
+import { TestsOf } from "./player-tests";
 import { EndSecrets, Hide, MoveCode, Progress, Restrict, useUndone } from "./progress";
 import type { Provider } from "../worker/schemas";
 import { SIGN, type Thing } from "./signs";
+import { RatingsOf } from "./ratings";
+import { TournamentsOf } from "./tournaments";
 import { useApps } from "./shell";
 import { usePost } from "./shared";
+import { SocialOf } from "./social";
 import { useOtherApps } from "./studio";
 import { Ask, Button, Code, Empty, Field, Go, Icon, Id, Loaded, Named, Page, Part, Signed, Stage, State, Trouble, When, Wire, Wrong, count, inKb, focusIt, goTo, useTell } from "./ui";
 import "./player.css";
@@ -76,12 +84,14 @@ export function Players() {
   );
 }
 
-type Deleted = { studio?: true; sign_ins?: string[] };
+type Deleted = { studio?: true; sign_ins?: string[]; purchase_marks?: number };
 type Gone = Deleted & { player: string };
-/** What is left to do after a deletion. The ids of joined sign-ins are told only now, so they stay on the page. */
-const Elsewhere = ({ of: { player, studio, sign_ins: ids } }: { of: Gone }) => (
+const says = ({ studio, sign_ins, purchase_marks }: Deleted) => !!(studio || sign_ins || purchase_marks);
+/** What is left to do after a deletion, and what stays. The ids of joined sign-ins are told only now, so they stay on the page. */
+const Elsewhere = ({ of: { player, studio, sign_ins: ids, purchase_marks: marks } }: { of: Gone }) => (
   <div className="stack tight">
     <p className="long"><code>{player}</code> is deleted here.{studio && " This player also said yes to your other games. Delete them there too."}</p>
+    {!!marks && <p>{marks === 1 ? "A code made from one purchase stays" : `Codes made from ${count(marks)} purchases stay`} for up to 180 days, or 400 days after a refund, so that no purchase counts twice. No player id is with them. Tell the player.</p>}
     {ids && (
       <>
         <p>Several sign-ins opened this account. In your other games, the same person can be a player under any of these ids, so delete each one there too. We show the ids only now.</p>
@@ -106,7 +116,7 @@ export function ClosedPlayers({ at, studio }: { at: string; studio: string }) {
   const copy = useAct(() => download(`${at}/players/copy`, { player: found }, "player.json"));
   const remove = useAct(async () => {
     const said = await api<Deleted>(`${at}/players/delete`, { method: "POST", body: { player: found } });
-    if (said.studio || said.sign_ins) setAlso({ player: found!, ...said });
+    if (says(said)) setAlso({ player: found!, ...said });
     setAsked(false);
     setFound(undefined);
     setId("");
@@ -477,11 +487,11 @@ function Player({ id, onAlso }: { id: string; onAlso: (gone: Gone) => void }) {
   const remove = useAct(async (what: Entry | "player") => {
     if (what === "player") {
       const said = await api<Deleted>(`${at}/players/delete`, { method: "POST", body: { player: player!.player } });
-      if (said.studio || said.sign_ins) onAlso({ player: player!.player, ...said });
+      if (says(said)) onAlso({ player: player!.player, ...said });
       go("#", { replace: true });
       tell("The player is deleted.");
     } else {
-      await api(`${at}/players/remove-entry`, { method: "POST", body: { player: player!.player, board: what.board, period: what.period ?? undefined } });
+      await api(`${at}/players/remove-entry`, { method: "POST", body: { player: player!.player, board: what.board, period: what.period ?? undefined, creation: what.creation, creation_version: what.creation_version } });
       await find.reload();
       tell("The entry is removed.");
     }
@@ -508,14 +518,15 @@ function Player({ id, onAlso }: { id: string; onAlso: (gone: Gone) => void }) {
         className="p-who"
         title={<Id what="player id">{player.player}</Id>}
         side={
-          (player.guest || player.hidden || player.hidden_by_player || player.restricted_since || player.no_name || player.waiting_name || player.no_feedback || player.no_segments || made || player.signed_in) && (
+          (player.guest || player.hidden || player.hidden_by_player || player.restricted_since || player.no_name || player.waiting_name || player.no_feedback || player.no_creations || player.no_segments || made || player.signed_in) && (
             <span className="row">
               {made && <State is="none" icon="user-circle">Made by the game</State>}
               {player.signed_in && <State is="none" icon="user-circle">Signed in inside the game</State>}
               {player.no_name && <State is="none" icon="prohibit">names stopped</State>}
               {player.waiting_name && <State is="wait">a name waits for the check</State>}
               {player.no_feedback && <State is="none" icon="prohibit">messages stopped</State>}
-              {player.no_segments && <State is="none" icon="prohibit">said no to segments</State>}
+              {player.no_creations && <State is="none" icon="prohibit">creations stopped</State>}
+              {player.no_segments && <State is="none" icon="prohibit">said no to segments and tests</State>}
               {player.restricted_since && <State is="none" icon="lock-simple">only kept, since {player.restricted_since.slice(0, 10)}</State>}
               {player.guest && !made && <State is="none" icon="ghost">guest</State>}
               {player.hidden && <State is="none" icon="eye-slash">hidden by you from {player.hidden === "public" ? "the public" : "everyone"}</State>}
@@ -542,7 +553,7 @@ function Player({ id, onAlso }: { id: string; onAlso: (gone: Gone) => void }) {
           <>
             <ul className="p-stands">
               {current.map((entry) => (
-                <Stands key={`${entry.board} ${entry.period} ${entry.score}`} entry={entry} player={player.player} onRemove={clear ? () => setGone(entry) : undefined} />
+                <Stands key={`${entry.board} ${entry.creation} ${entry.creation_version} ${entry.period} ${entry.score}`} entry={entry} player={player.player} onRemove={clear ? () => setGone(entry) : undefined} />
               ))}
             </ul>
             <p className="small quiet">Each wire is a board, from the last place to the first. The egg is this player.</p>
@@ -567,14 +578,14 @@ function Player({ id, onAlso }: { id: string; onAlso: (gone: Gone) => void }) {
             </thead>
             <tbody>
               {others.map((entry) => (
-                <tr key={`${entry.board} ${entry.period}`}>
-                  <td data-name="Board"><Link className="whole" to={`/app/${app.id}/boards/${entry.board}`}>{entry.title}</Link></td>
-                  <td data-name="Period" className="mono">{periodWords(boardOf(entry.board), entry.period)}</td>
+                <tr key={`${entry.board} ${entry.creation} ${entry.creation_version} ${entry.period}`}>
+                  <td data-name="Board"><Link className="whole" to={listAt(app.id, entry)}>{entry.title}</Link></td>
+                  <td data-name="Period" className="mono">{periodWords(boardOf(entry.board), entry.period, entry.creation, entry.creation_version)}</td>
                   <td data-name="Segment" className="mono">{entry.segment ?? <span className="quiet">none</span>}</td>
                   <td data-name="Place" className="n">{entry.place === null ? <span className="quiet">none</span> : `${count(entry.place)} of ${count(entry.of)}`}</td>
                   <td data-name="Score" className="n">{formatScore(entry.score, shownOn(entry.board))}</td>
                   <td data-name="When"><When time={entry.occurred_at} ahead={app.ahead} /></td>
-                  {clear && <td className="end"><Button kind="plain" aria-label={`Remove the entry on ${entry.title}, ${periodWords(boardOf(entry.board), entry.period)}`} onClick={() => setGone(entry)}>Remove</Button></td>}
+                  {clear && <td className="end"><Button kind="plain" aria-label={`Remove the entry on ${entry.title}, ${periodWords(boardOf(entry.board), entry.period, entry.creation, entry.creation_version)}`} onClick={() => setGone(entry)}>Remove</Button></td>}
                 </tr>
               ))}
             </tbody>
@@ -583,10 +594,18 @@ function Player({ id, onAlso }: { id: string; onAlso: (gone: Gone) => void }) {
       )}
       <Happened player={player.player} entries={player.entries} />
       <Progress player={player.player} />
+      <ItemsOf player={player.player} />
+      <CodesOf player={player.player} />
+      <TestsOf player={player.player} />
+      <RatingsOf player={player.player} />
+      <TournamentsOf player={player.player} />
       <SignInsOf player={player} />
       <FriendsOf player={player} />
+      <SocialOf player={player.player} />
       <SavesOf player={player} after={find.reload} />
+      <PurchasesOf key={player.player} player={player.player} />
       <MessagesOf player={player} after={find.reload} />
+      <StoppedCreations player={player} after={find.reload} />
       {manage && app.status === "live" && (
         <div className="two">
           <Hide info={player} onHidden={(from) => find.change((old) => ({ ...old, hidden: from === "nobody" ? undefined : from }))} />
@@ -597,7 +616,7 @@ function Player({ id, onAlso }: { id: string; onAlso: (gone: Gone) => void }) {
       {manage && app.status !== "live" && <p className="quiet">This app is {app.status}, so you cannot change rewards or who sees this player now. You can still download a copy, remove an entry and delete the player.</p>}
       {clear && (
         <Part sign="export" title="If the player asks for their data">
-          <p className="quiet">The copy holds all that we keep about this player, also whether you hid them or only keep them. Deleting removes it, and a late result cannot bring them back: we keep a code made from the id for 60 days, only to keep them out. Nightly backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer while a backup or a restore is failing, or while the storage is full. If you use the webhook <code>player.deleted</code>, its message holds the id until 30 days after the last try to send it. Only the backups made while it still waits hold it too.</p>
+          <p className="quiet">The copy holds all that we keep about this player, also whether you hid them or only keep them. Deleting removes it, and a late result cannot bring them back: we keep a code made from the id for 60 days, only to keep them out.{app.sells && " If the player bought something that can be bought again, a code made from the purchase stays for up to 180 days, or 400 days after any refund, without the player id."} Nightly backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer while a backup or a restore is failing, or while the storage is full. If you use the webhook <code>player.deleted</code>, its message holds the id until 30 days after the last try to send it. Only the backups made while it still waits hold it too.</p>
           <div className="row">
             <Button icon="download-simple" {...copy.button} onClick={copy.act}>Download a copy</Button>
             <Button kind="danger" icon="trash" onClick={() => setGone("player")}>Delete the player</Button>
@@ -723,7 +742,7 @@ function Stands({ entry, player, onRemove }: { entry: Entry; player: string; onR
     if (entry.place === null) return;
     const stop = new AbortController();
     // Without an answer the line still says the place, so a failed read says nothing.
-    api<Found>(`${at}/boards/${entry.board}/find`, { method: "POST", body: { player, period: entry.period ?? undefined }, signal: stop.signal }).then(setFound, () => {});
+    api<Found>(`${at}/boards/${entry.board}/find`, { method: "POST", body: { player, period: entry.period ?? undefined, creation: entry.creation }, signal: stop.signal }).then(setFound, () => {});
     return () => stop.abort();
   }, []);
   // The later answer of the two, so that the place and the gap belong together.
@@ -732,9 +751,9 @@ function Stands({ entry, player, onRemove }: { entry: Entry; player: string; onR
   return (
     <li>
       <div>
-        <Link className="whole" to={`/app/${app.id}/boards/${entry.board}`}>{entry.title}</Link>
+        <Link className="whole" to={listAt(app.id, entry)}>{entry.title}</Link>
         <p className="small quiet">
-          <span className="mono">{periodWords(board, entry.period)}</span>
+          <span className="mono">{periodWords(board, entry.period, entry.creation, entry.creation_version)}</span>
           {entry.segment && <>, segment <span className="mono">{entry.segment}</span></>}, <When time={entry.occurred_at} ahead={app.ahead} />
         </p>
       </div>
@@ -795,7 +814,7 @@ function Happened({ player, entries }: { player: string; entries: Entry[] }) {
                   <p>These results stand. If a later one was sent, it was refused, changed nothing or never arrived.</p>
                   <ul className="lines">
                     {newest.map((entry) => (
-                      <li key={`${entry.board} ${entry.period}`}>
+                      <li key={`${entry.board} ${entry.creation} ${entry.creation_version} ${entry.period}`}>
                         <b className="mono">{formatScore(entry.score, app.boards.find(({ key }) => key === entry.board)?.shown)}</b>
                         <p>{entry.title}{entry.period && <>, <span className="mono">{entry.period}</span></>}, <span className="quiet">last changed <When time={entry.occurred_at} ahead={app.ahead} /></span></p>
                       </li>

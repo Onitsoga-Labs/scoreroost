@@ -257,6 +257,45 @@ describe("progress on both sides", () => {
     expect((await serverJoin(game, ann.player, "apple:ann", { add: true })).body.merged).toBe(true);
   });
 
+  it(`counts a gift that nobody took, so nobody collects more than ${MOST_JOINS} of them`, async () => {
+    const game = await newGame();
+    expect((await server(game, "POST", "/setup", { messages: {} })).body).toMatchObject({ saved: true });
+    const ann = await enter(game, "google:ann");
+    const inbox = async () => (await pub(game, "GET", "/messages", undefined, (await enter(game, "google:ann")).secret)).body.messages as { id: number; taken: boolean }[];
+    const welcomed = async () => {
+      const { player } = await enter(game, "apple:ann");
+      expect((await server(game, "POST", "/messages", { players: [player], message: { title: "Welcome", text: "For you.", gift: [{ currency: "coins", amount: 100 }] } })).body.sent).toBe(1);
+    };
+    await welcomed();
+    expect(why(await join(game, "google:ann", "apple:ann"))).toEqual([409, "both_have_progress"]);
+    // The account stands, so the gift of the other one goes.
+    let { body } = await join(game, "google:ann", "apple:ann", "account");
+    expect([body.merged, await inbox()]).toEqual([true, []]);
+    for (let i = 1; i < MOST_JOINS; i++) {
+      expect((await unlink(game, "google:ann", body.sign_ins[1].id)).status).toBe(200);
+      await welcomed();
+      ({ body } = await join(game, "google:ann", "apple:ann", "this"));
+      expect(body.merged).toBe(true);
+    }
+    expect((await unlink(game, "google:ann", body.sign_ins[1].id)).status).toBe(200);
+    await welcomed();
+    expect(why(await join(game, "google:ann", "apple:ann", "this"))).toEqual([409, "joined_too_often"]);
+    // What "this" let in is one gift: each new one took the place of the one before.
+    expect(await inbox()).toMatchObject([{ taken: false }]);
+    expect(await scoreOf(game, ann.player, "total")).toEqual([]);
+  });
+
+  it("brings the gift of a guest into a new account", async () => {
+    const game = await newGame();
+    const setup = { messages: {}, boards: [{ key: "arcade", title: "Arcade", mode: "best", public: true, unchecked: true, most: 100, run_code: true, least_seconds: 1 }] };
+    expect((await server(game, "POST", "/setup", setup)).body).toMatchObject({ saved: true });
+    const guest = (await pub(game, "POST", "/players", {})).body as Player;
+    expect((await server(game, "POST", "/messages", { players: [guest.player], message: { title: "Hi", text: "For you.", gift: [{ currency: "coins", amount: 25 }] } })).body.sent).toBe(1);
+    const ann = (await pub(game, "POST", "/sign-in", { ...(await proof(game, "google:ann")), guest: guest.secret })).body as Player;
+    expect((await pub(game, "GET", "/messages", undefined, ann.secret)).body.messages).toMatchObject([{ title: "Hi", taken: false }]);
+    expect(await players(game)).toEqual([ann.player]);
+  });
+
   it("moves what a merge moves: streaks, points, goals, counters, saves, friends, blocks, names and messages", async () => {
     const game = await newGame();
     const [ann, other, bob, eve] = [await enter(game, "google:ann"), await enter(game, "apple:ann"), await enter(game, "google:bob"), await enter(game, "google:eve")];

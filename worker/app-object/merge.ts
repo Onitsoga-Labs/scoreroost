@@ -1,15 +1,17 @@
 import { boardFor } from "./board";
 import { bothMoved, joinCounters } from "./counter";
-import { type Currency, balanceOf, heldOf } from "./currency";
+import { type Currency, balanceOf, heldOf, levelUp } from "./currency";
 import { levelOf as pointsLevel } from "./level";
 import { joinRan } from "./custom";
 import { MOST, windowOf } from "./day";
 import { listDeleted, remove, removeEntries } from "./erase";
 import { joinBonds, joinSwitches } from "./friends";
-import { type Reached, levelAt, progressOfPlayer, removeGoals, setProgress, tell } from "./goal";
+import { type Reached, goalReached, levelAt, progressOfPlayer, removeGoals, setProgress, tellGoal } from "./goal";
 import { entriesOf, setHidden, setSelfHidden } from "./hidden";
 import { joinLeagues } from "./league";
-import { dropAway, queue, renameInMessages } from "./outbox";
+import { dropAway, renameInMessages } from "./outbox";
+import { type Joins, joinNoes, lives } from "./parts";
+import { boughtLeft } from "./purchases";
 import { MOST_PASSKEYS, movePasskeys, passkeysOf } from "./passkey";
 import { NOT_RESERVED, NO_NAME, isRefused, playerFor, setLook, waitingOf, whyNone } from "./player";
 import { payLevels } from "./progress";
@@ -95,6 +97,13 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   if (passkeys && passkeys + (old ? passkeysOf(store, old.number).length : 0) > MOST_PASSKEYS) return { refused: "too_many_passkeys" };
   // As with passkeys. Game Center can't come along, and that stops no merge: moveSignIns.
   if (any && old && signInsApart(store, guestId, id)?.refused === "too_many_sign_ins") return { refused: "too_many_sign_ins" };
+  // One who had nothing, or was not there.
+  const fresh = !old || (here !== undefined && !any);
+  const how: Joins = { add, keep, fresh, bought: boughtLeft(store, keep === "guest" && old ? old.number : guest.number) };
+  for (const life of lives()) {
+    const no = life.clash?.(store, guest.number, old?.number ?? null, how);
+    if (no) return no;
+  }
   // The player is as old as the earlier of the two. One who was deleted since then stays away.
   const number = playerFor(store, id, guest.created) ?? here ?? null;
   if (number === null) return { refused: whyNone(store, id) };
@@ -136,7 +145,7 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   const inTeam = joinTeams(store, guest.number, number);
 
   const who = { number, id };
-  for (const { rule, ...theirs } of balances) joinBalance(store, currencies.find((one) => one.id === rule)!, who, guest.number, theirs, now, keep);
+  for (const { rule, ...theirs } of balances) joinBalance(store, currencies.find((one) => one.id === rule)!, who, guest.number, theirs, now, how);
 
   for (const streak of streaks) {
     const row = rowOf(store, guest.number, streak.id);
@@ -181,14 +190,18 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
     setProgress(store, number, goal.id, { counts, level, done, period: other.period, best: Math.max(best, other.best, level) }, best);
     for (let one = had + 1; one <= level; one++) {
       reached.push({ goal, level: one });
-      tell(store, goal, one, id, now, now);
+      tellGoal(store, goal, one, id, now, now);
     }
+    if (level > had) goalReached(store, goal, level, number, now);
   }
   payLevels(store, who, reached, setup, now);
 
   joinLeagues(store, leagues, who, guest.number, now);
   joinCounters(store, counters, number, guest.number, now, keep);
   joinRan(store, number, guest.number);
+  joinNoes(store, guest.number, number);
+  if (guest.no_segments) setChoice(store, number, false, now); // A no on either side wins. Before `last_day` moves, because A/B tests count by it.
+  for (const life of lives()) life.merge?.(store, guest.number, number, now, how);
 
   if (guest.look_json !== null) setLook(store, number, JSON.parse(guest.look_json), guest.look_at!);
   moveName(store, guest.number, number);
@@ -197,11 +210,10 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   // Their messages to the developer, also over the most of one player. A stop on either side wins here too.
   store.all("UPDATE feedback SET player = ? WHERE player = ?", number, guest.number);
   moveSaves(store, guest.number, { number, id }, saves ?? "player"); // Without a choice they are the same.
-  if (guest.no_segments) setChoice(store, number, false); // A no on either side wins.
   if (guest.no_feedback) store.all("UPDATE player SET no_feedback = 1 WHERE number = ?", number);
   joinBonds(store, guest.number, number);
-  // A player who was there keeps their own switches. One who had nothing, or was not there, has those of the guest.
-  if (!old || (here !== undefined && !any)) joinSwitches(store, guest.number, number);
+  // A player who was there keeps their own switches. One who is fresh has those of the guest.
+  if (fresh) joinSwitches(store, guest.number, number);
   moveMarks(store, guest.number, number);
   // A score that waits is a new result and no total, so it comes along with any `keep`, also over the most of one player.
   moveProofs(store, guest.number, number);
@@ -254,15 +266,17 @@ export function moveName(store: Store, guest: number, player: number) {
  * The guest's lines move behind the player's, and a line `merge` makes them add up to the balance. It holds what a balance could not
  * take, because of the currency's `most`, or with `keep` the side that did not stay. Without either it is 0.
  */
-function joinBalance(store: Store, currency: Currency, player: { number: number; id: string }, guest: number, { amount, top }: { amount: number; top: number }, now: number, keep: MergeInput["keep"]) {
+function joinBalance(store: Store, currency: Currency, player: { number: number; id: string }, guest: number, { amount, top }: { amount: number; top: number }, now: number, { keep, bought }: Joins) {
   const { amount: own, top: ownTop } = heldOf(store, player.number, currency.id);
   // The most that either of the two had. A level up to there is not news.
   const had = Math.max(ownTop, top);
-  const balance = keep && own && amount ? (keep === "guest" ? amount : own) : Math.min(Math.max(own, amount, currency.most ?? MOST), own + amount);
+  // What the side that gives way bought and still has comes along in any case, also over the most.
+  const paid = bought.reduce((sum, [kind, id, n]) => (kind === "currency" && id === currency.id ? sum + n : sum), 0);
+  const balance = Math.min(MOST, paid + (keep && own && amount ? (keep === "guest" ? amount : own) : Math.min(Math.max(own, amount - paid, currency.most ?? MOST), own + amount - paid)));
   const last = () => store.all<{ number: number }>("SELECT ifnull(max(number), 0) AS number FROM ledger WHERE player = ? AND rule = ?", player.number, currency.id)[0]!.number;
   store.all("UPDATE ledger SET player = ?, number = number + ? WHERE player = ? AND rule = ?", player.number, last(), guest, currency.id);
   store.all("INSERT INTO balance (player, rule, amount, top) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET amount = excluded.amount, top = excluded.top", player.number, currency.id, balance, Math.max(had, balance));
   store.all("INSERT INTO ledger (player, rule, number, amount, why, at) VALUES (?, ?, ?, ?, 'merge', ?)", player.number, currency.id, last() + 1, balance - own - amount, now);
   const { level } = pointsLevel(currency.levels, balance);
-  if (level !== null && level > pointsLevel(currency.levels, had).level!) queue(store, "level.up", { currency: currency.key, title: currency.title, player: player.id, level }, now);
+  if (level !== null && level > pointsLevel(currency.levels, had).level!) levelUp(store, player, currency, level, now);
 }

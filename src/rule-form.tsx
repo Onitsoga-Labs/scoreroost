@@ -2,8 +2,9 @@ import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { MOST } from "../worker/app-object/day";
 import type { RuleLine, Rewards } from "../worker/contract";
-import { MOST_COMPARED } from "../worker/numbers";
+import { ITEMS, MOST_COMPARED } from "../worker/numbers";
 import { useApp } from "./app";
+import { OneGift, kindsIn } from "./gift-picker";
 import { Need } from "./privacy";
 import { Sheet, toRule, useNames, wrongName } from "./reward-kit";
 import { useOtherApps } from "./studio";
@@ -213,7 +214,8 @@ export function Conditions({ when, onChange, names, hint }: { when: When; onChan
 }
 
 function Effect({ value, onChange, data, actions }: { value: Then; onChange: (part: Partial<Then>) => void; data: Rewards; actions: Choice[] }) {
-  const { kind, counter, by, action, tell, app, currency } = value;
+  const { kind, counter, by, action, tell, app, currency, item = "", message } = value;
+  const texts = data.messages || message ? data.templates.filter(({ on, key }) => on === "rule" || key === message) : [];
   const none = !data.counters.length;
   const off = data.counters.find((one) => one.key === counter)?.off;
   const amount = (label: string, hint: ReactNode, least: number, most: number) => (
@@ -224,12 +226,14 @@ function Effect({ value, onChange, data, actions }: { value: Then; onChange: (pa
       <Pick
         label="What it does"
         value={kind}
-        onChange={(kind) => onChange({ kind, ...(!counter && { counter: data.counters[0]?.key ?? "" }), ...(!currency && { currency: data.currencies[0]?.key }) })}
+        onChange={(kind) => onChange({ kind, ...(!counter && { counter: data.counters[0]?.key ?? "" }), ...(!currency && { currency: data.currencies[0]?.key }), ...(!message && { message: texts[0]?.key }) })}
         options={[
           { value: "add", label: "Add to a counter", disabled: none },
           { value: "set", label: "Set a counter", disabled: none },
           { value: "points", label: "Give or take points", disabled: !data.currencies.length },
+          { value: "item", label: "Give an item", disabled: !kindsIn(data, ["item"], true).length && kind !== "item" },
           { value: "act", label: "Count an action" },
+          { value: "message", label: "Send the player a message", disabled: !texts.length },
           { value: "tell", label: "Tell your server" },
         ]}
       />
@@ -250,6 +254,11 @@ function Effect({ value, onChange, data, actions }: { value: Then; onChange: (pa
           <Field label="How many points" hint={Number(by) < 0 ? <>It takes {count(-Number(by))} points, as far as 0.</> : "Below 0 takes points away, as far as 0."} className="mono" inputMode="text" value={by} onChange={(by) => onChange({ by })} autoComplete="off" wrong={by.trim() && !(isWhole(by, -1e6, 1e6) && Number(by)) ? "Write a whole number that is not 0." : undefined} />
         </>
       )}
+      {kind === "item" && (
+        <div className="gift">
+          <OneGift goods={data} kinds={["item"]} bundles most={ITEMS.a_rule} value={{ kind: "item", key: item, amount: by }} onChange={({ key, amount }) => onChange({ ...(key !== undefined && { item: key }), ...(amount !== undefined && { by: amount }) })} />
+        </div>
+      )}
       {kind === "act" && (
         <>
           <Suggest label="Which action" hint="Streaks, currencies, achievements, quests and leagues count it. It starts no rule." className="mono" value={action} onChange={(action) => onChange({ action })} choices={actions} maxLength={32} wrong={wrongName(action)} />
@@ -257,6 +266,7 @@ function Effect({ value, onChange, data, actions }: { value: Then; onChange: (pa
           <Where app={app} onChange={(app) => onChange({ app })} />
         </>
       )}
+      {kind === "message" && <Pick label="Which text" hint="Texts for a rule are on the page Messages." value={message ?? ""} onChange={(message) => onChange({ message })} options={texts.map(({ key }) => ({ value: key, label: key }))} />}
       {kind === "tell" && (
         <Field label="What to tell" hint="A short code, such as bonus. Your server gets it with the webhook rule.tell." className="mono" value={tell} onChange={(tell) => onChange({ tell })} maxLength={32} autoComplete="off" spellCheck={false} wrong={wrongName(tell)} />
       )}

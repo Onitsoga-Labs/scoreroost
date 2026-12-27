@@ -7,10 +7,12 @@ import type { BoardLine, PlayerInfo } from "../worker/contract";
 export type Entry = PlayerInfo["entries"][number];
 /** The time that a board counts whose list moves on, or nothing for every other board. */
 export const windowWords = (board: { period: string } | undefined) => board && windowOf(board) && { last_24_hours: "last 24 hours", last_7_days: "last 7 days" }[board.period];
-/** The period of an entry in words. Only a board without periods has none to name. */
-export const periodWords = (board: { period: string } | undefined, period: string | null) => period ?? windowWords(board) ?? "all time";
+/** The period of an entry in words, or whose list it is on. Only a board without periods has none to name. */
+export const periodWords = (board: { period: string } | undefined, period: string | null, creation?: string, version?: number) => (creation && `creation ${creation}, version ${version}`) ?? period ?? windowWords(board) ?? "all time";
 /** What else goes with a score that is removed, or the player's next one would take its place. */
 export const goesToo = (board: { period: string } | undefined) => (windowWords(board) ? ` All other scores that the player has there from the ${windowWords(board)} go too.` : "");
+/** The page with the list that an entry is on. */
+export const listAt = (app: string, { board, creation }: Pick<Entry, "board" | "creation">) => `/app/${app}/boards/${board}${creation ? `?creation=${creation}` : ""}`;
 type Rules = Pick<BoardLine, "key" | "period" | "season_start" | "season_days" | "starts" | "ends" | "one_period" | "archived">;
 
 /** Whether an entry is on the list that its board shows at this moment. With one entry in all, a player of the period before is still in the game. */
@@ -28,7 +30,7 @@ export function splitEntries(entries: Entry[], boards: Rules[], now: number, mos
   for (const entry of entries) {
     if (current.length === most) break;
     const board = boards.find(({ key }) => key === entry.board);
-    if (isNow(board, entry.period, now) && !current.some((one) => one.board === entry.board)) current.push(entry);
+    if (isNow(board, entry.period, now) && !current.some((one) => one.board === entry.board && one.creation === entry.creation)) current.push(entry);
   }
   return { current, others: entries.filter((entry) => !current.includes(entry)) };
 }

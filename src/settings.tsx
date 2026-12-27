@@ -7,6 +7,7 @@ import { api, useAct, useData } from "./api";
 import { AiChecks, ChecksSeen } from "./checks";
 import { ExportButton } from "./copies";
 import { ProfilePart } from "./profile";
+import { VersionsPart, VersionsSeen } from "./game-versions";
 import { SpendingLimits } from "./limits";
 import { LogoField } from "./logo-field";
 import { BannerField } from "./looks";
@@ -15,11 +16,25 @@ import { PlayerSettings } from "./player-settings";
 import { PrivacyPart } from "./privacy";
 import "./settings.css";
 import { useApps } from "./shell";
+import { SocialPart, SocialSeen, TITLE as SOCIAL } from "./social";
 import { SteamPart, useTakeOff } from "./steam";
 import { StudioPart } from "./studio";
 import { atStudio } from "./studios";
+import type { Thing } from "./signs";
 import { TestPart } from "./test-app";
-import { Ask, Button, Field, Icon, Id, Loaded, Num, Page, Part, Wrong, useTell, useWayTo, wrongNumber } from "./ui";
+import { Ask, Button, Field, Icon, Id, Loaded, Num, Page, Part, Sign, Wrong, useTell, useWayTo, wrongNumber } from "./ui";
+
+/** The long parts of this page, by their ids. */
+const PARTS: [id: string, title: string, sign: Thing][] = [
+  ["limits", "Spending limits", "limit"],
+  ["players", "Players", "players"],
+  ["social", SOCIAL, "invite"],
+  ["accounts", "Player accounts", "signIn"],
+  ["steam", "Steam", "steam"],
+  ["checks", "AI checks", "check"],
+  ["versions", "Game versions", "version"],
+  ["privacy", "Privacy", "locked"],
+];
 
 export function Settings() {
   const { app, at, reload } = useApp();
@@ -49,8 +64,8 @@ export function Settings() {
   if (!may.clear)
     return (
       <Page title="Settings">
-        <p className="quiet">An owner or an admin of {workspace.name} can change this app. You can see its limits and its AI checks.</p>
-        <div className="settings">{limits}<ChecksSeen /></div>
+        <p className="quiet">An owner or an admin of {workspace.name} can change this app. You can see its limits, its AI checks, its game versions, and what players can do together.</p>
+        <div className="settings">{limits}<ChecksSeen /><SocialSeen /><VersionsSeen /></div>
       </Page>
     );
   return (
@@ -62,6 +77,11 @@ export function Settings() {
             {app.status === "restoring" ? "We are loading a backup of this app, so its settings cannot change for now." : "We suspended this app, so its settings cannot change."} You can still export its data or delete it.
           </p>
         </div>
+      )}
+      {may.manage && (
+        <nav className="row jump" aria-label="On this page">
+          {PARTS.map(([id, title, sign]) => <a key={id} className="button plain" href={`#${id}`}><Sign of={sign} />{title}</a>)}
+        </nav>
       )}
       <div className="settings">
         {may.manage && (
@@ -85,6 +105,8 @@ export function Settings() {
         )}
         {!may.manage && limits}
         {!may.manage && <ChecksSeen />}
+        {!may.manage && <SocialSeen />}
+        {!may.manage && <VersionsSeen />}
         {!may.manage && !app.test_of && app.logo && (
           <Part sign="logo" title="Logo">
             <LogoField key={app.id} of={app} what="app" at={`${at}/logo`} open={false} onSaved={() => Promise.all([reload(), apps.reload()])} />
@@ -138,9 +160,11 @@ function FromSetup() {
       {(data) => (
         <>
           <PlayerSettings setup={data} reload={setup.reload} />
+          <SocialPart setup={data} reload={setup.reload} />
           <PlayerAccounts setup={data} reload={setup.reload} />
           <SteamPart from={steam} goals={data.goals} />
           <AiChecks setup={data} reload={setup.reload} />
+          <VersionsPart setup={data} reload={setup.reload} />
           <PrivacyPart setup={data} steam={steam} reload={setup.reload} />
           <Part sign="guest" title="Guests">
             <GuestDays now={data.guest_days} reload={setup.reload} live={app.status === "live"} />

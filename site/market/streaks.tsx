@@ -1,4 +1,5 @@
 import { streakInWords } from "../../worker/app-object/setup";
+import { USUAL_PUSH } from "../../worker/messages";
 import { ALL_CALLS } from "../../worker/reference";
 import * as s from "../../worker/schemas";
 import { nameOf } from "../home/people";
@@ -14,11 +15,11 @@ const WEEKDAY = new Intl.DateTimeFormat("en-GB", { weekday: "short", timeZone: "
 const high = (run: number) => `${94 - 4.9 * run}%`;
 const mid = (a: number, b: number) => high((a + b) / 2);
 
-export const RULE = { key: "puzzle-days", title: "Days in a row", on: "puzzle_done", freezes: { start: 1, max: 2, earn_every: 7 }, days_off: [6, 7], warn_before: 120 };
-/** The message two hours before the day ends for two players in Lisbon. A test gets it from the engine. */
+export const RULE = { key: "puzzle-days", title: "Days in a row", on: "puzzle_done", freezes: { start: 1, max: 2, earn_every: 7 }, days_off: [6, 7], warn_before: 300 };
+/** The message five hours before the day ends for two players in Lisbon. A test gets it from the engine. */
 export const WARNING = {
   type: "streak.at_risk",
-  created_at: "2026-12-22T22:00:00.000Z",
+  created_at: "2026-12-22T19:00:00.000Z",
   data: { streak: "puzzle-days", title: "Days in a row", ends_at: "2026-12-23T00:00:00.000Z", players: ["u_1001", "u_1007"] },
 };
 const REPAIR = ALL_CALLS.find(({ id }) => id === "change-streak")!.example as unknown as { body: object; answer: object };
@@ -143,7 +144,7 @@ export const streaks: Show = {
           </label>
         </div>
         <p className="legend">
-          Send the player's UTC offset in minutes with each event. In a browser that's <code>-new Date().getTimezoneOffset()</code>. ScoreRoost doesn't store it, except for a streak with a warning: there it stores when the player's day ends, until the streak ends. A player who travels is fine as long as the next event has the new offset. Without one, days are counted in UTC.
+          Send the player's UTC offset in minutes with each event. In a browser that's <code>-new Date().getTimezoneOffset()</code>. ScoreRoost doesn't store it, except for a streak with a warning: there it stores when the player's day ends, until the streak ends. A player who travels is fine as long as the next event has the new offset. Without one, days are counted in UTC. The docs go through <a href="/docs/streaks-time-zones">streaks and time zones, with the SQL</a>.
         </p>
         <p className="sr" id="heard" role="status" />
         <Sample what="What your server sends for the player in Tokyo">{`{ "player": "u_1001", "occurred_at": "2026-12-22T23:30:00Z",\n  **"utc_offset": 540**, "actions": [{ "name": "puzzle_done" }] }`}</Sample>
@@ -157,7 +158,10 @@ export const streaks: Show = {
             Get a webhook before the player's day ends, up to 12 hours ahead. It lists the players who have a streak and haven't played yet today.
           </p>
           <p>
-            You send the reminder yourself, with the push or email service you already use. You get one warning per player for each day that needs an action. Freezes keep a streak alive on missed days, so someone who holds two can get up to three warnings after their last day. When the streak ends, the warnings stop, so you won't keep nagging someone who has left. The <a href="/docs/webhooks">webhook docs</a> cover the receiving side.
+            Your server can send the reminder from that webhook, with the push or email service you already use. Or write the message once in ScoreRoost, and at the same time it goes to the player's <a href="/notifications">inbox</a>, and as a push to players who said yes to that. No push goes out during quiet hours, which start at {USUAL_PUSH.quiet.from} unless you change them. This reminder is due at 19:00, so it goes out in time.
+          </p>
+          <p>
+            The webhook sends one warning per player for each day that needs an action. Freezes keep a streak alive on missed days, so someone who holds two can get up to three warnings after their last day. When the streak ends, the warnings stop, so you won't keep nagging someone who has left. The <a href="/docs/webhooks">webhook docs</a> cover the receiving side.
           </p>
         </div>
       </section>

@@ -1,0 +1,99 @@
+/* /live-ops: three crashes on the versions that reported them, and the two crowds of an A/B test. */
+.open h1 { max-width: 15em; font-size: clamp(2.6rem, 4.8vw, 5.25rem); }
+.open .lead { max-width: 58ch; }
+
+/* The opening. Four lines, one for each version, run through all three rows. */
+.reports { margin: clamp(2rem, 6svh, 4rem) auto 0; }
+.reports li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 0 var(--gap); min-height: 6.5rem; border-bottom: 1px solid var(--hair); }
+.reports li > :first-child { align-self: center; padding-block: var(--s-4); }
+.reports code { display: block; margin-bottom: var(--s-2); font-size: var(--t-2); line-height: 1.45; overflow-wrap: anywhere; }
+.reports code span { display: inline-block; }
+.reports li p { color: var(--rail-ink); font-size: var(--t-3); }
+.reports li b { color: var(--ink); font-size: var(--t-4); font-weight: 650; }
+.reports li .icon { margin-right: 0.15em; vertical-align: -0.25em; }
+.from { display: grid; grid-template-rows: auto minmax(6.5rem, 1fr); }
+.from svg { display: block; min-width: 0; }
+.reports li:not(:first-child) .from { grid-template-rows: minmax(6.5rem, 1fr); }
+.reports li:not(:first-child) .from p { display: none; }
+.from p { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: none; padding-bottom: var(--s-2); text-align: center; }
+.from p span { font: 400 var(--t-2)/1.4 var(--mono); }
+.from line { stroke: var(--wire); stroke-width: 2; }
+.from .version { stroke: var(--hair); stroke-width: 1; }
+.reports figcaption { max-width: none; margin-top: var(--s-4); color: var(--rail-ink); font-size: var(--t-2); }
+
+/* Code that is wider than its column wraps in a wide window too, as it does on a phone (site/frame.css). What wraps stands further in. */
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.line { padding-left: 4ch; text-indent: -4ch; }
+.one { display: inline-block; max-width: 100%; padding-left: 4ch; text-indent: -4ch; }
+/* One size for the text of this page, below its headings. */
+.split h2 ~ p { font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+
+.small { margin-top: var(--s-4); color: var(--ink-2); font-size: var(--t-2); }
+.split .small { font-size: var(--t-2); }
+.split .sample { margin-top: var(--s-6); }
+.asks { padding-bottom: var(--s-3); font-size: var(--t-4); font-weight: 650; letter-spacing: -0.015em; }
+.same > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-5); align-items: baseline; padding-block: var(--s-3); border-top: 1px solid var(--line); }
+.same > div:last-child { border-bottom: 1px solid var(--line); }
+.same dd { font-weight: 600; white-space: nowrap; }
+.same .icon { margin-right: 0.25em; vertical-align: -0.25em; }
+
+/* The A/B test. A lane has the shape of the still picture in live-ops.tsx, so the crowd fills it with the script and without. */
+.trial { position: relative; margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.trial > div + div { margin-top: var(--s-6); }
+.variant { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--s-5); max-width: none; margin-bottom: var(--s-4); font-size: var(--t-4); font-variant-numeric: tabular-nums; }
+.variant b { font-weight: 650; }
+.variant span { color: var(--ink-2); }
+.lane { aspect-ratio: 1152 / 96; }
+.lane svg { display: block; width: 100%; height: 100%; }
+.lane .narrow { display: none; }
+.lane line { stroke: var(--wire); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.trial.on .still { display: none; }
+.ended { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-6) var(--gap); }
+/* Room for the longest result, so that nothing below it jumps. */
+.result { min-height: 5lh; font-size: clamp(1.25rem, 2.2vw, 2rem); letter-spacing: -0.015em; line-height: 1.3; }
+.set > * + * { margin-top: var(--s-4); }
+.set > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
+.set input { grid-column: 1 / -1; }
+.set output { font: 650 var(--t-4)/1 var(--mono); }
+.set p { color: var(--ink-2); }
+.after { margin-top: var(--s-6); color: var(--ink-2); font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+
+.rules > div { padding-bottom: clamp(1.75rem, 4.5vh, 2.75rem); }
+.rules dt { font-size: clamp(1.375rem, 2.1vw, 2rem); font-weight: 680; letter-spacing: -0.025em; line-height: 1.15; }
+.rules dd { margin-top: var(--s-2); color: var(--ink-2); font-size: var(--t-3); max-width: 58ch; }
+.rules + .small { margin-top: 0; }
+
+.team caption { padding-bottom: var(--s-3); color: var(--ink-2); font-size: var(--t-3); text-align: left; }
+.team tbody th { width: 28%; font-size: clamp(1.75rem, 3.6vw, 3.5rem); font-weight: 740; letter-spacing: var(--tight); line-height: 1; }
+@media (min-width: 45.01rem) { .team td:nth-child(2) { width: 24%; } }
+.team code { color: var(--ink); font-size: var(--t-4); }
+.pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5) var(--gap); margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.pair + .cases { margin-top: var(--s-6); }
+
+.tell > div { padding-block: var(--s-5) var(--s-6); border-top: 1px solid var(--line); }
+.tell > div:last-child { border-bottom: 1px solid var(--line); }
+.tell h3 { font-size: var(--t-5); font-weight: 650; letter-spacing: -0.02em; }
+.tell p { margin-top: var(--s-3); color: var(--ink-2); font-size: var(--t-3); max-width: 60ch; }
+
+@media (max-width: 75rem) { .from g { transform: scale(0.8); } }
+@media (max-width: 60rem) {
+  .ended, .pair { grid-template-columns: minmax(0, 1fr); }
+  .result { min-height: 3lh; max-width: 60ch; }
+  .reports li { grid-template-columns: minmax(0, 1fr); }
+  .reports li > :first-child { padding-bottom: var(--s-2); }
+  /* The first row is out of sight by the third, so each wire has the versions. */
+  .reports li:nth-child(n) .from { grid-template-rows: auto 4rem; }
+  .reports li:nth-child(n) .from p { display: grid; }
+}
+@media (max-width: 45rem) { .team tbody th { font-size: clamp(2rem, 9vw, 3rem); } }
+@media (max-width: 40rem) {
+  .from g { transform: scale(0.59); }
+  .lane { aspect-ratio: 335 / 120; }
+  .lane .wide { display: none; }
+  .lane .narrow { display: block; }
+  .trial > div + div { margin-top: var(--s-5); }
+  .variant { margin-bottom: var(--s-3); font-size: var(--t-3); }
+  .variant > * { width: 100%; }
+  .result { min-height: 4lh; font-size: var(--t-3); }
+  .same > div { grid-template-columns: minmax(0, 1fr); }
+}

@@ -6,6 +6,7 @@ import { AppObject, CONNECT, appObject } from "../worker/app-object";
 import { dateOf } from "../worker/app-object/day";
 import { friendsOfCopy } from "../worker/app-object/friends";
 import { countEvent } from "../worker/app-object/score";
+import { savePart } from "../worker/app-object/parts";
 import { readSetup } from "../worker/app-object/setup";
 import type { Store } from "../worker/app-object/store";
 import { type Actor, type App, createTestApp } from "../worker/apps";
@@ -92,7 +93,6 @@ describe("who sees whom", () => {
     expect((await server(game, "GET", "/setup")).body).not.toHaveProperty("online");
     expect((await show(game, "ann")).body.error).toBe("online_off");
     expect((await connect(game, await tokenOf(game, "ann"))).body.error).toBe("online_off");
-    expect((await fromGame(game, null, "GET", "/online")).body.error).toBe("online_off");
     const list = (await server(game, "GET", "/players/ann/friends")).body;
     expect([list, list.people[0]].filter((one) => "online" in one || "show_online" in one)).toEqual([]);
     // On for the app is still off for each of them.
@@ -704,4 +704,106 @@ it("costs an event nothing", async () => {
     });
   };
   expect(await cost(true)).toEqual(await cost(false));
+});
+
+/* Messages come over the same connection. Their own part writes them: here a change notes one by hand. */
+describe("a connection that is only for messages", () => {
+  const messages = (game: Game, on = true) => inside(game, (store) => store.change(store.now(), () => savePart(store, "messages", on ? {} : null)));
+  const handleOf = (game: Game, id: string) => inside(game, (store) => store.all<{ handle: string }>("SELECT handle FROM player WHERE external_id = ?", id)[0]!.handle);
+  const note = async (game: Game, id: string, message: object) => {
+    const handle = await handleOf(game, id);
+    await inside(game, (store) => store.change(store.now(), () => store.note(handle, message)));
+    await settle();
+  };
+
+  it("opens without online status, without a yes and without a friend, and says of nobody that they are here", async () => {
+    const game = await newGame({ on: false });
+    await event(game, "ann");
+    expect(await connect(game, await tokenOf(game, "ann"))).toMatchObject({ status: 409, body: { error: "online_off" } });
+    await messages(game);
+    const ann = await online(game, "ann");
+    expect(await inside(game, (_, object, state) => state.getWebSockets().map((socket) => (socket.deserializeAttachment() as any).counts))).toEqual([false]);
+    expect(ann.status).toBe(101);
+
+    const other = await newGame();
+    await messages(other);
+    await pair(other);
+    await show(other, "ann", false);
+    await online(other, "ann");
+    const bob = await online(other, "bob");
+    expect(await seen(other, "bob")).toEqual({ ann: undefined });
+    expect(await seen(other, "ann")).toEqual({ bob: undefined }); // Who doesn't show themself sees nobody.
+    expect(await inside(other, (_, object, state) => state.getWebSockets().map((socket) => (socket.deserializeAttachment() as any).shown).sort())).toEqual([false, true]);
+    expect(await inside(other, (store) => ["ann", "bob"].map((id) => store.isHere(store.all<{ handle: string }>("SELECT handle FROM player WHERE external_id = ?", id)[0]!.handle)))).toEqual([true, true]);
+    bob.socket!.close();
+  });
+
+  it("hands over what a change noted, to every connection of that player, and nothing of a change that is undone", async () => {
+    const game = await newGame({ on: false });
+    await messages(game);
+    for (const id of ["ann", "bob"]) await event(game, id);
+    const [phone, tablet, bob] = [await online(game, "ann"), await online(game, "ann"), await online(game, "bob")];
+    await note(game, "ann", { id: "m1", kind: "goal.done" });
+    const line = JSON.stringify({ type: "message", message: { id: "m1", kind: "goal.done" } });
+    const lines = (one: Opened) => one.heard.filter((said) => said.includes("\"type\""));
+    expect([phone, tablet, bob].map(lines)).toEqual([[line], [line], []]);
+
+    const handle = await handleOf(game, "ann");
+    await inside(game, (store) => {
+      expect(() => store.change(store.now(), () => (store.note(handle, { id: "failed" }), void (() => { throw new Error("made up"); })()))).toThrow("made up");
+      store.undone(() => store.note(handle, { id: "tried" }));
+      store.change(store.now(), () => store.all("UPDATE player SET no_segments = no_segments"));
+    });
+    await settle();
+    expect(lines(phone)).toEqual([line]);
+  });
+
+  it("makes the game connect again when the player starts to show themself, and closes when messages end", async () => {
+    const game = await newGame();
+    await messages(game);
+    await event(game, "ann");
+    const first = await online(game, "ann");
+    expect((await show(game, "ann")).status).toBe(200);
+    await settle();
+    expect(first.closed).toHaveLength(1);
+    const second = await online(game, "ann"); // Without a friend yet. The first one sees them at once.
+    await event(game, "bob");
+    await show(game, "bob");
+    await befriend(game, "ann", "bob");
+    expect(await seen(game, "bob")).toEqual({ ann: true });
+    await messages(game, false);
+    await settle();
+    expect(second.closed).toHaveLength(1);
+  });
+
+  it("still refuses a player whom the developer only keeps, and one who is not here", async () => {
+    const game = await newGame();
+    await messages(game);
+    await event(game, "ann");
+    const [ann, nobody] = [await tokenOf(game, "ann"), await tokenOf(game, "nobody")];
+    expect(await connect(game, nobody)).toMatchObject({ body: { error: "not_shown" } });
+    await inside(game, (_, object) => object.restrict("ann", true, LOTS));
+    expect(await connect(game, ann)).toMatchObject({ body: { error: "player_restricted" } });
+  });
+
+  it("gives its place to a player who shows their status when the app is full", async () => {
+    const game = await newGame();
+    await messages(game);
+    await pair(game);
+    for (const id of ["cat", "dan"]) await event(game, id);
+    const [cat, dan] = [await tokenOf(game, "cat"), await tokenOf(game, "dan")];
+    const full = ONLINE.connections;
+    (ONLINE as { connections: number }).connections = 1;
+    try {
+      const quiet = await connect(game, cat);
+      expect(quiet.status).toBe(101);
+      expect((await connect(game, dan)).body).toMatchObject({ error: "online_full" }); // Only for messages too, so it waits.
+      const ann = await online(game, "ann");
+      await settle();
+      expect([quiet.closed.length, ann.closed.length]).toEqual([1, 0]);
+      expect((await connect(game, await tokenOf(game, "bob"))).body).toMatchObject({ error: "online_full" });
+    } finally {
+      (ONLINE as { connections: number }).connections = full;
+    }
+  });
 });

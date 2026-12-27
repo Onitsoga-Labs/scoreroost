@@ -277,8 +277,14 @@ describe("the page", () => {
     expect(html).toContain("/embed/theme.css?bg=102030&amp;look=light&amp;radius=12");
     const gone = await (await send(`/play/${game.key}/delete`)).text();
     const back = await (await send("/play/back")).text();
-    const only = new Set(["inside", "lost_game", "lost_game_write", "delete_inside", "test_note", "test_label", "closed_title"]);
+    const only = new Set(["inside", "lost_game", "lost_game_write", "delete_inside", "test_note", "test_label", "closed_title", "delete_bought"]);
     for (const word of PAGE_WORDS) if (word !== "title" && !only.has(word)) expect(`${html}${gone}`, word).toContain(`Eigen ${word.replaceAll("_", " ")}`);
+    // What stays of a purchase after a deletion: only where somebody can have bought something, also before purchases were turned off.
+    expect(gone).not.toContain("Eigen delete bought");
+    const sells = await newGame({ setup: { purchases: { apple: ["com.example.game"] } } });
+    expect(await (await send(`/play/${sells.key}/delete`)).text()).toContain(PLAY_WORDS.delete_bought);
+    const sold = await newGame({ setup: { currencies: [{ key: "gems", title: "Gems" }], products: [{ key: "pack", title: "Pack", kind: "once", apple: "g.pack", gives: [{ currency: "gems", amount: 1 }] }], purchases: null } });
+    expect(await (await send(`/play/${sold.key}/delete`)).text()).toContain(PLAY_WORDS.delete_bought);
     expect(back).toContain(PLAY_WORDS.wait);
     // Each word that the script asks for is one that it gets, and none is there for nothing.
     for (const word of Object.keys(PLAY_SAID)) expect([word, new RegExp(`"${word}"|\\.${word}\\b|\`name_`).test(SCRIPT!)]).toEqual([word, true]);

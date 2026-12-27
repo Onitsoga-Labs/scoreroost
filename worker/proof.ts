@@ -13,7 +13,7 @@ const WAIT = 5000;
 const MOST_BYTES = 1024;
 const WEEK = 7 * DAY;
 export const MOST_MISSES = 3;
-// shortcut: 200 hosts a day is 1,400 listings a week. With more, ask them from a queue.
+// shortcut: 200 hosts a day is 1,400 listings a week. With more, ask them in parts over the day.
 const A_RUN = 200;
 const AT_ONCE = 6; // As many calls as a Worker can have open.
 /** No new host after this long. The other jobs of the morning run after this one, in the same short life, so slow sites must not hold them up. */

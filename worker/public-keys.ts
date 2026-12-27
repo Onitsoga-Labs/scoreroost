@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
 import { type Actor, type App, placed, shut, trail } from "./apps";
-import type { PublicKeyLine } from "./contract";
+import type { OutsideKind, PublicKeyLine } from "./contract";
 import { guards } from "./guard";
 import type { Holder, Pass } from "./app-object/made";
 import { SIGNED_IN } from "./app-object/player";
@@ -219,6 +219,16 @@ export function openSteamKey(workspace: string, steamApp: number, sealed: string
   if (text === null) return null;
   const [its, itsApp, key] = JSON.parse(text) as [string, number, string];
   return its === workspace && itsApp === steamApp ? key : null;
+}
+
+const outside = keyFor("outside key 1", "PLAYER_HASH_KEY");
+/** A key of a studio at Apple or Google, for its row in D1, as above. */
+export const sealOutside = (workspace: string, id: string, kind: OutsideKind, secret: string) => seal(outside(), JSON.stringify([workspace, id, kind, secret]), randomBytes(NONCE));
+export function openOutside(workspace: string, id: string, kind: OutsideKind, sealed: string) {
+  const text = unseal(outside(), sealed);
+  if (text === null) return null;
+  const [its, itsId, itsKind, secret] = JSON.parse(text) as [string, string, string, string];
+  return its === workspace && itsId === id && itsKind === kind ? secret : null;
 }
 
 const people = keyFor("signed-in player 1", "PLAYER_HASH_KEY");

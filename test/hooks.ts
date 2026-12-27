@@ -3,6 +3,9 @@
  * and look again. A test file gives these to the pages with vi.mock("react", ...). Nothing is drawn: it reads the elements.
  */
 
+// A page that goes to a part watches the size of the page for some seconds. Nothing has a size here.
+(globalThis as { ResizeObserver?: unknown }).ResizeObserver ??= class { observe() {} disconnect() {} };
+
 type Slot = { value?: unknown; deps?: unknown[]; cleanup?: void | (() => void) };
 type Mount = { slots: Slot[]; at: number; effects: (() => void)[]; queued: boolean; draw: () => void };
 let now: Mount;

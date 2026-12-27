@@ -4,6 +4,8 @@ import { MOST_SIGN_INS } from "../numbers";
 import { dropCode, isWaiting } from "./mail-code";
 import { endAll } from "./made";
 import { SIGNED_IN } from "./player";
+import { dropDevices } from "./push";
+import { leaveGuestRoom } from "./creations";
 import { leaveGuests } from "./saves";
 import type { Refusal } from "./score";
 import { forgetSteam, moveSteam } from "./steam";
@@ -99,6 +101,7 @@ export function addSignIn(store: Store, player: Owner, { id, provider, used }: {
   store.all("UPDATE player SET guest = 0 WHERE number = ? AND guest = 1", player.number);
   if (player.device !== 1) return;
   leaveGuests(store, player.number);
+  leaveGuestRoom(store, player.number);
   store.all("UPDATE player SET device = 2 WHERE number = ?", player.number);
   store.all("UPDATE name_check SET who = min(who, 1) WHERE team = 0 AND number = ? AND state <> 'refused'", player.number);
   endAll(store, player.number);
@@ -125,6 +128,7 @@ export function dropSignIns(store: Store, player: number, gone: Row[]) {
     if (provider === "steam") forgetSteam(store, player, id);
   }
   endAll(store, player);
+  dropDevices(store, player);
   store.all("DELETE FROM move_code WHERE player = ?", player);
   store.all("DELETE FROM passkey_ask WHERE player = ?", player);
   store.all("DELETE FROM passkey WHERE player = ?1 AND (created >= ?2 OR handle <> (SELECT handle FROM player WHERE number = ?1))", player, Math.min(...gone.map(({ added }) => added)));

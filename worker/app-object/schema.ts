@@ -690,6 +690,433 @@ export const STEPS = [
     not_removed_at INTEGER -- When we last tried to tell them.
   ) STRICT;
   `,
+  /* 2. Messages, invites, items, rooms, tournaments, crash reports, tests and creations. Each part is off until its setting is on, and then its tables stay empty. */
+  `
+  -- Messages, and what rings: inbox.ts and push.ts.
+  CREATE TABLE inbox (
+    player INTEGER NOT NULL,
+    id INTEGER NOT NULL, -- The moment from which it shows, in ms: the first free one of this player from then on. So it is the order and the time.
+    kind TEXT NOT NULL, -- 'direct', 'answer', or a trigger.
+    key TEXT, -- The same key takes the place of the older line. It never leaves the object.
+    template TEXT, about INTEGER, -- \`about\`: our number of the other player of {friend}. The name is looked up when the line is read.
+    values_json TEXT, texts_json TEXT, -- What fills the template, or the texts of a line without one, by language.
+    data_json TEXT, gift_json TEXT, taken INTEGER, -- \`taken\`: when the gift was taken.
+    ends INTEGER NOT NULL, PRIMARY KEY (player, id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX inbox_about ON inbox (about) WHERE about IS NOT NULL; -- For the deletion of that other player: SQLite gives a number out again.
+  CREATE TABLE told ( -- One row for a player who read, chose or registered something. Without it: nothing read, no push.
+    player INTEGER PRIMARY KEY, language TEXT, zone TEXT NOT NULL DEFAULT 'UTC', -- Both only while \`push\` is 1.
+    push INTEGER, news INTEGER, -- The yes to push, and the second one to news and reminders. NULL: never asked. 0: a no. 1: a yes.
+    off_json TEXT, -- What the player turned off: template keys, 'direct', 'news'.
+    read_to INTEGER NOT NULL DEFAULT 0, -- Everything up to this moment is read, lines and news.
+    day TEXT, sent INTEGER NOT NULL DEFAULT 0, awaited INTEGER NOT NULL DEFAULT 0, -- The player's own day, and its two counts.
+    said_json TEXT -- {template: when the last one was due}. Entries older than 720 hours go with the next write.
+  ) STRICT;
+  CREATE INDEX told_zone ON told (zone, player) WHERE news = 1;
+  CREATE TABLE receiver ( -- A device or browser that rings.
+    player INTEGER NOT NULL, id TEXT NOT NULL, -- 32 characters of the SHA-256 of channel, app and address.
+    channel TEXT NOT NULL, app TEXT NOT NULL, -- 'apns' and a bundle ID, 'fcm' and a project, 'web' and the id of the web key.
+    sandbox INTEGER NOT NULL DEFAULT 0, address TEXT NOT NULL, keys_json TEXT, -- The token, or a browser's push address with p256dh and auth.
+    seen INTEGER NOT NULL, PRIMARY KEY (player, id)
+  ) STRICT, WITHOUT ROWID;
+  CREATE UNIQUE INDEX receiver_id ON receiver (id); -- One device rings for one player only.
+  CREATE TABLE push ( -- What waits to ring for one player.
+    player INTEGER NOT NULL, kind TEXT NOT NULL, key TEXT NOT NULL, template TEXT, -- \`key\`: of the caller, else the id of the line or the template.
+    line INTEGER, values_json TEXT, about INTEGER, -- \`line\`: the inbox line, when there is one. Its text is read from there.
+    due INTEGER NOT NULL, ends INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (player, kind, key)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX push_due ON push (due);
+  CREATE INDEX push_about ON push (about) WHERE about IS NOT NULL;
+  CREATE TABLE news (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL, -- 'draft', 'live' or 'ended'.
+    shown INTEGER NOT NULL DEFAULT 1, template TEXT, segment TEXT, -- \`shown\` 0: push only. \`segment\` NULL: everybody.
+    texts_json TEXT NOT NULL, data_json TEXT, gift_json TEXT, "from" TEXT, starts INTEGER NOT NULL, ends INTEGER NOT NULL, -- \`from\`: who takes the gift in a game.
+    push_json TEXT, push_day TEXT, -- When it rings, as sent, and the UTC day that it counts for in \`news_a_day\`.
+    waves_json TEXT, due INTEGER, -- While it goes out: [[zone, due, last player], ...], and the earliest due of them.
+    sent INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0, taken INTEGER NOT NULL DEFAULT 0,
+    created INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX news_due ON news (due) WHERE due IS NOT NULL; -- Every change asks for the next one.
+  CREATE TABLE news_taken (player INTEGER NOT NULL, news INTEGER NOT NULL, PRIMARY KEY (player, news)) STRICT, WITHOUT ROWID;
+  CREATE TABLE pushed ( -- Counts for each day and kind. It names nobody.
+    day TEXT NOT NULL, kind TEXT NOT NULL, sent INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
+    dropped INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, -- \`ms\`: how long the rounds of the day ran.
+    PRIMARY KEY (day, kind)
+  ) STRICT, WITHOUT ROWID;
+  ALTER TABLE feedback ADD COLUMN answered INTEGER; -- When the developer answered. Once only.
+  ALTER TABLE usage_day ADD COLUMN messages INTEGER NOT NULL DEFAULT 0; -- Rows that messages used: their share of the day.
+
+  -- 1 while the values of a group that was turned off are being taken away.
+  ALTER TABLE meta ADD COLUMN groups_left INTEGER NOT NULL DEFAULT 0;
+  -- The player's own noes. The parts are off for the app, so 0 is no yes to anything until the developer turns one on.
+  ALTER TABLE player ADD COLUMN no_invites INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE player ADD COLUMN no_recent INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE player ADD COLUMN no_groups INTEGER NOT NULL DEFAULT 0;
+  -- How many new players counted for this one, for good, so that \`most\` holds after the lines of them are gone.
+  ALTER TABLE player ADD COLUMN referred INTEGER NOT NULL DEFAULT 0;
+
+  -- Play invites: play-invites.ts. One line for two players in one direction. It stays 24 hours, because the limits are counted from it.
+  CREATE TABLE play_invite (
+    player INTEGER NOT NULL, -- Who is invited.
+    other INTEGER NOT NULL, -- Who invites.
+    sent INTEGER NOT NULL,
+    ends INTEGER NOT NULL, -- Until then it can be accepted.
+    state TEXT NOT NULL, -- 'open', 'accepted', 'declined' or 'withdrawn'.
+    data_json TEXT, -- NULL when none was sent, and after it was withdrawn.
+    loud INTEGER, -- When it was handed on for a push. NULL: only the list has it.
+    times INTEGER NOT NULL DEFAULT 1, -- How many this line stands for on the UTC day of \`sent\`.
+    gone INTEGER NOT NULL, -- 24 hours after \`sent\`.
+    PRIMARY KEY (player, other)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX play_invite_from ON play_invite (other);
+
+  -- Links that a player shares: links.ts. The code stands in an address that is made to be passed on, so it is kept as it is and is no way into an account.
+  CREATE TABLE invite_link (
+    code TEXT PRIMARY KEY,
+    player INTEGER NOT NULL,
+    data_json TEXT,
+    created INTEGER NOT NULL,
+    ends INTEGER NOT NULL, -- Taken back: the moment of that.
+    taken INTEGER NOT NULL DEFAULT 0 -- How often the code was sent. One player can send it again, and nothing says who.
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX invite_link_player ON invite_link (player);
+
+  -- A new player who came by a link. One line for good while it is there, so nobody counts twice.
+  CREATE TABLE referral (
+    player INTEGER PRIMARY KEY, -- The new one.
+    other INTEGER NOT NULL, -- Who invited them.
+    done INTEGER, -- When it was confirmed.
+    ends INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX referral_other ON referral (other);
+
+  -- The group of a player, one for each kind: groups.ts. No score writes here.
+  CREATE TABLE grouped (
+    player INTEGER,
+    kind INTEGER, -- The id in \`extra\`.
+    value TEXT, -- NULL: taken out today. The line stays until the next day, so that \`changes\` still counts.
+    day INTEGER NOT NULL DEFAULT 0, -- The UTC day of the player's last own choice, in days since 1970. 0: the server set it.
+    changes INTEGER NOT NULL DEFAULT 0, -- How many choices on that day.
+    PRIMARY KEY (player, kind)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX grouped_value ON grouped (kind, value);
+
+  -- With whom a player played lately: recent.ts. One line for each player, or a room of 8 would write 56.
+  CREATE TABLE met (
+    player INTEGER PRIMARY KEY,
+    list_json TEXT NOT NULL, -- [[handle, time], ...], newest first. Handles, because SQLite can use a number again.
+    dropped INTEGER NOT NULL DEFAULT 0, -- 1 once the list was cut, so somebody can have this player without being in it: \`leaveMet\`.
+    ends INTEGER NOT NULL
+  ) STRICT;
+  -- Rows that invites, links, recent players and groups used on a day: \`open_\` for what games asked for, and the other for servers and the alarm.
+  ALTER TABLE usage_day ADD COLUMN open_invites INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_day ADD COLUMN invites INTEGER NOT NULL DEFAULT 0;
+
+  -- Items, gift codes and purchases: items.ts, gift-codes.ts and purchases.ts.
+  ALTER TABLE player ADD COLUMN worn_json TEXT; -- {slot: item}, by the keys of both. NULL: nothing is worn.
+  -- As the two above, for items, gift codes and purchases. The pairs below are the same for their parts.
+  ALTER TABLE usage_day ADD COLUMN items INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_day ADD COLUMN open_items INTEGER NOT NULL DEFAULT 0;
+  -- What each player owns. No row is none.
+  CREATE TABLE owned (
+    player INTEGER, item INTEGER, -- The id in extra.
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    ends INTEGER, -- By our clock. Only a unique item that comes from subscriptions alone has one. Past it the player owns none.
+    earned INTEGER NOT NULL DEFAULT 0, -- 1: a unique item that also came without a purchase, so no refund and no end takes it.
+    PRIMARY KEY (player, item)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX owned_ends ON owned (ends) WHERE ends IS NOT NULL; -- So that the daily clean-up does not read what everybody owns.
+  -- What came and went, as ledger does for points.
+  CREATE TABLE owned_log (
+    player INTEGER, number INTEGER, -- Rises with each line of this player.
+    item INTEGER NOT NULL, amount INTEGER NOT NULL, -- Below 0 when it went.
+    why TEXT NOT NULL, -- Such as \`call:quest\`, \`purchase\` or \`ended\`.
+    at INTEGER NOT NULL, PRIMARY KEY (player, number)
+  ) STRICT, WITHOUT ROWID;
+  -- Gift codes. A batch is what one code or many codes give.
+  CREATE TABLE code_batch (
+    id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, title TEXT NOT NULL,
+    gives_json TEXT NOT NULL, -- 1 to 10 lines of gives.
+    code TEXT UNIQUE, -- A keyed hash of the code that many share. NULL: single codes.
+    most INTEGER, -- How often in all. NULL for single codes: their number is the limit.
+    used INTEGER NOT NULL DEFAULT 0, made INTEGER NOT NULL DEFAULT 0, -- Uses, and single codes that were ever made.
+    "from" TEXT NOT NULL, -- \`sentBy\`. In quotes, because FROM is a word of SQL.
+    starts INTEGER, ends INTEGER NOT NULL -- By our clock.
+  ) STRICT;
+  -- Codes that work once and were not used yet. A used one is deleted.
+  CREATE TABLE code_once (code TEXT PRIMARY KEY, batch INTEGER NOT NULL) STRICT, WITHOUT ROWID; -- A keyed hash.
+  -- Who used a code of a batch. One time for each player.
+  CREATE TABLE code_used (player INTEGER, batch INTEGER, at INTEGER NOT NULL, PRIMARY KEY (player, batch)) STRICT, WITHOUT ROWID;
+  -- Purchases that counted.
+  CREATE TABLE purchase (
+    id TEXT PRIMARY KEY, -- A keyed hash of the store and its id or token.
+    player INTEGER, -- NULL: the player is gone, or a refund came first.
+    product INTEGER, -- The id in extra. NULL: a refund came first.
+    store TEXT NOT NULL, quantity INTEGER NOT NULL, -- apple or google.
+    gave_json TEXT NOT NULL, -- What really came, as \`Gave\`. A unique item that was there already stands with 0.
+    short_json TEXT, -- What a refund could not take back.
+    refunded INTEGER, test INTEGER NOT NULL, -- When the store took it back, and 1 for a test.
+    bought INTEGER NOT NULL, ends INTEGER, -- By the store's clock. Of a subscription: the newest period that we know.
+    news INTEGER NOT NULL, -- When the store signed or said what we last took over.
+    moves INTEGER NOT NULL DEFAULT 0, moved INTEGER, -- How often within 30 days, and the last time.
+    goes INTEGER -- When we delete the row. NULL: with its player.
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX purchase_player ON purchase (player) WHERE player IS NOT NULL;
+  CREATE INDEX purchase_goes ON purchase (goes) WHERE goes IS NOT NULL;
+  CREATE INDEX purchase_bought ON purchase (bought); -- For the newest ones on the page, and how many came today.
+
+  -- Rooms: rooms.ts. What happens in one is in an object of its own.
+  CREATE TABLE room (
+    id TEXT PRIMARY KEY, -- Random, or a keyed hash of who made it and their key. With the app's id it is the name of the room's object.
+    kind INTEGER NOT NULL, -- The id in \`extra\`.
+    state TEXT NOT NULL CHECK (state IN ('open', 'running', 'waits', 'over')), -- 'waits': for the developer's server.
+    code TEXT, -- store.hash('room ' || code). Only for a private room, until it is over.
+    payer TEXT NOT NULL CHECK (payer IN ('guest', 'player', 'server')), -- Whose share and whose places. From the line: 'guest' when all seats are made guests, else 'player'.
+    ranked INTEGER NOT NULL DEFAULT 0, -- 1: from the line or from a server, so it can move a rating.
+    made INTEGER NOT NULL,
+    ends INTEGER NOT NULL, -- When this row goes, whatever happened. Later than that it takes no place.
+    ref TEXT, -- What the server calls it, up to 64 signs, or the \`cup:\` key of a match. It comes back in the webhook.
+    data_json TEXT, -- What came with it, for whoever joins. Until it is over.
+    outcome_json TEXT -- What the referee said, by seat. No player in it. A repeat gets the same answer.
+  ) STRICT, WITHOUT ROWID;
+  CREATE UNIQUE INDEX room_code ON room (code) WHERE code IS NOT NULL;
+  CREATE INDEX room_open ON room (state) WHERE state <> 'over';
+  CREATE TABLE room_seat (
+    room TEXT NOT NULL,
+    seat INTEGER NOT NULL, -- From 0. Below it: this player left before the start. It still counts for how many rooms one person begins in a day.
+    player INTEGER NOT NULL,
+    party INTEGER NOT NULL DEFAULT 0, -- The same number: they went into the line together. In a private room 1 is who began it, -1 whom they removed, and -2 or -3 everybody in a rematch, after a match among friends or with strangers.
+    at INTEGER NOT NULL,
+    counted INTEGER NOT NULL DEFAULT 0, -- 1: it moved a rating. For the same two again and again.
+    gone INTEGER NOT NULL DEFAULT 0, -- 1: given up or lost in a running match, so it takes no place of the player any more. The result still names it.
+    PRIMARY KEY (room, seat)
+  ) STRICT, WITHOUT ROWID;
+  CREATE UNIQUE INDEX room_seat_player ON room_seat (player, room); -- One seat for each player in a room.
+  CREATE TABLE rating (
+    player INTEGER NOT NULL,
+    ladder INTEGER NOT NULL, -- The id in \`extra\`.
+    rating INTEGER NOT NULL,
+    games INTEGER NOT NULL, -- Counted ones, never reset. It is the \`version\` of the entry on the board.
+    period TEXT NOT NULL, -- Of the board, at the last counted game. Another one now: the soft reset is due.
+    disputes INTEGER NOT NULL DEFAULT 0, -- One more for each disputed match, one less for each agreed one, never below 0.
+    at INTEGER NOT NULL, -- The last match, counted or disputed.
+    PRIMARY KEY (player, ladder)
+  ) STRICT, WITHOUT ROWID;
+  ALTER TABLE usage_day ADD COLUMN open_rooms INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_day ADD COLUMN rooms INTEGER NOT NULL DEFAULT 0;
+
+  -- One time that a tournament runs: tournament.ts. What is set up is in \`extra\`.
+  CREATE TABLE cup (
+    id TEXT PRIMARY KEY, -- 12 random characters, so that a late result never meets another edition after a restore or a reset.
+    tournament INTEGER NOT NULL, -- The id in \`extra\`.
+    starts INTEGER NOT NULL, -- As planned. It never moves, so that no edition is made twice.
+    state TEXT NOT NULL CHECK (state IN ('open', 'running', 'done', 'cancelled')),
+    settings_json TEXT NOT NULL, -- As they were when it opened, with the title.
+    players INTEGER NOT NULL DEFAULT 0, -- Who is in now. After the start it stays, also when somebody leaves. A deletion then frees the place only by score.
+    round INTEGER NOT NULL DEFAULT 0, -- The one that is paired. 0 before the first, and always for \`score\`.
+    round_at INTEGER, -- When that round was paired, which is when it starts.
+    again INTEGER NOT NULL DEFAULT 0, -- The last round that got its time a second time, because we came late. For \`score\` 1.
+    booked INTEGER NOT NULL DEFAULT 0, -- Up to this round, the rooms are in the counts of a day.
+    rest INTEGER, -- When the break after this round is over. NULL while a match of it is open.
+    told INTEGER NOT NULL DEFAULT 0, -- 1: the reminder went out. 2: it came from a copy, and who was paid since is looked up before a payment.
+    ended INTEGER, -- When it was done or cancelled. It goes 90 days later.
+    why TEXT -- Of one that was cancelled: too_few, stopped, too_late, day_full or restored.
+  ) STRICT, WITHOUT ROWID;
+  CREATE UNIQUE INDEX cup_start ON cup (tournament, starts);
+
+  CREATE TABLE cup_player (
+    cup TEXT,
+    player INTEGER,
+    joined INTEGER NOT NULL, -- The last time. A score from before it does not count.
+    joins INTEGER NOT NULL DEFAULT 1, -- How often they signed up, so that nobody goes in and out all day. Below 0 when the server or a person took them out: then only the server brings them back.
+    fee INTEGER NOT NULL DEFAULT 0, -- What they really paid. 0 again when they left before the start or were restricted, and got it back.
+    paid INTEGER NOT NULL DEFAULT 0, -- 1: after the end they got their prize, or after a cancel their fee.
+    seed INTEGER, -- 1 is the best. NULL before the start, and for \`score\`.
+    score INTEGER, -- Only for \`score\`, in the stored form of the board. NULL: none yet.
+    out INTEGER, -- NULL: in. 0: left before the start. Else the round in which they left. For \`score\` 1.
+    PRIMARY KEY (cup, player)
+  ) STRICT, WITHOUT ROWID;
+  -- For the deletion, the copy and the page of one player. A score does not write it.
+  CREATE INDEX cup_player_player ON cup_player (player);
+
+  CREATE TABLE cup_match (
+    cup TEXT,
+    round INTEGER,
+    slot INTEGER, -- From 1. In a bracket, the winners of 2n - 1 and 2n meet in slot n of the next round.
+    a INTEGER, -- The number of a player. NULL: nobody, a free win for the other. 0: a player who was deleted.
+    b INTEGER,
+    games TEXT NOT NULL DEFAULT '', -- One letter for each game: a, b, or d for a draw.
+    here INTEGER NOT NULL DEFAULT 0, -- Who was there. 1: a. 2: b. 3: both.
+    won INTEGER, -- NULL: not decided. 1: a. 2: b. 3: a draw. 0: nobody.
+    how TEXT, -- played, bye, no_show, forfeit, time, gone or fixed.
+    PRIMARY KEY (cup, round, slot)
+  ) STRICT, WITHOUT ROWID;
+  ALTER TABLE usage_day ADD COLUMN open_cups INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_day ADD COLUMN cups INTEGER NOT NULL DEFAULT 0;
+
+  -- Crash reports and A/B tests: crash.ts and experiment.ts.
+  -- The rows that crash reports wrote on this day.
+  ALTER TABLE usage_day ADD COLUMN open_crashes INTEGER NOT NULL DEFAULT 0;
+  -- Crashes that are the same. No player, country, device or address. The texts were masked before they came here.
+  CREATE TABLE crash (
+    id TEXT PRIMARY KEY, -- The first 16 characters of the keyed hash of what makes two reports the same crash. 'other' is for what found no room.
+    kind TEXT NOT NULL, -- 'crash' or 'error'.
+    title TEXT, -- The name of the error and the top line of the stack, 160 characters at most. Never the message. NULL: the report had only a message.
+    created INTEGER NOT NULL,
+    day TEXT NOT NULL, -- The last day on which it came. Written once a day.
+    days INTEGER NOT NULL DEFAULT 1, -- On how many days it came. Written with \`day\`.
+    state TEXT NOT NULL DEFAULT 'open', -- 'open', 'fixed' or 'ignored'.
+    fixed_in TEXT, -- A version of the game.
+    again INTEGER NOT NULL DEFAULT 0 -- How often it came back after a fix.
+  ) STRICT, WITHOUT ROWID;
+  CREATE TABLE crash_day (
+    crash TEXT, day TEXT,
+    version TEXT, -- 'other' when the day has too many.
+    platform TEXT,
+    count INTEGER NOT NULL, -- From 100 on it is an estimate: one report in 10, 100 or 1000 is written, and stands for all of them.
+    PRIMARY KEY (crash, day, version, platform)
+  ) STRICT, WITHOUT ROWID;
+  -- One report as it came, for each of the last three versions that had this crash.
+  CREATE TABLE crash_sample (
+    crash TEXT, version TEXT,
+    at INTEGER NOT NULL, platform TEXT NOT NULL, engine TEXT, message TEXT, stack TEXT,
+    PRIMARY KEY (crash, version)
+  ) STRICT, WITHOUT ROWID;
+  -- A/B tests on live config: experiment.ts. Which player gets which variant is worked out at each read, and is in no table.
+  CREATE TABLE experiment (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL, settings_json TEXT NOT NULL, -- variants, goal and share.
+    starts TEXT NOT NULL, -- A UTC day. It also goes into the hash.
+    until TEXT NOT NULL, -- The first day after it.
+    ended INTEGER, -- NULL while it is planned or running.
+    by_game INTEGER NOT NULL DEFAULT 0, -- 1: a game sent something that was counted. Then no winner is set by itself.
+    result_json TEXT -- What it came to, worked out once at the end.
+  ) STRICT;
+  -- Counts only. For the goal 'back', \`day\` is the first day of the players, and else the day when it was counted.
+  CREATE TABLE experiment_day (
+    experiment INTEGER,
+    day TEXT,
+    variant INTEGER, -- 0 is a.
+    seen INTEGER NOT NULL DEFAULT 0, did INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (experiment, day, variant)
+  ) STRICT, WITHOUT ROWID;
+  -- That a player did what a test counts, so that it counts once. It does not say which variant the player had. It goes with a no. Not used for 'back'.
+  CREATE TABLE experiment_done (
+    player INTEGER, experiment INTEGER,
+    ends INTEGER NOT NULL, -- When the test was planned to end.
+    PRIMARY KEY (player, experiment)
+  ) STRICT, WITHOUT ROWID;
+
+  -- What players build for each other: creations.ts.
+  CREATE TABLE creation (
+    number INTEGER PRIMARY KEY,
+    code TEXT NOT NULL UNIQUE, -- 8 letters of letters.ts. Public.
+    player INTEGER NOT NULL, -- The maker.
+    title TEXT NOT NULL,
+    tags_json TEXT NOT NULL,
+    version INTEGER NOT NULL, -- Goes up when the content changes. A list of scores belongs to one version.
+    state TEXT NOT NULL, -- waiting, shown, held (by reports) or down (taken down by a person).
+    hidden INTEGER NOT NULL DEFAULT 0, -- By the maker.
+    listed INTEGER NOT NULL DEFAULT 0, -- 1 when a public list may hold it. Only relist() writes it.
+    guest INTEGER NOT NULL DEFAULT 0, -- 1 while its room counts for made guests.
+    plays INTEGER NOT NULL DEFAULT 0, -- Different players.
+    likes INTEGER NOT NULL DEFAULT 0,
+    reports INTEGER NOT NULL DEFAULT 0, -- Those that count, since the last look of a person.
+    reasons_json TEXT, -- How many reports for each reason, since that look. Null when none is open.
+    kept INTEGER, -- A person kept this version. Reports no longer hold it.
+    look TEXT, -- The AI check: due, unsure, refuse or ok. Null when none is asked.
+    looks INTEGER NOT NULL DEFAULT 0, -- Tries of the check.
+    reason TEXT, -- Of the last take-down. A key of a closed list.
+    note TEXT, -- What the developer wrote to the maker.
+    decided INTEGER, -- When a person last decided.
+    made INTEGER NOT NULL,
+    changed INTEGER NOT NULL,
+    ends INTEGER, -- Only when it is down.
+    bytes INTEGER NOT NULL, -- Of the content. It takes max(bytes, 5000) of the room.
+    content TEXT NOT NULL -- Last, so that a list never reads it. We never look inside.
+  ) STRICT;
+  CREATE INDEX creation_player ON creation (player, number);
+  CREATE INDEX creation_new ON creation (number) WHERE listed = 1;
+  CREATE INDEX creation_played ON creation (plays, number) WHERE listed = 1;
+  CREATE INDEX creation_liked ON creation (likes, number) WHERE listed = 1;
+  CREATE INDEX creation_queue ON creation (changed, number) WHERE state IN ('waiting', 'held') OR reasons_json IS NOT NULL;
+  CREATE INDEX creation_look ON creation (number) WHERE look = 'due';
+  CREATE INDEX creation_ends ON creation (ends) WHERE ends IS NOT NULL;
+  CREATE TABLE creation_mark ( -- What one player did with one creation.
+    player INTEGER NOT NULL,
+    code TEXT NOT NULL,
+    played INTEGER NOT NULL DEFAULT 0,
+    liked INTEGER NOT NULL DEFAULT 0,
+    reason TEXT, -- Of their report.
+    reported INTEGER,
+    counted INTEGER NOT NULL DEFAULT 0, -- 1 while their report is in \`creation.reports\`.
+    PRIMARY KEY (player, code)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX creation_mark_code ON creation_mark (code);
+  CREATE TABLE creation_left ( -- What still has to go, in pieces. No player is in it.
+    period TEXT PRIMARY KEY, -- As in entry: CODE.version.
+    marks INTEGER NOT NULL -- 1 when the marks of the code go too.
+  ) STRICT, WITHOUT ROWID;
+
+  ALTER TABLE meta ADD COLUMN creations_off TEXT; -- The day when they were turned off. They all go 30 days later.
+  -- The room that creations take, and the part of it that made guests take. Then how many rows \`creation_mark\` has, and how many entries stand on boards of creations.
+  ALTER TABLE meta ADD COLUMN creation_bytes INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE meta ADD COLUMN creation_guest_bytes INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE meta ADD COLUMN creation_marks INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE meta ADD COLUMN creation_entries INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE meta ADD COLUMN creation_told INTEGER NOT NULL DEFAULT 0; -- 1 once the owners heard that the room is nearly full.
+  ALTER TABLE player ADD COLUMN no_creations INTEGER NOT NULL DEFAULT 0; -- 1: the developer stopped this maker.
+  -- The day of the last publish, change or report, by our clock, and how many of the first two and of the last there were on it.
+  ALTER TABLE player ADD COLUMN creation_day TEXT;
+  ALTER TABLE player ADD COLUMN creation_writes INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE player ADD COLUMN creation_reports INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_day ADD COLUMN open_creations INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE usage_day ADD COLUMN creations INTEGER NOT NULL DEFAULT 0;
+  ALTER TABLE player ADD COLUMN played_day TEXT; -- The last day with a seat in a match, with a tournament, or on which they bought, used or wore an item, by our clock.
+  CREATE INDEX outbox_round ON outbox (number) WHERE kind = 'tournament.round'; -- For the trigger below.
+
+  -- For a copy that went back to version 0.1.1, which deletes a player and knows none of these tables. SQLite gives the number out again, and the next player would have all of it.
+  -- Here the parts remove it first, so it finds nothing. A new table with a player needs its line in a trigger of its own step.
+  CREATE TRIGGER player_gone AFTER DELETE ON player BEGIN
+    DELETE FROM inbox WHERE player = OLD.number;
+    DELETE FROM inbox WHERE about = OLD.number;
+    DELETE FROM told WHERE player = OLD.number;
+    DELETE FROM receiver WHERE player = OLD.number;
+    DELETE FROM push WHERE player = OLD.number;
+    DELETE FROM push WHERE about = OLD.number;
+    DELETE FROM news_taken WHERE player = OLD.number;
+    DELETE FROM play_invite WHERE player = OLD.number;
+    DELETE FROM play_invite WHERE other = OLD.number;
+    DELETE FROM invite_link WHERE player = OLD.number;
+    DELETE FROM referral WHERE player = OLD.number;
+    DELETE FROM referral WHERE other = OLD.number;
+    DELETE FROM grouped WHERE player = OLD.number;
+    DELETE FROM met WHERE player = OLD.number;
+    DELETE FROM owned WHERE player = OLD.number;
+    DELETE FROM owned_log WHERE player = OLD.number;
+    DELETE FROM code_used WHERE player = OLD.number;
+    UPDATE purchase SET player = NULL, gave_json = '[]', short_json = NULL WHERE player = OLD.number AND goes IS NOT NULL;
+    DELETE FROM purchase WHERE player = OLD.number;
+    DELETE FROM room_seat WHERE player = OLD.number;
+    DELETE FROM rating WHERE player = OLD.number;
+    UPDATE cup_match SET won = ifnull(won, iif(a = OLD.number, 2, 1)), how = iif(won IS NULL, 'gone', how), a = iif(a = OLD.number, 0, a), b = iif(b = OLD.number, 0, b)
+      WHERE cup IN (SELECT cup FROM cup_player WHERE player = OLD.number) AND (a = OLD.number OR b = OLD.number);
+    UPDATE cup SET players = players - 1 WHERE id IN (SELECT cup FROM cup_player WHERE player = OLD.number)
+      AND EXISTS (SELECT 1 FROM cup_player WHERE cup_player.cup = cup.id AND player = OLD.number AND iif(cup.state = 'open', out IS NULL, cup.state = 'running' AND cup.settings_json ->> '$.kind' = 'score' AND out IS NOT 0));
+    -- The version before doesn't look for ids in the matches of a round. Only for somebody who has a seat, and once for all their seats. This version takes the seats first, and keeps the matches of others.
+    DELETE FROM outbox WHERE number IN (SELECT outbox.number FROM (SELECT 1 FROM cup_player WHERE player = OLD.number LIMIT 1) CROSS JOIN outbox INDEXED BY outbox_round CROSS JOIN json_each(outbox.body, '$.data.matches') AS one
+      WHERE outbox.kind = 'tournament.round' AND OLD.external_id IN (one.value ->> '$.a.player', one.value ->> '$.b.player'));
+    DELETE FROM cup_player WHERE player = OLD.number;
+    DELETE FROM experiment_done WHERE player = OLD.number;
+    -- An empty period: the sums of creations have to be worked out again. The scores and marks of their creations go as those of any deleted one.
+    INSERT INTO creation_left (period, marks) SELECT '', 0 WHERE EXISTS (SELECT 1 FROM creation WHERE player = OLD.number) OR EXISTS (SELECT 1 FROM creation_mark WHERE player = OLD.number) ON CONFLICT DO NOTHING;
+    INSERT INTO creation_left (period, marks) SELECT code || '.' || version, 1 FROM creation WHERE player = OLD.number ON CONFLICT DO UPDATE SET marks = 1;
+    DELETE FROM creation WHERE player = OLD.number;
+    DELETE FROM creation_mark WHERE player = OLD.number;
+  END;
+  `,
 ];
 
 /** Brings an app's tables up to date: all missing steps, or none. A newer app is left alone, because older code can read it. */

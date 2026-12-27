@@ -39,7 +39,7 @@ export async function eraseGuest(env: Env, app: App, who: Holder) {
   if (!("hash" in said)) return said;
   // The clock of a test app can be ahead of ours.
   if (said.at > early) await recordDeletion(env, app, said.hash, said.at);
-  return "refused" in said ? { refused: said.refused } : { deleted: true as const, ...(said.studio && { studio: true as const }), ...(said.sign_ins && { sign_ins: said.sign_ins }) }; // They can have data in other games of the studio too.
+  return "refused" in said ? { refused: said.refused } : { deleted: true as const, ...(said.studio && { studio: true as const }), ...(said.sign_ins && { sign_ins: said.sign_ins }), ...(said.purchase_marks && { purchase_marks: said.purchase_marks }) }; // They can have data in other games of the studio too.
 }
 
 /** The same with a fresh proof of a sign-in. The answer never says whether there was a player: the developer's server hears that, as after every deletion. */

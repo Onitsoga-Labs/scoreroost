@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import { APP_TABLES, D1_TABLES, EMPTY_MADE_DAYS, FEEDBACK_DAYS, ONLY_SAVES_DAYS, QUIET_PLAYER_DAYS, REFUSED_NAME_DAYS } from "../../worker/end-dates";
+import { APP_TABLES, CUP_DAYS, D1_TABLES, EMPTY_MADE_DAYS, FEEDBACK_DAYS, ONLY_SAVES_DAYS, QUIET_PLAYER_DAYS, REFUSED_NAME_DAYS } from "../../worker/end-dates";
 import { ABOUT as SAYS } from "../../worker/consent";
+import { USUAL } from "../../worker/messages";
+import { CRASH_DAYS, CREATIONS, PURCHASES, ROOMS } from "../../worker/numbers";
 import { ALL_CALLS } from "../../worker/reference";
 import { SETTINGS } from "../../worker/settings";
 import { LIST } from "../../worker/website";
@@ -21,28 +23,28 @@ type Part = "worker" | "database" | "backups" | "pictures" | "game";
 const PARTS: Record<Part, { title: string; holds: ReactNode; /** What it keeps, in rows where a paragraph would be too long. */ has?: [group: string, things: string][]; long: [what: string, days: string][] }> = {
   game: {
     title: "Each game gets its own database",
-    holds: "Everything about one game is here, and it's created in the EU.",
+    holds: "Everything about one game is here, and it's created in the EU. Each live match also gets a small database of its own for its moves, created in the EU too.",
     has: [
-      ["The game", "setup, live config, webhooks and what they send, the log of recent events, daily counts of opens and visitors"],
-      ["Progress", "scores, streaks, points, counters, achievements, leagues, teams, player segments"],
-      ["Players", "your ID for each one, public names, passkeys, joined sign-ins, friends and blocks, who lets friends see that they're online, and their ID on a game store if you send scores there"],
-      ["From players", "game saves, messages to you"],
+      ["The game", "setup, live config, news, items, gift codes, tournaments, A/B tests, crash reports, webhooks and what they send, the log of recent events, daily counts of opens and visitors"],
+      ["Progress", "scores, streaks, points, counters, achievements, leagues, teams, player segments, items that players own, purchases that were checked, ratings, places in tournaments, who played in a match and how it ended"],
+      ["Players", "your ID for each one, public names, passkeys, joined sign-ins, friends and blocks, their inbox, the devices that get push, with their time zone and language, their groups, invites and recent players, who lets friends see that they're online, and their ID on a game store if you send scores there"],
+      ["From players", "game saves, messages to you, levels they made, and which levels they played, liked or reported"],
     ],
-    long: [["Inactive players", `${QUIET_PLAYER_DAYS} days, or what you set`], ["Inactive guests", `${GUEST_DAYS} days, or what you set`], ["A public name that you or the AI check refused", `${REFUSED_NAME_DAYS} days`]],
+    long: [["Inactive players", `${QUIET_PLAYER_DAYS} days, or what you set`], ["Inactive guests", `${GUEST_DAYS} days, or what you set`], ["The moves of a live match", `${ROOMS.record.hours} hours after its end, or up to ${ROOMS.record.days} days if your server decides the result`], ["A public name that you or the AI check refused", `${REFUSED_NAME_DAYS} days`]],
   },
   worker: {
     title: "One Worker runs everything",
-    holds: `The API, your team's dashboard, the embeds, the sign-in page for players and the docs all run in one Worker. It saves its data in the databases and buckets shown here. If you turn on an AI check, it sends the names, messages, texts or pictures it covers to an AI model on Cloudflare, without the player's ID. The check of names can also send the player's country, if you turn that on. ${SAYS.eu}`,
+    holds: `The API, your team's dashboard, the embeds, the sign-in page for players and the docs all run in one Worker. It saves its data in the databases and buckets shown here. If you turn on an AI check, it sends the names, messages, level titles, texts or pictures it covers to an AI model on Cloudflare, without the player's ID. The check of names can also send the player's country, if you turn that on. ${SAYS.eu}`,
     long: [],
   },
   database: {
     title: "One database for you and your team",
-    holds: "It holds your team's accounts and invites, your studios, the API keys, the keys you add for sign-in, your games' profiles, the list of who changed what, each game's usage, the errors of your copy, and short-lived codes for sign-in and for limiting emails. For each deleted player it keeps a code for a while, so a backup can't bring them back. It's created in the EU.",
+    holds: "It holds your team's accounts and invites, your studios, the API keys, the keys you add for sign-in, push and store purchases, your games' profiles, the list of who changed what, each game's usage, the errors of your copy, and short-lived codes for sign-in and for limiting emails and what a player can send, such as gift codes and purchases. For each deleted player it keeps a code for a while, so a backup can't bring them back. It's created in the EU.",
     long: [["An account", "until its owner deletes it"], ["An account that owns no studio and that nobody uses", `${SETTINGS.quiet_login_months} months by default`], ["Who changed what, and the time of each sign-in", `${daysOf(D1_TABLES.trail)} days`], ["The code for a deleted player", `${daysOf(D1_TABLES.deleted_player)} days`], ["A revoked key", `${daysOf(D1_TABLES.api_key)} days`], ["An error, after the last time it happened", `${daysOf(D1_TABLES.ops_error)} days`]],
   },
   backups: {
     title: "One bucket for nightly backups",
-    holds: "Every night, your copy backs up each game that changed, plus the main database. Messages from players, public names and players' IDs on a game store aren't in the backups. The bucket is created in the EU.",
+    holds: "Every night, your copy backs up each game that changed, plus the main database. Messages from players and your answers, public names, players' IDs on a game store, the devices for push with their time zone and language, crash reports, matches, invites to play and recent players aren't in the backups. Each player's choices for push are. The bucket is created in the EU.",
     long: [["A backup", `up to ${COPY_DAYS} days`]],
   },
   pictures: {
@@ -73,9 +75,17 @@ const Box = () => (
 const STAYS: [what: string, days: number, player: boolean][] = [
   ["A guest made by a game with no server, with no score, points or other progress", EMPTY_MADE_DAYS, true],
   ["The log of recent events", daysOf(APP_TABLES.event_log), false],
+  ["Who played in a live match, and how it ended", ROOMS.record.days, true],
   ["The keys that catch a retried event", daysOf(APP_TABLES.event_key), false],
   ["A guest made by a game with no server, with nothing but a game save", ONLY_SAVES_DAYS, true],
+  ["The sample reports of a crash", CRASH_DAYS.sample, false],
+  // An inbox is looked at once a week, so a message can lie there for a week after its end.
+  ["A message in a player's inbox, if you don't set another time", USUAL.inbox_days + 7, true],
   ["An inactive guest, their scores and their game saves", GUEST_DAYS, true],
+  ["A crash with its counts", CRASH_DAYS.counts, false],
+  ["A device for push that your copy hasn't heard from", daysOf(APP_TABLES.receiver), true],
+  ["A tournament that ended, with its players and matches", CUP_DAYS, true],
+  ["A player's level that you refused or took down", CREATIONS.down, true],
   ["A message that a player sent you", FEEDBACK_DAYS.sent, true],
   ["The history of a player's points", daysOf(APP_TABLES.ledger), false],
   ["An inactive player and everything they earned", QUIET_PLAYER_DAYS, true],
@@ -256,7 +266,7 @@ export const yourCloud: Show = {
           ))}
         </ol>
         <p>
-          A studio is you, your team and all your games. The export has one JSON object per line, and leaves out API keys, webhook secrets, logos, icons, banners and your team's accounts. The docs have <a href="/docs/your-data#load">a script that loads it into SQLite</a> and <a href="/docs/your-data#weekly">another that downloads it every week</a>.
+          A studio is you, your team and all your games. The export has one JSON object per line, and leaves out API keys, webhook secrets, crash reports, matches, invites to play, recent players, devices for push with their time zone and language, logos, icons, banners and your team's accounts. It does have each player's choices for push. The docs have <a href="/docs/your-data#load">a script that loads it into SQLite</a> and <a href="/docs/your-data#weekly">another that downloads it every week</a>.
         </p>
       </section>
 
@@ -265,7 +275,10 @@ export const yourCloud: Show = {
           <div>
             <h2>One call deletes a player from a game</h2>
             <p>
-              That includes their scores, streaks, points, game saves, friends, passkeys and league seats. For {daysOf(APP_TABLES.deleted)} days, a late event from before the deletion can't bring them back.
+              That includes their scores, streaks, points, items, inbox, levels, game saves, friends, passkeys and league seats. For {daysOf(APP_TABLES.deleted)} days, a late event from before the deletion can't bring them back.
+            </p>
+            <p>
+              For some store purchases, ScoreRoost keeps a code without the player's ID for up to {PURCHASES.kept_days} days, or {PURCHASES.refund_days} days after a refund, so the same purchase can't be used twice.
             </p>
             <p>
               When a player asks what you know about them, another call <a href="/docs/players">returns what the game stores</a>. The docs also say <a href="/docs/privacy">which features need a yes from your players</a>, with the question and the text for your notice.
@@ -303,15 +316,19 @@ export const yourCloud: Show = {
           </div>
           <div>
             <dt>Google and Apple</dt>
-            <dd>To fetch their public keys, when your players sign in with Google, Apple or Game Center. And to ask Google who the player is, when they sign in with Google Play Games. If you add Google or Apple to your sign-in page, a press on that button takes the player's browser to their site.</dd>
+            <dd>To fetch their public keys, when your players sign in with Google, Apple or Game Center. And to ask Google who the player is, when they sign in with Google Play Games. If you add Google or Apple to your sign-in page, a press on that button takes the player's browser to their site. If you sell in Google Play and add your key, your copy asks Google about each purchase, confirms it, and asks which ones were refunded.</dd>
           </div>
           <div>
             <dt>A game store that you connect</dt>
             <dd>Only after you add your key for that store. Your copy asks it who a player is when they sign in, and once a day which accounts were deleted there. If you also turn on sending scores, it reads the store's list of your leaderboards. For each player who said yes, it sends their ID there with their scores and achievements. If they change their mind, or are hidden or deleted, it asks the store to remove the scores.</dd>
           </div>
           <div>
+            <dt>Apple, Google and the makers of browsers</dt>
+            <dd>Only after you turn on push. For each player who said yes, your copy sends the address of their device or browser, the message and the data that belongs to it. A browser's maker (Google, Mozilla, Apple or Microsoft) gets the message encrypted. We never tried this with a real push.</dd>
+          </div>
+          <div>
             <dt>Cloudflare</dt>
-            <dd>To fetch its login keys, if your team signs in through Cloudflare. To send email, once you've set a sender. That includes a sign-in code to a player, if you turn on codes by email. To have an AI model look at names, messages, texts or pictures, if you turn on an AI check. The player's country goes with a name only if you turn that on too. And to look up a DNS record, when you list a game on your copy's public page of games.</dd>
+            <dd>To fetch its login keys, if your team signs in through Cloudflare. To send email, once you've set a sender. That includes a sign-in code to a player, if you turn on codes by email. To have an AI model look at names, messages, level titles, texts or pictures, if you turn on an AI check. The player's country goes with a name only if you turn that on too. And to look up a DNS record, when you list a game on your copy's public page of games.</dd>
           </div>
           <div>
             <dt>A game's website</dt>

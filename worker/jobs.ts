@@ -6,6 +6,7 @@ import { D1_TABLES } from "./end-dates";
 import { checkProofs } from "./proof";
 import { cleanUnused } from "./pictures";
 import { endQuietLogins } from "./quiet-logins";
+import { askForRefunds } from "./refunds";
 import { report } from "./report";
 import { forgetDeletedAccounts } from "./steam-deleted";
 import { moveStudios } from "./studio-state";
@@ -29,6 +30,8 @@ export async function cleanD1(db: D1Database, now: number) {
     db.prepare("DELETE FROM oauthConsent WHERE updatedAt < ? AND NOT EXISTS (SELECT 1 FROM oauthRefreshToken t WHERE t.clientId = oauthConsent.clientId AND t.userId = oauthConsent.userId)").bind(yesterday),
     db.prepare("DELETE FROM agent_studio WHERE NOT EXISTS (SELECT 1 FROM oauthConsent a WHERE a.clientId = client AND a.userId = user)"),
     db.prepare("DELETE FROM oauthClient WHERE createdAt < ? AND NOT EXISTS (SELECT 1 FROM oauthConsent a WHERE a.clientId = oauthClient.clientId)").bind(season),
+    // An older version deletes a studio or an app and does not know this table. A key of theirs must not outlive them.
+    db.prepare("DELETE FROM outside_key WHERE workspace NOT IN (SELECT id FROM workspace) OR (app IS NOT NULL AND app NOT IN (SELECT id FROM app))"),
   ]);
 }
 
@@ -77,6 +80,7 @@ export const JOBS = {
   watch: { cron: "7 * * * *", run: (env: Env, now: number) => watch(env, now) }, // watch.ts reads this list, so it is named only when it runs.
   restores: { cron: "7 * * * *", run: finishRestores }, // Each job of an hour runs after the one before it, so a long restore holds up no warning.
   goodbyes: { cron: "7 * * * *", run: finishGoodbyes },
+  voided: { cron: "7 * * * *", run: askForRefunds }, // The last of the hour, because Google can be slow.
 };
 export type Job = keyof typeof JOBS;
 

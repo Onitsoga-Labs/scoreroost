@@ -1,0 +1,113 @@
+/* /invites: the page behind a link hangs from the visitor's wire, and four players who typed the code wait on a second one. */
+.beside > .wrap { align-items: start; }
+.beside h1 { font-size: clamp(2.6rem, 4.7vw, 5rem); }
+
+/* The wire runs from the start of the column to the edge of the window. */
+.hang { position: relative; width: calc(100% + var(--in)); margin: 0; padding-top: 3rem; }
+.hang svg { display: block; }
+.hang .line-of { height: 2.25rem; }
+.string { fill: none; stroke: var(--wire); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.leaf, .hang figcaption { position: relative; left: 54%; width: 19rem; translate: -50% 0; }
+.leaf .threads { height: 2.5rem; }
+.threads line { stroke: var(--wire); stroke-width: 1; }
+.paper { padding: var(--s-4) var(--s-4) var(--s-5); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--raised); }
+.paper p { max-width: none; }
+.game { display: flex; align-items: center; gap: var(--s-3); }
+.game i { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border: 1px solid var(--hair); border-radius: var(--r-2); background: var(--low); color: var(--shell-lit); font-size: var(--t-4); font-style: normal; font-weight: 600; }
+.game b { font-weight: 600; }
+.asks { margin-top: var(--s-4); font-size: var(--t-5); font-weight: 680; letter-spacing: -0.02em; line-height: 1.15; text-wrap: balance; }
+.paper .press { display: block; margin-top: var(--s-2); padding: var(--s-2); border: 1px solid var(--edge); border-radius: var(--r-2); font-weight: 600; line-height: 1.3; text-align: center; }
+.paper .first { margin-top: var(--s-4); border-color: var(--ink); background: var(--ink); color: var(--nest); }
+.press small { display: block; color: var(--ink-2); font-size: var(--t-1); font-weight: 400; }
+.stores .press { display: grid; place-content: center; }
+.stores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
+.paper .code { margin-top: var(--s-4); color: var(--ink-2); font-size: var(--t-2); text-align: center; }
+.code b { display: block; color: var(--ink); font: 600 2.1rem/1.3 var(--mono); letter-spacing: 0.06em; }
+.hang figcaption { margin-top: var(--s-3); color: var(--rail-ink); font-size: var(--t-2); text-align: center; text-wrap: balance; }
+
+/* Who counts. The script draws the wires and the eggs in place of the .still ones. */
+.came { position: relative; margin-top: clamp(2rem, 6vh, 4rem); }
+.came .says { min-height: 6rem; max-width: none; background: var(--nest); }
+.says b { display: block; font-size: clamp(2rem, 3.4vw, 3.25rem); font-weight: 750; letter-spacing: var(--tight); line-height: 1.05; }
+.says span { display: block; margin-top: var(--s-2); color: var(--ink-2); font-size: var(--t-3); }
+.note { max-width: none; color: var(--ink-2); }
+.lane .still { display: block; }
+.on .still { display: none; }
+.still line { stroke: var(--wire); stroke-width: 2; }
+.still rect { fill: var(--wire-lit); }
+.ring { fill: none; stroke: var(--ink-3); stroke-width: 1.5; stroke-dasharray: 4 4; }
+.up { height: 6.5rem; }
+.wire-of { margin-top: var(--s-3); color: var(--ink-2); font-size: var(--t-2); font-weight: 600; }
+.low { margin-top: var(--s-6); }
+.four { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.four .lane { height: 4rem; }
+.four li { display: flex; flex-direction: column; }
+/* The state and the button stand on the same line for all four. */
+.who { display: flex; flex: 1; flex-direction: column; align-items: start; padding: var(--s-4) var(--s-5) 0 0; }
+.who h3 { font-size: var(--t-4); font-weight: 650; letter-spacing: -0.015em; line-height: 1.3; }
+.who p { margin-top: var(--s-1); color: var(--ink-2); }
+.who .is { display: flex; gap: 0.375em; align-items: baseline; margin-top: auto; padding-top: var(--s-3); color: var(--ink); font-weight: 600; }
+.is .icon { flex: none; translate: 0 0.2em; }
+.is[data-is="counted"] .icon { color: var(--good); }
+.is[data-is="full"] .icon { color: var(--warn); }
+.who .button { min-width: 11.5rem; min-height: var(--tap); margin-top: var(--s-3); }
+.over { margin-top: var(--s-5); }
+.over .button { min-height: var(--tap); }
+.rules { margin-top: clamp(3rem, 8vh, 5rem); }
+.after { max-width: 68ch; margin-top: var(--s-5); color: var(--ink-2); font-size: var(--t-3); }
+
+/* Code that is wider than its column wraps in a wide window too, as it does on a phone (site/frame.css). What wraps stands further in. */
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.line { padding-left: 4ch; text-indent: -4ch; }
+.one { display: inline-block; max-width: 100%; padding-left: 4ch; text-indent: -4ch; }
+/* One size for the text of this page, below its headings. */
+.split h2 ~ p { font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: var(--s-5); margin-top: clamp(2.5rem, 7vh, 4.5rem); }
+.pair + .pair { margin-top: var(--s-6); }
+.notes p { max-width: 52ch; color: var(--ink-2); font-size: var(--t-3); }
+.notes p + p { margin-top: var(--s-4); }
+.ways > div { padding-bottom: clamp(1.75rem, 4.5vh, 2.75rem); }
+.ways > div:last-child { padding-bottom: 0; }
+.ways dt { font-size: clamp(1.375rem, 2.1vw, 2rem); font-weight: 680; letter-spacing: -0.025em; line-height: 1.15; }
+.ways dd { max-width: 52ch; margin-top: var(--s-2); color: var(--ink-2); font-size: var(--t-3); }
+.codes { margin-top: var(--s-6); }
+.team caption { padding-bottom: var(--s-2); color: var(--ink-2); font-size: var(--t-2); text-align: left; }
+
+/* One player's card. */
+.card { max-width: 24rem; margin-bottom: var(--s-6); padding: var(--s-5); border: 1px solid var(--line); border-radius: var(--r-3); background: var(--raised); }
+.card p { color: var(--ink-2); font-size: var(--t-3); }
+.card .name-of { color: var(--ink); font-size: var(--t-5); font-weight: 680; letter-spacing: -0.02em; line-height: 1.2; }
+.card ul { display: flex; gap: var(--s-5); margin-top: var(--s-4); padding-block: var(--s-4); border-block: 1px solid var(--line); }
+.card li { display: grid; justify-items: center; gap: var(--s-2); font-size: var(--t-2); }
+.numbers { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-5); margin-top: var(--s-4); font-variant-numeric: tabular-nums; }
+.badge { position: relative; display: grid; place-items: center; width: 4.5rem; aspect-ratio: 1; color: var(--ink); }
+.badge > * { grid-area: 1 / 1; width: 100%; height: 100%; }
+.badge > .art { width: 46%; height: 46%; }
+.disc { fill: var(--egg-soft); }
+.arcs { fill: none; stroke: var(--ink-3); stroke-opacity: 0.5; stroke-width: 3; }
+.lit-arc { fill: none; stroke: var(--egg); stroke-width: 3; }
+
+@media (max-width: 60rem) {
+  .hang { width: calc(100% + 2 * var(--in)); margin-left: calc(var(--in) * -1); }
+  .leaf .threads { height: 1.5rem; }
+  /* The result stays in view while the four are below it. */
+  .came .says { position: sticky; z-index: 2; top: var(--bar-high); min-height: 7rem; padding-block: var(--s-3); }
+  /* So a button that gets the focus is never behind it. */
+  :is(.who, .over) .button { scroll-margin-top: 9rem; }
+  /* What scrolls under it fades out. */
+  .came .says::after { content: ""; position: absolute; inset: 100% 0 auto; height: var(--s-4); background: linear-gradient(var(--nest), transparent); }
+  .note { margin-top: var(--s-4); }
+  .came .says span { font-size: var(--t-2); }
+  .up { height: 5rem; }
+  .four { grid-template-columns: minmax(0, 1fr); margin-top: var(--s-2); }
+  .four li { display: grid; grid-template-columns: 4rem minmax(0, 1fr); gap: var(--s-4); padding-block: var(--s-4); border-top: 1px solid var(--line); }
+  .four li:last-child { border-bottom: 1px solid var(--line); }
+  .four .lane { height: 3rem; }
+  .who { padding: 0; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 40rem) {
+  .came .says { min-height: 9rem; }
+  :is(.who, .over) .button { scroll-margin-top: 11rem; }
+}

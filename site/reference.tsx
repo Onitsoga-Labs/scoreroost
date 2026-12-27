@@ -44,7 +44,7 @@ export function typeOf(schema: Schema): string {
   if (schema.type === "number") return "number";
   if (schema.type === "array") {
     const items = schema.items as Schema;
-    return `list of ${schema.maxItems ? `${count(schema.minItems ?? 0)} to ${count(schema.maxItems)} ` : ""}${items.properties ? "objects" : items.enum ? `of ${code(items.enum)}` : items.type === "integer" ? "whole numbers" : items.pattern ? "ids" : "strings"}`;
+    return `list of ${schema.maxItems ? `${count(schema.minItems ?? 0)} to ${count(schema.maxItems)} ` : ""}${items.properties || items.oneOf || items.anyOf?.some(({ properties }) => properties) ? "objects" : items.enum ? `of ${code(items.enum)}` : items.type === "integer" ? "whole numbers" : items.pattern ? "ids" : "strings"}`;
   }
   if (schema.type === "object") return schema.properties ? `object with ${code(Object.keys(schema.properties))}` : "object of small values";
   if (schema.format === "date") return "date, as `2026-12-22`";
@@ -60,7 +60,7 @@ export const BY: Record<By, string> = { secret: "secret key", public: "public ke
 /** A board can be read without a token. The other reads of a page are about one player, and need one. */
 export const needsToken = ({ by, path }: Call) => by.includes("player") && !path.includes("/boards/");
 const who = (call: Call) =>
-  call.by.includes("copy") ? "Needs a studio's copy key" : needsToken(call) ? "Needs a public key and a player token" : call.by.includes("guest") ? "Needs a public key and the player secret" : call.by.includes("player") ? "Needs a public key, plus a player token to get the player's own place" : call.by.includes("public") ? "Needs a public key" : `Needs ${keyOfCall(call)}`;
+  call.by.includes("copy") ? "Needs a studio's copy key" : needsToken(call) ? `Needs a public key and a player token${call.by.includes("guest") ? " or the player secret" : ""}` : call.by.includes("guest") ? "Needs a public key and the player secret" : call.by.includes("player") ? "Needs a public key, plus a player token to get the player's own place" : call.by.includes("public") ? "Needs a public key" : `Needs ${keyOfCall(call)}`;
 
 /** The example of a file of JSON lines. */
 export const linesOf = ({ example }: Call) => (example.answer as object[]).map((line) => JSON.stringify(line)).join("\n");
@@ -75,7 +75,7 @@ export function curl(call: Call) {
     ...(call.by.includes("secret") ? ["Authorization: Bearer $SCOREROOST_KEY"] : []),
     ...(call.by.includes("copy") ? ["Authorization: Bearer $SCOREROOST_COPY_KEY"] : []),
     ...(call.by.includes("player") ? ["Authorization: Bearer $PLAYER_TOKEN"] : []),
-    ...(call.by.includes("guest") ? ["Authorization: Bearer $PLAYER_SECRET"] : []),
+    ...(call.by.includes("guest") && !call.by.includes("player") ? ["Authorization: Bearer $PLAYER_SECRET"] : []),
     ...(body ? ["Content-Type: application/json"] : []),
     ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`),
   ];

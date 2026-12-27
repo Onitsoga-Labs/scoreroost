@@ -5,13 +5,14 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { type AppObject, appObject } from "../worker/app-object";
 import { dueLines, nextTry, queue, removeEndpoint } from "../worker/app-object/outbox";
 import { boardFor, listBoards } from "../worker/app-object/board";
+import { creationsLife } from "../worker/app-object/creations";
 import { clean } from "../worker/app-object/clean";
 import { remove } from "../worker/app-object/erase";
 import { exportPart, restorePart } from "../worker/app-object/export";
 import { dropOldPeriods } from "../worker/app-object/old-periods";
 import { staysFrom } from "../worker/app-object/period";
-import { rulesOf } from "../worker/app-object/setup";
-import { hold, periodTimer, release } from "../worker/app-object/timer";
+import { rulesOf, saveRule } from "../worker/app-object/setup";
+import { hold, periodTimer, release, setTimer } from "../worker/app-object/timer";
 import { top } from "../worker/app-object/view";
 import { type Actor, type App, appIn, createApp, createTestApp } from "../worker/apps";
 import { backUp, restoreApp } from "../worker/backup";
@@ -578,7 +579,7 @@ describe("a row of messages", () => {
     });
     for (let wake = 1; wake <= 4; wake++) {
       await made.alarm();
-      expect(await waits(made, hook.id)).toHaveLength(200 - wake * 48);
+      expect(await waits(made, hook.id)).toHaveLength(200 - wake * 45); // Of the 50 calls to the outside that a wake has on the free plan.
       expect(await made.alarmAt()).toBe(Date.now() + 1000);
       vi.setSystemTime(Date.now() + 1000);
     }
@@ -764,6 +765,61 @@ describe("the alarm", () => {
     // The files share one D1, and the nightly copy of a later test reads every app.
     await made.inside(({ store }) => void store.all("UPDATE board SET settings_json = ?", JSON.stringify({ ...BOARD, key: undefined, title: undefined })));
     await made.object().wipe();
+  });
+});
+
+describe("the parts of a test app", () => {
+  it("come without the A/B tests of the app, and a reset ends its own and puts the counts back", async () => {
+    const live = await newApp("reset-parts");
+    const plan = (store: AppObject["store"]) => {
+      store.all("INSERT INTO extra (kind, key, title, settings_json) VALUES ('experiment', 'speed', 'Speed', '{}')");
+      store.all("INSERT INTO experiment (id, key, title, starts, until, settings_json) VALUES (1, 'speed', 'Speed', ?, ?, '{}')", "2030-06-10", "2030-06-24");
+      store.extras = true;
+      store.rules = undefined;
+    };
+    await live.inside(({ store }) => plan(store));
+    expect(await live.object().setup()).toMatchObject({ experiments: [{ key: "speed", days: 14 }] });
+    const test = await withKey((await createTestApp(env, actor("reset-parts"), live.app)) as App);
+    expect(await test.inside(({ store }) => rulesOf(store).experiments)).toEqual([]);
+    await test.inside(({ store }) => {
+      plan(store);
+      store.all("INSERT INTO code_batch (id, key, title, gives_json, \"from\", ends, used) VALUES (1, 'b', 'B', '[]', 'server', ?, 3)", AT + DAY);
+      store.all("INSERT INTO news (id, state, texts_json, starts, ends, created, sent, failed, opened, taken) VALUES (1, 'ended', '{}', 0, ?, 0, 5, 1, 2, 1)", AT + DAY);
+    });
+    expect(await test.object().resetClock(room(1e9))).toMatchObject({ ahead_minutes: 0 });
+    expect(await test.inside(({ store }) => [store.all("SELECT 1 FROM extra"), store.all("SELECT used FROM code_batch"), store.all("SELECT sent, failed, opened, taken FROM news")])).toEqual([[], [{ used: 0 }], [{ sent: 0, failed: 0, opened: 0, taken: 0 }]]);
+  });
+});
+
+describe("a part of the app whose work fails", () => {
+  afterEach(() => void Object.assign(creationsLife, { due: LIFE.due, work: LIFE.work }));
+  const LIFE = { due: creationsLife.due, work: creationsLife.work };
+
+  it("rests for an hour, and the messages that wait go on a second later", async () => {
+    const made = await newApp("part-fails");
+    await made.hook();
+    await made.inside(({ store }) => store.change(store.now(), () => {
+      for (let i = 0; i < 200; i++) queue(store, "level.up", { currency: "xp", title: "XP", player: `u${i}`, level: 2 }, store.now());
+    }));
+    let tries = 0;
+    creationsLife.due = () => 0;
+    creationsLife.work = () => (tries++, (() => { throw new Error("made up"); })());
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await made.alarm();
+    const first = posts.length;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(200);
+    expect(await made.alarmAt()).toBeLessThanOrEqual(Date.now() + 1000);
+    expect(await made.inside(({ store }) => store.all("SELECT stuck_until FROM meta"))).toEqual([{ stuck_until: 0 }]);
+    for (let i = 0; i < 9 && posts.length < 200; i++) {
+      vi.setSystemTime(Date.now() + 1000);
+      await made.alarm();
+    }
+    expect([posts.length, tries]).toEqual([200, 1]);
+    expect(await made.alarmAt()).toBe(AT + HOUR);
+    vi.setSystemTime(AT + HOUR);
+    await made.alarm();
+    expect(tries).toBe(2);
   });
 });
 
@@ -1213,6 +1269,23 @@ describe("the prizes of a period", () => {
     expect(await ledger(made)).toEqual([]);
   });
 
+  it("can be an item, and come once, also from a copy of before", async () => {
+    const made = await newApp("prizes-item");
+    expect((await made.send("POST", "/setup", { boards: [BOARD] })).body.saved).toBe(true);
+    await made.inside(({ store }) => store.change(store.now(), () => {
+      saveRule(store, "items", { key: "gem", title: "Gem", off: false, ...{ stack: true } });
+      store.all("UPDATE board SET settings_json = json_set(settings_json, '$.prizes', json(?))", JSON.stringify([{ to: 1, item: "gem", amount: 3 }]));
+    }));
+    await score(made, "u1", 5);
+    vi.setSystemTime(TOLD);
+    await made.alarm();
+    const log = () => made.inside(({ store }) => store.all("SELECT amount, why FROM owned_log"));
+    expect(await log()).toEqual([{ amount: 3, why: "prize:day" }]);
+    await made.inside(({ store }) => store.change(store.now(), () => setTimer(store, "prize", "1:2030-06-10", TOLD)));
+    await made.alarm();
+    expect(await log()).toEqual([{ amount: 3, why: "prize:day" }]);
+  });
+
   it("come back with a copy of the app, before their currency does", async () => {
     const made = await newApp("prizes-copy");
     expect((await made.send("POST", "/setup", PAID)).body.saved).toBe(true);
@@ -1310,6 +1383,22 @@ describe("the prizes of a period", () => {
       vi.setSystemTime(TOLD + HOUR);
       for (let i = 0; i < 2; i++) await back.object().restorePart([HOLD, ...during, SWEEP]);
       expect(await dated(back)).toEqual([{ player: "u1", amount: 100, at: TOLD + 1000 }, { player: "u2", amount: 20, at: TOLD + 1000 }]);
+    });
+
+    it("are paid once when the prize is a bundle, which has no line of its own", async () => {
+      const made = await newApp("prizes-bundle");
+      const chest = { key: "chest", title: "Chest", holds: [{ currency: PAID.currencies[0]!.key, amount: 20 }] };
+      await made.send("POST", "/setup", { ...PAID, items: [chest], boards: [{ ...PAID.boards[0], prizes: [{ to: 1, item: "chest", amount: 1 }] }] });
+      await score(made, "u1", 50);
+      const during = await copyOf(made, async () => {
+        vi.setSystemTime(TOLD + 1000);
+        await made.alarm();
+      });
+      expect(await balances(made)).toEqual([{ player: "u1", amount: 20 }]);
+      const back = await newApp("prizes-bundle-back");
+      vi.setSystemTime(TOLD + HOUR);
+      await back.object().restorePart([HOLD, ...during, SWEEP]);
+      expect(await balances(back)).toEqual([{ player: "u1", amount: 20 }]);
     });
 
     it("are paid for each of two periods that were open, also when the copy is loaded twice", async () => {

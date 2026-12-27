@@ -104,6 +104,17 @@ it("gives each group of calls a Markdown file, and llms.txt every call under its
   expect(groups.flatMap(({ calls }) => calls)).toEqual(ALL_CALLS);
 });
 
+it("points each link to a call at its heading in the Markdown file of its group", () => {
+  const copies = Object.entries(files).filter(([path]) => path.endsWith(".md"));
+  const links = copies.flatMap(([, text]) => [...text.matchAll(/\]\(([^)]*\/docs\/reference[^)]*#[^)]*)\)/g)].map(([, to]) => to!));
+  expect(links.length).toBeGreaterThan(100);
+  for (const to of new Set(links)) {
+    const [file, id] = to.replace(`${SITE}/`, "").split("#") as [string, string];
+    const headings = [...(files[file] ?? "").matchAll(/^### (.*)$/gm)].map(([, title]) => title!.toLowerCase().replace(/[^\w -]/g, "").replaceAll(" ", "-"));
+    expect(headings.filter((one) => one === id), to).toHaveLength(1);
+  }
+});
+
 describe("the facts for search engines", () => {
   it("name the site on the home page, and nothing else", () => {
     expect(data(files[fileOf("/")]!)).toEqual([{ "@context": "https://schema.org", "@type": "WebSite", name: "ScoreRoost", url: `${SITE}/` }]);
@@ -155,6 +166,8 @@ describe("the menu, the parts and the search", () => {
     expect(titles("{\"result\":\"refused\",\"reason\":\"closed\"}")[0]).toBe("closed");
     expect(titles("zzzz")).toEqual([]);
     for (const word of ["achievement", "achievements", "badges", "quests", "goals"]) expect(find(index, wordsOf(word)).some(([, , , to]) => to.startsWith("/docs/goals")), word).toBe(true);
+    expect(titles("gift").slice(0, 2)).not.toContainEqual(expect.stringMatching(/^gift_/)); // The page before the codes of errors.
+    expect(titles("gift_code_had")[0]).toBe("gift_code_had");
     expect(find(index, wordsOf("a")).length).toBeLessThanOrEqual(MOST);
     for (const text of ["(", "\\", "[a", "*.?", ""]) expect(() => find(index, wordsOf(text))).not.toThrow();
   });
@@ -178,7 +191,9 @@ describe("the samples for a terminal", () => {
       const address = new URL(/"(https:[^"]+)"/.exec(code)![1]!).pathname;
       const call = ALL_CALLS.find((call) => call.method === method && new RegExp(`^${call.path.replace(/:\w+/g, "[^/]+")}$`).test(address));
       expect(call, `${path}: ${method} ${address}`).toBeDefined();
-      const body = /-d '([\s\S]*)'$/.exec(code)?.[1];
+      const now = new Date().toISOString();
+      // As the shell reads it: the time and the day of now stand between two quotes.
+      const body = /-d '([\s\S]*)'$/.exec(code)?.[1]?.replaceAll(`'"$(date -u +%Y-%m-%dT%H:%M:%SZ)"'`, `${now.slice(0, 19)}Z`).replaceAll(`'"$(date -u +%Y-%m-%d)"'`, now.slice(0, 10));
       if (call!.body) expect(call!.body.safeParse(JSON.parse(body!)).error, `${path}: ${code}`).toBeUndefined();
       expect(code).toContain('-H "Authorization: Bearer $SCOREROOST_KEY"');
     }
@@ -191,8 +206,13 @@ describe("the samples for a terminal", () => {
     expect(curlOf(`await fetch("${SITE}/v1/boards");`)).toBe(`curl "${SITE}/v1/boards"`);
   });
 
-  it("delete a player with the time of now, not the date of an example", () => {
+  it("delete a player and send a result with the time of now, not the date of an example", () => {
     for (const page of ["players", "reference"]) expect(files[`docs/${page}.md`], page).toContain('?occurred_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"');
+    // One that stands still is refused after a week.
+    const all = Object.entries(files).filter(([name]) => name.startsWith("docs/") && name.endsWith(".md")).flatMap(([, text]) => [...text.matchAll(/^ *curl [\s\S]*?\n *```$/gm)].map(([code]) => code));
+    expect(all.length).toBeGreaterThan(100);
+    expect(all.filter((code) => code.includes(`"occurred_at": "${EXAMPLE_NOW.slice(0, 10)}`))).toEqual([]);
+    expect(all.filter((code) => code.includes(`"occurred_at": "'"$(date`)).length).toBeGreaterThan(5);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { Board } from "./board";
 import { HIDDEN } from "./hidden";
+import { wornOf } from "./items";
 import { type NameRow, allNumbered, named } from "./player";
 import { stepOf, stored } from "./schema";
 import type { Small, Store } from "./store";
@@ -8,7 +9,7 @@ import type { Small, Store } from "./store";
 export type Part = { periods: string[]; segment?: string };
 
 /** One row of the board. Both numbers are in the stored form, where more is better. */
-type Line = NameRow & {
+export type Line = NameRow & {
   player: number;
   score: number;
   tiebreak: number;
@@ -16,6 +17,8 @@ type Line = NameRow & {
   show_json: string | null;
   external_id: string;
   look_json: string | null;
+  worn_json: string | null;
+  restricted: number;
   segment: string | null;
   occurred: number;
   /** 1: left out of public lists. 2: in the second pool, and only they see it: hidden.ts. */
@@ -29,9 +32,9 @@ const SMALL = 19; // Up to here a player sees everyone.
 const TOP = 3;
 const NEAR = 2;
 
-const inOrder = (a: Spot, b: Spot) => b.score - a.score || b.tiebreak - a.tiebreak || a.player - b.player;
-const COLUMNS = "e.player, e.score, e.tiebreak, e.period, e.show_json, e.segment, e.occurred, p.external_id, p.handle, p.look_json, p.name, p.name_tag, p.name_late, p.hidden, p.hidden_dev";
-const marks = (list: unknown[]) => list.map(() => "?").join(", ");
+export const inOrder = (a: Spot, b: Spot) => b.score - a.score || b.tiebreak - a.tiebreak || a.player - b.player;
+export const COLUMNS = "e.player, e.score, e.tiebreak, e.period, e.show_json, e.segment, e.occurred, p.external_id, p.handle, p.look_json, p.worn_json, p.restricted IS NOT NULL AS restricted, p.name, p.name_tag, p.name_late, p.hidden, p.hidden_dev";
+export const marks = (list: unknown[]) => list.map(() => "?").join(", ");
 
 /**
  * How many entries of one step are above a number. It counts from the nearest number that was asked before,
@@ -127,7 +130,7 @@ function counter(store: Store, { id, settings }: Board, { periods, segment }: Pa
 }
 
 /** Walks the board from the top, or from one spot up or down. For each period and query it reads `limit` lines at most, because the index has the same order. */
-function reader(store: Store, { id, settings }: Board, { periods, segment }: Part) {
+export function reader(store: Store, { id, settings }: Board, { periods, segment }: Part) {
   const lowest = settings.list_from === null ? Number.MIN_SAFE_INTEGER : stored(settings.order, settings.list_from);
   const read = (where: string, order: string, limit: number, ...values: number[]) =>
     periods.flatMap((period) =>
@@ -182,9 +185,9 @@ function reader(store: Store, { id, settings }: Board, { periods, segment }: Par
 }
 
 /** How each answer writes its lines. `all`: everybody shows the number behind their name. */
-type Write<Shown> = (board: Board, line: Line, place: number, me: boolean, all: boolean) => Shown;
+type Write<Shown> = (store: Store, board: Board, line: Line, place: number, me: boolean, all: boolean) => Shown;
 /** A line as anybody may see it: the numbers as they were sent, and never the developer's own id. Every line has the handle, and the words for a player without a name come from it. */
-const open = ({ settings }: Board, line: Line, place: number, me: boolean, all: boolean) => ({
+export const written = ({ settings }: Board, line: Line, place: number, me: boolean, all: boolean) => ({
   place,
   handle: line.handle,
   ...named(line, all),
@@ -195,8 +198,13 @@ const open = ({ settings }: Board, line: Line, place: number, me: boolean, all: 
   look: line.look_json === null ? null : (JSON.parse(line.look_json) as Small),
   ...(me && { me }),
 });
+/** The same, with what the player wears, where the app shows that. */
+export const open = (store: Store, board: Board, line: Line, place: number, me: boolean, all: boolean) => {
+  const worn = wornOf(store, line);
+  return { ...written(board, line, place, me, all), ...(worn && { worn }) };
+};
 /** A line as the developer's server gets it, with the developer's own id, and the mark of a player that they hid. */
-const shown = (board: Board, line: Line, place: number, _me: boolean, all: boolean) => ({ player: line.external_id, ...open(board, line, place, false, all), ...(line.hidden ? { hidden: HIDDEN[line.hidden]! } : {}) });
+export const shown = (_store: Store, board: Board, line: Line, place: number, _me: boolean, all: boolean) => ({ player: line.external_id, ...written(board, line, place, false, all), ...(line.hidden ? { hidden: HIDDEN[line.hidden]! } : {}) });
 /** Which lines are written. A public list leaves out a hidden player, except where they look themself. Everybody keeps their place. */
 type Keep = (line: Line, me: boolean) => boolean;
 const all: Keep = () => true;
@@ -206,7 +214,7 @@ const listed: Keep = (line, me) => me || !line.hidden;
  * The entry of a player who is hidden from everyone. Only they are shown it, in the place that it would have among the others:
  * a board with nobody but themself would tell them, and be of no use.
  */
-const ghostOf = (store: Store, board: Board, part: Part, player: string) => reader(store, { ...board, id: -board.id }, part).of([player])[0];
+export const ghostOf = (store: Store, board: Board, part: Part, player: string) => reader(store, { ...board, id: -board.id }, part).of([player])[0];
 
 /** What one player sees: their place, out of how many, whom they beat, and who is near. Someone without an entry still gets the top. */
 const viewWith = <Shown>(write: Write<Shown>, keep: Keep) => (store: Store, board: Board, part: Part, player?: string) => {
@@ -223,14 +231,14 @@ const viewWith = <Shown>(write: Write<Shown>, keep: Keep) => (store: Store, boar
   const list = [...new Map(lines.map((line) => [line.player, line])).values()].sort(inOrder);
   const places = list
     .filter((line) => keep(line, line.player === mine?.player))
-    .map((line) => write(board, line, count.place(line), line.player === mine?.player, all)); // From the top down, which is the cheapest order to count in.
+    .map((line) => write(store, board, line, count.place(line), line.player === mine?.player, all)); // From the top down, which is the cheapest order to count in.
   return { of: count.total, place: mine ? count.place(mine) : null, better: mine ? count.better(mine) : null, list: places };
 };
 export const view = viewWith(shown, all);
 export const publicView = viewWith(open, listed);
 
 /** Whether two entries share a place. */
-const equal = ({ settings }: Board, a: Spot, b: Spot) => a.score === b.score && (settings.ties === "shared" || a.tiebreak === b.tiebreak);
+export const equal = ({ settings }: Board, a: Spot, b: Spot) => a.score === b.score && (settings.ties === "shared" || a.tiebreak === b.tiebreak);
 
 /** The entries of chosen players in the order of the board, with places among themselves, and the place of each on the whole board. */
 export function among(store: Store, board: Board, part: Part, players: string[]) {
@@ -238,7 +246,7 @@ export function among(store: Store, board: Board, part: Part, players: string[])
   const all = allNumbered(store, lines);
   const count = counter(store, board, part);
   // From the top down, which is the cheapest order to count in.
-  return { of: lines.length, board_of: count.total, list: lines.map((line) => ({ ...shown(board, line, 1 + lines.findIndex((other) => equal(board, other, line)), false, all), board_place: count.place(line) })) };
+  return { of: lines.length, board_of: count.total, list: lines.map((line) => ({ ...shown(store, board, line, 1 + lines.findIndex((other) => equal(board, other, line)), false, all), board_place: count.place(line) })) };
 }
 
 /** The board of one player and those they chose: `onBoardOf` in friends.ts. The player is always there with an entry, also when only they see it. `open`: as a public board writes its lines, without the developer's ids. */
@@ -252,7 +260,7 @@ export function amongFriends(store: Store, board: Board, part: Part, player: str
   return {
     of: lines.length,
     place: mine ? place(mine) : null,
-    list: lines.map((line) => ({ ...(open_ ? open : shown)(board, line, place(line), false, all), ...(line === mine && { me: true as const }) })),
+    list: lines.map((line) => ({ ...(open_ ? open : shown)(store, board, line, place(line), false, all), ...(line === mine && { me: true as const }) })),
   };
 }
 
@@ -277,14 +285,14 @@ const topWith = <Shown>(write: Write<Shown>, keep: Keep) => (store: Store, board
   return {
     of: count.total,
     ...(cuts && { cuts: lines.map((line): Cut => ({ score: line.score, tiebreak: line.tiebreak, player: line.player, listed: listed(line) })) }),
-    list: lines.filter(listed).map((line) => write(board, line, count.place(line), false, all)),
+    list: lines.filter(listed).map((line) => write(store, board, line, count.place(line), false, all)),
     next: last && lines.length === limit ? { score: last.score, tiebreak: last.tiebreak, player: last.player } : null,
   };
 };
 export const top = topWith(shown, all);
 export const publicTop = topWith(open, listed);
 /** Who has which place, by our number too. A player whom the developer hid keeps their place and is left out: a prize must not go to them. Who hid themself gets theirs: a no must cost nothing. */
-export const placed = topWith((_, line, place) => ({ number: line.player, id: line.external_id, place }), (line) => !line.hidden_dev);
+export const placed = topWith((_, __, line, place) => ({ number: line.player, id: line.external_id, place }), (line) => !line.hidden_dev);
 
 /** The lines of these players in one period, each with its place among everyone, also below `list_from`: unusual.ts. */
 export function placedIn(store: Store, board: Board, period: string, players: string[]) {
@@ -292,7 +300,7 @@ export function placedIn(store: Store, board: Board, period: string, players: st
   const lines = reader(store, whole, part).of(players);
   const count = counter(store, whole, part);
   const all = allNumbered(store, lines);
-  return lines.map((line) => shown(whole, line, count.place(line), false, all));
+  return lines.map((line) => shown(store, whole, line, count.place(line), false, all));
 }
 
 /** Where a piece of a file starts: below a line, and with `apart` in the second pool, of the players who are hidden from everyone. */
@@ -319,7 +327,7 @@ export function filePiece(store: Store, board: Board, part: Part, { from, apart 
   const last = lines.at(-1);
   const all = allNumbered(store, lines);
   return {
-    list: lines.map((line, i) => ({ ...shown(board, line, places[i]!, false, all), place: apart ? null : places[i]!, segment: line.segment, occurred: line.occurred })),
+    list: lines.map((line, i) => ({ ...shown(store, board, line, places[i]!, false, all), place: apart ? null : places[i]!, segment: line.segment, occurred: line.occurred })),
     next: last && lines.length === limit ? { from: { score: last.score, tiebreak: last.tiebreak, player: last.player }, apart } : apart ? null : { apart: true },
   };
 }

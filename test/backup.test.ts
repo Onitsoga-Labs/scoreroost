@@ -1063,6 +1063,7 @@ describe("the nightly copy", () => {
         `INSERT INTO agent_key (hash, workspace, user, prefix, name, write, created, ends) SELECT 'SECRET-agent', workspace, user, 'sr_ak_abcdef', 'job', 1, 0, 1 FROM member LIMIT 1`,
         `INSERT INTO play_games_client SELECT id, 'made-up-client', 'SECRET-sealed', 0 FROM workspace LIMIT 1`,
         `INSERT INTO steam_app (workspace, steam_app, sealed, created) SELECT id, 480, 'SECRET-sealed', 0 FROM workspace LIMIT 1`,
+        `INSERT INTO outside_key (id, workspace, app, kind, ids_json, sealed, wrong, state_json, created) SELECT 'k1', id, 'whole', 'web_push', '{"public_key":"open"}', 'SECRET-sealed', 'refused', 'SECRET-state', 0 FROM workspace LIMIT 1`,
         `INSERT INTO public_key (key, app, name, origins_json, created) VALUES ('sr_pk_example', 'whole', 'website', '[]', 0)`,
         `INSERT INTO listing (app, slug, title, url, created, changed) VALUES ('whole', 'whole', 'A made-up game', 'https://game.example.test/', 0, 0)`,
         `INSERT INTO profile (app, words, screenshots, created, changed) VALUES ('whole', '{"type":"game","name":"A made-up game"}', '[]', 0, 0)`,
@@ -1090,6 +1091,7 @@ describe("the nightly copy", () => {
     expect(copy.agent_key).toEqual([{ workspace: expect.any(String), user: expect.any(String), prefix: "sr_ak_abcdef", name: "job", write: 1, created: 0, last_used: null, ends: 1 }]);
     expect(copy.play_games_client).toEqual([{ workspace: expect.any(String), client: "made-up-client", created: 0 }]);
     expect(copy.steam_app).toEqual([{ workspace: expect.any(String), steam_app: 480, created: 0 }]);
+    expect(copy.outside_key).toEqual([{ id: "k1", workspace: expect.any(String), app: "whole", kind: "web_push", ids_json: '{"public_key":"open"}', created: 0 }]);
     expect(copy.workspace[0]).toMatchObject({ state: "active", state_until: null, warned: null, limits_json: null });
     expect(copy.app.length).toBeGreaterThan(3);
     expect(copy.ops_setting).toContainEqual({ name: "limits", value: '{"plan":"paid"}' });

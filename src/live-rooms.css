@@ -1,0 +1,8 @@
+/* Rooms: the line of a kind or a ladder, how ratings are spread, and the form of a kind. style.css comes after this file, so what changes something of it is named more closely. */
+.holds li > .stack > .spread { justify-self: stretch; }
+.holds li > .row > .switch { min-width: 5.5rem; } /* "On" and "Off" take the same room. */
+.table.record code.long { max-width: 100%; } /* What a game sent is long and has no spaces, so it gets the room that is left. */
+.sheet .row.bottom > .suggest { flex: 1 1 14rem; }
+@media (max-width: 40rem) {
+  .spread .table.shares tr { grid-template-columns: minmax(0, 1fr) auto; }
+}

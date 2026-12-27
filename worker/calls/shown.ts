@@ -13,9 +13,9 @@ export const shown = new Hono<Api>();
 shown.post("/cards", small, async (c) => {
   const body = read(c, cardInput, await json(c));
   if ("no" in body) return body.no;
-  const { player, board, period } = body.ok;
+  const { player, board, period, creation } = body.ok;
   const { app } = c.var;
-  const said = await appObject(c.env, app).card(board, { period: period ? [period] : undefined }, player);
+  const said = await appObject(c.env, app).card(board, { period: period ? [period] : undefined, creation }, player);
   if ("refused" in said) return answer(c, said);
   const card = sealCard([app.id, Date.now(), said.title, said.every, said.period, said.place, said.of, said.score, birdName(said.handle), said.hash, said.shown]);
   return c.json({ url: `${c.env.AUTH_ORIGIN}/card/${card}` });
