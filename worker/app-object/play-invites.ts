@@ -1,6 +1,7 @@
 import { INVITES } from "../numbers";
 import type { Room } from "../guard";
 import { MINUTE } from "./day";
+import { many } from "./format";
 import { type FriendsOf, type Other, type Person, SHOWN, type Shown, type Side, bondOf, findOther, friendsMode, isGame, mine, personOf } from "./friends";
 import { hasTemplate, parsed, tell, untell } from "./inbox";
 import { type By, no, partCall } from "./made";
@@ -11,8 +12,9 @@ import type { Refusal } from "./score";
 import { DAY, type Store, iso } from "./store";
 
 /**
- * Invites of a friend to play now. One line for two players in one direction, by the app's clock. It ends after some minutes, and stays for a day because the limits are counted from it.
- * Within an hour another one to the same friend changes the first, and rings nothing.
+ * Invites of a friend to play. One line for two players in one direction, by the app's clock. It stays open for the time of the setup, from a minute to 7 days.
+ * The line stays for a day because the limits are counted from it, and longer while the invite is open: `gone`.
+ * Within an hour another one to the same friend changes the first, and rings nothing. Later, one with other `data` is a new one, also while the first is open.
  * Who sends one never learns that it was declined, and hears the same answer whatever the reason is that somebody cannot be invited. So a declined line changes as an open one does, and only the friend doesn't see it. That holds for the hour, also when it was taken back in between.
  */
 
@@ -59,7 +61,7 @@ export function invite(store: Store, who: FriendsOf, other: Other, data: object 
   if (line && again > now) {
     if (used.changes >= INVITES.most) return no(store, { refused: "invited_lately", retry_after: secondsUntil(again, now) });
     return partCall(store, budget, "invites", callerOf(who, me), now, () => {
-      store.all("UPDATE play_invite SET ends = ?, data_json = ?, state = iif(state = 'declined', state, 'open'), changes = changes + 1 WHERE player = ? AND other = ?", ends, data_json, number, me.number);
+      store.all("UPDATE play_invite SET ends = ?, gone = max(sent + ?, ?), data_json = ?, state = iif(state = 'declined', state, 'open'), changes = changes + 1 WHERE player = ? AND other = ?", ends, DAY, ends, data_json, number, me.number);
       if (line.state === "declined") return { invited: true as const, expires_at: iso(ends)! };
       // A ring that still waits is for the line that goes now, so it is planned again. It is the same one.
       return say(isWaiting(store, number, "invite", inboxKey(me.number)));
@@ -75,10 +77,11 @@ export function invite(store: Store, who: FriendsOf, other: Other, data: object 
     store.all(
       `INSERT INTO play_invite (player, other, sent, ends, state, data_json, loud, times, gone, changes) VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)
        ON CONFLICT DO UPDATE SET sent = excluded.sent, ends = excluded.ends, state = 'open', data_json = excluded.data_json, loud = excluded.loud, times = excluded.times, gone = excluded.gone, changes = excluded.changes`,
-      number, me.number, now, ends, data_json, loud ? now : null, same ? line.times + 1 : 1, now + DAY, same ? line.changes : 0,
+      number, me.number, now, ends, data_json, loud ? now : null, same ? line.times + 1 : 1, Math.max(now + DAY, ends), same ? line.changes : 0,
     );
     if (rings && me.hidden < 2) queue(store, "invite.sent", { player: them.id }, now);
-    return say(loud);
+    // A silent one can take the place of one that still waits for the end of the quiet hours. That ring is planned again, or it would go with the old line.
+    return say(loud || isWaiting(store, number, "invite", inboxKey(me.number)));
   });
 }
 
@@ -166,14 +169,17 @@ export function dropUnfriended(store: Store, player: number) {
   for (const { one, other } of lines) if (!store.all("SELECT 1 FROM bond WHERE player = ? AND other = ? AND kind = 'friend'", one, other).length) dropInvites(store, one, other);
 }
 
-// An invite lasts for a day at most, so those of a guest don't move in a merge. The new player asks again.
+/** A time in the largest unit that holds it without a rest: 30 minutes, 2 hours, 7 days. */
+const lasts = (minutes: number) => (minutes % 1440 === 0 ? many(minutes / 1440, "day") : minutes % 60 === 0 ? many(minutes / 60, "hour") : many(minutes, "minute"));
+
+// A merge ends the invites of a guest, both ways: the line goes with the guest, and inbox.ts and push.ts take what says it. No copy has an invite either. The game sends it again.
 export const playInvitesLife: PartLife = {
   settings: {
     invites: {
       words: (value, { parts, templates }) =>
         !value
           ? "Players can't invite each other to play."
-          : `A player can invite a friend to play. An invite ends after ${value.minutes === 1 ? "1 minute" : `${value.minutes} minutes`}, and each player can say no to all of them.${
+          : `A player can invite a friend to play. An invite ends after ${lasts(value.minutes)}, and each player can say no to all of them.${
               parts.messages && !templates.some((one) => one.on === "invite" && !one.off) ? " The game has to ask for the list, because no message template has `on: \"invite\"`." : ""
             }`,
     },
@@ -189,6 +195,10 @@ export const playInvitesLife: PartLife = {
   remove(store, player) {
     store.all("DELETE FROM play_invite WHERE player = ?", player);
     for (const { invited } of store.all<{ invited: number }>("DELETE FROM play_invite WHERE other = ? RETURNING player AS invited", player)) quiet(store, invited, player);
+  },
+  // After a restore no invite is there, so its line leaves the inbox too. It could name a match for days, and accept none.
+  sweep(store) {
+    store.all("DELETE FROM inbox WHERE kind = 'invite' AND NOT EXISTS (SELECT 1 FROM play_invite WHERE player = inbox.player AND other = inbox.about)");
   },
   copy(store, player) {
     const now = store.now();

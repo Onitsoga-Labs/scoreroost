@@ -37,7 +37,6 @@ function setupWords(on: string) {
 
 const LEFT = "somebody who left";
 const asked = (what: string) => () => `Asked to ${what}.`;
-const ROLE = { admin: "an admin", member: "a member", viewer: "a viewer" };
 /** Each kind of line that `trail` can hold. test/changes.test.ts holds the names against the code that writes them. */
 export const SAYS: Record<string, (on: string | null) => string> = {
   "setup.save": (on) => setupWords(on ?? ""),
@@ -147,9 +146,7 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "studio.limits": () => "Changed the spending limits of the studio.",
   "studio.limits_off": () => "The studio uses the spending limits of the whole copy.",
   "studio.delete": () => "Started to delete the studio.",
-  "invite.add": (on) => `Invited ${ROLE[on as keyof typeof ROLE] ?? "somebody"}.`,
-  "invite.revoke": () => "Took an invite back.",
-  "member.join": (on) => `Joined as ${ROLE[on as keyof typeof ROLE] ?? "a person"}.`,
+  "member.add": (on) => `Added ${on ?? LEFT}.`,
   "member.owner": (on) => `Made ${on ?? LEFT} the owner.`,
   "member.admin": (on) => `Made ${on ?? LEFT} an admin.`,
   "member.member": (on) => `Made ${on ?? LEFT} a member.`,

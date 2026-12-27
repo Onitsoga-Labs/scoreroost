@@ -62,7 +62,7 @@ it("closes a frozen studio for everybody in it, and nobody else's", async () => 
   expect(await status(`/api/apps/${hers}`)).toBe(200);
   const nothing = { boards: false, manage: false, clear: false, messages: false, own: false };
   expect(await (await cat.open("/api/apps")).json()).toMatchObject({ apps: [{ id: hers, status: "live" }, { id: theirs, status: "suspended" }], workspaces: [{ id: cats.workspace, room: 99 }, { id: bobs.workspace, frozen: true, may: nothing, room: 0 }] });
-  expect(await (await cat.open("/api/people")).json()).toMatchObject({ workspaces: [{ people: [{ you: true }] }, { people: null, invites: null }] });
+  expect(await (await cat.open("/api/people")).json()).toMatchObject({ workspaces: [{ people: [{ you: true }] }, { people: null }] });
   expect(await send(`/api/people/${bobs.workspace}/leave`, "POST")).toEqual([200, undefined]);
   await freeze(bobs.workspace, null);
 
@@ -86,14 +86,16 @@ it("leaves a frozen person only their account and the way out of a studio, where
   const json = { headers: { Origin: SITE, "Content-Type": "application/json" } };
   const error = async (path: string, init: RequestInit = {}) => (await (await fay.open(path, { ...json, ...init, headers: json.headers })).json<{ error?: string }>()).error;
   for (const path of ["/api/apps", `/api/apps/${app}`, "/api/people", "/api/agents", "/api/agents/x"]) expect(await error(path), path).toBe("frozen");
-  for (const path of ["/api/studios", "/api/people/invite", "/api/people/invite/accept", `/api/people/${gils.workspace}/invites`]) expect(await error(path, { method: "POST", body: "{}" }), path).toBe("frozen");
+  for (const path of ["/api/studios", `/api/people/${gils.workspace}/members`]) expect(await error(path, { method: "POST", body: "{}" }), path).toBe("frozen");
   expect((await call(agent.store.tokens.access_token)).status).toBe(401);
   await expect(new Agent("Another").ask(fay)).rejects.toThrow("frozen");
   for (const path of ["/api/me", "/api/account", "/api/account/copy"]) expect((await fay.open(path)).status, path).toBe(200);
   expect((await gil.open(`/api/apps/${app}`)).status).toBe(200);
   expect(await error(`/api/people/${gils.workspace}/leave`, { method: "POST" })).toBeUndefined();
   expect((await fay.open("/api/account", { method: "DELETE", ...json, body: JSON.stringify({ email: fay.email }) })).status).toBe(200);
-  expect((await fay.signIn()).error).toBeTruthy(); // For a year.
+  // For a year: no admin adds the address again, and a code opens nothing.
+  expect(await (await gil.post(`/api/people/${gils.workspace}/members`, { email: fay.email, role: "viewer" })).json()).toMatchObject({ error: "barred_address" });
+  expect((await fay.signIn({ added: false })).error).toBe("sign_up_closed");
 });
 
 it("gives each role what the two lists say, in each state, and closes a state that nobody knows", async () => {

@@ -1,7 +1,6 @@
 -- The start: every table of the control data. worker/end-dates.ts has the end date of each, and test/person.test.ts holds the two equal.
--- Version 0.1.0 is public, and a copy may have run this file, so only its comments can change (test/steps.test.ts). Each change is a new file with the next number, which only adds.
+-- Nobody uses this yet, so a change to a table goes into this file.
 -- Times are in milliseconds, except in the tables of Better Auth. A column without a CHECK for its list has none on purpose: SQLite cannot change one.
--- Rollback: delete the whole database. Only while there is no real data in it.
 
 -- A studio. The code and the database call it a workspace.
 CREATE TABLE workspace (
@@ -337,18 +336,6 @@ CREATE TABLE last_sign_in (
   warned INTEGER -- When our mail about the deletion went out, in milliseconds. NULL: none did. The next sign-in takes it away.
 ) STRICT, WITHOUT ROWID;
 
-CREATE TABLE invite (
-  hash TEXT PRIMARY KEY, -- SHA-256 in hex of the code in the link.
-  workspace TEXT NOT NULL REFERENCES workspace (id),
-  email TEXT NOT NULL, -- In small letters. Only a person who signed in with it can accept.
-  role TEXT NOT NULL CHECK (role IN ('admin', 'member', 'viewer')),
-  created_by TEXT NOT NULL,
-  created INTEGER NOT NULL,
-  expires INTEGER NOT NULL
-) STRICT;
-CREATE INDEX invite_workspace ON invite (workspace);
-CREATE INDEX invite_email ON invite (email); -- For inviterOf in worker/auth.ts: each ask for a code by somebody unknown looks for an invite, and reads no other one.
-
 -- The one studio that an agent of a person reaches. No row means no access. It goes when the person leaves the studio.
 CREATE TABLE agent_studio (
   user TEXT NOT NULL,
@@ -424,6 +411,21 @@ CREATE TABLE steam_app (
   PRIMARY KEY (workspace, steam_app)
 ) STRICT;
 CREATE UNIQUE INDEX steam_app_app ON steam_app (app) WHERE app IS NOT NULL;
+
+-- The keys of a studio at Apple and Google, and the key of a web game for messages in browsers: worker/outside-keys.ts.
+-- Apple and Google take a message, or answer about a purchase, only for the key of the developer, so we hold it: sealed, never given back, and in no backup.
+CREATE TABLE outside_key (
+  id TEXT PRIMARY KEY, workspace TEXT NOT NULL,
+  app TEXT, -- Of web_push and google_purchases. NULL: a key of the studio.
+  kind TEXT NOT NULL CHECK (kind IN ('apns', 'fcm', 'web_push', 'google_purchases')),
+  ids_json TEXT NOT NULL, -- What is no secret: key id, team, bundles, project, package, public key.
+  sealed TEXT NOT NULL,
+  wrong TEXT, -- The last refusal that a person must fix. A reason of a closed list.
+  state_json TEXT, -- Apple's token, sealed. How far refunds were asked. In no backup.
+  created INTEGER NOT NULL
+) STRICT;
+CREATE INDEX outside_key_workspace ON outside_key (workspace);
+CREATE UNIQUE INDEX outside_key_app ON outside_key (app, kind) WHERE app IS NOT NULL;
 
 -- Pictures: the logo of a studio and of an app, icons, banners and screenshots. The files are in R2, and this table has a row for each.
 CREATE TABLE picture (

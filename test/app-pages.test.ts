@@ -461,6 +461,72 @@ describe("a webhook", () => {
   });
 });
 
+describe("the webhook that judges the moves of matches", () => {
+  const hook = { id: "h1", url: "https://rules.example/moves", events: ["room.move"], off: false, failing_since: null };
+  const open = async (webhooks: object[], refused?: object) => {
+    const { Webhooks } = await page("webhooks");
+    answer = ({ method }) => (method === "POST" && refused ? Response.json(refused, { status: 409 }) : { webhooks, messages: [] });
+    const view = show<any>(() => Webhooks({}));
+    await settle();
+    return view;
+  };
+  const judge = async (more: object) => {
+    const line = inside(one(loaded((await open([{ ...hook, rules_fault: null, ...more }])).out), "Hook"));
+    return inside(one(line.out, "Judge")).out;
+  };
+  const FAULT = { at: "2026-12-27T10:00:00.000Z", status: 200 };
+  const has = (tree: unknown, name: string) => all(tree, ({ type }) => type?.name === name).length > 0;
+
+  it("shows the last answer that failed, with what was wrong and what to do", async () => {
+    expect(has(await judge({}), "State")).toBe(false);
+    for (const [because, status, says] of [
+      ["no_answer", null, "5 seconds, or 10 in a match over days"],
+      ["status", 204, "Your server answered 204. Answer with status 200."],
+      ["status", 500, "Look for the error in your server's log."],
+      ["too_large", 200, "larger than 128 KB"],
+      ["not_json", 200, "wasn't a JSON object"],
+      ["turn.n", 200, "never goes down"],
+      ["turn.seats.0", 200, "The field turn.seats.0 didn't fit. Give the seats"],
+      ["turn.seconds", 200, "from 1 to 1,209,600"],
+      ["turn", 200, "needs the turn that comes next"],
+      ["state", 200, "larger than 32 KB"],
+      ["views", 200, "Send one for each player"],
+      ["view", 200, "larger than 8 KB"],
+      ["result.0.place", 200, "Name every seat once"],
+      ["no", 200, "Only a move can be refused"],
+      ["void", 200, "counts for no one"],
+    ] as const) {
+      const tree = await judge({ rules_fault: { ...FAULT, because, status } });
+      expect(words(tree), because).toContain(says);
+      expect([one(tree, "State").props.is, one(tree, "When").props.time]).toEqual(["warn", FAULT.at]);
+    }
+    expect(words(await judge({ off: true }))).toContain("60 seconds later, or 3 days later");
+  });
+
+  it("is only one: the form says which, and the refusal stands by the events and not by the address", async () => {
+    const other = { ...hook, id: "h2", url: "https://game.example/in", events: ["goal.done"] };
+    const view = await open([hook, other], { error: "one_rules_webhook", message: "From the server, with `room.move`." });
+    const line = inside(one(loaded(view.out), "Hook"));
+    expect(words(line.out)).not.toContain("Told when"); // It is asked, and told of nothing.
+    const box = (tree: unknown) => one(tree, "Check", ({ label }) => label === "Judge the moves of a match").props;
+    const add = inside(one(loaded(view.out), "NewHook"));
+    expect(box(inside(one(add.out, "HookFields")).out)).toMatchObject({ disabled: true, about: expect.stringContaining("rules.example does this already") });
+    one(loaded(view.out), "Hook").props.onAsk("change");
+    await settle();
+    expect(box(inside(one(view.out, "HookFields")).out)).toMatchObject({ disabled: false, checked: true }); // Its own can be taken away.
+    one(view.out, "Ask").props.onYes();
+    await settle();
+    expect(one(view.out, "Ask").props.problem.message).toContain("Take “Judge the moves of a match” from that one first.");
+    // Somebody else gave it to another webhook while this form was open.
+    one(add.out, "HookFields").props.onUrl("https://third.example/in");
+    one(add.out, "HookFields").props.onEvents(["room.move"]);
+    await settle();
+    one(add.out, "form").props.onSubmit({ preventDefault() {} });
+    await settle();
+    expect([one(add.out, "HookFields").props.wrong, words(one(add.out, "Wrong"))]).toEqual([undefined, expect.stringContaining("Another webhook judges the moves already")]);
+  });
+});
+
 describe("the audit of one person", () => {
   it("keeps the person when another filter changes, and says that it shows one", async () => {
     const { Audit } = await page("ops/system");

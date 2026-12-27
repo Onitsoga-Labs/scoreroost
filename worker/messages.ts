@@ -11,7 +11,7 @@ export const TRIGGERS = [
   "friend.passed",
   "friend.asked",
   "counter.full",
-  "room", // `of`: `your_turn`, `turn_ends`, `ready` or `result`.
+  "room", // `of`: `your_turn`, `turn_ends`, `ready`, `result` or `stand_in`.
   "invite",
   "creation", // `of`: `shown` or `taken_down`.
   "rule",
@@ -36,7 +36,7 @@ export const TRIGGER: Record<On, { of: "streaks" | "goals" | "currencies" | "boa
   "friend.passed": { of: "boards", names: ["title", "friend", "place"] },
   "friend.asked": { of: null, names: ["friend"] },
   "counter.full": { of: "counters", names: ["title"] },
-  room: { of: ["your_turn", "turn_ends", "ready", "result"], names: ["title", "place"] },
+  room: { of: ["your_turn", "turn_ends", "ready", "result", "stand_in"], names: ["title", "place"] },
   invite: { of: null, names: ["friend"] },
   creation: { of: ["shown", "taken_down"], names: [] },
   rule: { of: null, names: ["title"] },
@@ -47,10 +47,10 @@ export const TRIGGER: Record<On, { of: "streaks" | "goals" | "currencies" | "boa
   "board.ends": { of: "boards", names: ["title"], own: "hours_before" },
   "sale.ends": { of: "items", names: ["title"], own: "hours_before" },
 };
-/** A reminder needs a text of its own: one for all news about a match was not written for it. */
-export const needsOwn = (kind: On, of?: string | null) => kind === "room" && of === "turn_ends";
+/** A reminder, and the news that somebody played against what a player left behind, need a text of their own: one for all news about a match was not written for them. */
+export const needsOwn = (kind: On, of?: string | null) => kind === "room" && (of === "turn_ends" || of === "stand_in");
 /** The setting that a text about this has. */
-export const ownOf = (on: On, of?: string | null) => (needsOwn(on, of) ? "hours_before" : TRIGGER[on].own);
+export const ownOf = (on: On, of?: string | null) => (on === "room" && of === "turn_ends" ? "hours_before" : TRIGGER[on].own);
 /** Names of its own that a text for the server can have. */
 export const MOST_NAMES = 8;
 /** Templates of one app, players in one call, gifts in one message, and messages in one inbox. */
@@ -62,7 +62,7 @@ export const USUAL = { inbox_days: 30, top: 100, hours_before: 24, every_hours: 
 /** And what the setting for push has. `quiet` is by the player's own clock. */
 export const USUAL_PUSH = { quiet: { from: "21:00", to: "10:00" }, a_day: 2, awaited_a_day: 10, news_a_day: 1 };
 /** Somebody waits for this player, so it rings at once and has a limit of its own. */
-export const isAwaited = (kind: On, of?: string) => kind === "room" || kind === "invite" || (kind === "tournament" && of === "match");
+export const isAwaited = (kind: On, of?: string) => (kind === "room" && of !== "stand_in") || kind === "invite" || (kind === "tournament" && of === "match");
 /** What draws a player back or sells something. It rings only for who said yes to news too. */
 export const needsNews = (kind: On, of?: string) => ["come_back", "board.starts", "board.ends", "sale.ends"].includes(kind) || (kind === "tournament" && of === "soon");
 

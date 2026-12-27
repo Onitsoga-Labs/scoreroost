@@ -632,7 +632,6 @@ describe("a page that breaks", () => {
 
   it("has a limit of 10 an hour for each person, which goes with the account", async () => {
     const leaves = new Person("leaves@scoreroost.test");
-    await run("INSERT INTO ops_setting VALUES ('sign_ups_per_day', '100')");
     await leaves.signIn();
     const user = (await env.DB.prepare("SELECT id FROM user WHERE email = ?").bind(leaves.email).first<string>("id"))!;
     for (let i = 0; i < 10; i++) expect((await tell(broke, leaves)).status).toBe(200);
@@ -674,9 +673,9 @@ describe("a page that breaks", () => {
 
   it("knows each page of the app by its pattern", () => {
     expect(["/app", "/app/", "/app/account", "/app/s/+new", "/app/s/x1/people", "/app/x1", "/app/x1/boards/+new", "/app/x1/boards/daily", "/app/x1/rewards/goal/first", "/app/x1/players/segments/rich", "/ops/people/u1", "/nowhere/eve"].map(pageOf)).toEqual(["/app", "/app", "/app/account", "/app/s/+new", "/app/s/:studio/people", "/app/:app", "/app/:app/boards/+new", "/app/:app/boards/:board", "/app/:app/rewards/:kind/:key", "/app/:app/players/segments/:key", "/ops/*", "other"]);
-    // Each route of the app is the end of one of our names. A new page fails here until it is on the list.
+    // Each route of the app is the end of one of our names. A new page fails here until it is on the list. A route that only sends the browser on is no page.
     const [main] = Object.values(import.meta.glob<string>("../src/main.tsx", { query: "?raw", import: "default", eager: true }));
-    const routes = [...main!.matchAll(/<Route path="([^"]+)"/g)].map(([, path]) => path!).filter((path) => path !== "*" && path !== "/" && path !== "/kit"); // The page of all controls is in no build.
+    const routes = [...main!.matchAll(/<Route path="([^"]+)"(?! element=\{<Navigate)/g)].map(([, path]) => path!).filter((path) => path !== "*" && path !== "/kit"); // The page of all controls is in no build.
     expect(routes.length).toBeGreaterThan(30);
     for (const route of routes) expect(PAGE_NAMES.some((name) => name === route || name.endsWith(`/${route}`)), route).toBe(true);
   });

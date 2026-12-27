@@ -138,7 +138,7 @@ const AGREED: [happens: string, result: string][] = [
 
 const LACKS = [
   "Rooms aren't made for shooters, racing games or anything with shared physics.",
-  "ScoreRoost doesn't know the rules of your game. It checks whose turn it is, but it can't tell a legal move from an illegal one.",
+  "ScoreRoost doesn't know the rules of your game. It checks whose turn it is, and only your server can refuse an illegal move.",
   "Nobody can watch a match or join one that has started.",
   "There are no ratings for teams, such as two against two.",
   "There's no chat or voice. Don't put text that players type into a move, because nothing checks it.",
@@ -240,7 +240,7 @@ export const multiplayer: Show = {
               ))}
             </dl>
             <p className="after">
-              <a href="/turn-based-games">Matches can also take days</a>, with a day or more for each turn. Set <code>"away_seconds": null</code> and nobody has to stay connected, but one missed turn and a player is out. If you <a href="/docs/messages">write a message for it</a>, players who are away find it in your game's inbox when it's their turn.
+              <a href="/turn-based-games">Matches can also take days</a>, with a day or more for each turn. Set <code>"away_seconds": null</code> and nobody has to stay connected, and a missed turn puts a player out unless you allow more. If you <a href="/docs/messages">write a message for it</a>, players who are away find it in your game's inbox when it's their turn. Players can also <a href="/turn-based-games#strangers">find a stranger with the game closed, or play against a team that somebody left behind</a>.
             </p>
           </div>
         </div>
@@ -323,6 +323,9 @@ export const multiplayer: Show = {
             </p>
             <p>
               <b>Without one:</b> each game reports who won, and the result counts if they say the same.
+            </p>
+            <p>
+              Your server can also <a href="/docs/match-rules">judge every move</a> in a match where players take turns. It says what each player sees and whose turn is next.
             </p>
           </div>
           <div>

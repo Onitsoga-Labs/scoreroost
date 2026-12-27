@@ -26,9 +26,8 @@ beforeEach(() => run("DELETE FROM verification"));
 it("makes no studio by itself, and lets a person without one use what needs none", async () => {
   const ann = await fresh("ann@scoreroost.test");
   for (const path of ["/api/me", "/api/account", "/api/account/copy", "/api/apps", "/api/people", "/api/agents"]) expect((await ann.open(path)).status, path).toBe(200);
-  expect(await (await ann.open("/api/apps")).json()).toEqual({ apps: [], workspaces: [], invites: [] });
+  expect(await (await ann.open("/api/apps")).json()).toEqual({ apps: [], workspaces: [] });
   expect(await (await ann.open("/api/people")).json()).toEqual({ workspaces: [] });
-  expect((await ann.post("/api/people/invite", { code: "x".repeat(43) })).status).toBe(404);
   await fresh(ann.email); // In another browser.
   expect(await (await ann.post("/api/account/sign-out-others", {})).json()).toEqual({ ended: 1 });
   for (const body of [{ name: "Game" }, { name: "Game", workspace: "" }]) expect((await ann.post("/api/apps", body)).status).toBeGreaterThanOrEqual(400);

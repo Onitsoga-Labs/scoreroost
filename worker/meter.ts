@@ -50,7 +50,7 @@ function countD1(db: D1Database, add: Add): D1Database {
 
 /** The calls that R2 bills. To delete is free. */
 const R2: Record<string, "r2_a" | "r2_b"> = { put: "r2_a", list: "r2_a", createMultipartUpload: "r2_a", uploadPart: "r2_a", complete: "r2_a", get: "r2_b", head: "r2_b" };
-/** `studioOf`: whose read it is, from the name of the file. */
+/** `studioOf`: whose read it is, from the name of the file. In `FILES` that is `studios/<studio>/…`: `keyOf` in worker/pictures.ts. */
 const countR2 = <Bucket extends R2Bucket | R2MultipartUpload>(bucket: Bucket, add: Add, studioOf?: (key: string) => string): Bucket =>
   new Proxy(bucket, {
     get(to, name) {
@@ -75,7 +75,7 @@ async function counted<Result>(env: Env, times: number, requests: number, run: (
     spent[what] = (spent[what] ?? 0) + n * times;
   };
   add("worker_requests", requests);
-  const mine = { ...env, DB: countD1(env.DB, add), BACKUPS: countR2(env.BACKUPS, add), PICTURES: countR2(env.PICTURES, add, (key) => key.split("/")[0]!), [ADD]: add } as Env;
+  const mine = { ...env, DB: countD1(env.DB, add), BACKUPS: countR2(env.BACKUPS, add), FILES: countR2(env.FILES, add, (key) => key.split("/")[1]!), [ADD]: add } as Env;
   try {
     return (await withEnv(mine, () => run(mine))) as Result;
   } finally {

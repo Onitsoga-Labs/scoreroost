@@ -21,7 +21,7 @@ import { runDue, setTimer } from "../worker/app-object/timer";
 import { fill } from "./agent";
 import { room } from "./room";
 
-/* Where the new parts are called, and what they answer while they are off. The templates, tests and tournaments here are written by hand. */
+/* Where the parts are called, and what they answer while they are off. The templates, tests and tournaments here are written by hand. */
 
 const LOTS = room(1e9);
 const inside = <T>(name: string, run: (store: Store, object: AppObject) => T) => runInDurableObject(appObject(env, { id: `seams ${name}`, jurisdiction: "eu" }), (object) => run(object.store, object));

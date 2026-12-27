@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { noteChange, savedAll } from "../changes";
+import { noteChange } from "../changes";
 import { full } from "../guard";
 import { SETUP_BYTES } from "../numbers";
 import { goalGift, onlyNamesOff, playerId, points, pointsPart, progressPart, replayChecks, ruleKey, setup, streakChange } from "../schemas";
@@ -19,7 +19,7 @@ progress.post("/setup", upTo(SETUP_BYTES), async (c) => {
   if (stop) return refuse(c, "over_budget", { product: stop.product, level: stop.level });
   const body = read(c, asked, sent);
   if ("no" in body) return body.no;
-  return answer(c, body.ok.replay ? await object(c).replay(body.ok, c.var.app.room) : savedAll(body.ok, await noteChange(c.env.DB, "key", c.var.app, await object(c).saveSetup(body.ok, c.var.app.room))));
+  return answer(c, body.ok.replay ? await object(c).replay(body.ok, c.var.app.room) : await noteChange(c.env.DB, "key", c.var.app, await object(c).saveSetup(body.ok, c.var.app.room)));
 });
 
 progress.get("/players/:id/progress", async (c) => {

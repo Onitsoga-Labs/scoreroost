@@ -193,7 +193,7 @@ export const yourData: Page = {
 2026-12-21,dragon_slain,96,412
 2026-12-22,puzzle_done,1204,1204`}</Code>
       <p>
-        <code>times</code> is how often your events had the action, and <code>amount</code> is the sum of its amounts. Each day has up to 100 actions by name, and the rest are added up as <code>(others)</code>. A day without any actions has no line, and neither does a day from before they were counted.
+        <code>times</code> is how often your events had the action, and <code>amount</code> is the sum of its amounts. Each day has up to 100 actions by name, and the rest are added up as <code>(others)</code>. A day without any actions has no line.
       </p>
 
       <h2 id="segment-csv">Export the players in a segment as CSV</h2>

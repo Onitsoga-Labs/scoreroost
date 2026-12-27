@@ -19,7 +19,6 @@ const WRONG = [400, "wrong_setup"];
 beforeEach(async () => {
   env.SETUP_PASSWORD = PASSWORD;
   for (const table of ["verification", "session", '"user"']) await env.DB.prepare(`DELETE FROM ${table}`).run();
-  await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '0')").run(); // As a new copy is.
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -29,8 +28,8 @@ afterEach(() => {
 });
 
 describe("the setup password of a copy", () => {
-  it("lets the owner in once, with the desk, while sign-up is closed", async () => {
-    expect(await door()).toMatchObject({ setup: "open", open: false });
+  it("lets the owner in once, with the desk, on a copy where nobody was added", async () => {
+    expect(await door()).toMatchObject({ setup: "open" });
     const owner = new Person(OWNER);
     const res = await type(owner, {});
     expect([res.status, await res.json()]).toEqual([200, { url: `${SITE}/app` }]);

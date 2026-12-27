@@ -1363,7 +1363,7 @@ describe("the prizes of a period", () => {
       await expect(restoreApp(env, made.app, "2030-06-10")).rejects.toThrow("does not have");
       expect(await timers(made)).toMatchObject([{ kind: "hold" }]);
 
-      // A copy from before these lines still loads, and pays nothing.
+      // The next one that ends starts them again. A copy without an open period pays nothing.
       expect(lines).toContain('{"open_period":{"board":"day","period":"2030-06-10"}}');
       await env.BACKUPS.put(name, lines.filter((line) => !line.startsWith('{"open_period"')).join("\n"));
       await restoreApp(env, made.app, "2030-06-10");

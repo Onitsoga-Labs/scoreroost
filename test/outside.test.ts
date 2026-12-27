@@ -32,7 +32,7 @@ const use = async (what: string, n: number, studio = "") => {
   await judge(env.DB);
 };
 const emptied = async () => {
-  for (const bucket of [env.BACKUPS, env.PICTURES]) for (const { key } of (await bucket.list()).objects) await bucket.delete(key);
+  for (const bucket of [env.BACKUPS, env.FILES]) for (const { key } of (await bucket.list()).objects) await bucket.delete(key);
 };
 
 let ann: Person;
@@ -93,8 +93,8 @@ describe("what is counted", () => {
     expect(read % 100).toBe(0);
     await run("DELETE FROM spend_day");
     await countJob(env, async (env) => {
-      await env.DB.batch([env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES (?, ?)").bind("sign_ups_per_day", "7")]);
-      expect(await env.DB.prepare("SELECT value, name FROM ops_setting WHERE value = '7'").first("name")).toBe("sign_ups_per_day");
+      await env.DB.batch([env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES (?, ?)").bind("run_by", "7")]);
+      expect(await env.DB.prepare("SELECT value, name FROM ops_setting WHERE value = '7'").first("name")).toBe("run_by");
       expect(await env.DB.prepare("SELECT value FROM ops_setting WHERE name = 'x'").first("value")).toBeNull();
       await expect(env.DB.prepare("SELECT value FROM ops_setting").first("other")).rejects.toThrow("D1_COLUMN_NOTFOUND");
     });
@@ -129,7 +129,6 @@ describe("what is counted", () => {
   it("counts a deletion that a person starts once, also when it is the request of 100", async () => {
     const owner = new Person("owner@scoreroost.test");
     const eve = new Person(`eve-${++n}@outside.example`);
-    await run("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '100')");
     await owner.signIn();
     await eve.signIn();
     const eves = await studioOf(env.DB, (await env.DB.prepare("SELECT id FROM user WHERE email = ?").bind(eve.email).first<string>("id"))!);
@@ -213,13 +212,13 @@ describe("what is counted", () => {
 
   it("counts the calls to R2, and a picture for the studio that it belongs to", async () => {
     await countJob(env, async (env) => {
-      await env.PICTURES.put(`${studio}/logo/a.png`, "x");
-      await env.PICTURES.get(`${studio}/logo/a.png`);
-      await env.PICTURES.head("nobody/logo/a.png"); // A studio that is gone.
+      await env.FILES.put(`studios/${studio}/logo/a.png`, "x");
+      await env.FILES.get(`studios/${studio}/logo/a.png`);
+      await env.FILES.head("studios/nobody/logo/a.png"); // A studio that is gone.
       await env.BACKUPS.list();
       const upload = await env.BACKUPS.createMultipartUpload("apps/x/parts");
       await upload.complete([await upload.uploadPart(1, "abc")]);
-      await env.PICTURES.delete(`${studio}/logo/a.png`);
+      await env.FILES.delete(`studios/${studio}/logo/a.png`);
     });
     expect([await spent("r2_a"), await spent("r2_b"), await spent("r2_b", studio)]).toEqual([5, 1, 1]);
   });
@@ -490,7 +489,7 @@ describe("backups when the files are at their limit", () => {
     await env.BACKUPS.put(`apps/${half}/${before}.jsonl`, "x");
     await env.BACKUPS.put(`apps/${large}/${before}.jsonl`, "x".repeat(9000));
     for (const day of days(1, 20)) await env.BACKUPS.put(`database/${day}.json`, "d".repeat(9000));
-    await env.PICTURES.put("studio/logo/a.png", "x");
+    await env.FILES.put("studios/studio/logo/a.png", "x");
     await copy({ copy: { r2_stored: 100 } });
     await changed(large);
     await run("DELETE FROM usage_day WHERE app = ?", large);
@@ -500,7 +499,7 @@ describe("backups when the files are at their limit", () => {
     for (const id of [restoring, suspended]) expect(await dates(id)).toEqual(days(1, 20));
     expect(await dates(half)).toEqual([...days(1, 20), before]);
     expect((await env.BACKUPS.list({ prefix: "database/" })).objects).toHaveLength(21);
-    expect((await env.PICTURES.list()).objects).toHaveLength(1);
+    expect((await env.FILES.list()).objects).toHaveLength(1);
   });
 
   it("keeps the newest with two runs at once, and with a list that comes in pages", async () => {

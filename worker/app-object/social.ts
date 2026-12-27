@@ -10,7 +10,7 @@ const count = (store: Store, from: string, ...values: (string | number)[]) => st
 /** Of the whole app. Only what is not 0 is in it. `referrals`: new players who were confirmed, for as long as their line stays. */
 export function socialCounts(store: Store, now: number): { invites_today?: number; open_links?: number; referrals?: number; groups?: Record<string, number> } {
   if (!store.extras) return {};
-  const [{ invites }] = store.all<{ invites: number }>(`SELECT ifnull(sum(times), 0) AS invites FROM (SELECT sent, times FROM play_invite LIMIT ${MOST}) WHERE sent >= ?`, now - (now % DAY)) as [{ invites: number }];
+  const [{ invites }] = store.all<{ invites: number }>(`SELECT ifnull(sum(times), 0) AS invites FROM (SELECT times FROM play_invite WHERE sent >= ? LIMIT ${MOST})`, now - (now % DAY)) as [{ invites: number }];
   const links = count(store, `(SELECT ends FROM invite_link LIMIT ${MOST}) WHERE ends > ?`, now);
   const referrals = count(store, `(SELECT done FROM referral LIMIT ${MOST}) WHERE done IS NOT NULL`);
   const groups = rulesOf(store).groups.flatMap(({ id, key, off }) => (off ? [] : [[key, count(store, `(SELECT 1 FROM grouped WHERE kind = ? AND value IS NOT NULL LIMIT ${MOST})`, id)] as const]));

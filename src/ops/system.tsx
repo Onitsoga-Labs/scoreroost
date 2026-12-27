@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import type { OpsAlerts, OpsAudit, OpsEnding, OpsError, OpsErrors, OpsJob, OpsQuiet, OpsSettings, OpsUsage, OpsUsageDay } from "../../worker/contract";
 import { QUIET_MONTHS } from "../../worker/numbers";
@@ -12,7 +12,7 @@ import { Ask, Button, Empty, Field, Id, Loaded, Num, Page, Part, Pick, State, Sw
 import "./desk.css";
 import { Kinds } from "./alerts";
 import { AlertMail, MailState, useMail } from "./mail";
-import { AuditTable, Behind, Risk, Scroll, about, bytes, num, useFix, useSend } from "./kit";
+import { AuditTable, Behind, Risk, Scroll, about, bytes, num, useFix } from "./kit";
 import { jobState, wrongLastDay } from "./normal";
 
 export function Usage() {
@@ -101,7 +101,7 @@ export function UsageDay() {
                 <dd><Link to="/ops/errors">{count(errors)}</Link></dd>
               </div>
               <div>
-                <dt>Sign-ups</dt>
+                <dt>New people</dt>
                 <dd><Link to="/ops/developers">{count(sign_ups)}</Link></dd>
               </div>
             </dl>
@@ -467,20 +467,13 @@ function Switches({ settings, reload }: { settings: OpsSettings; reload: () => P
           <p>Every connected agent is refused until you open it again. Their approvals stay.</p>
         </Toggle>
       </Part>
-      <Part sign="players" title="Sign-ups" side={settings.last_day ? <State is="none">closed, because the service ends</State> : settings.cloudflare ? settings.cloudflare.team ? <State is="good">by Cloudflare's list</State> : <State is="warn">not set up right</State> : Number(settings.sign_ups_per_day) > 0 ? <State is="good">open</State> : <State is="none">closed</State>}>
+      <Part sign="players" title="Who gets in" side={settings.last_day ? <State is="none">nobody new, because the service ends</State> : settings.cloudflare ? settings.cloudflare.team ? <State is="good">by Cloudflare's list</State> : <State is="warn">not set up right</State> : <State is="good">who you add</State>}>
         {settings.cloudflare && !settings.cloudflare.team ? (
           <p>People sign in with Cloudflare, but its settings here are wrong, so nobody comes in that way. Run <code>bun run setup login</code>, or follow <a href="/docs/your-own-copy#button">the steps for a copy from the button</a>. Until then a code from <code>bun run code</code> works, or a new setup password.</p>
         ) : settings.cloudflare ? (
-          <p className="quiet">People sign in with Cloudflare, and its policy decides who may. Whoever it lets in gets an account here, without an invite. To change the list, open the <a href="https://dash.cloudflare.com/">Cloudflare dashboard</a>, then Zero Trust, Access controls, Applications.</p>
+          <p className="quiet">People sign in with Cloudflare, and its policy decides who may. Whoever it lets in has a login here, and nobody has to add them. To change the list, open the <a href="https://dash.cloudflare.com/">Cloudflare dashboard</a>, then Zero Trust, Access controls, Applications.</p>
         ) : (
-          <SignUps now={settings.sign_ups_per_day} reload={reload} />
-        )}
-        {!settings.cloudflare && Number(settings.sign_ups_per_day) > 0 && (
-          <div>
-            <Risk label="Close sign-up" sign="stop" title="Close sign-up?" yes="Close it" run={() => change({ sign_ups_per_day: "0" }, "Sign-up is closed.")}>
-              <p>Only somebody with an invite still gets a new account, and everybody with an account can invite. People who have an account sign in as before.</p>
-            </Risk>
-          </div>
+          <p className="quiet">Nobody can register. You add people under <Link to="/ops/developers">Developers</Link>. The owner and the admins of a studio can add people to it too, under People.</p>
         )}
       </Part>
       <Uploads now={settings} change={change} />
@@ -524,7 +517,7 @@ function Switches({ settings, reload }: { settings: OpsSettings; reload: () => P
 
 type Changes = (to: Change, said?: string) => Promise<void>;
 
-/** Who runs this copy. The sign-in page, the invites, the account pages and the mails show it. */
+/** Who runs this copy. The sign-in page, the account pages and the mails show it. */
 const RunBy = ({ now, change }: { now: OpsSettings; change: Changes }) => (
   <Part sign="owner" title="Who runs this copy" side={now.run_by && now.run_by_contact && now.run_by_notice ? <State is="good">named</State> : <State is="warn">{now.run_by ? "not complete" : "not named yet"}</State>}>
     <RunByForm now={now} change={change} />
@@ -546,7 +539,7 @@ export function RunByForm({ now, change, yes, skip }: { now: OpsSettings; change
   const save = useAct(() => change(to, to.run_by ? "Everybody who signs in sees it now." : "Nobody is named now."));
   return (
     <>
-      <p className="quiet">People give this copy their email address, so tell them who keeps it. The sign-in page, invites, accounts and mails show this. If other people have a studio here, you need a privacy notice for them. If other people keep their players here, you need a data agreement with them.</p>
+      <p className="quiet">People give this copy their email address, so tell them who keeps it. The sign-in page, accounts and mails show this. If other people have a studio here, you need a privacy notice for them. If other people keep their players here, you need a data agreement with them.</p>
       <form className="stack" onSubmit={(e) => (e.preventDefault(), (yes ? !!to.run_by : !same) && !stray && !wrong.contact && !wrong.notice && save.act())}>
         <Field label="Name" hint="You or your company." value={name} onChange={setName} maxLength={120} autoComplete="organization" wrong={stray ? "Write a name too, or nobody sees the rest." : undefined} />
         <Field label="Contact" hint="An email address or an https page. Everybody can read it." value={contact} onChange={setContact} maxLength={254} autoComplete="off" spellCheck={false} wrong={wrong.contact} />
@@ -695,7 +688,7 @@ function LastDay({ ending, reload }: { ending: OpsEnding; reload: () => Promise<
               <p>Everybody who heard of the end gets a mail with the new day.</p>
             ) : (
               <ul>
-                <li>From now on nobody new gets an account, and no studio or app can be made.</li>
+                <li>From now on nobody new can be added, and no studio or app can be made.</li>
                 <li>Each owner gets a mail, and again 30, 7 and 1 days before. You can call it off until the end. If you do that before 03:15 UTC, no mail went out.</li>
                 <li>After the last day every game is refused. This cannot be undone here.</li>
               </ul>
@@ -703,37 +696,11 @@ function LastDay({ ending, reload }: { ending: OpsEnding; reload: () => Promise<
           </Risk>
           {last_day && (
             <Risk label="Call it off" title="Call off the end?" yes="Call it off" calm run={callOff}>
-              <p>New accounts, studios and apps are possible again. Everybody who heard of the end gets a mail.</p>
+              <p>New people, studios and apps are possible again. Everybody who heard of the end gets a mail.</p>
             </Risk>
           )}
         </div>
       )}
     </>
-  );
-}
-
-/** A number opens it, or changes how wide. Closing has its own button and asks first. */
-function SignUps({ now, reload }: { now: string; reload: () => Promise<void> }) {
-  const [text, setText] = useState(now);
-  useEffect(() => setText(now), [now]);
-  const [wrong, setWrong] = useState("");
-  const tell = useTell();
-  const send = useSend();
-  const open = Number(now) > 0;
-  return (
-    <form
-      className="stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!/^\d{1,6}$/.test(text.trim()) || !Number(text)) return setWrong("Write a whole number above 0.");
-        setWrong("");
-        send.act("/api/ops/settings", { sign_ups_per_day: String(Number(text)) }, () => (tell("Saved."), reload()), "PATCH");
-      }}
-    >
-      <Field label="New people a day" hint="Anybody with a real email address can join, up to this many a day. The day starts at midnight UTC. An invite works also when sign-up is closed or full, and everybody with an account can invite." inputMode="numeric" value={text} onChange={setText} wrong={wrong} />
-      <div className="row">
-        <Button type="submit" {...send.button}>{open ? "Save" : "Open sign-up"}</Button>
-      </div>
-    </form>
   );
 }

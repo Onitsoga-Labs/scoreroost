@@ -27,7 +27,7 @@ import { playedTogether } from "./app-object/recent";
 import { type HiddenFrom, hidePlayer, restrictPlayer } from "./app-object/hidden";
 import { type Closed, countCodes, codesOf, deleteBatch, forgetMade, isGuess, listBatches, makeCodes, redeemCode, saveBatch } from "./app-object/gift-codes";
 import { importEntries, importProgress } from "./app-object/import";
-import { type Caller, buyItem, changeItem, consumeItem, countOwned, itemList, itemLog, itemsOf, ownersOf, wearItem } from "./app-object/items";
+import { type Caller, buyItem, changeItem, consumeItem, countOwned, itemList, itemLog, itemsOf, ownersOf, wearItem, wearOutfit } from "./app-object/items";
 import { readLeague, readPublicLeague } from "./app-object/league";
 import { type PartLife, lives, partOf } from "./app-object/parts";
 import * as made from "./app-object/creations";
@@ -41,7 +41,7 @@ import { type Holder, type Pass, callerNumber, endSecrets, endedOf, endedOfGuest
 import { type MergeInput, mergePlayers } from "./app-object/merge";
 import { type CodeKind, makeCode, useCode } from "./app-object/move";
 import { passkeyOptions, removePasskey, savePasskey, signInOptions, usePasskey } from "./app-object/passkey";
-import { type AwayLine, type Endpoint, type Line, MORE_ROUNDS, awayNow, dueAway, dueLines, endpoint, endpoints, lastMessages, messageSent, newVersion, nextTry, queueTest, removeEndpoint, restAll, saveEndpoint, sendAgain, tried, triedAway } from "./app-object/outbox";
+import { type AwayLine, type Endpoint, type Line, MORE_ROUNDS, awayNow, dueAway, dueLines, endpoint, endpoints, lastMessages, messageSent, newVersion, nextTry, queueTest, removeEndpoint, restAll, type RulesFault, rulesFailed, rulesFault, rulesHook, saveEndpoint, sendAgain, tried, triedAway } from "./app-object/outbox";
 import { type NewsHow, endNews, listNews, publicNews, saveNews, setSoon, takeNews } from "./app-object/news";
 import { type Connect, closeAll, closePlayers, connect, countOnline, isConnected, isOnline, keyTag, say } from "./app-object/online";
 import { periodOf } from "./app-object/period";
@@ -61,6 +61,8 @@ import { forgetAccounts, knownAccounts } from "./app-object/steam-deleted";
 import { type Fact, type News, beforePurchase, countPurchase, purchaseCounts, purchaseNews, purchasePage, purchasesOf, refundsToAsk, sells } from "./app-object/purchases";
 import { PUSH_KV, countOpened, newsReach, pushDue, pushLife, pushOf, pushStats, readPush, removeDevice, setDevice, setPush } from "./app-object/push";
 import { appOfDevice, sendPush, testPush } from "./app-object/push-send";
+import * as finds from "./app-object/find-match";
+import * as standIns from "./app-object/stand-ins";
 import * as rooms from "./app-object/rooms";
 import * as cups from "./app-object/tournament";
 import { socialCounts, socialOf } from "./app-object/social";
@@ -96,7 +98,7 @@ import { countReport } from "./meter";
 import { copyUsage } from "./usage";
 import { APP_TABLES } from "./end-dates";
 import { endOf } from "./last-day";
-import { allowed, deliverAll, playerHash, secretOf, signingKey, tellFull, tellNotRemoved, tellOff, tellSteamRefused } from "./webhooks";
+import { type Hook, allowed, deliverAll, playerHash, secretOf, signingKey, tellFull, tellNotRemoved, tellOff, tellSteamRefused } from "./webhooks";
 import { type Room, guards, percentOf, roomOf, strangersOut } from "./guard";
 import { addOutsideKey, useOutsideKeys } from "./outside-keys";
 import type { Reason } from "./reasons";
@@ -175,7 +177,7 @@ export class AppObject extends DurableObject<Env> {
 
   /** For `/health`: this object starts, and its database reads. It writes nothing, sets no alarm and counts no use. */
   ping() {
-    this.ctx.storage.sql.exec("SELECT schema_version FROM meta").one();
+    this.ctx.storage.sql.exec("SELECT 1 FROM meta").one();
     return true;
   }
 
@@ -480,6 +482,11 @@ export class AppObject extends DurableObject<Env> {
   async wearItem(who: Caller, slot: string, item: string | null, budget: Room) {
     const run = () => wearItem(this.store, who, slot, item, budget, this.store.now());
     return item === null ? this.#write(run) : this.#spend(budget, run);
+  }
+
+  async wearOutfit(who: Caller, worn: Record<string, string>, budget: Room) {
+    const run = () => wearOutfit(this.store, who, worn, budget, this.store.now());
+    return Object.keys(worn).length ? this.#spend(budget, run) : this.#write(run);
   }
 
   /** `ended`: for a player token. A page can hold one before the player's first event, and that player owns nothing. */
@@ -858,6 +865,53 @@ export class AppObject extends DurableObject<Env> {
     return rooms.listRooms(this.store, who);
   }
 
+  async findMatch(who: Holder, sent: { kind: string; fields?: Record<string, string> }, key: string | null, budget: Room) {
+    return this.#spend(budget, () => finds.findMatch(this.store, who, sent, key, budget, this.store.now()));
+  }
+
+  /* What players leave behind for others: app-object/stand-ins.ts. */
+
+  /** Before the developer's server is asked: whether this can be saved at all, and where to ask. */
+  mayLeave(who: { holder: Holder }, kind: string) {
+    this.store.call();
+    const may = standIns.mayLeave(this.store, who, kind);
+    return "refused" in may ? may : { hook: this.rulesHook(), asked: Date.now() };
+  }
+
+  async leaveBehind(who: { id: string } | { holder: Holder }, kind: string, left: standIns.Left, budget: Room, asked?: number) {
+    return this.#spend(budget, () => standIns.leaveBehind(this.store, who, kind, left, budget, this.store.now(), asked));
+  }
+
+  async takeBack(who: { id: string } | { holder: Holder }, kind: string) {
+    return this.#write(() => standIns.takeBack(this.store, who, kind, this.store.now()));
+  }
+
+  offer(who: Holder, kind: string) {
+    this.store.call();
+    return standIns.offer(this.store, who, kind);
+  }
+
+  async against(who: Holder, sent: { kind: string; stand_in: string }, key: string | null, budget: Room) {
+    return this.#spend(budget, () => standIns.against(this.store, who, sent, key, budget, this.store.now()));
+  }
+
+  async leaveHouse(kind: string, name: string, left: Parameters<typeof standIns.leaveHouse>[3], budget: Room) {
+    return this.#spend(budget, () => standIns.leaveHouse(this.store, kind, name, left, budget, this.store.now()));
+  }
+
+  async dropHouse(kind: string, name: string) {
+    return this.#write(() => standIns.dropHouse(this.store, kind, name, this.store.now()));
+  }
+
+  listHouse(kind: string) {
+    this.store.call();
+    return standIns.listHouse(this.store, kind);
+  }
+
+  async stopFinding(who: Holder, kind: string) {
+    return this.#write(() => finds.stopFinding(this.store, who, kind, this.store.now()));
+  }
+
   ratings(who: { id: string } | { holder: Holder }) {
     this.store.call();
     return rooms.ratingsOf(this.store, who);
@@ -917,8 +971,8 @@ export class AppObject extends DurableObject<Env> {
     return this.#spend(budget, () => rooms.enterLine(this.store, pass, kind, budget, this.store.now()));
   }
 
-  async roomFromLine(kind: string, group: Parameters<typeof rooms.roomFromLine>[2], budget: Room) {
-    return this.#spend(budget, () => rooms.roomFromLine(this.store, kind, group, budget, this.store.now()));
+  async roomFromLine(kind: string, group: Parameters<typeof rooms.roomFromLine>[2], budget: Room, fields: Record<string, string> = {}) {
+    return this.#spend(budget, () => rooms.roomFromLine(this.store, kind, group, budget, this.store.now(), fields));
   }
 
   async roomStarts(room: string, met: number[]) {
@@ -937,8 +991,19 @@ export class AppObject extends DurableObject<Env> {
     return this.#write(() => rooms.unseat(this.store, room, seats, this.store.now()));
   }
 
-  async roomTurn(room: string, seat: number) {
-    return this.#write(() => rooms.roomTurn(this.store, room, seat, this.store.now()));
+  async roomTurn(room: string, turn: { seats: number[]; ends: number | null }, tell: number[]) {
+    return this.#write(() => rooms.roomTurn(this.store, room, turn, tell, this.store.now()));
+  }
+
+  /** The webhook that judges the matches with `referee: "rules"`, for a room that asks it by itself: worker/ask-rules.ts. */
+  rulesHook(): Hook | null {
+    this.store.call();
+    const found = rulesHook(this.store);
+    return found ? { id: found.id, url: found.url, version: found.version, changed: found.changed, oldest: found.oldest } : null;
+  }
+
+  async rulesFailed(id: string, fault: RulesFault) {
+    return this.#write(() => this.store.change(this.store.now(), () => rulesFailed(this.store, id, fault)));
   }
 
   async roomRemind(room: string, seats: { seat: number; here: boolean }[], began: number, ends: number, now: number) {
@@ -2170,6 +2235,7 @@ export class AppObject extends DurableObject<Env> {
       off: off !== null,
       failing_since: failing === null ? null : new Date(failing).toISOString(),
       secret: secretOf(this.env, this.ctx.id.name!, id, version),
+      ...(events_json.includes('"room.move"') && { rules_fault: rulesFault(this.store, id) }),
     };
   }
 

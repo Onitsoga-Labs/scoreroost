@@ -1,14 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
 import { PROTOCOL, appObject } from "./app-object";
+import type { Worn } from "./app-object/items";
 import type { Beginning, Entry, Use } from "./app-object/rooms";
 import type { App } from "./apps";
 import { birdName } from "./bird-name";
 import { guards, roomOf } from "./guard";
+import { type Asked, askRules, isThere } from "./ask-rules";
 import { type Ending, type Happening, type Line, type State, begin, nextDue, overDays, players, seenBy, staysSeated, step, toMove, turnBegan, turnEnds, wantsAgain, watched } from "./live-room/referee";
+import { type Said, clockOf, misfit, questionOf } from "./live-room/rules";
 import { MOST_BEFORE } from "./messages";
-import { ROOMS } from "./numbers";
+import { ROOMS, RULES } from "./numbers";
 import { report } from "./report";
-import { roomMessage } from "./schemas";
+import { type RulesAnswer, roomMessage } from "./schemas";
+import type { Hook } from "./webhooks";
 
 /**
  * One match: its seats, its connections and its moves. The rules are in live-room/referee.ts, and here is what they need: a database, an alarm and WebSockets.
@@ -25,6 +29,7 @@ export type Enter = { entry: Entry; app: Place; room: string; key: string; from:
 
 const [SECOND, MINUTE, HOUR, DAY] = [1000, 60_000, 3_600_000, 86_400_000];
 const BUSY = 5; // Milliseconds that we count for one message, call or alarm, as for the object of an app.
+const STANDS = 1; // The seat of what a player left behind: `makeFight` in app-object/rooms.ts.
 const MESSAGES = 20; // So many messages are one request at Cloudflare.
 const RETRY = [5 * SECOND, MINUTE];
 const [MOST_TRIES, GIVE_UP] = [24, 48];
@@ -38,18 +43,19 @@ type Desk = {
   told: number; // `rows` at the last report, and when that was.
   told_at: number;
   requests: number; // Since the last report. `asked_before`: those that were reported.
-  asked_before?: number;
+  asked_before: number;
   busy: number;
   tries: number;
   retry: number | null;
   later: boolean; // The players have heard the end, and the app has not counted it yet.
   free: { seat: number; ban: boolean }[]; // Seats that the app has to hear of: free again, or given up in a match.
   turns: number[]; // Seats to tell that it is their turn.
+  turned?: boolean; // Over days the list of a player says whose turn it is, and the app has not heard it yet.
   asked: boolean; // For a rematch.
-  remind?: Remind; // Left out until the first look, and in a room from before there were reminders.
+  remind?: Remind; // Left out until the first look.
 };
-/** Who is still to be reminded of a turn in a match over days. `ends`: when that turn is over, which tells it from the next one. `at`: when to look, or null when nothing is left to do. `done`: the seats that had it. */
-type Remind = { ends: number; at: number | null; done: number[] };
+/** Who is still to be reminded of a turn in a match over days. `began`: which turn that is. Its end can move. `at`: when to look, or null when nothing is left to do. `done`: the seats that had it. */
+type Remind = { began: number; at: number | null; done: number[] };
 type Hurry = { began: number; ends: number; at: number; done: number[]; seats: number[] };
 type Self = { app: Place; room: string; made: Beginning };
 type Loaded = { self: Self; state: State; desk: Desk };
@@ -77,6 +83,10 @@ export class LiveRoom extends DurableObject<Env> {
   /** When the alarm goes off. Undefined: not read yet. */
   #alarm: number | null | undefined;
   #going: Promise<void> | null = null;
+  #judging: Promise<void> | null = null;
+  #hook: { hook: Hook; app: ReturnType<typeof appObject>; until: number } | null = null;
+  #out: number | null = null; // When the open question went out.
+  #told = 0; // When the app last heard of one that failed.
   #more = false;
   #swept = 0;
   /** Messages of each connection in the last seconds, and refused ones in a row. Lost in sleep, which only comes after quiet seconds. */
@@ -101,26 +111,34 @@ export class LiveRoom extends DurableObject<Env> {
     this.#loaded = { self: { app: JSON.parse(self!.app_json), room: self!.room, made: JSON.parse(self!.made_json) }, state, desk };
     this.#sweep(); // After a restart connections can be cut, and no close event comes for them.
     this.ctx.waitUntil(this.#go());
+    this.ctx.waitUntil(this.#safely(() => this.#judge()));
     return this.#loaded;
   }
 
   #begin({ app, room, made }: Self) {
     const now = Date.now();
+    // Who somebody is stands in their seat only.
+    const { stand_in: stands, who = [] } = made;
+    made = { ...made, who: undefined, ...(stands && { stand_in: { ...stands, player: null, name: null, look: null, worn: undefined, label: "" } }) };
     this.ctx.storage.transactionSync(() => {
       this.ctx.storage.sql.exec(`
         -- The app's id and place, and how the room began: its settings, its data, and its code while it is open.
         CREATE TABLE self (one INTEGER PRIMARY KEY CHECK (one = 1), app_json TEXT NOT NULL, room TEXT NOT NULL, made_json TEXT NOT NULL) STRICT;
         -- Who connected once. handle NULL: hidden, or forgotten. since: the line at which this player sat down. No id of the developer is here.
-        CREATE TABLE seat (seat INTEGER PRIMARY KEY, handle TEXT, name TEXT, look_json TEXT, rating INTEGER, label TEXT, party INTEGER NOT NULL, since INTEGER NOT NULL) STRICT;
+        CREATE TABLE seat (seat INTEGER PRIMARY KEY, handle TEXT, name TEXT, look_json TEXT, rating INTEGER, label TEXT, party INTEGER NOT NULL, since INTEGER NOT NULL, worn_json TEXT) STRICT;
         -- after_json: the whole state after this line, or '' when more lines came at once.
         CREATE TABLE log (n INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, seat INTEGER, only_seat INTEGER, body TEXT, after_json TEXT NOT NULL) STRICT;
       `);
+      // What the developer's server said last: its state, which no player gets, and what each seat sees. A view for everybody has the seat -1.
+      if (made.kind.referee === "rules") this.ctx.storage.sql.exec("CREATE TABLE rules (one INTEGER PRIMARY KEY CHECK (one = 1), state_json TEXT, views_json TEXT NOT NULL) STRICT; INSERT INTO rules VALUES (1, NULL, '{}')");
       this.#loaded = {
         self: { app, room, made },
         state: begin(made.mode, made.kind, made.seats, made.computers, now, { short: made.short, last: made.life }),
-        desk: { made: now, rows: 0, above: 0, told: 0, told_at: now, requests: 0, busy: 0, tries: 0, retry: null, later: false, free: [], turns: [], asked: false },
+        desk: { made: now, rows: 0, above: 0, told: 0, told_at: now, requests: 0, asked_before: 0, busy: 0, tries: 0, retry: null, later: false, free: [], turns: [], asked: false },
       };
       this.#sql("INSERT INTO self (one, app_json, room, made_json) VALUES (1, ?, ?, ?)", JSON.stringify(app), room, JSON.stringify(made));
+      for (const { seat, handle, name, look, worn, rating, label, party } of [...who, ...(stands ? [{ ...stands, seat: STANDS, handle: stands.player, party: 0 }] : [])])
+        this.#sql("INSERT INTO seat (seat, handle, name, look_json, worn_json, rating, label, party, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)", seat, handle, name, look && JSON.stringify(look), worn ? JSON.stringify(worn) : null, rating, label, party);
       this.#sql("INSERT INTO log (n, at, kind, after_json) VALUES (0, ?, 'made', ?)", now, "");
       this.#keep();
     });
@@ -140,12 +158,20 @@ export class LiveRoom extends DurableObject<Env> {
     const loaded = this.#loaded!;
     const { made } = loaded.self;
     const before = JSON.stringify(loaded.state);
+    const was = loaded.state;
     const said = step(loaded.state, made.kind, happening, Date.now(), () => crypto.randomUUID().replaceAll("-", ""));
     const same = !said.lines.length && !said.free.length && JSON.stringify(said.state) === before;
     if (same) return said.no;
     const { desk } = loaded;
+    const { rules } = said.state;
     this.ctx.storage.transactionSync(() => {
       loaded.state = said.state;
+      if ("judged" in happening && "answer" in happening.judged && rules!.step > was.rules!.step) this.#judged(happening.judged.answer);
+      if (made.stand_in?.data !== undefined && rules!.step) {
+        delete made.stand_in.data; // The developer's server has it by now, and keeps what it needs in its state.
+        this.#sql("UPDATE self SET made_json = ?", JSON.stringify(made));
+      }
+      if (rules && was.phase === "running" && said.state.phase !== "running") this.#sql("UPDATE rules SET state_json = NULL"); // Nobody needs it any more, and we can't take a player out of it.
       desk.free.push(...said.free);
       // In a match that goes on the seat stays, and only takes no place of its player any more.
       if (inMatch(said.state)) for (const { type, seat } of said.lines) if ((type === "gone" || type === "left") && said.state.seats[seat!]!.status === "gone") desk.free.push({ seat: seat!, ban: false });
@@ -161,20 +187,43 @@ export class LiveRoom extends DurableObject<Env> {
       });
       if (!said.lines.length) this.#keep();
     });
-    if (overDays(made.kind)) this.#turns(said.lines);
+    if (overDays(made.kind)) this.#turns(said.lines, was);
     for (const socket of this.ctx.getWebSockets()) if (socket !== except && heldOf(socket)) for (const line of said.lines) this.#say(socket, line);
+    for (const { seat, ...no } of said.nos) for (const socket of this.#of(seat)) this.#send(socket, { type: "no", ...no });
+    if (said.paused) for (const socket of this.ctx.getWebSockets()) if (heldOf(socket)) this.#send(socket, { type: "paused" });
+    if (said.view) for (const socket of this.ctx.getWebSockets()) if (heldOf(socket)) this.#send(socket, { type: "view", ...this.#viewOf(heldOf(socket)!.seat) });
     // Whoever has no seat any more has heard it, and that was the last thing.
     for (const { type, seat } of said.lines) if (type === "gone" || type === "left") this.#of(seat!).forEach((socket) => this.#shut(socket));
+    if (rules && rules.asked !== null && rules.asked !== was.rules!.asked) this.ctx.waitUntil(this.#safely(() => this.#judge()));
     return said.no;
   }
 
-  /** Whoever is not connected hears of their turn by the app. */
-  #turns(lines: Line[]) {
+  /** Keeps what the rules said, in the change that it belongs to. */
+  #judged(answer: RulesAnswer) {
+    if ("no" in answer || "void" in answer) return;
+    const views = answer.view !== undefined ? { "-1": answer.view } : Object.fromEntries(players(this.#loaded!.state).map((seat) => [seat, answer.views![seat]]));
+    this.#sql("UPDATE rules SET state_json = ?, views_json = ?", "state" in answer ? JSON.stringify(answer.state) : null, JSON.stringify(views));
+  }
+  /** What a seat sees in a match that the developer's server judges, and who has to move until when. */
+  #viewOf(seat: number) {
+    const { state, self } = this.#loaded!;
+    const [row] = this.ctx.storage.sql.exec<{ views_json: string }>("SELECT views_json FROM rules").toArray();
+    const views = JSON.parse(row!.views_json) as Record<string, unknown>;
+    return { step: state.rules!.step, view: views[seat] ?? views["-1"] ?? null, to_move: toMove(state, self.made.kind), turn_ends_at: state.turn_ends, clock: clockOf(state, Date.now()) };
+  }
+
+  /** Whoever is not connected hears of their turn by the app. `was`: the state before. */
+  #turns(lines: Line[], { rules: was, turn_ends: ended }: State) {
     const { state, desk, self } = this.#loaded!;
-    const next = lines.some(({ type, body }) => (self.made.kind.moves === "together" ? type === "round" : body && "turn" in body && type !== "ended"));
+    const { rules } = state;
+    const next = !rules && lines.some(({ type, body }) => (self.made.kind.moves === "together" ? type === "round" : body && "turn" in body && type !== "ended"));
+    const isNew = (seat: number) => (rules ? rules.turn !== was!.turn || !was!.seats.includes(seat) : next);
     const due = toMove(state, self.made.kind);
+    if (rules ? rules.turn !== was!.turn || rules.seats.join() !== was!.seats.join() : next || lines.some(({ type }) => type === "move" || type === "done")) desk.turned = true;
+    // The end moved while the clock stood still. A second more or less is no news for a list.
+    if (state.turn_ends !== null && ended !== null && Math.abs(state.turn_ends - ended) >= MINUTE) desk.turned = true;
     // What waits for the app stays until it is not true any more: whoever moved can be gone a moment later.
-    desk.turns = due.filter((seat) => state.seats[seat]!.status === "away" && (next || desk.turns.includes(seat)));
+    desk.turns = due.filter((seat) => state.seats[seat]!.status === "away" && (isNew(seat) || desk.turns.includes(seat)));
   }
   /** This connection broke, and we last heard of it at `heard`. When their turn began after that, nobody told them yet. */
   #lost(seat: number, heard: number) {
@@ -187,10 +236,11 @@ export class LiveRoom extends DurableObject<Env> {
   #remind(): Hurry | null {
     const { state, desk, self } = this.#loaded!;
     const { kind } = self.made;
-    const ends = overDays(kind) ? turnEnds(state, kind) : null;
+    // While the developer's server is asked no clock runs, and whoever has to move may have done it.
+    const ends = overDays(kind) && !state.rules?.asks.length ? turnEnds(state, kind) : null;
     const began = turnBegan(state, kind);
     if (ends === null || ends - began < 2 * HOUR) return null;
-    const { at, done }: Omit<Remind, "ends"> = desk.remind?.ends === ends ? desk.remind : { at: ends - Math.min(MOST_BEFORE * HOUR, (ends - began) * 0.75), done: [] };
+    const { at, done }: Omit<Remind, "began"> = desk.remind?.began === began ? desk.remind : { at: ends - Math.min(MOST_BEFORE * HOUR, (ends - began) * 0.75), done: [] };
     const seats = toMove(state, kind).filter((seat) => !done.includes(seat));
     return at === null || !seats.length ? null : { began, ends, at, done, seats };
   }
@@ -199,7 +249,7 @@ export class LiveRoom extends DurableObject<Env> {
     const { state, desk, self } = this.#loaded!;
     // Only a message hangs on it, so after a failure it is asked once more, and later.
     const said = await app.roomRemind(self.room, seats.map((seat) => ({ seat, here: state.seats[seat]!.status === "here" })), began, ends, now).catch(() => ({ done: [], at: now + (ends - now) / 2 }));
-    desk.remind = { ends, at: said.at !== null && said.at <= ends - HOUR ? said.at : null, done: [...done, ...said.done] };
+    desk.remind = { began, at: said.at !== null && said.at <= ends - HOUR ? said.at : null, done: [...done, ...said.done] };
   }
 
   #send(socket: WebSocket, message: object) {
@@ -228,19 +278,19 @@ export class LiveRoom extends DurableObject<Env> {
   }
 
   /** What the others see of whoever has a seat. */
-  #shown(seat: number): { player?: string | null; name?: string | null; look?: object | null; label?: string | null; rating?: number | null } {
-    const [row] = this.ctx.storage.sql.exec<{ handle: string | null; name: string | null; look_json: string | null; rating: number | null; label: string | null }>("SELECT handle, name, look_json, rating, label FROM seat WHERE seat = ?", seat).toArray();
-    return row ? { player: row.handle, name: row.name, look: row.look_json ? JSON.parse(row.look_json) : null, label: row.label, rating: row.rating } : {};
+  #shown(seat: number): { player?: string | null; name?: string | null; look?: object | null; worn?: Worn; label?: string | null; rating?: number | null } {
+    const [row] = this.ctx.storage.sql.exec<{ handle: string | null; name: string | null; look_json: string | null; worn_json: string | null; rating: number | null; label: string | null }>("SELECT handle, name, look_json, worn_json, rating, label FROM seat WHERE seat = ?", seat).toArray();
+    return row ? { player: row.handle, name: row.name, look: row.look_json ? JSON.parse(row.look_json) : null, ...(row.worn_json && { worn: JSON.parse(row.worn_json) as Worn }), label: row.label, rating: row.rating } : {};
   }
 
   /** Takes away what this player shows no more, also from the line that said who sat down. Nothing new comes in its place: the others heard of nothing. */
-  #cover(seat: number, now: Pick<Entry, "handle" | "name" | "look" | "rating" | "label">) {
+  #cover(seat: number, now: Pick<Entry, "handle" | "name" | "look" | "worn" | "rating" | "label">) {
     const was = this.#shown(seat);
     if (!was.label) return; // Nobody, or forgotten.
     const other = (was.player && !now.handle) || (was.name && !now.name);
-    const shown = { player: now.handle && was.player, name: now.name && was.name, look: now.look && was.look, label: other ? now.label : was.label, rating: now.rating === null ? null : was.rating };
+    const shown = { player: now.handle && was.player, name: now.name && was.name, look: now.look && was.look, ...(now.worn && was.worn && { worn: was.worn }), label: other ? now.label : was.label, rating: now.rating === null ? null : was.rating };
     if (JSON.stringify(shown) === JSON.stringify(was)) return;
-    this.#sql("UPDATE seat SET handle = ?, name = ?, look_json = ?, rating = ?, label = ? WHERE seat = ?", shown.player!, shown.name!, shown.look ? JSON.stringify(shown.look) : null, shown.rating!, shown.label!, seat);
+    this.#sql("UPDATE seat SET handle = ?, name = ?, look_json = ?, worn_json = ?, rating = ?, label = ? WHERE seat = ?", shown.player!, shown.name!, shown.look ? JSON.stringify(shown.look) : null, shown.worn ? JSON.stringify(shown.worn) : null, shown.rating!, shown.label!, seat);
     this.#sql("UPDATE log SET body = ? WHERE kind = 'joined' AND seat = ? AND body IS NOT NULL", JSON.stringify(shown), seat);
   }
 
@@ -264,7 +314,7 @@ export class LiveRoom extends DurableObject<Env> {
       loaded.desk.free = loaded.desk.free.filter((one) => one.seat !== seat);
       // In a private room a seat can have had another player before, whose lines this one never gets.
       const since = loaded.self.made.mode === "private" ? loaded.state.n + 1 : 0;
-      this.#sql("INSERT OR REPLACE INTO seat (seat, handle, name, look_json, rating, label, party, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", seat, entry.handle, entry.name, entry.look && JSON.stringify(entry.look), entry.rating, entry.label, entry.party, since);
+      this.#sql("INSERT OR REPLACE INTO seat (seat, handle, name, look_json, worn_json, rating, label, party, since) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", seat, entry.handle, entry.name, entry.look && JSON.stringify(entry.look), entry.worn ? JSON.stringify(entry.worn) : null, entry.rating, entry.label, entry.party, since);
     } else if (!fresh) this.#cover(seat, entry);
     const older = this.#of(seat);
     const { 0: client, 1: server } = new WebSocketPair();
@@ -284,12 +334,14 @@ export class LiveRoom extends DurableObject<Env> {
   #hello(socket: WebSocket, seat: number) {
     const { state, self } = this.#loaded!;
     const { kind, data, code } = self.made;
-    const { phase, round, seed, starts, round_ends, turn, turn_ends } = state;
-    const seats = state.seats.map(({ status, computer }, i) => ({ seat: i, status, computer, ...(!computer && this.#shown(i)) }));
+    const { phase, round, seed, starts, round_ends, turn, turn_ends, rules } = state;
+    const seats = state.seats.map(({ status, computer }, i) => ({ seat: i, status, computer, ...(!computer && this.#shown(i)), ...(computer && self.made.stand_in && { stand_in: true, card: self.made.stand_in.card, ...this.#shown(i) }) }));
     this.#send(socket, {
       type: "hello", now: Date.now(), seat, kind, data, ...(phase === "open" && code && { code }), seats,
       state: phase === "starting" ? "open" : phase === "ending" ? "over" : phase,
-      ...(round && { round, seed, starts_at: starts, ends_at: round_ends, ...(kind.moves === "turns" && { turn, turn_ends_at: turn_ends }) }),
+      ...(rules
+        ? { ...this.#viewOf(seat), moved: state.seats[seat]!.id, paused: rules.paused }
+        : round && { round, seed, starts_at: starts, ends_at: round_ends, ...(kind.moves === "turns" && { turn, turn_ends_at: turn_ends }) }),
       last: state.n, ping_every: ROOMS.ping, again_within: ROOMS.again_within,
     });
   }
@@ -393,11 +445,22 @@ export class LiveRoom extends DurableObject<Env> {
       if (player) this.#cover(seat, { handle: null, name: null, look: null, rating: null, label: birdName(player) });
     }
     if (word === "cut") for (const socket of seat === null ? this.ctx.getWebSockets(`k ${about}`) : this.#of(seat)) this.#cut(socket);
-    if ((word === "gone" || word === "forget") && seat !== null && state.seats[seat]) {
+    if (word === "forget" && seat !== null && state.seats[seat]?.computer) {
+      const { made } = this.#loaded!.self;
+      if (made.stand_in) made.stand_in.card = {};
+      this.#sql("UPDATE self SET made_json = ?", JSON.stringify(made));
+      this.#sql("UPDATE seat SET handle = NULL, name = NULL, look_json = NULL, worn_json = NULL, label = NULL, rating = NULL WHERE seat = ?", seat);
+    } else if ((word === "gone" || word === "forget") && seat !== null && state.seats[seat]) {
       this.#of(seat).forEach((socket) => this.#shut(socket));
-      this.#do({ gone: seat });
+      this.#do({ gone: seat, why: word === "forget" ? "deleted" : "chose" });
       if (word === "forget") {
-        this.#sql("UPDATE seat SET handle = NULL, name = NULL, look_json = NULL, label = NULL, rating = NULL WHERE seat = ?", seat);
+        if (state.rules) {
+          // Their view, and what they sent and nobody was asked about: older states have it too, and only the newest is ever read. Not with SQLite, which reads no JSON that is very deep.
+          const [row] = this.ctx.storage.sql.exec<{ views_json: string }>("SELECT views_json FROM rules").toArray();
+          this.#sql("UPDATE rules SET views_json = ?", JSON.stringify({ ...JSON.parse(row!.views_json), [seat]: undefined }));
+          this.#sql("UPDATE log SET after_json = '' WHERE n < (SELECT max(n) FROM log) AND after_json <> ''");
+        }
+        this.#sql("UPDATE seat SET handle = NULL, name = NULL, look_json = NULL, worn_json = NULL, label = NULL, rating = NULL WHERE seat = ?", seat);
         this.#sql("UPDATE log SET body = NULL WHERE seat = ? OR only_seat = ?", seat, seat);
       }
       this.#do({ drop: seat });
@@ -446,6 +509,76 @@ export class LiveRoom extends DurableObject<Env> {
     return this.#going;
   }
 
+  /** The question that can go out now, or null. */
+  #due() {
+    const rules = this.#loaded?.state.rules;
+    return rules && rules.asked !== null && (rules.next === null || Date.now() >= rules.next) ? rules.asked : null;
+  }
+  /** Asks the developer's server about what waits, one question after the other. On a lane of its own, so that a slow server holds up no report and no call of the app. */
+  #judge(): Promise<void> {
+    // Without a question the lane would end before `#judging` has it, and then stand there for ever.
+    if (this.#judging || this.#due() === null) return this.#judging ?? Promise.resolve();
+    this.#judging = (async () => {
+      try {
+        for (let asked = false; ; ) {
+          const of = this.#due();
+          if (of !== null) {
+            await this.#ask(this.#loaded!, of);
+            asked = true;
+          } else if (asked) {
+            asked = false;
+            await this.#go();
+          } else return;
+        }
+      } finally {
+        this.#judging = this.#out = null;
+      }
+    })();
+    return this.#judging;
+  }
+  async #ask(loaded: Loaded, of: number): Promise<void> {
+    const { self, desk } = loaded;
+    const from = (this.#out = Date.now());
+    await this.#arm(); // An object that stops while it waits asks again.
+    const known = await this.#hookNow();
+    // Whoever sent the move can be deleted by now, and then nothing of it goes out.
+    if (this.#loaded !== loaded || loaded.state.rules!.asked !== of) return;
+    let said: Said = { failed: "server" };
+    if (known) {
+      const [row] = this.ctx.storage.sql.exec<{ state_json: string | null }>("SELECT state_json FROM rules").toArray();
+      const { made } = self;
+      const question = { room: self.room, kind: made.kind.key, now: from, ...questionOf(loaded.state), ...(made.stand_in?.data !== undefined && { stand_in: { seat: STANDS, house: made.stand_in.house, card: made.stand_in.card, data: made.stand_in.data } }), data: made.data, state: row!.state_json ? JSON.parse(row!.state_json) : null };
+      // A move that takes the whole server down would else be asked again and again, and end the match for nobody. So it is asked again only while the server is there, and then no answer is the fault of the move.
+      const again = loaded.state.rules!.down > 0 && loaded.state.rules!.asks[0]!.is === "move";
+      const down = again && !(await isThere(this.env, self.app.id, known.hook));
+      let answer: Asked = down ? { because: "no_answer", status: null } : await askRules(this.env, self.app.id, known.hook, question, RULES.seconds[overDays(made.kind) ? "days" : "usual"]);
+      const wrong = "answer" in answer && this.#loaded === loaded && loaded.state.rules!.asked === of ? misfit(loaded.state, answer.answer) : null;
+      if (wrong) answer = { because: wrong, status: 200 };
+      if ("answer" in answer) said = answer;
+      else {
+        said = { failed: !down && (again || (await isThere(this.env, self.app.id, known.hook))) ? "event" : "server" };
+        this.#hook = null; // Another address can stand there by now.
+        if (Date.now() > this.#told + MINUTE) {
+          this.#told = Date.now();
+          await known.app.rulesFailed(known.hook.id, { at: new Date().toISOString(), status: answer.status, because: answer.because }).catch(() => {});
+        }
+      }
+    }
+    if (this.#loaded !== loaded) return;
+    desk.requests++;
+    desk.busy += Date.now() - from; // Whoever waits for an answer can't sleep.
+    this.#out = null;
+    this.#do({ judged: said, of });
+  }
+  /** The webhook that judges, kept for a minute. Null: there is none that is on, or the app is closed or away. */
+  async #hookNow() {
+    if (this.#hook && Date.now() < this.#hook.until) return this.#hook;
+    const known = await appNow(this.env, this.#loaded!.self.app);
+    if (typeof known === "string") return null;
+    const hook = await known.app.rulesHook().catch(() => null);
+    return (this.#hook = hook && { hook, app: known.app, until: Date.now() + MINUTE });
+  }
+
   /** One thing. True: look again. */
   async #next(): Promise<boolean> {
     const loaded = this.#loaded;
@@ -458,7 +591,7 @@ export class LiveRoom extends DurableObject<Env> {
       const remind = this.#remind();
       return remind && now >= remind.at ? remind : null;
     };
-    if (!desk.free.length && !desk.turns.length && !hurry() && state.phase !== "starting" && state.phase !== "ending" && !desk.later && !again && !reports) return false;
+    if (!desk.free.length && !desk.turns.length && !desk.turned && !hurry() && state.phase !== "starting" && state.phase !== "ending" && !desk.later && !again && !reports) return false;
     if (desk.retry !== null && now < desk.retry) return false;
 
     const known = await appNow(this.env, self.app);
@@ -472,11 +605,12 @@ export class LiveRoom extends DurableObject<Env> {
         const free = [...desk.free];
         await app.unseat(self.room, free);
         desk.free = desk.free.filter((one) => !free.includes(one));
-      } else if (desk.turns.length) {
+      } else if (desk.turns.length || desk.turned) {
         const turns = desk.turns;
         desk.turns = [];
-        // Only a message to a player hangs on it, so it is not tried again.
-        await Promise.all(turns.map((seat) => app.roomTurn(self.room, seat))).catch(() => {});
+        desk.turned = false;
+        // Only a message and the list of a player hang on it, so it is not tried again.
+        await app.roomTurn(self.room, { seats: toMove(state, self.made.kind), ends: turnEnds(state, self.made.kind) }, turns).catch(() => {});
       } else if (hurry()) {
         await this.#hurry(app, hurry()!, now);
       } else if (state.phase === "starting") {
@@ -522,7 +656,8 @@ export class LiveRoom extends DurableObject<Env> {
         if (this.#loaded !== loaded) return false;
         if (said === null) return await this.#close(), false;
         this.#counted(rows, used);
-        if (said === "limit" && ["open", "running", "over"].includes(loaded.state.phase)) this.#do({ end: "limit" });
+        // A match over days waits for the next day. It is not what used up this one.
+        if (said === "limit" && ["open", "running", "over"].includes(loaded.state.phase)) this.#do(overDays(self.made.kind) && inMatch(loaded.state) ? { rest: (Math.floor(now / DAY) + 1) * DAY } : { end: "limit" });
       }
     } catch (error) {
       if (this.#loaded === loaded) await this.#fail(undefined, error);
@@ -551,7 +686,7 @@ export class LiveRoom extends DurableObject<Env> {
     const over = desk.rows + (ended ? state.n + state.seats.length + 1 : 0) - self.made.booked;
     const sameDay = Math.floor(desk.made / DAY) === Math.floor(Date.now() / DAY);
     const least = last && self.made.mode !== "cup" && sameDay ? -Infinity : Math.min(0, desk.above);
-    return { rows: Math.max(least, over) - desk.above, requests: Math.floor(desk.requests), busy: desk.busy, all: { rows: desk.rows, requests: (desk.asked_before ?? 0) + Math.floor(desk.requests) } };
+    return { rows: Math.max(least, over) - desk.above, requests: Math.floor(desk.requests), busy: desk.busy, all: { rows: desk.rows, requests: desk.asked_before + Math.floor(desk.requests) } };
   }
   /** The app counted `used`, when so many `rows` were written. What came while it did waits for the next report. */
   #counted(rows: number, used: Use) {
@@ -560,7 +695,7 @@ export class LiveRoom extends DurableObject<Env> {
     desk.told = rows;
     desk.told_at = Date.now();
     desk.requests -= used.requests;
-    desk.asked_before = (desk.asked_before ?? 0) + used.requests;
+    desk.asked_before += used.requests;
     desk.busy -= used.busy;
   }
 
@@ -576,7 +711,9 @@ export class LiveRoom extends DurableObject<Env> {
     const { kind } = self.made;
     // Over days it looks once after each turn began: for whoever has to move, and was not heard of since.
     const unheard = overDays(kind) ? toMove(state, kind).filter((seat) => state.seats[seat]!.status === "here" && this.#heard(seat) < turnBegan(state, kind)) : [];
-    const times = [nextDue(state), desk.retry, reports, remind, ...[...watched(state, kind), ...unheard].map((seat) => this.#heard(seat) + ROOMS.late * SECOND)].filter((time) => time !== null);
+    // A question that waits for its next try, or one that is open, for when this object stops before the answer.
+    const asks = state.rules && state.rules.asked !== null ? (this.#out !== null ? this.#out + 30 * SECOND : state.rules.next) : null;
+    const times = [nextDue(state), desk.retry, reports, remind, asks, ...[...watched(state, kind), ...unheard].map((seat) => this.#heard(seat) + ROOMS.late * SECOND)].filter((time) => time !== null);
     if (!times.length) return;
     const next = Math.max(Date.now(), Math.min(...times));
     if (this.#alarm === undefined) this.#alarm = await this.ctx.storage.getAlarm();
@@ -603,7 +740,7 @@ export class LiveRoom extends DurableObject<Env> {
         this.#loaded!.state.until = null;
         this.#keep();
       }
-      await this.#go();
+      await Promise.all([this.#go(), this.#judge()]);
       if (this.ctx.storage.kv.get("stuck") !== undefined) this.ctx.storage.kv.delete("stuck");
     });
   }

@@ -127,6 +127,7 @@ describe("each feature on the list", () => {
   const TURNS: Record<string, (other: string) => [on: object, off: object]> = {
     rooms: () => [{ rooms: [DUEL] }, { rooms: [{ ...DUEL, off: true }] }],
     matchmaking: () => [{ rooms: [{ ...DUEL, matchmaking: { wait_seconds: 60 } }] }, { rooms: [{ ...DUEL, off: true }] }],
+    stand_ins: () => [{ rooms: [{ ...DUEL, moves: "turns", turn_seconds: 86_400, away_seconds: null, referee: "rules", stand_ins: {} }] }, { rooms: [{ ...DUEL, off: true }] }],
     email_codes: () => [{ sign_in: { email: true }, privacy_url: "https://game.example/privacy" }, { sign_in: { email: false } }],
     sign_in_page: () => [{ sign_in: { contact: "help@game.example", page: { ways: ["email"] } }, privacy_url: "https://game.example/privacy" }, { sign_in: { page: null } }],
     unique_visitors: () => [{ unique_visitors: true, privacy_url: "https://game.example/privacy" }, { unique_visitors: false }],
@@ -172,7 +173,7 @@ describe("each feature on the list", () => {
       const made = await newApp(`both-${name}`);
       await env.DB.prepare("UPDATE workspace SET player_mail = 1 WHERE id = ?").bind(made.actor.workspace).run();
       const [on, off] = turn((await createApp(env.DB, made.actor, "Other"))!.id);
-      const no = name === "online" || name === "play_invites" || name === "recent_players" ? refused("friends", name) : name === "name_country" ? refused("name_checks", name) : name === "score_proofs" ? refused(name, "guest") : name === "matchmaking" ? refused("rooms", name) : name === "push" || name === "news_push" ? refused("push", "news_push") : refused(name); // Each needs the other.
+      const no = name === "online" || name === "play_invites" || name === "recent_players" ? refused("friends", name) : name === "name_country" ? refused("name_checks", name) : name === "score_proofs" ? refused(name, "guest") : name === "matchmaking" || name === "stand_ins" ? refused("rooms", name) : name === "push" || name === "news_push" ? refused("push", "news_push") : refused(name); // Each needs the other.
       expect((await children(made, true)).status).toBe(200);
       for (const check of [true, false]) expect(await setUp(made, { ...on, check })).toEqual(no);
       expect((await children(made, false)).status).toBe(200);
@@ -258,7 +259,7 @@ describe("the answer", () => {
 
 describe("the texts", () => {
   it("say what is refused, for each feature that is in the list", async () => {
-    expect(childrenInWords()).toContain("cannot use unique visitors, actions from or for another game, marks on unusual scores, score proofs, player segments, public names of players or teams, AI checks of names, the player's country in AI checks of names, player feedback, friends, online status, scores on another game platform, AI checks of messages, AI checks of texts or pictures, game saves, codes by email, the sign-in page, boards, streaks or achievements that count what the game itself sends, push messages, news by push, play invites, invite links, groups, numbers on player cards, recent players, worn items that others see, the check of purchases at Apple or Google, live rooms, matches with strangers, tournaments, crash reports, A/B tests or creations that players share.");
+    expect(childrenInWords()).toContain("cannot use unique visitors, actions from or for another game, marks on unusual scores, score proofs, player segments, public names of players or teams, AI checks of names, the player's country in AI checks of names, player feedback, friends, online status, scores on another game platform, AI checks of messages, AI checks of texts or pictures, game saves, codes by email, the sign-in page, boards, streaks or achievements that count what the game itself sends, push messages, news by push, play invites, invite links, groups, numbers on player cards, recent players, worn items that others see, the check of purchases at Apple or Google, live rooms, matches with strangers, teams that others play against, tournaments, crash reports, A/B tests or creations that players share.");
     expect(childrenInWords()).toContain("takes no opens that the game sends and no sign-in for players.");
     expect(featureWords(["feedback"])).toBe("player feedback");
   });

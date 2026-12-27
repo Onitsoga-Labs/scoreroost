@@ -9,11 +9,11 @@ import { api } from "./api";
 import { appObject } from "./app-object";
 import { AWAY } from "./app-object/store";
 import { runBy } from "./settings";
-import { MANAGE, WRITE, auth, newPeople } from "./auth";
+import { MANAGE, WRITE, auth } from "./auth";
 import { card } from "./card";
 import { byCloudflare, loginOf, signInWithCloudflare } from "./cloudflare-login";
 import { setupBody, setupOf, signInWithPassword } from "./setup-password";
-import { askBody, checkBody, isSolved, nextPuzzle, sendCode, sentTo, signInWithCode } from "./code";
+import { askBody, checkBody, nextPuzzle, sendCode, signInWithCode, solved } from "./code";
 import { askEachTime, connectionOf, letIn, renew, signInFirst } from "./connection";
 import { boardPage, embed } from "./embed";
 import { directory, isOpen } from "./directory";
@@ -25,7 +25,7 @@ import { canMail, notify } from "./mail";
 import { pictures } from "./pictures";
 import { links } from "./link-page";
 import { play } from "./play-page";
-import type { Door } from "./contract";
+import type { CodeSent, Door } from "./contract";
 import { isFrozen, personOf, pickedFrom, placesOf } from "./member";
 import { hasDesk, ops } from "./ops";
 import { publicReads } from "./public";
@@ -115,8 +115,7 @@ app.get("/health", async (c) => {
 // What the sign-in page needs to know before anybody types. Public, so it stands before the gate of /api.
 app.get("/api/door", async (c) => {
   if (await tooFast(c)) return slowDown(c);
-  const [{ open, again, invites }, run_by] = await Promise.all([newPeople(c.env.DB), runBy(c.env.DB)]);
-  return c.json({ ready: canMail(c.env) && !byCloudflare(c.env), open, again, invites, signed_in: !!(await personOf(c.req.raw)), run_by, cloudflare: loginOf(c.env), setup: await setupOf(c.env) } satisfies Door);
+  return c.json({ ready: canMail(c.env) && !byCloudflare(c.env), signed_in: !!(await personOf(c.req.raw)), run_by: await runBy(c.env.DB), cloudflare: loginOf(c.env), setup: await setupOf(c.env) } satisfies Door);
 });
 app.route("/v1/public", publicReads); // Before the gate for secret keys. It has its own.
 app.route("/v1", v1);
@@ -173,15 +172,15 @@ const asked = async <T>(c: Context<{ Bindings: Env }>, schema: z.ZodType<T>) => 
 };
 // With Cloudflare's login nobody gets a code by mail, also while its settings are wrong. Else somebody who was taken off its list would come back in with one.
 const mailed: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => (byCloudflare(c.env) ? refuse(c, "not_found", 404) : next());
-app.get("/auth/puzzle", mailed, async (c) => ((await tooFast(c)) ? slowDown(c) : c.json(await nextPuzzle(c.env.DB))));
+app.get("/auth/puzzle", mailed, async (c) => ((await tooFast(c)) ? slowDown(c) : c.json(nextPuzzle())));
 app.post("/auth/code", mailed, small, async (c) => {
   if (!canMail(c.env)) return refuse(c, "not_found", 404);
   const body = await asked(c, askBody);
   if ("no" in body) return body.no;
-  if (!(await isSolved(body.ok))) return refuse(c, "bot_check", 403);
+  if (!(await solved(body.ok))) return refuse(c, "bot_check", 403);
   // Nothing about the address is read before the answer, so that it is the same, and as fast, for everybody.
   c.executionCtx.waitUntil(sendCode(c.env, body.ok.email));
-  return c.json(sentTo(body.ok.email));
+  return c.json({ sent: true } satisfies CodeSent);
 });
 // Open without email and with Cloudflare's login too: `bun run code` of scripts/install.ts writes a code into the database of a copy.
 app.post("/auth/code/check", small, async (c) => {

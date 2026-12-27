@@ -10,6 +10,7 @@ import { gameCreations } from "./calls/creations";
 import { gameFriends } from "./calls/friends";
 import { gameGroups } from "./calls/groups";
 import { gameRooms } from "./calls/game-rooms";
+import { gameStandIns } from "./calls/stand-ins";
 import { guests, guestOf } from "./calls/guests";
 import { gameItems } from "./calls/items";
 import { gameMessages } from "./calls/messages";
@@ -114,8 +115,7 @@ export class PublicBoards extends WorkerEntrypoint<Env, { app: Place }> {
     // The sign-in page opens always, because a player can delete their account there.
     if (board !== PLAY && !(await isOpen(this.env.DB, app.id))) return { refused: "closed_for_now" };
     const object = appObject(this.env, app);
-    // Right after a deploy the object can still run the version before, which knows no groups. The rest of the catalog is older, and goes on.
-    if (board === CATALOG) return { has: await object.catalog(true), groups: await object.groupCatalog().catch(() => []) };
+    if (board === CATALOG) return { has: await object.catalog(true), groups: await object.groupCatalog() };
     if (board === CONFIG) return object.liveConfig();
     if (board === START) return this.#start(object);
     if (board === NOTICE) return { privacy_url: await object.privacyUrl() };
@@ -481,6 +481,7 @@ publicReads.post("/:key/purchases/apple", upTo(PURCHASES.notice_kb * 1024), asyn
   return "refused" in said ? answer(c, said) : c.body(null, 204);
 });
 publicReads.route("/", gameRooms); // Rooms.
+publicReads.route("/", gameStandIns);
 // Tournaments.
 /** What is on and what was. With a player token also which ones they are in, and that never goes near the cache. */
 publicReads.get("/:key/tournaments", async (c) => {

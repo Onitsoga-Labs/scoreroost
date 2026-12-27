@@ -128,7 +128,7 @@ describe("what the forms make of what somebody types", () => {
   });
 
   it("has words of its own for a reminder, and names the moment in the list", () => {
-    for (const of of ["ready", "your_turn", "turn_ends", "result"]) {
+    for (const of of ["ready", "your_turn", "turn_ends", "result", "stand_in"]) {
       const ready = readyFor("room", of);
       expect(ready).not.toBe(MOMENTS.room);
       expect(namesInTexts(ready.title, ready.text)).toEqual(["title"]);
@@ -289,6 +289,16 @@ describe("the forms", () => {
   };
   const gives = async (view: { out: unknown }, drafts: object[]) => (one(view.out, "Gifts").props.onChange(drafts), await settle());
   const type = async (view: { out: unknown }, label: string, value: unknown) => (field(view.out, label).onChange(value), await settle());
+
+  it("asks for hours only in the reminder before a turn ends", async () => {
+    params = { key: "one" };
+    const hours = async (of: string) => {
+      const view = await form("EditText", setup({ templates: [{ ...text({ key: "one" }), on: "room", of, hours_before: of === "turn_ends" ? 6 : null }] }), "TextForm");
+      return all(view.out, ({ props }) => props.label === "Hours before").map(({ props }) => props.hint);
+    };
+    expect(await hours("turn_ends")).toEqual([expect.stringContaining("before the time for the turn is over")]);
+    expect(await hours("stand_in")).toEqual([]);
+  });
 
   it("asks before it publishes news, and saves a draft at once", async () => {
     const view = await form("EditNews", setup(), "NewsForm");

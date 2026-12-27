@@ -38,7 +38,7 @@ const MENU: [title: string, paths: string[]][] = [
   ["Whole games", ["/docs/web-game", "/docs/unity", "/docs/godot"]],
   ["How to", ["/docs/claude-code-cursor", "/docs/streaks-time-zones", "/docs/firebase-supabase", "/docs/multiplayer-web-game"]],
   ["Boards", ["/docs/boards", "/docs/results", "/docs/no-server", "/docs/reading", "/docs/player-tokens", "/docs/embed"]],
-  ["Progress", ["/docs/streaks", "/docs/points", "/docs/goals", "/docs/leagues", "/docs/rules", "/docs/items", "/docs/rooms", "/docs/tournaments", "/docs/looks"]],
+  ["Progress", ["/docs/streaks", "/docs/points", "/docs/goals", "/docs/leagues", "/docs/rules", "/docs/items", "/docs/rooms", "/docs/match-rules", "/docs/tournaments", "/docs/looks"]],
   ["Players", ["/docs/players", "/docs/guests", "/docs/names", "/docs/friends", "/docs/social", "/docs/online", "/docs/feedback", "/docs/messages", "/docs/push", "/docs/checks", "/docs/saves", "/docs/purchases", "/docs/creations", "/docs/sign-in", "/docs/player-accounts", "/docs/steam", "/docs/teams", "/docs/studio", "/docs/fair-play", "/docs/privacy"]],
   ["Test and run", ["/docs/test-app", "/docs/simulator", "/docs/webhooks", "/docs/stats", "/docs/health", "/docs/profile", "/docs/your-data"]],
   ["Look up", ["/docs/reference", "/docs/errors", "/docs/limits", "/docs/license"]],

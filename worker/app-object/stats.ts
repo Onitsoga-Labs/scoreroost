@@ -76,7 +76,7 @@ function actionsOf(store: Store, days: string[]): Pick<Stats, "actions" | "other
   };
 }
 
-/** A day, with null for a number that was not counted yet on that day. */
+/** A day, with null for a number that we do not know: usage_day in schema.ts. */
 type Line = { day: string; active: number; new: number | null; week: number | null; month: number };
 
 export function stats(store: Store, now: number, days: number): Omit<Stats, "weeks" | "goals"> {

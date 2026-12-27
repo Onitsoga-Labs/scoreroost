@@ -132,7 +132,7 @@ export const deployBody = (button: string) => (
           </div>
           <div>
             <dt>Two buckets</dt>
-            <dd>One is for nightly backups and one for your images. Both are created in the EU.</dd>
+            <dd>One is for nightly backups and one for your files, such as your logos and icons. Both are created in the EU.</dd>
           </div>
         </dl>
       </div>

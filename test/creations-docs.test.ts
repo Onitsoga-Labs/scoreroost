@@ -5,7 +5,7 @@ import { build } from "../scripts/site";
 import { FREE_PLAYS, LEVEL_ROWS } from "../site/creations";
 import { appObject } from "../worker/app-object";
 import { type Actor, createApp } from "../worker/apps";
-import { NEW_SHARES } from "../worker/app-object/made";
+import { PART_SHARES } from "../worker/app-object/made";
 import { roomOf } from "../worker/guard";
 import { addPublicKey } from "../worker/public-keys";
 import { madeStudio, secretFor, worker } from "./agent";
@@ -131,6 +131,6 @@ describe("the page about shared levels", () => {
     await ann.saveTime("u_cid", "round-0", { code: "AAAAAAAA", version: 1 }, 5); // A new player costs rows too, and those are not of the level.
     const score = await rows(() => ann.saveTime("u_ann", "round-1", { code, version: 1 }, 41200));
     expect(LEVEL_ROWS).toEqual({ publish, play, like, score });
-    expect(Math.round((roomOf(null).strangers * NEW_SHARES.creations.guest) / 100 / play / 100) * 100).toBe(FREE_PLAYS); // A copy that says nothing has the limits of the free plan.
+    expect(Math.round((roomOf(null).strangers * PART_SHARES.creations.guest) / 100 / play / 100) * 100).toBe(FREE_PLAYS); // A copy that says nothing has the limits of the free plan.
   });
 });

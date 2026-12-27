@@ -1,4 +1,4 @@
-import { NEW_SHARES, USUAL_MESSAGES } from "../worker/app-object/made";
+import { PART_SHARES, USUAL_MESSAGES } from "../worker/app-object/made";
 import { needLine, noticeOf } from "../worker/consent";
 import { CANNOT } from "../worker/guide";
 import { USUAL, USUAL_PUSH } from "../worker/messages";
@@ -440,7 +440,7 @@ export const push: Page = {
       <h2 id="cost">Limits and cost</h2>
       <ul className="points">
         <li>A player can have 5 devices, and a guest that your game created 2. A new one replaces the one that wasn't seen for the longest time.</li>
-        <li>Your copy writes about 4 to 6 rows for each player that it rings. Together with messages, that's up to {NEW_SHARES.messages.server}% of <a href="/docs/cost#a-day">what your app may write in a day</a>. Texts that nobody waits for stop ringing after {USUAL_MESSAGES}% of that part, until midnight UTC. The rest is for turns, invites and messages with <code>awaited</code>.</li>
+        <li>Your copy writes about 4 to 6 rows for each player that it rings. Together with messages, that's up to {PART_SHARES.messages.server}% of <a href="/docs/cost#a-day">what your app may write in a day</a>. Texts that nobody waits for stop ringing after {USUAL_MESSAGES}% of that part, until midnight UTC. The rest is for turns, invites and messages with <code>awaited</code>.</li>
         <li>Each device is one call from your copy to Apple, Google or the browser's maker. It makes {PUSH_AT_ONCE} at the same time, so a text for many players takes a while. If each answer takes 0.15 seconds, 6,000 devices take about {Math.ceil((6000 * 0.15) / PUSH_AT_ONCE / 60)} minutes on Cloudflare's paid plan, and longer on the free one. Give such a text an <code>ends</code> some hours away.</li>
       </ul>
 

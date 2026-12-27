@@ -3,14 +3,12 @@ import { APP, type App, alone, trail } from "./apps";
 import { OUTSIDE, SUMS, judge } from "./guard";
 import { DAY } from "./app-object/store";
 import { barredHash, sealed } from "./auth";
-import { codeOfHour, codesOfDay, codesTo, codesToInvited, tagsOf } from "./code";
 import { comeBack, forgetBackups } from "./backup";
 import { stopOldCopyKeys } from "./copies";
 import { ownedBy } from "./gate";
 import { endRecords } from "./live";
 import { isOwner, notify } from "./mail";
 import { closeOnline, closeStudios } from "./online";
-import { codesToNew } from "./new-email";
 import { forgetPictures } from "./pictures";
 import { NO_OWNER_DAYS } from "./plans";
 import { report } from "./report";
@@ -19,8 +17,6 @@ import { letGoOfSteam, steamEnd } from "./sign-in-ids";
 import { mayEnd } from "./waits";
 
 const BARRED_DAYS = 365;
-/** The name under which worker/people.ts counts the invites to an address. It never holds the address. */
-export const inviteMails = (email: string) => `invites to ${sealed(email)}`;
 
 /**
  * What was deleted, by its id and nothing more. It is in R2, so that it outlives D1: when D1 goes back to an older state, the daily job deletes these again.
@@ -90,7 +86,7 @@ export async function deleteStudio(env: Env, workspace: string): Promise<void> {
   // The apps close in the same moment, or their keys would work on after a stop half way, with nobody left who can stop them. The daily job finds the studio by its state.
   await db.batch([
     db.prepare("UPDATE workspace SET state = 'deleting' WHERE id = ?").bind(workspace),
-    ...["member", "invite", "copy_key", "play_games_client", "outside_key"].map((from) => db.prepare(`DELETE FROM ${from} WHERE workspace = ?`).bind(workspace)),
+    ...["member", "copy_key", "play_games_client", "outside_key"].map((from) => db.prepare(`DELETE FROM ${from} WHERE workspace = ?`).bind(workspace)),
     db.prepare("DELETE FROM steam_app WHERE workspace = ? AND (closing IS NULL OR app IS NULL)").bind(workspace),
     db.prepare("UPDATE app SET status = 'deleting' WHERE workspace = ?").bind(workspace),
   ]);
@@ -184,7 +180,7 @@ async function leaveToAdmins(env: Env, workspace: string, user: string, again: b
 }
 
 /**
- * Deletes a person with the studios that they own, the apps, members and invites in those, their agents and their sessions.
+ * Deletes a person with the studios that they own, the apps and members in those, their agents and their sessions.
  * A studio with an admin stays for 30 days without an owner.
  * What stays in the studio of somebody else is the trail, which names the person by their bare id for a year. So does ops_audit. A key or a picture that they made there goes on, and names nobody any more.
  * When it stops half way, the daily job finishes it.
@@ -225,13 +221,9 @@ export async function deletePerson(env: Env, user: string): Promise<void> {
     db.prepare("UPDATE copy_key SET created_by = '' WHERE created_by = ?").bind(user),
     db.prepare("UPDATE picture SET made_by = '' WHERE made_by = ?").bind(user),
     db.prepare("DELETE FROM trail WHERE workspace = ?").bind(user), // The lines about the account: `alone` in worker/apps.ts.
-    // For them, from whoever, and by them, to whoever.
-    db.prepare("DELETE FROM invite WHERE created_by = ? OR email = ?").bind(user, email),
     // Open codes: one by email has a keyed hash for a name, and one for an agent holds the person's id. The counts of today name the id too.
-    // Only the counts of new apps and studios stay until midnight, under a keyed hash: a new account must not start them again.
+    // The counts of mails to this address and of new apps and studios stay until midnight at most, under a keyed hash. Else somebody who is added and removed again and again would get mails without end.
     db.prepare("DELETE FROM verification WHERE identifier = ? OR instr(identifier, ?2) > 0 OR instr(value, ?2) > 0").bind(sealed(`sign-in-otp-${email}`), user),
-    db.prepare("DELETE FROM verification WHERE identifier = ?").bind(inviteMails(email ?? "")),
-    db.prepare("DELETE FROM verification WHERE identifier IN (?, ?, ?, ?, ?, ?)").bind(codesTo(email ?? ""), codesOfDay(email ?? ""), codeOfHour(email ?? ""), tagsOf(email ?? ""), codesToInvited(email ?? ""), codesToNew(email ?? "")),
     // The owner of the copy also chose an address for the alerts.
     ...(email && isOwner(email, env) ? [db.prepare("DELETE FROM ops_setting WHERE name = 'alert_to'")] : []),
     db.prepare("DELETE FROM account WHERE userId = ?").bind(user),

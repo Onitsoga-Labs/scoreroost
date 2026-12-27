@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 const run = (query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).run();
 const first = <T>(query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).first<T>();
 const appRow = async (id: string) => (await first<App>("SELECT * FROM app WHERE id = ?", id))!;
-const files = async () => (await env.PICTURES.list()).objects.map(({ key }) => key.split("/").at(-1)!.replace(/\.\w+$/, "")).sort();
+const files = async () => (await env.FILES.list()).objects.map(({ key }) => key.split("/").at(-1)!.replace(/\.\w+$/, "")).sort();
 
 const call = async (who: Person, method: string, path: string, body?: Uint8Array | object) => {
   const res = await who.open(path, { method, headers: { Origin: SITE, "Sec-Fetch-Mode": "cors" }, body: body === undefined ? undefined : body instanceof Uint8Array ? (body as BodyInit) : JSON.stringify(body) });
@@ -258,7 +258,7 @@ describe("an uploaded picture for an icon", () => {
     await run("UPDATE app SET status = 'live' WHERE id = ?", app.app.id);
     // A file that cannot be removed keeps its row, no save takes it any more, and the next day finishes it.
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(env.PICTURES, "delete").mockRejectedValue(new Error("R2 did not answer"));
+    vi.spyOn(env.FILES, "delete").mockRejectedValue(new Error("R2 did not answer"));
     await cleanUnused(env, late);
     vi.restoreAllMocks();
     expect(await unused(dropped)).toBe(0);
@@ -371,7 +371,7 @@ describe("a banner", () => {
     expect(await wide(ann, app.app.id)).toEqual({ banner: expect.stringMatching(/^picture:/) });
     for (const path of [at, app.pictures]) expect((await call(ann, "POST", path, path === at ? png(1200, 400) : png())).body.error).toBe("pictures_full");
     // The folders of the bucket.
-    const keys = (await env.PICTURES.list({ prefix: `${actor.workspace}/${app.app.id}/` })).objects.map(({ key }) => key.split("/")[2]);
+    const keys = (await env.FILES.list({ prefix: `studios/${actor.workspace}/apps/${app.app.id}/` })).objects.map(({ key }) => key.split("/")[4]);
     expect(keys).toEqual(["banners"]);
   });
 

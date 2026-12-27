@@ -227,14 +227,14 @@ export const items: Show = {
               This is the setup behind this page. Send it with <code>POST /v1/setup</code>, fill in the forms of the dashboard, or <a href="/agents">let your coding agent write it over MCP</a>. It can set up a batch of gift codes too, but no tool shows it a code, and it can't give an item to a player.
             </p>
             <p>
-              Items don't have to be sold. <a href="/achievements">Achievements and quests</a>, leaderboard prizes and rules can give them, just as they give coins. A player can wear one item in each slot, and you name the slots.
+              Items don't have to be sold. <a href="/achievements">Achievements and quests</a>, leaderboard prizes and rules can give them, just as they give coins. A player can wear one item in each slot, and you name the slots. A glove can fit either hand, and one call changes a whole outfit.
             </p>
             <p>You can sell several things as one pack for coins, and the API says what's in it.</p>
           </div>
           <div>
             <Sample what="In the body of POST /v1/setup">{SETUP}</Sample>
             <p className="quiet">
-              <code>show</code> lets other players see what someone wears. It's off until you turn it on, and so is everything else on this page.
+              <code>show</code> lets other players see what someone wears, on boards, among friends and in matches. It's off until you turn it on, and so is everything else on this page.
             </p>
           </div>
         </div>

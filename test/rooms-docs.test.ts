@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { afterAll, describe, expect, it } from "vitest";
 import { build } from "../scripts/site";
 import { FREE_MATCHES, ROOMS_PAGE, ROOMS_SETUP } from "../site/rooms";
-import { NEW_SHARES } from "../worker/app-object/made";
+import { PART_SHARES } from "../worker/app-object/made";
 import type { Actor } from "../worker/apps";
 import { roomOf } from "../worker/guard";
 import { ROOMS } from "../worker/numbers";
@@ -168,6 +168,6 @@ describe("the whole game of the page", () => {
 
 it("says how many matches of guests fit in a day of the free plan", () => {
   // A copy that says nothing has the limits of the free plan.
-  expect(Math.round((roomOf(null).strangers * NEW_SHARES.rooms.guest) / 100 / ROOMS.booked / 10) * 10).toBe(FREE_MATCHES);
+  expect(Math.round((roomOf(null).strangers * PART_SHARES.rooms.guest) / 100 / ROOMS.booked / 10) * 10).toBe(FREE_MATCHES);
   expect(page).toContain(`about ${FREE_MATCHES} matches a day between guests`);
 });

@@ -1,14 +1,16 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createApp } from "../worker/apps";
-import type { Apps, People } from "../worker/contract";
+import { barredHash } from "../worker/auth";
+import { sendCode } from "../worker/code";
+import type { People } from "../worker/contract";
 import type { Role } from "../worker/gate";
-import { cleanD1 } from "../worker/jobs";
 import { people } from "../worker/people";
 import { Person, SITE, api as apiAt, studioOf, worker } from "./agent";
 import { turns } from "./wait";
 
 const [ann, bob, cat, dan] = ["ann", "bob", "cat", "dan"].map((name) => new Person(`${name}@scoreroost.test`)) as [Person, Person, Person, Person];
+const boss = new Person("owner@scoreroost.test"); // Who runs the copy.
 const id: Record<string, string> = {}; // Of each person, by address.
 let ws: string; // Ann's workspace.
 let bobs: string;
@@ -18,18 +20,23 @@ let mails: Mail[] = [];
 /** The one outside service here: Cloudflare's email binding. */
 const mail = (on: boolean) => Object.assign(env, { MAIL_FROM: on ? "sign-in@scoreroost.test" : "", EMAIL: { send: async (sent: Mail) => void mails.push(sent) } });
 const settle = () => turns(100);
+const run = (query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).run();
+const userOf = (email: string) => env.DB.prepare('SELECT id, emailVerified FROM "user" WHERE email = ?').bind(email).first<{ id: string; emailVerified: number }>();
+/** What went to an address: the subjects. */
+const got = (to: string) => mails.filter((mail) => mail.to === to).map(({ subject }) => subject);
+const ADDED = "You were added to a studio on ScoreRoost";
 
 beforeAll(async () => {
-  for (const person of [ann, bob, cat, dan]) {
+  for (const person of [ann, bob, cat, dan, boss]) {
     await person.signIn();
-    id[person.email] = (await env.DB.prepare("SELECT id FROM user WHERE email = ?").bind(person.email).first<string>("id"))!;
+    id[person.email] = (await userOf(person.email))!.id;
     await studioOf(env.DB, id[person.email]!);
   }
   ws = (await studioOf(env.DB, id[ann.email]!)).workspace;
   bobs = (await studioOf(env.DB, id[bob.email]!)).workspace;
 });
 beforeEach(async () => {
-  await env.DB.batch([env.DB.prepare("DELETE FROM invite"), env.DB.prepare("DELETE FROM verification"), env.DB.prepare("DELETE FROM trail"), env.DB.prepare("DELETE FROM member WHERE role <> 'owner'")]);
+  for (const gone of ["verification", "trail", "barred", "spend_day", "member WHERE role <> 'owner'", '"user" WHERE emailVerified = 0']) await run(`DELETE FROM ${gone}`);
   mail(false);
   mails = [];
 });
@@ -40,21 +47,19 @@ const said = async (...asked: Parameters<typeof api>) => {
   const { status, body } = await api(...asked);
   return [status, body.error];
 };
+const add = (who: Person, email: string, role = "member", workspace = ws) => api(who, "POST", `/${workspace}/members`, { email, role });
 /** Puts somebody in Ann's workspace. */
-const put = (who: Person, role: Role) => env.DB.prepare("INSERT INTO member VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role").bind(ws, id[who.email]!, role, Date.now()).run();
+const put = (who: Person, role: Role) => run("INSERT INTO member VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET role = excluded.role", ws, id[who.email]!, role, Date.now());
 const roles = async () => Object.fromEntries((await env.DB.prepare("SELECT u.email, m.role FROM member m JOIN user u ON u.id = m.user WHERE workspace = ? ORDER BY u.email").bind(ws).all<{ email: string; role: Role }>()).results.map(({ email, role }) => [email.split("@")[0], role]));
 const trail = async () => (await env.DB.prepare("SELECT what FROM trail WHERE workspace = ? ORDER BY id").bind(ws).all<{ what: string }>()).results.map(({ what }) => what);
-const open = () => env.DB.prepare("SELECT count(*) AS n FROM invite").first<number>("n");
-const invite = async (from: Person, to: string, role = "member") => {
-  const { body } = await api(from, "POST", `/${ws}/invites`, { email: to, role });
-  return (body.link as string).split("#")[1]!;
-};
+const logins = () => env.DB.prepare('SELECT count(*) AS n FROM "user"').first<number>("n");
 const seen = async (who: Person) => ((await api(who, "GET", "")).body as People).workspaces;
+/** Ann's studio in the list of its owner: one person of it. */
+const inHers = async (email: string) => (await seen(ann)).find((one) => one.id === ws)!.people!.find((member) => member.email === email);
 
 const ROUTES: [method: string, path: string, body?: object][] = [
   ["PATCH", "/:workspace", { name: "Taken over" }],
-  ["POST", "/:workspace/invites", { email: "friend@scoreroost.test", role: "admin" }],
-  ["POST", "/:workspace/invites/revoke", { id: "a".repeat(64) }],
+  ["POST", "/:workspace/members", { email: "friend@scoreroost.test", role: "admin" }],
   ["PATCH", "/:workspace/members/:user", { role: "viewer" }],
   ["GET", "/:workspace/members/:user/keys"],
   ["DELETE", "/:workspace/members/:user"],
@@ -66,44 +71,91 @@ const ROUTES: [method: string, path: string, body?: object][] = [
 ];
 
 it("answers 404 on every route for a workspace that the person is not in, as for one that is not there", async () => {
-  const real = people.routes.filter(({ method, path }) => method !== "ALL" && path !== "/" && !path.startsWith("/invite")).map(({ method, path }) => `${method} ${path}`);
+  const real = people.routes.filter(({ method, path }) => method !== "ALL" && path !== "/").map(({ method, path }) => `${method} ${path}`);
   expect([...new Set(real)].sort()).toEqual(ROUTES.map(([method, path]) => `${method} ${path.replace("an-agent", ":client")}`).sort());
   await put(dan, "admin");
-  await invite(ann, "friend@scoreroost.test");
-  const before = [await roles(), await open(), await trail()];
+  const before = [await roles(), await logins(), await trail()];
   for (const workspace of [ws, "nope"]) for (const [method, path, body] of ROUTES) expect(await said(cat, method, path.replace(":workspace", workspace).replace(":user", id[dan.email]!), body), `${method} ${path}`).toEqual([404, "no_workspace"]);
-  expect([await roles(), await open(), await trail()]).toEqual(before);
+  expect([await roles(), await logins(), await trail()]).toEqual(before);
   expect(await seen(cat)).toHaveLength(1);
   expect((await worker(`${SITE}/api/people`)).status).toBe(401);
   expect((await cat.open(`/api/people/${ws}/leave`, { method: "POST", headers: { Origin: "https://evil.test" } })).status).toBe(403);
+  expect((await ann.post(`/api/people/${ws}/members`, { email: "friend@scoreroost.test", role: "admin" }, { Origin: "https://evil.test" })).status).toBe(403);
+  expect(await userOf("friend@scoreroost.test")).toBe(null);
 });
 
-it("lets only an owner and an admin see and change people", async () => {
+it("lets only an owner and an admin see, add and change people", async () => {
   await put(dan, "member");
-  const friend = await invite(ann, "friend@scoreroost.test");
   for (const role of ["viewer", "member"] as const) {
     await put(bob, role);
     const [own, hers] = await seen(bob);
-    expect(own).toMatchObject({ id: bobs, role: "owner", people: [{ user: id[bob.email], email: bob.email, role: "owner", you: true }], invites: [] });
-    expect(hers).toMatchObject({ id: ws, role, people: null, invites: null });
+    expect(own).toMatchObject({ id: bobs, role: "owner", people: [{ user: id[bob.email], email: bob.email, role: "owner", you: true, waits: false }] });
+    expect(hers).toMatchObject({ id: ws, role, people: null });
     for (const [method, path, body] of ROUTES.slice(0, -3)) expect(await said(bob, method, path.replace(":workspace", ws).replace(":user", id[dan.email]!), body), `${role} ${method} ${path}`).toEqual([403, "not_allowed"]);
+    expect(await userOf("friend@scoreroost.test"), role).toBe(null);
   }
   await put(bob, "admin");
   const [, hers] = await seen(bob);
   expect(hers!.people!.map(({ email, role, you }) => `${email} ${role} ${you}`).sort()).toEqual([`${ann.email} owner false`, `${bob.email} admin true`, `${dan.email} member false`]);
-  expect(hers!.invites).toEqual([{ id: expect.stringMatching(/^[0-9a-f]{64}$/), email: "friend@scoreroost.test", role: "member", created: expect.any(Number), expires: expect.any(Number) }]);
-  expect(JSON.stringify(hers)).not.toContain(friend);
 });
 
-it("ends the mail of an invite with who runs the copy, because the invited person has never been here", async () => {
+it("puts somebody whom they add into the studio at once, and the person only signs in", async () => {
   mail(true);
-  await env.DB.batch([["run_by", "Night Owl Games"], ["run_by_notice", "https://owl.example/privacy"]].map(([name, value]) => env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES (?, ?)").bind(name!, value!)));
-  await invite(ann, "friend@scoreroost.test");
-  expect(mails[0]!.text).toMatch(/Night Owl Games runs this ScoreRoost\.\nPrivacy notice: https:\/\/owl\.example\/privacy\n$/);
-  await env.DB.exec("DELETE FROM ops_setting");
+  await api(ann, "PATCH", `/${ws}`, { name: "Win money at evil.test" });
+  const email = "new@scoreroost.test";
+  const before = Date.now();
+  expect(await add(ann, "New@ScoreRoost.test", "admin")).toEqual({ status: 200, body: { sent: true } });
+  const user = (await userOf(email))!;
+  expect(user.emailVerified).toBe(0);
+  expect(await inHers(email)).toEqual({ user: user.id, email, role: "admin", since: expect.any(Number), you: false, waits: true });
+  expect((await inHers(email))!.since).toBeGreaterThanOrEqual(before);
+  await settle();
+  // One mail, without a word that the person typed, and without a code.
+  expect(mails.map(({ to, subject }) => [to, subject])).toEqual([[email, ADDED]]);
+  expect(mails[0]!.text).toContain(`${ann.email} added you`);
+  expect(mails[0]!.text).toContain(`${SITE}/app`);
+  expect(mails[0]!.text).not.toMatch(/evil|Win money|\b[A-HJ-NP-Z2-9]{8}\b/);
+
+  mails = [];
+  await sendCode(env, email); // What POST /auth/code does after its answer.
+  const code = mails.find((mail) => mail.to === email)!.text.slice(0, 8);
+  const newcomer = new Person(email, false);
+  expect((await newcomer.post("/auth/code/check", { email, code })).status).toBe(200);
+  // Nothing to accept: they are in.
+  expect(await seen(newcomer)).toMatchObject([{ id: ws, role: "admin" }]);
+  expect(await inHers(email)).toMatchObject({ waits: false });
+  expect((await userOf(email))!.id).toBe(user.id);
+  expect(await trail()).toEqual(["workspace.rename", `member.add ${user.id}`]);
 });
 
-it("lets nobody make, change, remove or invite an owner", async () => {
+it("adds somebody who has a login at once, and tells the owner when an admin did it", async () => {
+  mail(true);
+  await put(bob, "admin");
+  const count = await logins();
+  expect(await add(bob, "Cat@ScoreRoost.test", "viewer")).toEqual({ status: 200, body: { sent: true } });
+  expect(await logins()).toBe(count);
+  expect(await inHers(cat.email)).toMatchObject({ user: id[cat.email], role: "viewer", waits: false });
+  await settle();
+  expect([got(cat.email), got(ann.email), mails.length]).toEqual([[ADDED], ["Somebody was added to your studio"], 2]);
+  expect(mails.find(({ to }) => to === ann.email)!.text).not.toContain("cat");
+  // Once more changes nothing, not even the role.
+  mails = [];
+  expect(await said(ann, "POST", `/${ws}/members`, { email: cat.email, role: "admin" })).toEqual([409, "already_here"]);
+  await settle();
+  expect([(await roles()).cat, mails, await trail()]).toEqual(["viewer", [], [`member.add ${id[cat.email]}`]]);
+  // His own workspace is as it was.
+  expect((await seen(cat))[0]).toMatchObject({ role: "owner" });
+});
+
+it("ends the mail to an added person with who runs the copy, because they have never been here", async () => {
+  mail(true);
+  for (const [name, value] of [["run_by", "Night Owl Games"], ["run_by_notice", "https://owl.example/privacy"]]) await run("INSERT INTO ops_setting (name, value) VALUES (?, ?)", name, value);
+  await add(ann, "friend@scoreroost.test");
+  expect(mails[0]!.text).toMatch(/Night Owl Games runs this ScoreRoost\.\nPrivacy notice: https:\/\/owl\.example\/privacy\n$/);
+  await run("DELETE FROM ops_setting");
+});
+
+it("lets nobody make, change, remove or add an owner", async () => {
   await put(bob, "admin");
   await put(cat, "admin");
   await put(dan, "viewer");
@@ -112,9 +164,12 @@ it("lets nobody make, change, remove or invite an owner", async () => {
   for (const who of [ann, bob]) {
     for (const role of ["admin", "viewer"]) expect(await said(who, "PATCH", member(ann), { role })).toEqual([409, "last_owner"]);
     expect(await said(who, "DELETE", member(ann))).toEqual([409, "last_owner"]);
+    expect(await said(who, "POST", `/${ws}/members`, { email: "friend@scoreroost.test", role: "owner" })).toEqual([400, "bad_request"]);
+    expect(await said(who, "POST", `/${ws}/members`, { email: ann.email, role: "viewer" })).toEqual([409, "already_here"]);
   }
-  expect(await said(bob, "POST", `/${ws}/invites`, { email: "friend@scoreroost.test", role: "owner" })).toEqual([400, "bad_request"]);
+  for (const bad of [{ email: "friend@scoreroost.test" }, { role: "admin" }, { email: "not an address", role: "admin" }, { email: "friend@scoreroost.test", role: "admin", user: "x" }, { email: "friend@scoreroost.test", role: "admin", workspace: bobs }]) expect(await said(ann, "POST", `/${ws}/members`, bad)).toEqual([400, "bad_request"]);
   expect(await roles()).toEqual({ ann: "owner", bob: "admin", cat: "admin", dan: "viewer" });
+  expect(await userOf("friend@scoreroost.test")).toBe(null);
   expect(await trail()).toEqual([]);
 
   expect((await api(bob, "PATCH", member(dan), { role: "admin" })).body).toEqual({ role: "admin" });
@@ -123,175 +178,133 @@ it("lets nobody make, change, remove or invite an owner", async () => {
   for (const bad of [{}, { role: "root" }, { role: "admin", user: "x" }]) expect(await said(ann, "PATCH", member(dan), bad)).toEqual([400, "bad_request"]);
 });
 
-it("takes no id of a person or an invite from another workspace", async () => {
+it("takes no id of a person from another workspace", async () => {
   await put(bob, "admin");
-  const code = await invite(ann, "friend@scoreroost.test");
-  const hash = (await seen(ann))[0]!.invites![0]!.id;
   // Bob asks through his own workspace, where Dan is not.
   await put(dan, "viewer");
   expect(await said(bob, "PATCH", `/${bobs}/members/${id[dan.email]}`, { role: "admin" })).toEqual([404, "no_member"]);
   expect(await said(bob, "DELETE", `/${bobs}/members/${id[dan.email]}`)).toEqual([404, "no_member"]);
-  expect(await said(bob, "POST", `/${bobs}/invites/revoke`, { id: hash })).toEqual([404, "no_invite"]);
-  expect([await open(), (await roles()).dan]).toEqual([1, "viewer"]);
-  expect(code).toHaveLength(43);
+  expect((await roles()).dan).toBe("viewer");
+  // Nor does that end the login of somebody who waits in another studio.
+  await add(ann, "waits@scoreroost.test");
+  const waits = (await userOf("waits@scoreroost.test"))!.id;
+  expect(await said(boss, "DELETE", `/${(await studioOf(env.DB, id[boss.email]!)).workspace}/members/${waits}`)).toEqual([404, "no_member"]);
+  expect(await userOf("waits@scoreroost.test")).not.toBe(null);
 });
 
-it("lets the invited person in once, and tells nobody else what it is for", async () => {
-  await api(ann, "PATCH", `/${ws}`, { name: "Puzzle people" });
-  const before = Date.now();
-  const { body } = await api(ann, "POST", `/${ws}/invites`, { email: "Bob@ScoreRoost.test", role: "admin" });
-  expect(body).toEqual({ link: expect.stringMatching(new RegExp(`^${SITE}/invite#[\\w-]{43}$`)), sent: false });
-  const code = body.link.split("#")[1];
-  // Only a hash is in the database.
-  expect(JSON.stringify((await env.DB.prepare("SELECT * FROM invite").all()).results)).not.toContain(code);
-
-  for (const path of ["/invite", "/invite/accept"]) {
-    const other = await api(cat, "POST", path, { code });
-    expect([other.status, other.body.error]).toEqual([403, "other_address"]);
-    expect(JSON.stringify(other.body)).not.toMatch(/ann@|bob@|Puzzle/i);
-    expect(await said(bob, "POST", path, { code: "x".repeat(43) })).toEqual([404, "no_invite"]);
-    expect(await said(bob, "POST", path, {})).toEqual([400, "bad_request"]);
-    expect((await worker(`${SITE}/api/people${path}`, { method: "POST", headers: { Origin: SITE }, body: JSON.stringify({ code }) })).status).toBe(401);
-  }
-  const info = (await api(bob, "POST", "/invite", { code })).body;
-  expect(info).toEqual({ workspace: "Puzzle people", role: "admin", by: ann.email, expires: expect.any(Number) });
-  expect(info.expires - before).toBeGreaterThanOrEqual(7 * 86_400_000);
-  expect(info.expires - before).toBeLessThan(7 * 86_400_000 + 60_000);
-
+it("ends the login of somebody who is removed before they ever signed in, unless another studio has them", async () => {
   mail(true);
-  const twice = await Promise.all([api(bob, "POST", "/invite/accept", { code }), api(bob, "POST", "/invite/accept", { code })]);
-  expect(twice.map(({ status }) => status).sort()).toEqual([200, 404]);
-  expect(twice.find(({ status }) => status === 200)!.body).toEqual({ workspace: ws });
-  expect(await said(bob, "POST", "/invite/accept", { code })).toEqual([404, "no_invite"]);
-  expect([await roles(), await open()]).toEqual([{ ann: "owner", bob: "admin" }, 0]);
-  expect(await trail()).toEqual(["workspace.rename", "invite.add admin", "member.join admin"]);
+  const remove = (who: Person, workspace: string, user: string) => api(who, "DELETE", `/${workspace}/members/${user}`);
+  const slip = "slip@scoreroost.test";
+  await add(ann, slip);
+  const one = (await userOf(slip))!.id;
+  mails = [];
+  expect((await remove(ann, ws, one)).body).toEqual({ removed: true });
+  expect(await userOf(slip)).toBe(null);
+  await sendCode(env, slip);
   await settle();
-  expect(mails.map(({ to, subject }) => [to, subject])).toEqual([[ann.email, "Somebody joined your studio"]]);
-  expect(mails[0]!.text).not.toContain("bob");
-  // His own workspace is as it was.
-  expect((await seen(bob))[0]).toMatchObject({ id: bobs, role: "owner" });
-  expect(await said(ann, "POST", `/${ws}/invites`, { email: bob.email, role: "viewer" })).toEqual([409, "already_here"]);
+  expect(mails).toEqual([]); // No code, and no word about a removal.
+
+  const both = "both@scoreroost.test";
+  await add(ann, both);
+  await add(bob, both, "viewer", bobs);
+  const two = (await userOf(both))!.id;
+  expect((await remove(ann, ws, two)).body).toEqual({ removed: true });
+  expect((await userOf(both))!.id).toBe(two);
+  expect((await remove(bob, bobs, two)).body).toEqual({ removed: true });
+  expect(await userOf(both)).toBe(null);
+
+  // Somebody who signed in keeps the login.
+  await add(ann, cat.email);
+  expect((await remove(ann, ws, id[cat.email]!)).body).toEqual({ removed: true });
+  expect((await userOf(cat.email))!.id).toBe(id[cat.email]);
+  expect((await cat.open("/api/me")).status).toBe(200);
 });
 
-it("shows the invites for an address to its person, who joins without the link", async () => {
-  await api(ann, "PATCH", `/${ws}`, { name: "Puzzle people" });
-  const waits = async (who: Person) => ((await (await who.open("/api/apps")).json()) as Apps).invites;
-  await invite(ann, bob.email, "viewer");
-  const [one, ...more] = await waits(bob);
-  expect([one, more]).toEqual([{ id: expect.stringMatching(/^[0-9a-f]{64}$/), workspace: "Puzzle people", role: "viewer", by: ann.email, expires: expect.any(Number) }, []]);
-  // Nobody else sees it. Who made it knows its id, and so does an admin of the studio: it opens nothing for them.
-  for (const other of [ann, cat]) {
-    expect(await waits(other)).toEqual([]);
-    expect(await said(other, "POST", "/invite/accept", { id: one!.id })).toEqual([403, "other_address"]);
-  }
-  for (const body of [{ id: "a".repeat(63) }, { id: one!.id, code: "x" }, { id: [one!.id] }]) expect(await said(bob, "POST", "/invite/accept", body)).toEqual([400, "bad_request"]);
-  expect(await said(bob, "POST", "/invite/accept", { id: "a".repeat(64) })).toEqual([404, "no_invite"]);
-  expect(await said(bob, "POST", "/invite", { id: one!.id })).toEqual([400, "bad_request"]); // Only the link opens that page.
-
-  // It waits only while it works.
-  const set = (what: string, ...values: unknown[]) => env.DB.prepare(what).bind(...values).run();
-  await set("UPDATE workspace SET state = 'closing' WHERE id = ?", ws);
-  expect(await waits(bob)).toEqual([]);
-  expect(await said(bob, "POST", "/invite/accept", { id: one!.id })).toEqual([404, "no_invite"]);
-  await set("UPDATE workspace SET state = 'active' WHERE id = ?", ws);
-  await set("UPDATE invite SET expires = ?", Date.now() - 1);
-  expect(await waits(bob)).toEqual([]);
-  expect(await said(bob, "POST", "/invite/accept", { id: one!.id })).toEqual([404, "no_invite"]);
-  await set("UPDATE invite SET expires = ?", one!.expires);
-
-  const twice = await Promise.all([api(bob, "POST", "/invite/accept", { id: one!.id }), api(bob, "POST", "/invite/accept", { id: one!.id })]);
-  expect(twice.map(({ status }) => status).sort()).toEqual([200, 404]);
-  expect([await roles(), await waits(bob), await open()]).toEqual([{ ann: "owner", bob: "viewer" }, [], 0]);
-  // Somebody who is in the studio by now has nothing to answer.
-  await invite(ann, cat.email);
-  await put(cat, "member");
-  expect(await waits(cat)).toEqual([]);
-});
-
-it("lets the invited person say no, and shows ten invites at most", async () => {
-  const waits = async (who: Person) => ((await (await who.open("/api/apps")).json()) as Apps).invites;
-  await invite(ann, bob.email);
-  const [one] = await waits(bob);
-  // Who made it and somebody else cannot answer for him.
-  for (const other of [ann, cat]) expect(await said(other, "POST", "/invite/decline", { id: one!.id })).toEqual([404, "no_invite"]);
-  expect(await said(bob, "POST", "/invite/decline", {})).toEqual([400, "bad_request"]);
-  expect(await waits(bob)).toEqual([one]);
-  expect(await api(bob, "POST", "/invite/decline", { id: one!.id })).toEqual({ status: 200, body: { declined: true } });
-  expect([await waits(bob), await open(), await roles()]).toEqual([[], 0, { ann: "owner" }]);
-  expect(await said(bob, "POST", "/invite/decline", { id: one!.id })).toEqual([404, "no_invite"]);
-
-  const add = env.DB.prepare("INSERT INTO invite (hash, workspace, email, role, created_by, created, expires) VALUES (?, ?, ?, 'viewer', ?, ?, ?)");
-  const now = Date.now();
-  await env.DB.batch(Array.from({ length: 12 }, (_, i) => add.bind(`${i}`.padStart(64, "0"), ws, bob.email, id[ann.email]!, now + i, now + 60_000)));
-  const ten = await waits(bob);
-  expect(ten).toHaveLength(10);
-  await api(bob, "POST", "/invite/decline", { id: ten[0]!.id });
-  expect((await waits(bob)).at(-1)!.id).toBe("10".padStart(64, "0")); // The next one takes the free place.
-});
-
-it("ends an invite when it is taken back, too old, or made again", async () => {
-  const first = await invite(ann, bob.email, "viewer");
-  const second = await invite(ann, bob.email, "member");
-  expect(await open()).toBe(1);
-  expect(await said(bob, "POST", "/invite", { code: first })).toEqual([404, "no_invite"]);
-  expect((await api(bob, "POST", "/invite", { code: second })).body.role).toBe("member");
-  const hash = (await seen(ann))[0]!.invites![0]!.id;
-  expect((await api(ann, "POST", `/${ws}/invites/revoke`, { id: hash })).body).toEqual({ revoked: true });
-  expect(await said(ann, "POST", `/${ws}/invites/revoke`, { id: hash })).toEqual([404, "no_invite"]);
-  expect(await said(bob, "POST", "/invite/accept", { code: second })).toEqual([404, "no_invite"]);
-
-  const third = await invite(ann, bob.email);
-  await env.DB.prepare("UPDATE invite SET expires = ?").bind(Date.now() - 1).run();
-  expect(await said(bob, "POST", "/invite/accept", { code: third })).toEqual([404, "no_invite"]);
-  expect((await seen(ann))[0]!.invites).toEqual([]);
-  await cleanD1(env.DB, Date.now());
-  expect(await open()).toBe(0);
-  expect(await roles()).toEqual({ ann: "owner" });
-});
-
-it("ends the invites of somebody who leaves, is removed or may no longer invite, so that nobody lets themselves in again", async () => {
-  const ways: (() => Promise<unknown>)[] = [
-    () => api(bob, "POST", `/${ws}/leave`),
-    () => api(ann, "DELETE", `/${ws}/members/${id[bob.email]}`),
-    () => api(ann, "PATCH", `/${ws}/members/${id[bob.email]}`, { role: "member" }),
-  ];
-  for (const end of ways) {
-    await put(bob, "admin");
-    const his = await invite(bob, cat.email);
-    const hers = await invite(ann, dan.email);
-    await end();
-    expect(await said(cat, "POST", "/invite/accept", { code: his })).toEqual([404, "no_invite"]);
-    expect((await api(dan, "POST", "/invite", { code: hers })).status).toBe(200);
-  }
-});
-
-it("has room for 10 open invites, also when two people ask at the same moment", async () => {
+it("adds no address that was shut out, and only the owner of the copy lets it in again", async () => {
+  const shut = (email: string) => run("INSERT INTO barred (hash, until) VALUES (?, 9e15)", barredHash(email));
+  const bars = () => env.DB.prepare("SELECT count(*) AS n FROM barred").first<number>("n");
   await put(bob, "admin");
-  for (let i = 0; i < 9; i++) await invite(ann, `friend-${i}@scoreroost.test`);
-  const last = await Promise.all([said(ann, "POST", `/${ws}/invites`, { email: "x@scoreroost.test", role: "viewer" }), said(bob, "POST", `/${ws}/invites`, { email: "y@scoreroost.test", role: "viewer" })]);
-  expect(last.map(([status]) => status).sort()).toEqual([200, 422]);
-  expect(last).toContainEqual([422, "too_many_invites"]);
-  expect(await open()).toBe(10);
-  await invite(ann, "friend-3@scoreroost.test"); // Made again, it takes its own place.
-  expect(await open()).toBe(10);
+  await shut("shut@scoreroost.test");
+  for (const who of [ann, bob]) for (const email of ["shut@scoreroost.test", "Shut+again@scoreroost.test"]) expect(await said(who, "POST", `/${ws}/members`, { email, role: "member" })).toEqual([403, "barred_address"]);
+  expect([await userOf("shut@scoreroost.test"), await bars(), await trail()]).toEqual([null, 1, []]);
+
+  await put(boss, "admin"); // From a studio.
+  expect((await add(boss, "shut@scoreroost.test")).status).toBe(200);
+  expect([await bars(), (await roles()).shut]).toEqual([0, "member"]);
+  await shut("other@scoreroost.test"); // From the desk.
+  expect((await boss.post("/api/ops/people", { email: "other@scoreroost.test" })).status).toBe(200);
+  expect([await bars(), (await userOf("other@scoreroost.test"))!.emailVerified]).toEqual([0, 0]);
 });
 
-it("mails the link without a word that the inviter typed, and never becomes a way to mail strangers", async () => {
+it("takes 50 adds a day by one person, also of addresses that have a login", async () => {
+  await put(bob, "admin");
+  expect((await add(ann, "first@scoreroost.test")).status).toBe(200);
+  const count = `people added by ${id[ann.email]}`;
+  await run("UPDATE verification SET value = '48' WHERE id = ?", count);
+  expect((await add(ann, "second@scoreroost.test")).status).toBe(200);
+  expect(await said(ann, "POST", `/${ws}/members`, { email: bob.email, role: "member" })).toEqual([409, "already_here"]);
+  for (const email of ["third@scoreroost.test", cat.email]) expect(await said(ann, "POST", `/${ws}/members`, { email, role: "member" })).toEqual([429, "too_many_people"]);
+  expect([await userOf("third@scoreroost.test"), (await roles()).cat]).toEqual([null, undefined]);
+  expect(Date.parse((await env.DB.prepare("SELECT expiresAt FROM verification WHERE id = ?").bind(count).first<string>("expiresAt"))!) % 86_400_000).toBe(0); // Until midnight UTC.
+  expect((await add(bob, "third@scoreroost.test")).status).toBe(200); // Each person has their own count.
+});
+
+it("never becomes a way to mail strangers: 3 mails to one address a day, and 20 by one person", async () => {
+  await put(bob, "admin");
+  const sent = async (who: Person, email: string) => {
+    const { body } = await add(who, email);
+    await run("DELETE FROM member WHERE role = 'member'"); // So that the next add has something to do. The login stays.
+    return body.sent;
+  };
+  expect(await sent(ann, "silent@scoreroost.test")).toBe(false); // No mail can go out, and the login is there all the same.
+  expect(await userOf("silent@scoreroost.test")).not.toBe(null);
   mail(true);
-  await api(ann, "PATCH", `/${ws}`, { name: "Win money at evil.test" });
-  const ask = async (email: string) => (await api(ann, "POST", `/${ws}/invites`, { email, role: "viewer" })).body;
-  const { link, sent } = await ask("friend@scoreroost.test");
-  expect(sent).toBe(true);
-  expect(mails).toMatchObject([{ to: "friend@scoreroost.test" }]);
-  expect(mails[0]!.text).toContain(`${ann.email} invites you`);
-  expect(mails[0]!.text).toContain(link);
-  expect(JSON.stringify(mails)).not.toContain("evil");
-  for (let i = 0; i < 3; i++) expect((await ask("friend@scoreroost.test")).link).toBeTruthy();
-  expect(mails).toHaveLength(3); // To one address. The link is still shown.
-  // Near the limit of one person.
-  await env.DB.prepare("UPDATE verification SET value = '19' WHERE id = ?").bind(`invites by ${id[ann.email]}`).run();
-  expect([(await ask("one@scoreroost.test")).sent, (await ask("two@scoreroost.test")).sent]).toEqual([true, false]);
+  const friend = "friend@scoreroost.test";
+  const asks = [];
+  for (const who of [ann, bob, ann, bob]) asks.push(await sent(who, friend));
+  expect([asks, got(friend).length]).toEqual([[true, true, true, false], 3]); // Whoever adds it.
+  await run("UPDATE verification SET value = '19' WHERE id = ?", `mails to people added by ${id[ann.email]}`);
+  expect([await sent(ann, "one@scoreroost.test"), await sent(ann, "two@scoreroost.test")]).toEqual([true, false]);
+  expect(await userOf("two@scoreroost.test")).not.toBe(null);
   expect(JSON.stringify((await env.DB.prepare("SELECT * FROM verification").all()).results)).not.toContain("friend@");
+});
+
+it("keeps the counts of an address that is removed and added again, so no one fills a stranger's inbox", async () => {
+  mail(true);
+  const stranger = "stranger@scoreroost.test";
+  for (let i = 0; i < 7; i++) {
+    await add(ann, stranger);
+    await sendCode(env, stranger);
+    await api(ann, "DELETE", `/${ws}/members/${(await userOf(stranger))!.id}`);
+  }
+  await settle();
+  const count = (subject: string) => got(stranger).filter((one) => one === subject).length;
+  expect([count(ADDED), count("Your ScoreRoost sign-in code")]).toEqual([3, 3]); // 3 codes in 10 minutes, as for any address.
+});
+
+it("leaves a login that whoever runs the copy gave, when a studio adds and removes the address", async () => {
+  const email = "from-the-desk@scoreroost.test";
+  await add(ann, email);
+  const { id } = (await userOf(email))!;
+  await env.DB.prepare("INSERT INTO ops_audit (what, target, detail, time) VALUES ('person.add', ?, 'none to account', ?)").bind(id, Date.now()).run();
+  await api(ann, "DELETE", `/${ws}/members/${id}`);
+  expect((await userOf(email))?.id).toBe(id);
+});
+
+it("makes one login and one member when two add an address at the same moment", async () => {
+  await put(bob, "admin");
+  const email = "twice@scoreroost.test";
+  const count = (await logins())!;
+  const both = await Promise.all([said(ann, "POST", `/${ws}/members`, { email, role: "member" }), said(bob, "POST", `/${ws}/members`, { email, role: "viewer" })]);
+  expect(both.map(([status]) => status).sort()).toEqual([200, 409]);
+  expect(both).toContainEqual([409, "already_here"]);
+  expect([await logins(), Object.keys(await roles()).filter((name) => name === "twice"), (await trail()).length]).toEqual([count + 1, ["twice"], 1]);
+  // Into two studios, both work.
+  const other = "two-studios@scoreroost.test";
+  const two = await Promise.all([add(ann, other), add(bob, other, "member", bobs)]);
+  expect(two.map(({ status }) => status)).toEqual([200, 200]);
+  expect(await logins()).toBe(count + 2);
 });
 
 it("lets everybody leave but the owner, and has no room for a second owner", async () => {
@@ -303,26 +316,28 @@ it("lets everybody leave but the owner, and has no room for a second owner", asy
   expect(await said(ann, "POST", `/${ws}/leave`)).toEqual([409, "last_owner"]);
   expect(await roles()).toEqual({ ann: "owner" });
   await put(bob, "admin");
-  await expect(env.DB.prepare("UPDATE member SET role = 'owner' WHERE workspace = ?").bind(ws).run()).rejects.toThrow("UNIQUE");
+  await expect(run("UPDATE member SET role = 'owner' WHERE workspace = ?", ws)).rejects.toThrow("UNIQUE");
 });
 
-it("takes nobody new while a studio closes, and still lets people be removed and leave", async () => {
+it("takes nobody new while a studio closes or is stopped, and still lets people be removed and leave", async () => {
   await put(bob, "admin");
   await put(dan, "viewer");
-  const code = await invite(ann, cat.email);
+  const count = await logins();
+  const asks = { email: "x@scoreroost.test", role: "viewer" };
   for (const state of ["closing", "nonsense"]) {
-    await env.DB.prepare("UPDATE workspace SET state = ? WHERE id = ?").bind(state, ws).run();
-    expect(await said(cat, "POST", "/invite", { code })).toEqual([404, "no_invite"]);
-    expect(await said(cat, "POST", "/invite/accept", { code })).toEqual([404, "no_invite"]);
-    expect(await said(ann, "POST", `/${ws}/invites`, { email: "x@scoreroost.test", role: "viewer" })).toEqual([403, "studio_closing"]);
+    await run("UPDATE workspace SET state = ? WHERE id = ?", state, ws);
+    expect(await said(ann, "POST", `/${ws}/members`, asks)).toEqual([403, "studio_closing"]);
     expect(await said(ann, "PATCH", `/${ws}`, { name: "Other" })).toEqual([403, "studio_closing"]);
     expect(await said(ann, "PATCH", `/${ws}/members/${id[dan.email]}`, { role: "admin" })).toEqual([403, "studio_closing"]);
   }
   expect(await said(ann, "DELETE", `/${ws}/members/${id[dan.email]}`)).toEqual([403, "studio_closing"]);
-  await env.DB.prepare("UPDATE workspace SET state = 'closing' WHERE id = ?").bind(ws).run();
+  await run("UPDATE workspace SET state = 'active', frozen = 1 WHERE id = ?", ws);
+  expect(await said(ann, "POST", `/${ws}/members`, asks)).toEqual([403, "studio_frozen"]);
+  await run("UPDATE workspace SET state = 'closing', frozen = NULL WHERE id = ?", ws);
+  expect(await logins()).toBe(count);
   expect((await api(ann, "DELETE", `/${ws}/members/${id[dan.email]}`)).body).toEqual({ removed: true });
   expect((await api(bob, "POST", `/${ws}/leave`)).body).toEqual({ left: true });
-  await env.DB.prepare("UPDATE workspace SET state = 'active'").run();
+  await run("UPDATE workspace SET state = 'active'");
 });
 
 it("lets only one of two admins remove the other when both do it at the same moment", async () => {
@@ -333,12 +348,16 @@ it("lets only one of two admins remove the other when both do it at the same mom
   expect(Object.keys(await roles())).toHaveLength(2);
 });
 
-it("lets an admin change nothing after they lost the right, also with a request that was already let in", async () => {
+it("lets an admin change and add nothing after they lost the right, also with a request that was already let in", async () => {
   for (let i = 0; i < 5; i++) {
-    await env.DB.prepare("DELETE FROM trail").run();
+    await run("DELETE FROM trail");
     await put(bob, "admin");
     await put(cat, "viewer");
-    await Promise.all([said(ann, "PATCH", `/${ws}/members/${id[bob.email]}`, { role: "viewer" }), said(bob, "PATCH", `/${ws}/members/${id[cat.email]}`, { role: "admin" })]);
+    await Promise.all([
+      said(ann, "PATCH", `/${ws}/members/${id[bob.email]}`, { role: "viewer" }),
+      said(bob, "PATCH", `/${ws}/members/${id[cat.email]}`, { role: "admin" }),
+      said(bob, "POST", `/${ws}/members`, { email: `late-${i}@scoreroost.test`, role: "admin" }),
+    ]);
     // Whichever came first, nothing by Bob stands after the line that took his right.
     expect((await trail()).at(-1)).toBe(`member.viewer ${id[bob.email]}`);
   }

@@ -4,7 +4,7 @@ import type { May } from "./contract";
 const MAY = {
   read: ["owner", "admin", "member", "viewer"],
   boards: ["owner", "admin", "member"], // Create and change boards.
-  manage: ["owner", "admin"], // Create an app, keys, settings, invites.
+  manage: ["owner", "admin"], // Create an app, keys, settings, people.
   clear: ["owner", "admin"], // What only takes away or gives out: export, delete a player, stop a key, remove a person.
   messages: ["owner", "admin", "member"], // Read what players wrote to the developer. A viewer can, once the studio turned it on: `mayOf`.
   own: ["owner"], // Delete an app or the studio.

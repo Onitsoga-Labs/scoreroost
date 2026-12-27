@@ -156,7 +156,6 @@ it("says a program's refusal in words for a person, and keeps words that were wr
   expect(await said("closed_for_now", REASONS.closed_for_now)).toBe("This app is being restored. Try again in a few minutes.");
   // The desk says which app a restore left half done.
   expect(await said("closed_for_now", "A restore of this app stopped half way.")).toBe("A restore of this app stopped half way.");
-  expect(await said("busy", "This copy was just updated.")).toBe("This copy was just updated.");
 });
 
 it("offers an Undo after the banner is taken away, which puts the same picture back", async () => {

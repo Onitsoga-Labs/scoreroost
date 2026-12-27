@@ -1,3 +1,4 @@
+import { UNUSED_DAYS } from "./app-object/day";
 import { DAY } from "./app-object/store";
 import type { OpsQuiet } from "./contract";
 import { deletePerson } from "./deletion";
@@ -9,6 +10,7 @@ import { settings } from "./settings";
  * Logins that nobody uses go, because we keep an address only as long as somebody needs it. The desk sets after how many months, or turns it off.
  * We store the month of the last sign-in and no more. So the months start to count when that month is over, and nobody is early.
  * Nobody goes without a mail 30 days before. A copy that cannot send one only shows the list on its desk.
+ * One that somebody added and that nobody used goes after UNUSED_DAYS, also when the desk turned the rest off. The mail that told them said so.
  * Never the owner of a studio, or of the copy, nor an admin of a studio that has no owner: that studio needs one of them.
  */
 
@@ -44,12 +46,26 @@ function monthBefore(by: number, months: number) {
 /** The day on which a login goes. A mail that went out late moves it. */
 const goes = ({ month, warned }: Quiet, months: number, now: number) => Math.max(endOf(month, months), (warned ?? now) + WARNING);
 
+/** An owner of a studio signed in to make it. One without that proof was made by somebody at the database, and is not ours to delete. */
+async function endUnused(env: Env, now: number) {
+  const { results } = await env.DB.prepare(`SELECT id FROM "user" u WHERE emailVerified = 0 AND createdAt < ? AND NOT EXISTS (SELECT 1 FROM member WHERE user = u.id AND role = 'owner') ORDER BY createdAt LIMIT ${DELETIONS_A_RUN}`)
+    .bind(new Date(now - UNUSED_DAYS * DAY).toISOString())
+    .all<{ id: string }>();
+  for (const { id } of results) {
+    await env.DB.prepare("INSERT INTO ops_audit (what, target, detail, time) VALUES ('person.unused', ?, 'account to deleted', ?)").bind(id, Date.now()).run();
+    await deletePerson(env, id);
+  }
+  return results.length;
+}
+
 /** The daily job: warns, then deletes whom it warned 30 days ago. */
 export async function endQuietLogins(env: Env, now: number): Promise<string> {
+  const unused = await endUnused(env, now);
+  const said = (text: string) => (unused ? `${text}, ${unused} never used` : text);
   const db = env.DB;
   const { quiet_login_months, last_day } = await settings(db);
   // Once the service has a last day, everybody has to be able to come back for their data.
-  if (quiet_login_months === "off" || last_day || !canMail(env)) return "off";
+  if (quiet_login_months === "off" || last_day || !canMail(env)) return said("off");
   const months = Number(quiet_login_months);
   const due = await quiet(env, months, now + WARNING, now);
   let [told, gone] = [0, 0];
@@ -76,7 +92,7 @@ export async function endQuietLogins(env: Env, now: number): Promise<string> {
     await notify(env, { email: still.email }, "quiet_deleted");
     gone++;
   }
-  return `${told} told, ${gone} deleted`;
+  return said(`${told} told, ${gone} deleted`);
 }
 
 /** For the desk: who was warned or will be in the next 30 days. The list is there also when nothing is deleted. */

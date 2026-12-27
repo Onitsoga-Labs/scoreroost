@@ -3,7 +3,8 @@ import { env } from "cloudflare:workers";
 import { auth as connect } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { app } from "../worker/app";
-import { auth, newPeople, sealed } from "../worker/auth";
+import { loginFor } from "../worker/add-login";
+import { auth, sealed } from "../worker/auth";
 import { isThrowaway } from "../worker/inbox";
 import { puzzleOf, sendCode } from "../worker/code";
 import type { Door, Puzzle } from "../worker/contract";
@@ -22,11 +23,10 @@ beforeEach(async () => {
   Object.assign(env, { EMAIL: { send }, MAIL_FROM: "sign-in@scoreroost.test" });
   send.mockClear();
   mails = [];
-  // Each test starts with its full count of codes and a full day of places.
+  // Each test starts with its full count of codes and a full day of mails.
   await env.DB.prepare("DELETE FROM verification").run();
-  await env.DB.prepare("DELETE FROM invite").run();
-  await env.DB.prepare("DELETE FROM spend_day").run(); // And with a full day of mails.
-  await places(100);
+  await env.DB.prepare("DELETE FROM spend_day").run();
+  await added("ann@scoreroost.test", "bob@scoreroost.test");
 });
 
 let homes = 0;
@@ -40,9 +40,14 @@ const person = (email: string) =>
       return app.fetch(new Request(input as RequestInfo, init), env, ctx);
     },
   });
-const places = (n: number) => env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', ?)").bind(String(n)).run();
-/** As if so many asks came this hour. */
-const asksSoFar = (n: number) => env.DB.prepare("INSERT OR REPLACE INTO verification VALUES ('codes asked for', 'codes asked for', ?, ?, '2026-01-01', '2026-01-01')").bind(String(n), new Date(Date.now() + 1_800_000).toISOString()).run();
+/** The logins that an admin made, as worker/add-login.ts does, without its counts. */
+const added = async (...emails: string[]) => {
+  for (const email of emails)
+    await env.DB.prepare(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, '', ?2, 0, ?3, ?3) ON CONFLICT DO NOTHING`).bind(crypto.randomUUID().replaceAll("-", ""), email, new Date().toISOString()).run();
+};
+/** Somebody who may add people, for a test of what loginFor says. */
+const ADMIN = { user: "an admin", email: "admin@scoreroost.test" };
+const proved = (email: string) => env.DB.prepare('SELECT emailVerified FROM "user" WHERE email = ?').bind(email).first<number>("emailVerified");
 const userOf = (email: string) => env.DB.prepare('SELECT id FROM "user" WHERE email = ?').bind(email).first<string>("id");
 const everything = async () => {
   const { results } = await env.DB.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB '_cf_*' AND name NOT GLOB 'sqlite_*'").all<{ name: string }>();
@@ -53,11 +58,13 @@ const going: ExecutionContext[] = [];
 /** Waits until all of that work is done, so that a mail that was not sent by then never comes. */
 const settle = async () => void (await Promise.all(going.splice(0).map(waitOnExecutionContext)));
 
+/** The mails with a code. An alert of an earlier test can come late, beside them. */
+const codes = () => mails.filter(({ subject }) => subject === "Your ScoreRoost sign-in code");
 /** A puzzle as ours are, only smaller, so that the tests do not wait for it. */
 const solved = async (email: string, { puzzle, bits }: Puzzle = puzzleOf(3)) => ({ puzzle, guesses: await solve(puzzle, email.trim().toLowerCase(), bits) });
 const ask = async (who: Person, email = who.email) => who.post("/auth/code", { email, ...(await solved(email)) });
 const check = (who: Person, code: string, email = who.email, more: object = {}) => who.post("/auth/code/check", { email, code, ...more });
-const SENT = { sent: true, throwaway: false };
+const SENT = { sent: true };
 /** Asks for a code and reads it from the mail. */
 async function codeByMail(who: Person) {
   const before = mails.length;
@@ -72,10 +79,8 @@ const why = async (res: Response) => [res.status, (await res.json<{ error?: stri
 const door = async (who?: Person) => (await (who ? who.open("/api/door") : worker(`${SITE}/api/door`))).json<Door>();
 
 describe("the door", () => {
-  it("says whether a code can be sent and whether a new person can join", async () => {
-    expect(await door()).toEqual({ ready: true, open: true, again: expect.any(Number), invites: true, signed_in: false });
-    await places(0);
-    expect(await door()).toEqual({ ready: true, open: false, again: null, invites: true, signed_in: false });
+  it("says whether a code can be sent, and nothing about who may join", async () => {
+    expect(await door()).toEqual({ ready: true, signed_in: false });
     Object.assign(env, { MAIL_FROM: "" });
     expect(await door()).toMatchObject({ ready: false });
     expect((await ask(person("ann@scoreroost.test"))).status).toBe(404);
@@ -91,7 +96,7 @@ describe("the door", () => {
 });
 
 describe("the puzzle", () => {
-  it("is real work, for one address, and works once", async () => {
+  it("is real work, for one address, and works for it until it ends", async () => {
     const ann = person("ann@scoreroost.test");
     const res = await ann.open("/auth/puzzle");
     expect(res.headers.get("Cache-Control")).toBe("no-store");
@@ -102,8 +107,17 @@ describe("the puzzle", () => {
     const { guesses } = answer;
     for (const wrong of [Array(8).fill(guesses[0]), guesses.toReversed(), [...guesses.slice(0, 7), guesses[7]! + 1]]) expect(await fits(puzzle.puzzle, ann.email, 9, wrong)).toBe(false);
     expect(await why(await ann.post("/auth/code", { email: "bob@scoreroost.test", ...answer }))).toEqual([403, "bot_check"]);
-    expect((await ann.post("/auth/code", { email: ann.email, ...answer })).status).toBe(200);
-    expect(await why(await ann.post("/auth/code", { email: ann.email, ...answer }))).toEqual([403, "bot_check"]);
+    // It works again for this address, and the counts of the address stand all the same.
+    await settle();
+    for (let i = 0; i < 5; i++) {
+      expect((await ann.post("/auth/code", { email: ann.email, ...answer })).status).toBe(200);
+      await settle();
+    }
+    expect(mails.length).toBe(3);
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 5 * 60_000 + 1000 });
+    const late = await why(await ann.post("/auth/code", { email: ann.email, ...answer }));
+    vi.useRealTimers();
+    expect(late).toEqual([403, "bot_check"]);
   });
 
   it("tells of each part that is done, once, and gives the same answer", async () => {
@@ -130,20 +144,11 @@ describe("the puzzle", () => {
     expect((await who.post("/auth/code", { email: who.email, puzzle, guesses: ANY })).status).toBe(200);
   });
 
-  it("grows as the hour's asks run out, and never for a closed sign-up", async () => {
-    const sizes = [];
-    for (const n of [0, 33, 34, 67, 99, 100]) {
-      await asksSoFar(n);
-      sizes.push((await (await person("x@else.test").open("/auth/puzzle")).json<Puzzle>()).bits);
-    }
-    expect(sizes).toEqual([9, 9, 10, 11, 11, 11]);
-    await places(0);
-    expect((await (await person("x@else.test").open("/auth/puzzle")).json<Puzzle>()).bits).toBe(9);
-  });
 });
 
 describe("a code by email", () => {
-  it("opens an account for anybody, and signs them in", async () => {
+  it("lets in somebody who was added, and signs them in", async () => {
+    await added("ann@else.test");
     const ann = person("ann@else.test");
     const asked = await ask(ann, " Ann@Else.test ");
     expect([asked.status, await asked.json()]).toEqual([200, SENT]);
@@ -161,12 +166,13 @@ describe("a code by email", () => {
     expect(JSON.stringify(results)).not.toContain("else.test");
     const row = results.find(({ value }) => value.endsWith(":0"))!;
     expect(Math.round((Date.parse(row.expiresAt) - Date.parse(row.createdAt)) / 1000)).toBe(600);
-    expect(await userOf(ann.email)).toBe(null); // Asking makes no account.
+    expect(await proved(ann.email)).toBe(0); // Asking proves nothing.
 
     const res = await check(ann, ` ${code.slice(0, 4).toLowerCase()}-${code.slice(4)} `); // As a person types it.
     expect([res.status, await res.json()]).toEqual([200, { url: `${SITE}/app` }]); // No token in the answer.
     expect([...ann.cookies.keys()]).toEqual(["__Host-scoreroost.session_token"]);
     expect((await ann.open("/api/me")).status).toBe(200);
+    expect(await proved(ann.email)).toBe(1);
     expect(await door(ann)).toMatchObject({ signed_in: true });
     // The second time it is the same person.
     const id = await userOf(ann.email);
@@ -190,7 +196,7 @@ describe("a code by email", () => {
 
   it("answers the same for every address, before it looks at it", async () => {
     await person("ann@scoreroost.test").signIn();
-    await places(0);
+    await added("new@else.test");
     let sentAt = 0;
     send.mockImplementationOnce(() => new Promise((resolve) => setTimeout(() => ((sentAt = Date.now()), resolve({ messageId: "late" })), 1500)));
     // The mail to a known person hangs, and the answer is there all the same.
@@ -198,9 +204,10 @@ describe("a code by email", () => {
     expect(sentAt).toBe(0);
     await vi.waitFor(() => expect(sentAt).toBeGreaterThan(0));
     const unknown = await ask(person("eve@evil.test"));
-    expect([known.status, await known.json(), unknown.status, await unknown.json()]).toEqual([200, SENT, 200, SENT]);
+    const waiting = await ask(person("new@else.test"));
+    expect([known.status, await known.json(), unknown.status, await unknown.json(), waiting.status, await waiting.json()]).toEqual([200, SENT, 200, SENT, 200, SENT]);
     await settle();
-    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledTimes(2);
     expect(await everything()).not.toMatch(/eve@/);
     // And a guess for an address without a code says what a wrong guess says.
     for (const who of [person("eve@evil.test"), person("ann@scoreroost.test")]) expect(await why(await check(who, WRONG))).toEqual([400, "wrong_code"]);
@@ -230,8 +237,10 @@ describe("a code by email", () => {
     // Eve asks for all the codes that Bob can get. The newest one is in his inbox, and works as long as no other can be sent.
     await env.DB.prepare("DELETE FROM verification").run();
     mails = [];
-    for (let i = 0; i < 5; i++) await ask(eve, bob.email);
-    await settle();
+    for (let i = 0; i < 5; i++) {
+      await ask(eve, bob.email);
+      await settle(); // One after the other: two codes for one address at the very same moment can lose one.
+    }
     expect(mails.length).toBe(3);
     const back = person(bob.email);
     expect((await ask(back)).status).toBe(200);
@@ -244,6 +253,7 @@ describe("a code by email", () => {
   });
 
   it("gives a place back for a mail that did not go out, and all of them after a sign-in", async () => {
+    await person("ann@scoreroost.test").signIn();
     const ann = person("ann@scoreroost.test");
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
     send.mockRejectedValueOnce(new Error("down"));
@@ -286,27 +296,37 @@ describe("a code by email", () => {
 });
 
 describe("who may join", () => {
-  it("is as many a day as the owner says. Who has an account comes back at any time", async () => {
-    await places(2);
-    const [gus, hal, ida] = [person("gus@else.test"), person("hal@else.test"), person("ida@else.test")];
+  it("is nobody whom no admin added: no mail, no row, and no login also with a code", async () => {
+    const ida = person("ida@else.test");
+    const answer = await solved(ida.email);
+    /** What an ask could write: a count, a code or a login. */
+    const rows = async () => JSON.stringify((await env.DB.batch([env.DB.prepare("SELECT * FROM verification"), env.DB.prepare('SELECT * FROM "user"'), env.DB.prepare("SELECT * FROM spend_day")])).map(({ results }) => results));
+    const before = await rows();
+    for (let i = 0; i < 3; i++) expect((await ida.post("/auth/code", { email: ida.email, ...answer })).status).toBe(200);
+    await settle();
+    expect(codes()).toEqual([]);
+    expect(await rows()).toBe(before); // A flood writes nothing.
+    // Somebody at the database wrote a code, as `bun run code` does.
+    expect((await ida.signIn({ added: false })).error).toBe("sign_up_closed");
+    expect(await userOf(ida.email)).toBe(null);
+  });
+
+  it("stays the same with the row that opened sign-up in an older version", async () => {
+    await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '100')").run();
+    const ida = person("ida@else.test");
+    expect(await (await ask(ida)).json()).toEqual(SENT);
+    await settle();
+    expect([codes(), (await ida.signIn({ added: false })).error, await userOf(ida.email)]).toEqual([[], "sign_up_closed", null]);
+    expect(await door()).toEqual({ ready: true, signed_in: false });
+    await env.DB.prepare("DELETE FROM ops_setting WHERE name = 'sign_ups_per_day'").run();
+  });
+
+  it("is who has a login, at any time, until we stop them", async () => {
+    const gus = person("gus@else.test");
     await gus.signIn();
     const agent = new Agent();
     await agent.ask(gus);
-    await person(gus.email).signIn(); // Somebody who comes back takes no place.
-    await hal.signIn();
-    expect((await hal.open("/api/me")).status).toBe(200);
-
-    // The day is full now, also for a code that was sent before.
-    expect((await ida.signIn()).error).toBe("sign_up_closed");
-    expect(await userOf(ida.email)).toBe(null);
-    await ask(ida);
-    await settle();
-    expect(mails.filter(({ to }) => to === ida.email)).toEqual([]);
-    expect(await everything()).not.toContain("ida@");
-    expect(await door()).toMatchObject({ open: false });
-
-    await places(0);
-    expect((await person(gus.email).signIn()).to!.pathname).toBe("/app");
+    expect((await person(gus.email).signIn({ added: false })).to!.pathname).toBe("/app");
     expect([(await gus.open("/api/me")).status, (await call(agent.store.tokens.access_token)).status]).toEqual([200, 200]);
     // Whoever we stopped is out at once.
     await env.DB.prepare("INSERT INTO frozen_person SELECT id, 1 FROM user WHERE email = ?").bind(gus.email).run();
@@ -314,70 +334,18 @@ describe("who may join", () => {
     expect((await call(agent.store.tokens.access_token)).status).toBe(401);
   });
 
-  it("is always the owner, also when sign-up is closed", async () => {
-    await places(0);
+  it("is always the owner of the copy, also before they have a login", async () => {
     const owner = person("Owner@ScoreRoost.test");
+    expect(await userOf(env.OPS_ROOT_EMAIL)).toBe(null);
     const res = await check(owner, await codeByMail(owner));
     expect(res.status).toBe(200);
     expect(await (await owner.open("/api/me")).json()).toMatchObject({ ops: true });
   });
 
-  it("is nobody with a temporary address, and the page can say so to everybody alike", async () => {
+  it("knows a temporary address, to which no account can move", () => {
     for (const email of ["x@mailinator.com", "x@MAILINATOR.com", "x@sub.mailinator.com", "x@0-mail.com"]) expect(isThrowaway(email), email).toBe(true);
     // Real ones, the relays of Apple, Firefox and DuckDuckGo, and a domain that only ends like a bad one.
     for (const email of ["x@gmail.com", "x@proton.me", "x@privaterelay.appleid.com", "x@mozmail.com", "x@duck.com", "x@my-mailinator.com", "x@mailinator.com.example.org", "mailinator.com@example.org", "x@com"]) expect(isThrowaway(email), email).toBe(false);
-
-    const who = person("x@mailinator.com");
-    expect(await (await ask(who)).json()).toEqual({ sent: true, throwaway: true });
-    await settle();
-    expect(mails).toEqual([]);
-    expect((await who.signIn()).error).toBe("sign_up_closed");
-    expect(await newPeople(env.DB)).toMatchObject({ asked: 0, open: true }); // It took nothing from the day.
-    // Somebody whose domain came on the list later keeps their account.
-    const old = person("old@else.test");
-    await old.signIn();
-    await env.DB.prepare("UPDATE user SET email = 'old@mailinator.com' WHERE email = 'old@else.test'").run();
-    const back = person("old@mailinator.com");
-    expect((await check(back, await codeByMail(back))).status).toBe(200);
-  });
-
-  it("gets no code when the hour's asks are used up, and the owner hears of it once", async () => {
-    await env.DB.prepare("DELETE FROM ops_alert").run();
-    await person("ann@scoreroost.test").signIn();
-    await asksSoFar(98);
-    await codeByMail(person("new@else.test"));
-    await codeByMail(person("ann@scoreroost.test"));
-    expect(await door()).toMatchObject({ open: false });
-    const { again } = await door();
-    expect([again! - Date.now() <= 3_600_000, again! % 3_600_000 === 0]).toEqual([true, true]);
-    mails = [];
-    for (let i = 0; i < 3; i++) expect((await ask(person(`s${i}@else.test`))).status).toBe(200);
-    await settle();
-    expect(mails.map(({ to, subject }) => [to, subject])).toEqual([[env.OPS_ROOT_EMAIL, "ScoreRoost: new people cannot join right now"]]);
-    expect(mails[0]!.text).not.toContain("else.test");
-    // Who has an account still gets theirs, and so does the owner.
-    await codeByMail(person("ann@scoreroost.test"));
-    await codeByMail(person(env.OPS_ROOT_EMAIL));
-    // The next hour starts anew.
-    await env.DB.prepare("UPDATE verification SET expiresAt = '2026-01-01' WHERE id = 'codes asked for'").run();
-    await codeByMail(person("next@else.test"));
-    expect(await newPeople(env.DB)).toMatchObject({ asked: 0.01, open: true });
-  });
-
-  it("shows the same to somebody who counts along, whoever they ask for", async () => {
-    await person("ann@scoreroost.test").signIn();
-    const seen: (number | boolean)[][] = [];
-    for (const email of ["ann@scoreroost.test", "nobody@else.test"]) {
-      await asksSoFar(33);
-      await ask(person(email));
-      await settle();
-      seen.push([(await (await person("eve@evil.test").open("/auth/puzzle")).json<Puzzle>()).bits]);
-      await asksSoFar(99);
-      await ask(person(email));
-      await settle();
-      seen.at(-1)!.push((await door()).open);
-    }
-    expect(seen).toEqual([[10, false], [10, false]]);
   });
 
   it("gets 20 codes a day at one address, then one an hour that works for the hour, and a sign-in does not start the day again", async () => {
@@ -400,14 +368,6 @@ describe("who may join", () => {
     await codeByMail(person("ann@scoreroost.test"));
   });
 
-  it("gets a few codes in one inbox, whatever stands after the +, and nobody else can use those up", async () => {
-    for (let i = 0; i < 5; i++) await ask(person(`bob+${i}@else.test`));
-    await settle();
-    expect(mails.map(({ to }) => to)).toEqual([0, 1, 2].map((i) => `bob+${i}@else.test`));
-    const bob = person("bob@else.test");
-    expect((await check(bob, await codeByMail(bob))).status).toBe(200);
-  });
-
   it("is nobody whom we froze and who deleted the account, for a year, also with a tag in the address", async () => {
     const cat = person("cat@scoreroost.test");
     await cat.signIn();
@@ -418,14 +378,16 @@ describe("who may join", () => {
     await settle();
     mails = [];
     for (const email of [cat.email, "cat+new@scoreroost.test"]) {
+      expect(await loginFor(env, ADMIN, email), email).toBe("barred_address"); // No admin brings them back. The owner of the copy can: test/people.test.ts.
       const again = person(email);
       await ask(again);
       await settle();
-      expect([(await again.signIn()).error, mails, await userOf(email)]).toEqual(["sign_up_closed", [], null]);
+      expect([(await again.signIn({ added: false })).error, mails, await userOf(email)]).toEqual(["sign_up_closed", [], null]);
     }
     expect(await everything()).not.toContain(cat.email);
     await env.DB.prepare("UPDATE barred SET until = 1").run();
-    expect((await person(cat.email).signIn()).to!.pathname).toBe("/app");
+    expect(await loginFor(env, ADMIN, cat.email)).toMatchObject({ made: true });
+    expect((await person(cat.email).signIn({ added: false })).to!.pathname).toBe("/app");
   });
 
   it("knows one inbox of Gmail behind its dots and its other name, for the bar too", async () => {
@@ -433,17 +395,8 @@ describe("who may join", () => {
     await bad.signIn();
     await env.DB.prepare("INSERT INTO frozen_person SELECT id, 1 FROM user WHERE email = ?").bind(bad.email).run();
     expect((await bad.open("/api/account", { method: "DELETE", body: JSON.stringify({ email: bad.email }), headers: { Origin: SITE, "Content-Type": "application/json" } })).status).toBe(200);
-    for (const email of ["bad.guy@gmail.com", "badguy@gmail.com", "bad.guy@googlemail.com", "b.adguy+x@googlemail.com"]) expect((await person(email).signIn()).error, email).toBe("sign_up_closed");
-    expect((await person("badguy@else.test").signIn()).error).toBeUndefined();
-  });
-
-  it("is one of two people who take the last place at the same moment", async () => {
-    await places(1);
-    const [jo, kim] = [person("jo@else.test"), person("kim@else.test")];
-    const codes = [await codeByMail(jo), await codeByMail(kim)];
-    const results = await Promise.all([why(await check(jo, codes[0]!)), why(await check(kim, codes[1]!))]);
-    expect(results.sort()).toEqual([[200, undefined], [403, "sign_up_closed"]]);
-    expect(await env.DB.prepare('SELECT count(*) AS n FROM "user" WHERE email IN (?, ?)').bind(jo.email, kim.email).first("n")).toBe(1);
+    for (const email of ["bad.guy@gmail.com", "badguy@gmail.com", "bad.guy@googlemail.com", "b.adguy+x@googlemail.com"]) expect(await loginFor(env, ADMIN, email), email).toBe("barred_address");
+    expect(await loginFor(env, ADMIN, "badguy@else.test")).toMatchObject({ made: true });
   });
 });
 
@@ -499,6 +452,7 @@ describe("a stranger who asks for the codes of others", () => {
   it("keeps nobody out who has an account by using up the mails, and leaves the ones for notices", async () => {
     await person("ann@scoreroost.test").signIn();
     await sendCode(env, "ann@scoreroost.test");
+    await added("new@else.test"); // Never signed in, so no code of the hour.
     while (await takeMail(env.DB, "last"));
     const used = await mailsToday();
     await sendCode(env, "new@else.test");
@@ -516,79 +470,38 @@ describe("a stranger who asks for the codes of others", () => {
   });
 });
 
-describe("an invite while sign-up is closed", () => {
-  /** Ann, who has a studio, and what she writes into the table by inviting somebody. */
-  async function host(email = "ann@scoreroost.test") {
-    const ann = person(email);
-    await ann.signIn();
-    await ann.open("/api/me");
-    const row = await env.DB.prepare("SELECT m.workspace, m.user FROM member m JOIN user u ON u.id = m.user WHERE u.email = ?").bind(email).first<{ workspace: string; user: string }>();
-    await places(0);
-    const invite = (to: string, expires = Date.now() + 86_400_000) => env.DB.prepare("INSERT INTO invite VALUES (?, ?, ?, 'viewer', ?, 1, ?)").bind(crypto.randomUUID(), row!.workspace, to, row!.user, expires).run();
-    return { ...row!, invite };
-  }
-  const rows = () => env.DB.prepare("SELECT count(*) AS n FROM verification").first<number>("n");
-  /** Asks, and says how many mails that sent. */
-  const mailsFor = async (...emails: string[]) => {
+describe("an address that was added and never signed in", () => {
+  /** Asks, and waits for what comes of it. */
+  const asked = async (email: string) => {
+    expect(await (await ask(person(email))).json()).toEqual(SENT);
     await settle();
-    mails = [];
-    for (const email of emails) expect(await (await ask(person(email))).json()).toMatchObject({ sent: true }); // The page hears the same each time.
-    await settle();
-    return mails.length;
   };
 
-  it("lets its address in with a code, and nobody else", async () => {
-    const { invite } = await host();
-    await invite("new@else.test");
-    const before = await rows();
-    expect(await mailsFor("other@else.test", "new+1@else.test")).toBe(0);
-    expect(await rows()).toBe(before); // No code, no count, and no line for the two solved puzzles: a flood while nobody can join writes nothing.
-    expect((await person("other@else.test").signIn()).error).toBe("sign_up_closed");
-    const guest = person("new@else.test");
-    expect((await check(guest, await codeByMail(guest))).status).toBe(200);
-    expect((await guest.open("/api/me")).status).toBe(200);
-    expect(await userOf("new@else.test")).not.toBe(null);
+  it("has 5 codes a day for all its tags, and takes none from a login that signed in", async () => {
+    const bob = person("bob@else.test");
+    await bob.signIn();
+    const tags = [0, 1, 2, 3, 4, 5, 6].map((i) => `bob+${i}@else.test`);
+    await added(...tags);
+    for (const email of tags) await asked(email);
+    expect(codes().map(({ to }) => to)).toEqual(tags.slice(0, 5));
+    // Ten minutes later it is still the same day.
+    await env.DB.prepare("DELETE FROM verification WHERE id GLOB 'codes:*'").run();
+    await asked(tags[0]!);
+    expect(codes()).toHaveLength(5);
+    expect((await check(bob, await codeByMail(bob))).status).toBe(200);
   });
 
-  it("counts only while it works, and in a studio that takes people", async () => {
-    const { invite, workspace } = await host();
-    await invite("late@else.test", Date.now() - 1);
-    await invite("x@mailinator.com");
-    await invite("soon@else.test");
-    expect(await mailsFor("late@else.test", "x@mailinator.com")).toBe(0);
-    for (const email of ["late@else.test", "x@mailinator.com"]) expect((await person(email).signIn()).error, email).toBe("sign_up_closed");
-    // The studio is frozen, or the service has a last day.
-    await env.DB.prepare("UPDATE workspace SET frozen = 1 WHERE id = ?").bind(workspace).run();
-    expect([await mailsFor("soon@else.test"), (await person("soon@else.test").signIn()).error]).toEqual([0, "sign_up_closed"]);
-    await env.DB.prepare("UPDATE workspace SET frozen = NULL WHERE id = ?").bind(workspace).run();
-    await env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES ('last_day', '2099-01-01')").run();
-    expect(await door()).toMatchObject({ open: false, invites: false });
-    expect([await mailsFor("soon@else.test"), (await person("soon@else.test").signIn()).error]).toEqual([0, "sign_up_closed"]);
-    await env.DB.prepare("DELETE FROM ops_setting WHERE name = 'last_day'").run();
-    expect(await mailsFor("soon@else.test")).toBe(1);
-  });
-
-  it("is no way to send mail to strangers: 5 a day to one address, 20 a day for one person's invites", async () => {
-    const { invite } = await host();
-    const guests = Array.from({ length: 21 }, (_, i) => `guest${i}@else.test`);
-    for (const guest of guests) await invite(guest);
-    const again = () => env.DB.prepare("DELETE FROM verification WHERE id GLOB 'codes:*'").run(); // Ten minutes later.
-    expect(await mailsFor(...Array(4).fill(guests[0]))).toBe(3);
-    await again();
-    expect(await mailsFor(...Array(3).fill(guests[0]))).toBe(2);
-    await again();
-    expect(await mailsFor(guests[0]!)).toBe(0);
-    expect(await mailsFor(...guests.slice(1))).toBe(15);
-    // Another person's invites have a count of their own.
-    await places(100);
-    const other = await host("dan@scoreroost.test");
-    await other.invite("friend@else.test");
-    expect(await mailsFor("friend@else.test")).toBe(1);
-    // The first person's count is full. An invite of theirs, also a newer one, does not stop the other person's.
-    await other.invite("both@else.test");
-    await env.DB.prepare("UPDATE invite SET created = 0 WHERE email = 'both@else.test'").run();
-    await invite("both@else.test");
-    expect(await mailsFor("both@else.test")).toBe(1);
+  it("gets 3 in ten minutes, 5 in a day, and none past the count of the day of an address", async () => {
+    await added("new@else.test", "next@else.test");
+    for (let i = 0; i < 4; i++) await asked("new@else.test");
+    expect(codes()).toHaveLength(3);
+    await env.DB.prepare("DELETE FROM verification WHERE id GLOB 'codes:*'").run();
+    for (let i = 0; i < 3; i++) await asked("new@else.test");
+    expect(codes()).toHaveLength(5);
+    await asked("next@else.test");
+    await env.DB.prepare("UPDATE verification SET value = '20' WHERE id GLOB 'codes of the day:*'").run();
+    await asked("next@else.test");
+    expect(codes()).toHaveLength(6);
   });
 });
 
@@ -649,6 +562,6 @@ it("works on the address of this machine, with the settings of wrangler.jsonc an
   const ctx = createExecutionContext();
   const res = await app.fetch(new Request(`${SITE}/api/door`), { ...env, MAIL_FROM: "" }, ctx);
   await waitOnExecutionContext(ctx);
-  expect(await res.json()).toEqual({ ready: false, open: true, again: expect.any(Number), invites: true, signed_in: false });
+  expect(await res.json()).toEqual({ ready: false, signed_in: false });
   expect(await auth.api.getSession({ headers: new Headers() })).toBe(null);
 });

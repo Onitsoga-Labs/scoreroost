@@ -148,7 +148,7 @@ describe("the first build after the button", () => {
   it("makes the stores in the EU and the three keys, and says how to sign in", async () => {
     expect(await cloud.run()).toBeUndefined();
     expect(cloud.databases).toMatchObject([{ name: "scoreroost-db", jurisdiction: "eu" }]);
-    expect(cloud.buckets.map(({ name, eu }) => [name, eu])).toEqual([["scoreroost-backups", true], ["scoreroost-pictures", true]]);
+    expect(cloud.buckets.map(({ name, eu }) => [name, eu])).toEqual([["scoreroost-backups", true], ["scoreroost-files", true]]);
     expect(Object.keys(cloud.sent!)).toEqual(["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET"]);
     for (const key of Object.values(cloud.sent!)) expect(key).toMatch(/^[\w-]{43}$/);
     expect(cloud.live).toMatchObject({ name: "scoreroost", account_id: ACCOUNT, workers_dev: true, vars: { AUTH_ORIGIN: SITE, MCP_URL: `${SITE}/mcp`, SIGN_IN: "codes" }, d1_databases: [{ database_id: cloud.databases[0]!.uuid }], secrets: { required: ["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET", "OPS_ROOT_EMAIL"] } });
@@ -159,14 +159,14 @@ describe("the first build after the button", () => {
   it("takes what the form made when it is in the EU, and makes its own when it is not", async () => {
     const elsewhere = cloud.database({ jurisdiction: undefined });
     cloud.settings({});
-    cloud.buckets = [{ name: "scoreroost-backups", eu: false, files: 0 }, { name: "scoreroost-pictures", eu: true, files: 0 }];
+    cloud.buckets = [{ name: "scoreroost-backups", eu: false, files: 0 }, { name: "scoreroost-files", eu: true, files: 0 }];
     expect(await cloud.run()).toBeUndefined();
-    expect(things()).toEqual(["scoreroost-db-eu", "scoreroost-backups-eu", "scoreroost-pictures"]);
+    expect(things()).toEqual(["scoreroost-db-eu", "scoreroost-backups-eu", "scoreroost-files"]);
     expect(elsewhere.tables).toBe("none");
     expect(cloud.said.join("\n")).toContain("You can delete it.");
     // The next build finds the same ones, though the file still names the others.
     expect(await cloud.run()).toBeUndefined();
-    expect(things()).toEqual(["scoreroost-db-eu", "scoreroost-backups-eu", "scoreroost-pictures"]);
+    expect(things()).toEqual(["scoreroost-db-eu", "scoreroost-backups-eu", "scoreroost-files"]);
     expect(cloud.databases).toHaveLength(2);
     expect(cloud.buckets).toHaveLength(3);
   });
@@ -216,7 +216,7 @@ describe("the first build after the button", () => {
 
   it("takes no store of another Worker, also when nothing is in it yet", async () => {
     const theirs = cloud.database({ tables: "ours" });
-    cloud.buckets = ["scoreroost-backups", "scoreroost-pictures"].map((name) => ({ name, eu: true, files: 0 }));
+    cloud.buckets = ["scoreroost-backups", "scoreroost-files"].map((name) => ({ name, eu: true, files: 0 }));
     cloud.others = { "scoreroost-one": [{ type: "d1", name: "DB", database_id: theirs.uuid }, ...cloud.buckets.map(({ name }) => ({ type: "r2_bucket", name, bucket_name: name }))] };
     const named = (db: string, ...buckets: string[]) => cloud.settings({ d1_databases: [{ ...ours.d1_databases[0], database_name: db }], r2_buckets: ours.r2_buckets.map((one: object, i: number) => ({ ...one, bucket_name: buckets[i] })) });
     const refused = async (what: string) => {
@@ -224,13 +224,13 @@ describe("the first build after the button", () => {
       expect(deployed()).toBe(false);
     };
     await refused("The database scoreroost-db");
-    named("two-db", "scoreroost-backups", "scoreroost-pictures");
+    named("two-db", "scoreroost-backups", "scoreroost-files");
     await refused("The bucket scoreroost-backups");
-    named("two-db", "two-backups", "scoreroost-pictures");
-    await refused("The bucket scoreroost-pictures");
-    named("two-db", "two-backups", "two-pictures");
+    named("two-db", "two-backups", "scoreroost-files");
+    await refused("The bucket scoreroost-files");
+    named("two-db", "two-backups", "two-files");
     expect(await cloud.run()).toBeUndefined();
-    expect(things()).toEqual(["two-db", "two-backups", "two-pictures"]);
+    expect(things()).toEqual(["two-db", "two-backups", "two-files"]);
   });
 
   it("leaves alone what is in use: a database with people, one of something else, and a bucket with files", async () => {
@@ -244,8 +244,8 @@ describe("the first build after the button", () => {
     await env.DB.prepare(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES ('u', '', 'a@b.test', 1, 0, 0)`).run();
     await refused("The database scoreroost-db");
     await env.DB.prepare('DELETE FROM "user"').run();
-    cloud.buckets = [{ name: "scoreroost-pictures", eu: true, files: 2 }];
-    await refused("The bucket scoreroost-pictures");
+    cloud.buckets = [{ name: "scoreroost-files", eu: true, files: 2 }];
+    await refused("The bucket scoreroost-files");
     cloud.buckets = [];
     expect(await cloud.run()).toBeUndefined();
   });
@@ -291,9 +291,9 @@ describe("each later build", () => {
     cloud = new Cloud();
     cloud.database({ jurisdiction: undefined });
     cloud.settings({});
-    cloud.buckets = ["scoreroost-backups", "scoreroost-pictures"].map((name) => ({ name, eu: false, files: 0 }));
+    cloud.buckets = ["scoreroost-backups", "scoreroost-files"].map((name) => ({ name, eu: false, files: 0 }));
     expect(await cloud.run()).toBeUndefined();
-    const mine = ["scoreroost-db-eu", "scoreroost-backups-eu", "scoreroost-pictures-eu"];
+    const mine = ["scoreroost-db-eu", "scoreroost-backups-eu", "scoreroost-files-eu"];
     expect(things()).toEqual(mine);
     cloud.databases.shift();
     const theirs = cloud.database({ tables: "ours" });
@@ -317,7 +317,7 @@ describe("each later build", () => {
     expect(await cloud.run()).toContain("The database scoreroost-db is gone");
     cloud.databases = [db!];
     cloud.buckets.pop();
-    expect(await cloud.run()).toContain("The bucket scoreroost-pictures is gone");
+    expect(await cloud.run()).toContain("The bucket scoreroost-files is gone");
     expect(cloud.did).toEqual([]);
   });
 
@@ -387,7 +387,7 @@ describe("new versions", () => {
   const at = (url: string, workflow?: string) => ({ read: (file: string) => (file === ".git/config" ? `[remote "origin"]\n\turl = ${url}\n\tfetch = x\n` : workflow) });
 
   it("keep the names and the settings of the copy, and every note of the new file", () => {
-    const before = JSON.stringify({ name: "my-scores", d1_databases: [{ binding: "DB", database_name: "mine", database_id: "11111111-1111-4111-8111-111111111111" }], r2_buckets: [{ binding: "PICTURES", bucket_name: "p$&" }, { binding: "BACKUPS", bucket_name: "b-1" }], vars: { AUTH_ORIGIN: "https://scores.example.com", MCP_URL: "x", MAIL_FROM: "a@example.com", PLAYER_MAIL_FROM: "code@play.example", SIGN_IN: "cloudflare", OTHER: "y" }, compatibility_date: "2020-01-01" });
+    const before = JSON.stringify({ name: "my-scores", d1_databases: [{ binding: "DB", database_name: "mine", database_id: "11111111-1111-4111-8111-111111111111" }], r2_buckets: [{ binding: "FILES", bucket_name: "p$&" }, { binding: "BACKUPS", bucket_name: "b-1" }], vars: { AUTH_ORIGIN: "https://scores.example.com", MCP_URL: "x", MAIL_FROM: "a@example.com", PLAYER_MAIL_FROM: "code@play.example", SIGN_IN: "cloudflare", OTHER: "y" }, compatibility_date: "2020-01-01" });
     const text = kept(raw, before);
     const [now, fresh] = [readJsonc(text), readJsonc(raw)];
     expect(now).toEqual({
@@ -437,9 +437,8 @@ describe("new versions", () => {
     expect(nights["too new"]!.out).toContain("v9.9.9 waits");
   });
 
-  const DAY = 86_400_000;
   /** Runs an update against a pretended repo. */
-  async function night({ was = "0.1.0", now = "0.2.0", days = 3, event = "schedule", changed = "", before = raw, build = ["success"] as (string | undefined)[], new: fresh = raw } = {}) {
+  async function night({ was = "0.1.0", now = "0.2.0", event = "schedule", changed = "", before = raw, build = ["success"] as (string | undefined)[], new: fresh = raw } = {}) {
     const [did, said]: [string[], string[]] = [[], []];
     const repo: Repo = {
       git(...args) {
@@ -457,7 +456,6 @@ describe("new versions", () => {
       write: (file, text) => void did.push(`write ${file} ${readJsonc(text).name}`),
       say: (line) => void said.push(line),
       wait: async () => {},
-      made: Date.now() - days * DAY,
       fetch: async () => {
         const conclusion = build.length > 1 ? build.shift() : build[0];
         return Response.json({ check_runs: conclusion === undefined ? [] : [{ name: "check", status: "completed", conclusion: "success" }, { name: "Workers Builds: my-scores", status: conclusion === "" ? "in_progress" : "completed", conclusion: conclusion || null, html_url: "https://dash.example/build" }] });
@@ -482,7 +480,6 @@ describe("new versions", () => {
     for (const [how, why] of [
       [{ now: "0.1.0" }, "has the newest version"],
       [{ was: "0.10.0", now: "0.9.0" }, "This copy is newer"],
-      [{ days: 1 }, "so it waits"],
       [{ now: "1.0.0" }, "STOP Version 1.0.0 is a big one"],
       [{ changed: "src/app.tsx\nworker/api.ts\n" }, "STOP You changed src/app.tsx, worker/api.ts, and"],
       [{ before: mine.replace('"name"', '"placement": { "mode": "smart" },\n  "name"') }, "STOP You changed wrangler.jsonc, and"],
@@ -492,8 +489,8 @@ describe("new versions", () => {
     }
   });
 
-  it("go in when the person starts them, whatever they changed and however new it is", async () => {
-    const { did } = await night({ event: "workflow_dispatch", days: 0, changed: "src/app.tsx\n", now: "1.0.0" });
+  it("go in when the person starts them, whatever they changed", async () => {
+    const { did } = await night({ event: "workflow_dispatch", changed: "src/app.tsx\n", now: "1.0.0" });
     expect(did).toContain("push");
     expect((await night({ event: "workflow_dispatch", now: "0.1.0" })).did).not.toContain("push");
     expect((await night({ event: "workflow_dispatch", now: "0.0.9" })).did).toEqual([]);

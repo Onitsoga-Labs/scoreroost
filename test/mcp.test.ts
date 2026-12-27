@@ -21,7 +21,6 @@ const ann = new Agent("Ann's agent");
 const bob = new Agent("Bob's agent");
 beforeAll(async () => {
   // Sign-up is closed to addresses that are not listed. Some tests bring a person of their own.
-  await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '11')").run();
   await ann.ask(new Person("ann@scoreroost.test"));
   await bob.ask(new Person("bob@scoreroost.test"));
 });

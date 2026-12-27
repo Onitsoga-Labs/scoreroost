@@ -221,7 +221,7 @@ export const rooms: Page = {
     <>
       <h1>Let players play against each other</h1>
       <p>
-        A room holds one match for {ROOMS.seats.least} to {ROOMS.seats.most} players. It works for turns, quizzes, cards, puzzle races and party games. Your game knows the rules. The room passes on the moves in one order, keeps the clock, and holds a seat for someone who loses the connection.
+        A room holds one match for {ROOMS.seats.least} to {ROOMS.seats.most} players. It works for turns, quizzes, cards, puzzle races and party games. Your game knows the rules, or <a href="/docs/match-rules">your server judges each move</a>. The room passes on the moves in one order, keeps the clock, and holds a seat for someone who loses the connection.
       </p>
       <p>It isn't made for shooters or anything else that needs a response within a tenth of a second.</p>
       <Json what="In the body of POST /v1/setup">{ROOMS_SETUP}</Json>
@@ -299,7 +299,10 @@ export const rooms: Page = {
         </li>
       </ul>
       <p>
-        For a match over days, set <code>away_seconds</code> to <code>null</code> and give each turn up to 7 days. Players can close the game between moves, and only a missed turn costs them their seat. When two of them are there, they can play as many turns as they like. A match like that can take {ROOMS.life.days / 24} days. Any other match ends after {ROOMS.life.usual} hours.
+        For a match over days, set <code>away_seconds</code> to <code>null</code> and give each turn up to {ROOMS.seconds.most / 86_400} days. Players can close the game between moves, and only a missed turn costs them their seat. With <code>missed</code>, you can allow up to {ROOMS.misses} in a row. When two of them are there, they can play as many turns as they like. A match like that ends {ROOMS.life.days / 24} days after the last move, or after {ROOMS.life.most / 24} days at the latest. Any other match ends after {ROOMS.life.usual} hours.
+      </p>
+      <p>
+        Friends have {ROOMS.waits.days / 24} days to join a match over days, or {ROOMS.waits.usual} hours if a guest created by your game made the room. After the end, everyone has {ROOMS.record.hours} hours to ask for a rematch. <Ref id="guest-list-rooms">The player's list of rooms</Ref> says whose turn it is and until when, with the matches that wait for this player first.
       </p>
       <Check />
       <h3 id="days">Remind players of their turn</h3>
@@ -337,7 +340,7 @@ export const rooms: Page = {
       </p>
       <Json what="In the body of POST /v1/setup">{RANKED_SETUP}</Json>
       <p>
-        Put this under the rest of game.js, and call <code>findMatch(hear)</code> from a button. Next to it, say what the other player will see: a public name, a look, a rating and the moves. <code>hear</code> also gets messages without a <code>type</code> while the player waits: <code>waiting</code>, and <code>nobody</code> if nobody came.
+        Put this under the rest of game.js, and call <code>findMatch(hear)</code> from a button. Next to it, say what the other player will see: a public name, a look, a rating and the moves, and what they wear if your app <a href="/docs/items#who">shows that</a>. <code>hear</code> also gets messages without a <code>type</code> while the player waits: <code>waiting</code>, and <code>nobody</code> if nobody came.
       </p>
       <Code what="Your game, game.js, part 4">{sample("rooms", 2)}</Code>
       <ul className="points">
@@ -345,13 +348,40 @@ export const rooms: Page = {
           The longer someone waits, the further apart the ratings can be. After <code>wait_seconds</code>, up to {MATCHMAKING.wait.most}, the player hears that nobody came.
         </li>
         <li>
-          With <code>match_on</code>, only players with the same values meet, such as the same <code>language</code>. Use it for your game's version too, if two versions can't play each other.
+          With <code>match_on</code>, only players with the same values meet, such as the same <code>language</code>. Use it for your game's version too, if two versions can't play each other. The match has the values in <code>data.match_on</code>.
         </li>
         <li>
           Two <a href="/docs/friends">players who blocked each other</a> never meet.
         </li>
         <li>A match starts {ROOMS.start.line} seconds after the first player connected if enough are there. If not, it ends, and nobody's rating changes.</li>
       </ul>
+
+      <h3 id="strangers-days">For a match over days</h3>
+      <p>
+        In a match over days, players can look for a stranger and close the game. This uses a second room kind with the key <code>slow_duel</code>. It has these settings and is otherwise like the first one, with <code>wait_days</code> from 1 to {MATCHMAKING.days}:
+      </p>
+      <Json what="In the room kind">{{ turn_seconds: 86_400, away_seconds: null, matchmaking: { wait_seconds: 60, wait_days: 3 } }}</Json>
+      <Code what="Your game, for a match over days">{sample("rooms", 5)}</Code>
+      <ul className="points">
+        <li>
+          If somebody who fits is waiting, <Ref id="guest-find-match">the response</Ref> has the <code>room</code>. If not, it has <code>waits_until</code>, and your copy keeps looking by itself, at least 10 minutes apart. Calling again looks again right away.
+        </li>
+        <li>
+          Ratings can be {MATCHMAKING.near} apart at first, and {MATCHMAKING.wider} more for each hour of waiting.
+        </li>
+        <li>
+          The match begins without anyone connected. Write a <a href="/docs/messages#templates">text</a> with <code>on</code> set to <code>room</code> and <code>of</code> set to <code>ready</code>, so that whoever waited hears of it.
+        </li>
+        <li>
+          <Ref id="guest-list-rooms">The player's list of rooms</Ref> has the match, and <code>waiting</code> while they're still looking.
+        </li>
+        <li>
+          With <code>rated</code> set to <code>false</code>, a ladder's ratings find opponents and no match moves them.
+        </li>
+      </ul>
+      <p>
+        If nobody is there at all, players can <a href="/docs/match-rules#stand-ins">play against a team that somebody left behind</a>.
+      </p>
 
       <h2 id="result">Decide who won</h2>
       <p>
@@ -366,6 +396,9 @@ export const rooms: Page = {
         </li>
         <li>
           <code>server</code>: your server. It gets every move and works out the result. Use it when something depends on it.
+        </li>
+        <li>
+          <code>rules</code>: your server, move by move. Use it when players mustn't be able to read a secret or break a rule. <a href="/docs/match-rules">Judge each move on your server</a> has a whole example.
         </li>
       </ul>
       <p>
@@ -390,7 +423,7 @@ export const rooms: Page = {
       </ul>
       <h3 id="hidden">Deal hidden cards</h3>
       <p>
-        Anyone can read what their own game receives. So cards that others mustn't see have to come from your server, to one player at a time. This makes a room for the players you name, and deals to each of them:
+        Anyone can read what their own game receives. So cards that others mustn't see have to come from your server, to one player at a time. This makes a room for the players you name, and deals to each of them. If your server should also check each move, <a href="/docs/match-rules">let it judge them</a>.
       </p>
       <Code what="Your server, in JavaScript">{sample("rooms", 4)}</Code>
 
@@ -431,10 +464,10 @@ export const rooms: Page = {
           A match costs database writes, and each move is one of them. We worked out about 150 writes for two players with 40 moves. That's from reading our code, and not a measurement on Cloudflare.
         </li>
         <li>
-          Rooms have their own share of your <a href="/docs/limits#day">spending limits</a>. When it's used up, new matches get <Err of="share_used" /> and scores still count. On Cloudflare's free plan, that share is enough for about {count(FREE_MATCHES)} matches a day between guests. It opens over the day.
+          Rooms have their own share of your <a href="/docs/limits#day">spending limits</a>. When it's used up, new matches get <Err of="share_used" /> and scores still count. When the app has used up its whole day, a live match ends and counts for nobody. A match over days goes on after midnight UTC, and players get that time back. On Cloudflare's free plan, that share is enough for about {count(FREE_MATCHES)} matches a day between guests. It opens over the day.
         </li>
         <li>
-          An app can have {count(ROOMS.of_app.games)} open rooms from games and {count(ROOMS.of_app.server)} from your server. A match has up to {count(ROOMS.lines)} messages and {ROOMS.rounds} rounds.
+          An app can have {count(ROOMS.of_app.games)} open rooms from games and {count(ROOMS.of_app.server)} from your server. A player can be in {ROOMS.open.usual} at once, and a guest created by your game in {ROOMS.open.made}. Matches over days have their own places: {count(ROOMS.of_app_days.games)} from games, {count(ROOMS.of_app_days.server)} from your server, {ROOMS.open_days.usual} for a player and {ROOMS.open_days.made} for such a guest. A match has up to {count(ROOMS.lines)} messages and {ROOMS.rounds} rounds.
         </li>
         <li>
           The record of a match is deleted {ROOMS.record.hours} hours after it ends, or after {ROOMS.record.days} days at the latest while it waits for your server. Who played in it and how it ended stays for {ROOMS.record.days} days.

@@ -38,8 +38,8 @@ const has = (tree: unknown, name: string) => all(tree, ({ type }) => (typeof typ
 const field = (tree: unknown, label: string) => all(tree, ({ props }) => props.label === label && !!props.onChange)[0]!.props;
 const posts = () => calls.filter(({ method }) => method !== "GET");
 
-const item = (key: string, more: Partial<ItemLine> = {}): ItemLine => ({ key, title: key, description: null, icon: "https://a.example/icons/treasure-chest.svg", banner: null, kind: null, stack: false, most: 1, slot: null, price: null, starts: null, ends: null, secret: false, off: false, ...more }) as ItemLine;
-const HAT = item("red-hat", { title: "Red hat", slot: "hat", price: { currency: "coins", amount: 200 } });
+const item = (key: string, more: Partial<ItemLine> = {}): ItemLine => ({ key, title: key, description: null, icon: "https://a.example/icons/treasure-chest.svg", banner: null, kind: null, stack: false, most: 1, slots: [], price: null, starts: null, ends: null, secret: false, off: false, ...more }) as ItemLine;
+const HAT = item("red-hat", { title: "Red hat", slots: ["hat"], price: { currency: "coins", amount: 200 } });
 const POTION = item("potion", { title: "Potion", stack: true, most: 99 });
 const PACK = item("pack", { title: "Pack", holds: [{ item: "potion", amount: 5 }] } as Partial<ItemLine>);
 const listed = (items: ItemLine[], item_use: ItemsPage["item_use"] = null): ItemsPage => ({ items, items_owned: 3, item_use });
@@ -159,8 +159,22 @@ describe("the form of an item", () => {
   it("saves an item as it is when nothing changed", async () => {
     const body = await save(await open("red-hat"));
     expect(body.check).toBe(false);
-    expect(body.items[0]).toMatchObject({ key: "red-hat", title: "Red hat", icon: null, stack: false, slot: "hat", price: { currency: "coins", amount: 200 }, starts: null, ends: null, secret: false, off: false });
+    expect(body.items[0]).toMatchObject({ key: "red-hat", title: "Red hat", icon: null, stack: false, slots: ["hat"], price: { currency: "coins", amount: 200 }, starts: null, ends: null, secret: false, off: false });
     expect(went).toHaveBeenCalledWith("/app/a1/items#item-red-hat");
+  });
+
+  it("gives an item several places", async () => {
+    const form = await open("red-hat");
+    one(form.out, "Suggest", (props: any) => props.label === "Place").props.onChange("hat");
+    await settle();
+    const add = () => one(form.out, "Button", (props: any) => props.icon === "plus").props;
+    vi.stubGlobal("document", { querySelectorAll: () => [] });
+    add().onClick();
+    await settle();
+    one(form.out, "Suggest", (props: any) => props.label === "Place 2").props.onChange("car");
+    await settle();
+    const sent = (await save(form)).items[0];
+    expect(sent.slots).toEqual(["hat", "car"]);
   });
 
   it("makes a bundle, without what a bundle can't have, and refuses the same thing twice", async () => {

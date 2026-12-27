@@ -15,7 +15,6 @@ const { wordsOf } = Object.values(import.meta.glob("../src/changes.tsx", { eager
 /* The page /agents shows a conversation. Here a real agent makes the same calls, and the copy answers what the page prints. */
 
 it("goes as the page tells it, with every change of mind", async () => {
-  await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '10')").run();
   const agent = new Agent("Puzzle agent");
   await agent.ask(new Person("nest@market.test"));
   const app = (await agent.use("create_app", { name: "Puzzle" })).body.app as string;

@@ -54,7 +54,7 @@ export const MOST_JOINS = 3;
 /** `bytes` is for one value of live config and `together` for all of them, as JSON. */
 export const CONFIG_LIMITS = { values: 100, bytes: 4 * 1024, together: 16 * 1024, depth: 8, note: 160 };
 /** What players own: worker/app-object/items.ts. `held`: things in one bundle or in one gift code. */
-export const ITEMS = { items: 200, slots: 10, held: 10, each: 1e6, a_rule: 1000 };
+export const ITEMS = { items: 1000, slots: 20, held: 10, each: 1e6, a_rule: 1000 };
 /** Gift codes: worker/app-object/gift-codes.ts. `unused` and `a_day`: codes that work once. `players`: who can use one shared code. `short`: a shorter one is easy to guess. */
 export const GIFT_CODES = { batches: 50, unused: 10_000, a_day: 10_000, a_call: 1000, players: 1e6, days: 366, least: 6, most: 24, short: 8 };
 /** Wrong gift codes a day: a chosen code can be short, so nobody may try many. `back`: how many tries of a right code that gave nothing a player gets back, because each one writes. */
@@ -82,10 +82,10 @@ export const ALERTS = { quiet_hours: [1, 6, 24], error_mails: { least: 1, most: 
 export const QUIET_MONTHS = { least: 6, most: 120, usual: 24 };
 /* Social. */
 /**
- * Invites to play. `same`: minutes in which another invite to the same friend only changes the first one, without a ring. `push`: minutes between two that ring for one player.
+ * Invites to play. `minutes`: how long one stays open, 7 days at most, for a match over days. `same`: minutes in which another invite to the same friend only changes the first one, without a ring. `push`: minutes between two that ring for one player.
  * `sent`, `got`: of one player in a UTC day. Past either they stay silent. `most`: the end for new ones in a UTC day, and for changes of the invites made in this UTC day or in the last hour.
  */
-export const INVITES = { minutes: { least: 1, most: 30, usual: 10 }, same: 60, push: 15, sent: 20, most: 100, got: 8, shown: 20 };
+export const INVITES = { minutes: { least: 1, most: 7 * 24 * 60, usual: 10 }, same: 60, push: 15, sent: 20, most: 100, got: 8, shown: 20 };
 /** Invite links of one player: `open` at the same time, `made` in 24 hours. `new_hours`: who came longer ago is no new player. `wait_days`: for the confirmation. `waiting`: of one inviter. */
 export const INVITE_LINKS = { days: { least: 1, most: 90, usual: 14 }, open: 3, made: 10, new_hours: 24, wait_days: 30, waiting: 50, most: { least: 1, most: 100, usual: 10 } };
 /**
@@ -140,19 +140,33 @@ export const CREATION_REASONS = {
 export type CreationReason = keyof typeof CREATION_REASONS;
 /**
  * Live rooms: worker/live-room.ts and worker/app-object/rooms.ts. `kinds`, `ladders`: of one app. `bytes`: of a move, a private message and the `data` of a server, and of a whole message. `burst`: messages of one connection in so many seconds, and refused ones in a row.
- * `lines`: rows of one record. `life`: hours of a match, and of one over days. `waits`: hours until a room that never starts goes, and the same for a match over days. `missed`: clocks in a row that a player can miss.
+ * `lines`: rows of one record. `life`: hours of a match, and for one over days since the last move and in all. `waits`: hours until a room that never starts goes, and the same for a match over days. `missed`: clocks in a row that a player can miss, when the kind says nothing else, and the most that it can say.
  * `ahead`: seconds before a round. `answer`: seconds for the results of the games, and the same for a match over days. `record`: hours that the record stays after the end, and days that it waits for the developer's server.
- * `open` and `made`: rooms of one player, open and started in a day, and the same for a guest that the game made. `of_app`: open rooms from games, those of guests among them, and those of a server.
+ * `open` and `made`: rooms of one player, open and started in a day, and the same for a guest that the game made. `of_app`: open rooms from games, those of guests among them, and those of a server. Matches over days are counted apart: `open_days` and `of_app_days`.
  * `start`: seconds until a match begins without those who did not come, from the line and from a server. `rematch`: seconds. `booked`: rows that the app counts ahead for one room.
  */
 export const ROOMS = {
   kinds: 10, ladders: 5, seats: { least: 2, most: 16 }, bytes: { move: 1024, message: 1536 }, burst: { messages: 100, seconds: 10, refused: 20 }, lines: 2000, changes: 10, rounds: 50,
-  seconds: { least: 5, most: 604_800 }, away: { least: 30, most: 600 }, life: { usual: 3, days: 30 * 24 }, waits: { usual: 2, days: 24 }, missed: 3, ahead: 3, answer: { usual: 30, days: 3 * 86_400 },
-  record: { hours: 24, days: 7 }, open: { usual: 10, made: 2 }, made: { usual: 50, made: 20 }, of_app: { games: 2000, made: 1000, server: 2000 }, start: { line: 20, server: 60 }, rematch: 120, booked: 135, booked_cup: 150,
+  seconds: { least: 5, most: 1_209_600 }, away: { least: 30, most: 600 }, life: { usual: 3, days: 30 * 24, most: 365 * 24 }, waits: { usual: 2, days: 7 * 24 }, missed: 3, misses: 10, ahead: 3, answer: { usual: 30, days: 3 * 86_400 },
+  record: { hours: 24, days: 7 }, open: { usual: 10, made: 2 }, made: { usual: 50, made: 20 }, of_app: { games: 2000, made: 1000, server: 2000 }, open_days: { usual: 30, made: 5 }, of_app_days: { games: 10_000, made: 5000, server: 10_000 }, start: { line: 20, server: 60 }, rematch: 120, booked: 135, booked_cup: 150,
   report: 50, ping: 60, late: 150, again_within: 15, page: 50, past: 20, lines_page: 200, copied: 20,
 };
-/** Who waits for others: worker/match-line.ts. `waiting`: of one app, and of them guests that the game made. `near`, `wider`: how far apart two ratings can be, and how much further for each second of waiting. `booked`: rows for one connection. `join`: seconds in which a connection has to say what it waits for. `a_day`: connections of one player. */
-export const MATCHMAKING = { waiting: 1000, made: 500, wait: { least: 10, most: 300 }, match_on: 3, near: 100, wider: 20, booked: 5, join: 30, a_day: { usual: 100, made: 40 } };
+/**
+ * A match that the developer's server judges: worker/live-room/rules.ts. `bytes`: of its state, of one view and of a whole answer. `seconds`: for one answer. `silent`: seconds without any answer until the match ends for nobody.
+ * `waits`: seconds before the next try. `tries`: of a question that fails while the server is well. `noes`: refused moves of one player in one turn. `idle`: turns in a row that end without a move until the match ends for nobody, because each one asks again. `turn`: seconds of a turn that an answer names.
+ */
+export const RULES = {
+  bytes: { state: 32_768, view: 8192, answer: 131_072 }, seconds: { usual: 5, days: 10 }, silent: { usual: 60, days: 3 * 86_400 }, waits: { usual: [1, 2, 4, 5], days: [60, 300, 900] },
+  tries: { move: 2, usual: 5 }, noes: 30, idle: 2000, turn: { least: 1, most: 1_209_600 }, turns: 1_000_000, word: 32,
+};
+/** Who waits for others: worker/match-line.ts. `waiting`: of one app, and of them guests that the game made. `near`, `wider`: how far apart two ratings can be, and how much further for each second of waiting. `booked`: rows for one connection. `join`: seconds in which a connection has to say what it waits for. `a_day`: connections of one player.
+ * With the game closed, for a match over days (worker/app-object/find-match.ts): `days`: how long somebody can wait. `wider` counts for each hour there. `around`: how many of the nearest ratings one call looks at. */
+export const MATCHMAKING = { days: 7, around: 100, waiting: 1000, made: 500, wait: { least: 10, most: 300 }, match_on: 3, near: 100, wider: 20, booked: 5, join: 30, a_day: { usual: 100, made: 40 } };
+/**
+ * What players leave behind for others to play against: worker/app-object/stand-ins.ts. `offer`: how many one player sees. `near`: they are drawn from this many times as many with the nearest ratings. `minutes`: how long they stay the same, and one can be chosen for as long again.
+ * `again`: the last ones that somebody played against come last. `house`: those of the developer, for each kind. `a_day`: matches of one player against them.
+ */
+export const STAND_INS = { bytes: { data: 8192, card: 1024 }, offer: { usual: 3, most: 10 }, near: 4, minutes: 15, again: 10, keep_days: { usual: 30, most: 90 }, house: 20, a_day: { usual: 100, made: 30 }, rating: 10_000 };
 /** Ratings: worker/app-object/ladder.ts. `first`: games in which a rating moves faster, by `fast` and then by `slow`. `half`, `none`: from which match of the same two in 24 hours it counts half, and not at all. */
 export const LADDER = { start: 1000, floor: 100, first: 10, fast: 40, slow: 20, half: 3, none: 6 };
 /**

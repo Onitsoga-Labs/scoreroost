@@ -327,7 +327,8 @@ export function aboutPerson(store: Store, player: number, other: number, kind: s
   }
   if (mine === "block" || theirs === "block") return null;
   if (kind === "friend.asked" ? theirs !== "asked" : mine !== "friend") return null;
-  if (kind === "invite" && row.restricted) return null;
+  // Invites that are turned off keep their lines, and no line may show one.
+  if (kind === "invite" && (row.restricted || !partOf(store, "invites"))) return null;
   const { handle, label } = personOf(store, row, true, kind !== "friend.asked");
   return { handle, label };
 }

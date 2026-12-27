@@ -52,7 +52,7 @@ const STOPS: Record<Product, Partial<Record<Stop["who"], string>>> = {
   d1_read: { all: "The export of a whole studio is refused {until}. Everything else goes on." },
   d1_written: { strangers: "New agents cannot register {until}. Everything else goes on.", all: "Studios and their agents cannot change settings {until}. Scores still count." },
   d1_stored: { strangers: "New agents cannot register {until}. Everything else goes on.", all: "Studios and their agents cannot change settings {until}. Scores still count." },
-  mails: { strangers: "Codes for new people and invites are not sent {until}. Mails to you still go out.", all: "Only people who have an account still get a code, one an hour, {until}. Mails to you still go out." },
+  mails: { strangers: "People who were added and never signed in get no code {until}. Mails to you still go out.", all: "Only people who signed in before still get a code, one an hour, {until}. Mails to you still go out." },
   worker_requests: {},
 };
 

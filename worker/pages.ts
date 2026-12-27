@@ -18,7 +18,7 @@ import { type App, WHOLE_KEY, addKey, appsFor, changeApp, createApp, createTestA
 import { halfRestored, pieces } from "./backup";
 import type { AppInfo, AppLimits, AppLine, Apps, CupOfPlayer, CupPage, CupRooms, Cups, CreationCounts, CreationList, CreationOpened, CrashInfo, Crashes, Experiments, FeedbackDone, FeedbackList, Found, GiftCodes, ItemLog, ItemOwners, ItemUse, ItemsPage, KeyUses, LeagueGroup, ListingPage, NameChecks, NewsList, PlaceLine, PlayerAccounts, PlayerCodes, PlayerExperiments, PlayerInfo, PlayerItems, PlayerProgress, PlayerSocial, ProfilePage, PublicKeyLine, PurchasesOfApp, PurchasesOfPlayer, PushPage, RefusedNames, RemovedMade, ReportedNames, Rewards, RoomList, RoomPage, Rooms, Segments, SigningKeyLine, SigningKeys, SocialCounts, Stats, SteamLeaderboards, SteamSync, TeamInfo, TeamList, TeamTop, Top, Unusual, Waiting, WebhookLine, WordingTried, Webhooks } from "./contract";
 import { file, sendLines } from "./copies";
-import { noteChange, savedAll } from "./changes";
+import { noteChange } from "./changes";
 import { deleteCreation } from "./creations";
 import { countSegments } from "./count-segments";
 import { actionLines, csvLines, eventLines, segmentLines } from "./csv";
@@ -33,7 +33,7 @@ import { notify } from "./mail";
 import { countJob } from "./meter";
 import { SETUP_BYTES } from "./numbers";
 import { closeOnline } from "./online";
-import { appFor, invitesFor, isFrozen, lineOf, logoOf, placeIn, placesOf } from "./member";
+import { appFor, isFrozen, lineOf, logoOf, placeIn, placesOf } from "./member";
 import { SHOTS } from "./listing-words";
 import { addPicture, addScreenshot, privatePicture, setBanner, setLogo, takeLogo, takeScreenshot, uploadLimit } from "./pictures";
 import { deleteSave, erasePlayer, recordDeletion } from "./players";
@@ -101,7 +101,7 @@ pages.get("/", async (c) => {
   const { user } = c.var;
   // Each request wakes every app of the person, so it has a smaller count than the other reads: api.ts.
   if (!(await under(c.env.LIMIT_PLAYER, `apps ${user}`))) return refuse(c, "slow_down");
-  const [places, all, invites, { last_day }] = await Promise.all([placesOf(c.env.DB, user), appsFor(c.env.DB, user), invitesFor(c.env.DB, user, c.var.email), settings(c.env.DB)]);
+  const [places, all, { last_day }] = await Promise.all([placesOf(c.env.DB, user), appsFor(c.env.DB, user), settings(c.env.DB)]);
   const apps = await Promise.all(
     // Also an app whose limit is full: its page opens then too, and says what is wrong. The count above holds these calls.
     // One call for each app, all at once. A studio has room for 100 and their test apps, so the pages read a long list less often: `listEvery`.
@@ -129,7 +129,7 @@ pages.get("/", async (c) => {
       };
     }),
   );
-  return c.json({ apps: apps.filter((app) => app !== null), workspaces: places.map(lineOf), invites, ...(endOf(last_day) !== null && { last_day }) } satisfies Apps);
+  return c.json({ apps: apps.filter((app) => app !== null), workspaces: places.map(lineOf), ...(endOf(last_day) !== null && { last_day }) } satisfies Apps);
 });
 
 pages.post("/", small, async (c) => {
@@ -993,7 +993,7 @@ pages.post("/:app/setup", can("boards"), live, upTo(SETUP_BYTES), async (c) => {
     if (reachesOut(sent.ok, saved) || opensUp(sent.ok, saved)) return refuse(c, "not_allowed");
   }
   if (sent.ok.replay) return answer(c, await object(c).replay(sent.ok, c.var.app.room));
-  return answer(c, savedAll(sent.ok, await noteChange(c.env.DB, c.var.actor, c.var.app, await object(c).saveSetup(sent.ok, c.var.app.room))));
+  return answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, await object(c).saveSetup(sent.ok, c.var.app.room)));
 });
 
 /* Player segments: app-object/segment.ts. Everybody in the studio may see how many players are in one. Who they are is for whoever may take data out. */

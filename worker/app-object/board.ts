@@ -33,7 +33,7 @@ const NEW_BOARD = {
  */
 export const settled = (given: Omit<BoardInput, "key" | "title">, old?: BoardSettings): BoardSettings => {
   const { creations, ...all }: BoardSettings = { ...given, ...NEW_BOARD, ...old, ...JSON.parse(JSON.stringify(given)) }; // JSON leaves out what is undefined.
-  return { ...all, ...(creations && { creations }) }; // Off is not written, so a board from before stays the same.
+  return { ...all, ...(creations && { creations }) }; // Off is not written: most boards have no list for each creation.
 };
 
 export type Row = { id: number; key: string; title: string; settings_json: string };

@@ -69,7 +69,7 @@ async function game() {
   expect((await event()).status).toBe(200);
   const card = (await v1("POST", "/cards", { player: "p_1", board: "best" })).body.url as string;
   const picture = `pic-of-the-end-${n}`;
-  await env.PICTURES.put(`${ws}/logo/${picture}.png`, "x");
+  await env.FILES.put(`studios/${ws}/logo/${picture}.png`, "x");
   await run("INSERT INTO picture VALUES (?, ?, NULL, 'logo', 'image/png', 1, 'x', 1, NULL)", picture, ws);
   /** The status of each way to reach the game. */
   const ways = async () => {
@@ -99,7 +99,6 @@ beforeEach(async () => {
   await go(T0);
   await run("UPDATE workspace SET frozen = 1"); // The studios of the test before get no mail in this one.
   for (const table of ["verification", "ops_setting", "ops_audit", "ending_mail"]) await run(`DELETE FROM ${table}`);
-  await run("INSERT INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '100')");
   Object.assign(post, { sent: [], fails: () => false });
   Object.assign(env, { MAIL_FROM: "sign-in@scoreroost.test", EMAIL: { send: async (mail: Mail) => (post.fails(mail) ? Promise.reject(new Error("no")) : void post.sent.push(mail)) } });
 });
@@ -158,16 +157,16 @@ it("takes nobody and nothing new from the start, and a call-off brings all of it
   const { ann, ws, actor, app, ways } = await game();
   const agent = new Agent("Agent of the end");
   await agent.ask(ann);
-  const open = async () => ((await (await worker(`${SITE}/api/door`)).json()) as { open: boolean }).open;
-  expect(await open()).toBe(true);
   expect((await call(ann, "GET", "/apps")).body).not.toHaveProperty("last_day");
 
   await set(null, LAST);
-  expect(await open()).toBe(false);
   const bob = new Person("bob-of-the-end@scoreroost.test", false);
-  expect((await bob.signIn()).to).toBeUndefined();
+  const add = (email: string) => said(ann, "POST", `/people/${ws}/members`, { email, role: "viewer" });
+  expect(await add(bob.email)).toEqual([409, "service_ending"]);
+  expect((await bob.signIn({ added: false })).to).toBeUndefined();
   expect(await first("SELECT id FROM user WHERE email = ?", bob.email)).toBe(null);
   expect((await ann.signIn()).to).toBeDefined(); // Who has an account still comes in.
+  expect(await add(boss.email)).toEqual([200]); // And can still be added to a studio.
   expect(await said(ann, "POST", "/studios", { name: "Another" })).toEqual([409, "service_ending"]);
   expect(await said(ann, "POST", "/apps", { workspace: ws, name: "New" })).toEqual([409, "service_ending"]);
   expect(await said(ann, "POST", `/apps/${app.id}/test`, { test: true })).toEqual([409, "service_ending"]);
@@ -177,8 +176,8 @@ it("takes nobody and nothing new from the start, and a call-off brings all of it
   expect(await ways()).toEqual(all(200));
 
   await off(LAST);
-  expect(await open()).toBe(true);
-  expect((await bob.signIn()).to).toBeDefined();
+  expect(await add(bob.email)).toEqual([200]);
+  expect((await bob.signIn({ added: false })).to).toBeDefined();
   expect(await said(ann, "POST", "/apps", { workspace: ws, name: "New" })).toEqual([200]);
   expect(((await createTestApp(env, actor, app)) as App).test_of).toBe(app.id);
   expect((await call(ann, "GET", "/apps")).body).not.toHaveProperty("last_day");

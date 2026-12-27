@@ -137,11 +137,11 @@ export const social: Page = {
         of={[
           <>Read the list when your game opens, and every 30 seconds while a lobby is on screen.</>,
           <>If you turned on <a href="/docs/messages">messages</a>, write <a href="/docs/messages#templates">a text</a> with <code>on</code> set to <code>invite</code>. The invite is then in the friend's inbox too, until it ends or they answer. It rings on their phone only with <a href="/docs/push">push</a> on. For a push service of your own, use the <a href="/docs/webhooks">webhook</a> <code>invite.sent</code>.</>,
-          <>An invite ends after {INVITES.minutes.usual} minutes. You can set {INVITES.minutes.least} to {INVITES.minutes.most}.</>,
+          <>An invite ends after {INVITES.minutes.usual} minutes. You can set 1 minute to {INVITES.minutes.most / 1440} days, such as for a match over days. When a guest joins their sign-in with another player, the guest's open invites end.</>,
           <><code>data</code> holds codes, numbers, <code>true</code> or <code>false</code>, and never a message. Don't show it as text.</>,
           <>An invite isn't a ticket. It doesn't say whether the room is still there and has a free place. A <a href="/docs/rooms">live room</a> tells the friend when they join. For rooms of your own, check it yourself.</>,
           <>If you get <Err of="cannot_invite" />, show “You can't invite this player right now”. The response doesn't say whether it's a block, a switch, or someone who isn't a friend.</>,
-          <>Another room for the same friend within {minutes(INVITES.same)} replaces the first one, without a new push. Send the invite again, and don't take the old one back first. When a push opens your game, read the list, because the room may have changed since.</>,
+          <>Another room for the same friend within {minutes(INVITES.same)} replaces the first one, without a new push. Send the invite again, and don't take the old one back first. When a push opens your game, read the list, because the room may have changed since. After those {minutes(INVITES.same)}, a call with other <code>data</code> is a new invite.</>,
           <>The player who sent an invite isn't told that it was declined. The friend sees no change until those {minutes(INVITES.same)} are over.</>,
         ]}
       />

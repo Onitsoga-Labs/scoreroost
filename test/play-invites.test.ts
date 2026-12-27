@@ -8,11 +8,11 @@ import { readInbox, tell } from "../worker/app-object/inbox";
 import { mergePlayers } from "../worker/app-object/merge";
 import { saveEndpoint } from "../worker/app-object/outbox";
 import { copyOf } from "../worker/app-object/person";
-import { acceptInvite, invite, listInvites, removeInvite } from "../worker/app-object/play-invites";
+import { acceptInvite, invite, listInvites, playInvitesLife, removeInvite } from "../worker/app-object/play-invites";
 import { joinNoes, savePart } from "../worker/app-object/parts";
 import type { Store } from "../worker/app-object/store";
 import { INVITES } from "../worker/numbers";
-import { playData } from "../worker/schemas";
+import { playData, setup } from "../worker/schemas";
 import { LOTS, MINUTE, NOW, befriend, handleOf, inGame, inside, numberOf, play, players, refused, rows, save, saved, written } from "./social";
 import { outside, withPush } from "./push-tools";
 import { room } from "./room";
@@ -55,6 +55,16 @@ describe("invites to play", () => {
       saved(store, { friends: null });
       expect(list(store, "ann")).toMatchObject({ refused: "part_off" });
       saved(store, { friends: null }); // Again, with nothing left to turn off.
+    }));
+
+  it("leave no line to see in the inbox while they are turned off", () =>
+    inside("invites off line", (store) => {
+      store.room = LOTS; // Or no message is written.
+      start(store, INBOX);
+      ask(store, "ann", "bob");
+      expect(lines(store, "bob")).toBe(1);
+      saved(store, { invites: null });
+      expect([rows(store, "inbox"), lines(store, "bob")]).toEqual([1, 0]);
     }));
 
   it("reach the friend with their data, and the game reads handles and no id", () =>
@@ -395,6 +405,100 @@ describe("invites to play", () => {
       store.change(store.now(), () => joinNoes(store, numberOf(store, "bob"), numberOf(store, "dan")));
       expect(rows(store, "inbox")).toBe(0);
     }));
+
+  it("stay open for up to 7 days, and are stored until their end", () =>
+    inside("invites long", (store) => {
+      expect([INVITES.minutes.most, INVITES.minutes.most + 1].map((minutes) => setup.safeParse({ invites: { minutes } }).success)).toEqual([true, false]);
+      start(store, { invites: { minutes: 7 * 24 * 60 } });
+      const ends = new Date(NOW + 7 * DAY).toISOString();
+      for (const id of ["bob", "cat"]) expect(ask(store, "ann", id, { room: 1 })).toEqual({ invited: true, expires_at: ends });
+      away(store, "cat", "ann");
+      later(3 * DAY);
+      while (clean(store, store.now()));
+      // The one that was declined still looks like the other one.
+      expect([list(store, "bob").to_me, list(store, "ann").from_me.map((one: any) => one.expires_at)]).toEqual([[expect.objectContaining({ data: { room: 1 }, expires_at: ends })], [ends, ends]]);
+      // The same again changes nothing. Other data is a new one, which counts again and needs a new yes.
+      expect(yes(store, "bob", "ann")).toMatchObject({ data: { room: 1 } });
+      const before = written(store);
+      expect(ask(store, "ann", "bob", { room: 1 })).toEqual({ invited: true, expires_at: ends });
+      expect(written(store)).toBe(before);
+      expect(ask(store, "ann", "bob", { room: 2 })).toEqual({ invited: true, expires_at: new Date(NOW + 10 * DAY).toISOString() });
+      expect(list(store, "bob").to_me).toMatchObject([{ data: { room: 2 }, accepted: false }]);
+      expect(rows(store, "play_invite")).toBe(2);
+      // The declined one goes after its end, and the new one stays.
+      later(5 * DAY);
+      while (clean(store, store.now()));
+      expect([rows(store, "play_invite"), list(store, "ann").from_me.length]).toEqual([1, 1]);
+      later(2 * DAY + MINUTE);
+      expect(yes(store, "bob", "ann")).toEqual(refused("no_play_invite"));
+      while (clean(store, store.now()));
+      expect(rows(store, "play_invite")).toBe(0);
+    }));
+
+  it("are stored until the new end when a change within the hour moves it", () =>
+    inside("invites long change", (store) => {
+      start(store);
+      ask(store, "ann", "bob", { room: 1 });
+      saved(store, { invites: { minutes: INVITES.minutes.most } });
+      later(MINUTE);
+      ask(store, "ann", "bob", { room: 2 });
+      later(6 * DAY);
+      while (clean(store, store.now()));
+      expect(yes(store, "bob", "ann")).toMatchObject({ data: { room: 2 } });
+    }));
+
+  it("ring after the quiet hours when they stay open that long, also when a silent one took their place", () =>
+    withPush(async ({ store, score, device, waits }) => {
+      for (const id of ["ann", "bob", "cat"]) score(id);
+      befriend(store, "bob", "ann", "cat");
+      await device("bob");
+      const number = numberOf(store, "ann");
+      const mine = () => waits().filter(({ key }) => key === `invite ${number}`);
+      const line = () => store.all<{ id: number }>("SELECT id FROM inbox WHERE about = ?", number)[0]!.id;
+      ask(store, "ann", "bob", { room: 1 });
+      expect(mine()).toMatchObject([{ line: line(), due: NOW + 120 * MINUTE }]);
+      later(61 * MINUTE);
+      ask(store, "cat", "bob"); // It rings, so the next one of ann within 15 minutes doesn't.
+      later(MINUTE);
+      ask(store, "ann", "bob", { room: 2 });
+      expect(loud(store)).toBe(0);
+      expect(mine()).toMatchObject([{ line: line(), due: NOW + 120 * MINUTE, ends: store.now() + 7 * DAY }]);
+      vi.restoreAllMocks();
+    }, { push: { quiet: { from: "10:00", to: "14:00" } }, templates: [text("invite", "invite", { to: ["inbox", "push"] })], more: { friends: "codes", invites: { minutes: INVITES.minutes.most } } }));
+
+  it("end with a merge and leave no line, also after days", () =>
+    inside("invites long merge", (store) => {
+      store.room = LOTS; // As the last call left it.
+      start(store, { ...INBOX, invites: { minutes: INVITES.minutes.most } });
+      ask(store, "ann", "cat");
+      ask(store, "cat", "bob");
+      befriend(store, "cat", "bob");
+      ask(store, "cat", "bob");
+      later(2 * DAY);
+      expect([lines(store, "cat"), lines(store, "bob")]).toEqual([1, 1]);
+      mergePlayers(store, "dan", { guest: "cat", any: true, add: false } as never, "m", LOTS, store.now());
+      expect([rows(store, "play_invite"), rows(store, "inbox")]).toEqual([0, 0]);
+    }));
+
+  it("take their line out of the inbox at the end of a restore, which brings none back", () =>
+    inside("invites restore", async (store, object) => {
+      store.room = LOTS; // As the last call left it.
+      start(store, { ...INBOX, invites: { minutes: INVITES.minutes.most } });
+      ask(store, "ann", "bob");
+      ask(store, "cat", "dan");
+      befriend(store, "cat", "dan");
+      ask(store, "cat", "dan");
+      later(1);
+      // As a restore leaves it, for one of the two.
+      store.all("DELETE FROM play_invite WHERE player = ?", numberOf(store, "bob"));
+      await object.restorePart(['{"sweep":true}']);
+      expect([lines(store, "bob"), lines(store, "dan")]).toEqual([0, 1]);
+    }));
+
+  it("say their time in words that a person understands", () => {
+    const said = (minutes: number) => playInvitesLife.settings!.invites!.words({ minutes }, { parts: {}, templates: [] } as never);
+    expect([1, 30, 90, 120, 1440, 10_080].map((minutes) => / ends after (.+?), and /.exec(said(minutes))![1])).toEqual(["1 minute", "30 minutes", "90 minutes", "2 hours", "1 day", "7 days"]);
+  });
 
   it("take small data only", () => {
     expect(playData.safeParse({ room: "K7", level: 3 }).success).toBe(true);

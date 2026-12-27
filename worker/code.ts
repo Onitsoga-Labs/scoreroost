@@ -1,15 +1,14 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
-import { DAY, HOUR, dateOf } from "./app-object/day";
-import { CODE_LASTS, FOR_INVITER, auth, countAsk, inviterOf, mayAsk, newPeople, sealed } from "./auth";
-import type { CodeSent, Puzzle } from "./contract";
-import { isThrowaway, withoutTag } from "./inbox";
+import { HOUR } from "./app-object/day";
+import { CODE_LASTS, auth, sealed } from "./auth";
+import type { Puzzle } from "./contract";
+import { withoutTag } from "./inbox";
 import { giveBack, midnight, takeOne } from "./limit";
 import { isOwner, mailPlace, sendMail } from "./mail";
 import { PARTS, bitsFor, fits } from "./puzzle";
 import { REASONS, type Reason } from "./reasons";
-import { alert } from "./alerts";
 import { report } from "./report";
 import { emailAddress as address, typedCode } from "./schemas";
 
@@ -25,10 +24,10 @@ export function puzzleOf(bits: number, until = Date.now() + PUZZLE_LASTS, of = "
   const puzzle = `${until}.${bits}.${randomUUID()}`;
   return { puzzle: `${puzzle}.${sealed(`puzzle${of} ${puzzle}`)}`, bits };
 }
-/** About half a second of work for a computer and three for a phone. It grows up to four times as the hour's asks run out. It slows a script down. It does not stop somebody with a graphics card, and the hourly count does the rest. */
-export const nextPuzzle = async (db: D1Database) => puzzleOf(bitsFor((await newPeople(db)).asked));
+/** About half a second of work for a computer and three for a phone. It slows a script down. It does not stop somebody with a graphics card, and the counts of each address do the rest. */
+export const nextPuzzle = () => puzzleOf(bitsFor(0));
 
-/** The name and the end of a puzzle of ours that is solved for this address, or null. Whoever asks then counts it as used. */
+/** The name and the end of a puzzle of ours that is solved for this address, or null. It works again for this address until its end: the counts of the address below stand all the same, and a flood writes nothing. Whoever needs it once counts it as used. */
 export async function solved({ email, puzzle, guesses }: z.infer<typeof askBody>, of = "") {
   const end = puzzle.lastIndexOf(".");
   const [ours, theirs] = [sealed(`puzzle${of} ${puzzle.slice(0, end)}`), puzzle.slice(end + 1)].map((text) => Buffer.from(text));
@@ -36,34 +35,26 @@ export async function solved({ email, puzzle, guesses }: z.infer<typeof askBody>
   const [until, bits] = puzzle.split(".").map(Number);
   return until! > Date.now() && (await fits(puzzle, email, bits!, guesses)) ? { name: puzzle.slice(0, end), until: until! } : null;
 }
-/** Whether this is a puzzle of ours, solved for this address, and not used before. */
-export async function isSolved(sent: z.infer<typeof askBody>) {
-  const right = await solved(sent);
-  if (!right) return false;
-  // When nobody new gets a code any more, a flood must write nothing. The puzzle then works again until its end, for this address only, and the counts of the address below still stand.
-  const { places, asked } = await newPeople(env.DB);
-  return !places || asked >= 1 || takeOne(right.name, 1, right.until);
-}
 
 const CODES = 3; // For one address, in the 10 minutes that a code lasts.
-/** The count of an address, which goes with its account: worker/deletion.ts. */
+/** The count of an address. It outlives a login that is removed: worker/deletion.ts. */
 export const codesTo = (email: string) => `codes:${sealed(email)}`;
 const CODES_A_DAY = 20;
 /** The same for a whole day, so that a stranger cannot fill somebody's inbox. A sign-in does not start it again, or somebody who signs in again and again would use up the mails of everybody. */
 export const codesOfDay = (email: string) => `codes of the day:${sealed(email)}`;
 /**
- * After those, or when strangers have used up their part of the mails, an address with an account gets one an hour, and so does the owner of the copy. No limit for mails stops it, and this count is its only one: 24 a day at most.
+ * After those, or when strangers have used up their part of the mails, an address that signed in before gets one an hour, and so does the owner of the copy. No limit for mails stops it, and this count is its only one: 24 a day at most.
  * That code works for the whole hour. So whoever asked for it, the newest code in the inbox works until the next one can be sent, and nobody is locked out.
  */
 export const codeOfHour = (email: string) => `code of the hour:${sealed(email)}`;
 /** The count that this code goes on, or null when there is none left. It also takes the place of the mail. */
-async function placeOf(env: Env, email: string, known: boolean) {
+async function placeOf(env: Env, email: string, proved: boolean) {
   const day = codesOfDay(email);
   if (await takeOne(day, CODES_A_DAY, midnight())) {
     if (await mailPlace(env, email, "last")) return day; // `last`, because a stranger can ask for it.
     await giveBack(day);
   }
-  return known && (await takeOne(codeOfHour(email), 1, Date.now() + HOUR)) ? codeOfHour(email) : null;
+  return proved && (await takeOne(codeOfHour(email), 1, Date.now() + HOUR)) ? codeOfHour(email) : null;
 }
 /** A new code in the place of the old one, and for how many minutes it works. It never ends before the hour in which no other can come. */
 async function newCode(email: string) {
@@ -73,39 +64,23 @@ async function newCode(email: string) {
     .first<string>("expiresAt");
   return { code, minutes: Math.round((Date.parse(ends!) - Date.now()) / 60_000) };
 }
-/**
- * bob+1@ and bob+2@ are one inbox, so for strangers all tags of it share a count too. Bob's own address is not in that count: else a stranger could use it up and leave him without a code.
- * Somebody with an account keeps their own count, whatever their address looks like.
- */
-export const tagsOf = (email: string) => `tags:${sealed(withoutTag(email))}`;
-const mayTag = async (email: string) => email === withoutTag(email) || takeOne(tagsOf(email), CODES, Date.now() + CODE_LASTS);
-
 /*
- * While sign-up is closed, an invite still brings a code. Without a count of its own, somebody could invite one stranger after the other, or ask again and again for one of them.
- * Each invite has its maker, so that a person who does this uses up their own count and nobody else's.
+ * An address that was added and never signed in has proved nothing, so a stranger's inbox can stand there. All tags of it share one count: bob+1@ and bob+2@ are one inbox.
+ * Bob's own login has counts of its own, so nobody uses up his codes with it.
  */
-const TO_INVITED = 5; // To one address a day.
-/** The count of an invited address, which goes with its account: worker/deletion.ts. */
-export const codesToInvited = (email: string) => `codes to invited ${sealed(email)}`;
-const mayInvited = async (email: string, inviter: string) => (await takeOne(codesToInvited(email), TO_INVITED, midnight())) && takeOne(FOR_INVITER.name + inviter, FOR_INVITER.most, midnight());
-
-/** What the page hears, whoever asks. It depends on the text of the address only, and never on what we know about it. */
-export const sentTo = (email: string): CodeSent => ({ sent: true, throwaway: isThrowaway(email) });
+const TO_ADDED = 5; // A day.
+export const tagsOf = (email: string) => `tags:${sealed(withoutTag(email))}`;
 
 /** Runs after the answer has left, so whatever it finds out about the address stays here. */
 export async function sendCode(env: Env, email: string) {
   try {
-    // The page has already said that a temporary address opens no account, so those do not count.
-    const room = isThrowaway(email) || (await countAsk());
-    const user = await env.DB.prepare('SELECT 1 FROM "user" WHERE email = ?').bind(email).first();
-    const known = !!user || isOwner(email);
-    const joins = known || (room && (await mayAsk(email)));
-    const inviter = joins ? null : await inviterOf(email);
-    if (!joins && !inviter) return room ? undefined : void (await usedUp(env)); // It has cost some reads: no row, no mail.
-    // This count ends no later than the newest code that it counts. So when a stranger used it up, the newest code in the person's inbox still works, and nobody is locked out.
-    if (!(await takeOne(codesTo(email), CODES, Date.now() + CODE_LASTS)) || (!known && !(await mayTag(email))) || (inviter && !(await mayInvited(email, inviter)))) return;
+    const user = await env.DB.prepare('SELECT emailVerified AS proved FROM "user" WHERE email = ?').bind(email).first<{ proved: number }>();
+    if (!user && !isOwner(email)) return; // Nobody added them. It has cost one read: no row, no mail.
+    const proved = isOwner(email) || !!user?.proved;
+    // This count ends no later than the newest code that it counts. So when a stranger used it up, the newest code in the person's inbox still works. Whoever signed in before always gets another one. Somebody who was only added has to wait until midnight after their fifth.
+    if (!(await takeOne(codesTo(email), CODES, Date.now() + CODE_LASTS)) || (!proved && !(await takeOne(tagsOf(email), TO_ADDED, midnight())))) return;
     // Before a new code is made: that ends the old one, so without a mail the person would have none.
-    const place = await placeOf(env, email, known);
+    const place = await placeOf(env, email, proved);
     // An ask without a mail must not count, or it would hold up the next one that can have a mail.
     if (!place) return void (await giveBack(codesTo(email)));
     const { code, minutes } = await newCode(email);
@@ -115,13 +90,6 @@ export async function sendCode(env: Env, email: string) {
   } catch (error) {
     report({ event: "code_not_sent", name: (error as Error).name });
   }
-}
-
-/** Tells the owner once a day. Many people came, or one program keeps new people out. */
-async function usedUp(env: Env) {
-  const { places, left } = await newPeople(env.DB);
-  if (!places) return; // Sign-up is closed.
-  await alert("people", `asks ${dateOf(Date.now())}`, DAY, "new people cannot join right now", `This hour's codes for new people are used up. The next hour has new ones.\nPlaces left today: ${left} of ${places}\nMany asks and few new people: a program may be asking.\nChange the number on the desk: ${env.AUTH_ORIGIN}/ops/settings`);
 }
 
 /** One read, whether the address waits for a code or not. So a wrong guess says nothing about the address, not even by the time it takes, and it uses up nothing. */

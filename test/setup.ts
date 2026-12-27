@@ -8,9 +8,6 @@ import { meter } from "../worker/meter";
 // Every test file starts with the tables of D1.
 await applyD1Migrations(env.DB, (env as Env & { MIGRATIONS: D1Migration[] }).MIGRATIONS);
 
-// A new copy lets nobody join without an invite. Most tests need people, so here sign-up is open. A test of the door says its own number.
-await env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '100')").run();
-
 // The mail service is the one thing that is pretended everywhere. A test that reads the mails puts its own in this place.
 Object.assign(env, { EMAIL: { send: async () => ({ messageId: "0" }) } });
 // And no test asks the real model, also not an alarm that still runs after its test. This one says what the real one says on a developer's own machine.

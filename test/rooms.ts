@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { expect } from "vitest";
+import type { z } from "zod";
 import { type AppObject, appObject } from "../worker/app-object";
 import type { Refusal } from "../worker/app-object/score";
 import type { Store } from "../worker/app-object/store";
@@ -8,8 +9,7 @@ import type { Actor, App } from "../worker/apps";
 import { ENTER, type Enter, type LiveRoom } from "../worker/live-room";
 import { liveRoom, matchLine } from "../worker/live";
 import { type Enter as Enters, type MatchLine, WAIT } from "../worker/match-line";
-import type { RoomKindInput, Setup } from "../worker/schemas";
-import { setup } from "../worker/schemas";
+import { type Setup, type roomKind, setup } from "../worker/schemas";
 import { liveApp, madeStudio } from "./agent";
 import { room as budgetOf } from "./room";
 import { turns } from "./wait";
@@ -25,7 +25,7 @@ export const LADDERS = {
   ladders: [{ key: "ranked", title: "Ranked", board: "ratings", referee: "agree" }, { key: "fair", title: "Fair", board: "fair", referee: "server" }],
 };
 let made = 0;
-export async function newGame({ rooms = [DUEL, JUDGED], ...more }: { rooms?: Partial<RoomKindInput>[] } & Record<string, unknown> = {}) {
+export async function newGame({ rooms = [DUEL, JUDGED], ...more }: { rooms?: Partial<z.input<typeof roomKind>>[] } & Record<string, unknown> = {}) {
   const workspace = `rooms-${++made}`;
   const actor: Actor = { user: `owner of ${workspace}`, workspace, role: "owner" };
   await madeStudio(workspace);

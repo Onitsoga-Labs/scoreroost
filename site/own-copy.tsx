@@ -1,3 +1,4 @@
+import { UNUSED_DAYS } from "../worker/app-object/day";
 import { ABOUT, lineOf } from "../worker/consent";
 import { D1_TABLES } from "../worker/end-dates";
 import { BUTTON, REPO } from "../worker/website";
@@ -70,7 +71,7 @@ export const ownCopyBody = (button: string) => (
         A database in the EU, <code>scoreroost-db</code>, for accounts, studios and keys.
       </li>
       <li>
-        Two buckets in the EU, <code>scoreroost-backups</code> and <code>scoreroost-pictures</code>.
+        Two buckets in the EU, <code>scoreroost-backups</code> for the nightly backups and <code>scoreroost-files</code> for the files of your studios.
       </li>
       <li>
         If you use Cloudflare's login, an application in Zero Trust, <code>ScoreRoost sign-in (scoreroost)</code>. If you say yes to the one-time PIN, that login method is added to your whole Cloudflare account.
@@ -129,7 +130,7 @@ export const ownCopyBody = (button: string) => (
               <td>
                 <code>MAIL_FROM</code>
               </td>
-              <td>Your copy sends its emails from this address: sign-in codes, invites and warnings about spending limits.</td>
+              <td>Your copy sends its emails from this address: sign-in codes, a hello to people you add, and warnings about spending limits.</td>
               <td>
                 Set up <a href="#email">a domain for Email Sending</a>.
               </td>
@@ -230,7 +231,7 @@ export const ownCopyBody = (button: string) => (
             <b>Codes from ScoreRoost</b>
           </td>
           <td>A domain with Email Sending, or codes that you create by hand.</td>
-          <td>You, people with an invite, and everyone once you open sign-up. Good if you invite people one by one.</td>
+          <td>You, and the people you add by their email address. Nobody can register.</td>
         </tr>
       </tbody>
     </table>
@@ -263,8 +264,8 @@ export const ownCopyBody = (button: string) => (
       <li>
         In the Cloudflare dashboard, open Zero Trust, Access controls, Applications. Add the email address to your copy's policy. You can also add a whole domain, such as <code>@example.com</code>, to let in everyone with an address there.
       </li>
-      <li>Invite the same address to a studio in your copy.</li>
-      <li>Send them the address of your copy. They see the invite after they sign in.</li>
+      <li>In your copy, open the studio, go to People and add the same address.</li>
+      <li>They get an email with the address of your copy. The studio is there when they sign in.</li>
     </ol>
     <h3>Remove a person</h3>
     <ol className="steps">
@@ -295,9 +296,20 @@ export const ownCopyBody = (button: string) => (
     </p>
 
     <h2 id="codes">Codes from ScoreRoost</h2>
-    <p>Sign-up starts out closed. Anyone you invite to a studio can create an account while the invite is open. Everyone with an account can invite others the same way, so they can let people in too. If your copy sends no email, give them the link and a code yourself.</p>
+    <p>There's no registration. You add people by email address, and they sign in with a code. They have nothing to accept.</p>
+    <ul>
+      <li>
+        <b>To a studio:</b> open it, go to People and press “Add the person”. Its owner and admins can do this. The person is in the studio at once.
+      </li>
+      <li>
+        <b>To the copy only:</b> on the owner's page, <code>/ops</code>, open Developers. The person makes a studio of their own.
+      </li>
+    </ul>
     <p>
-      To open sign-up to everyone, go to Settings on the owner's page, <code>/ops</code>. In production, a copy that studios outside yours can join counts as hosting, and the <a href="/docs/license#not-allowed">license</a> doesn't cover that without an agreement with us.
+      If your copy sends no email, the page gives you the text to send them, and you create their code with <code>bun run code</code> and their address. A login that nobody uses is deleted after {UNUSED_DAYS} days.
+    </p>
+    <p>
+      Anyone with a login can make a studio and add people to it. In production, a copy with studios outside your own counts as hosting, and the <a href="/docs/license#not-allowed">license</a> doesn't cover that without an agreement with us.
     </p>
 
     <h2 id="email">Use your own domain and send email</h2>
@@ -341,7 +353,7 @@ export const ownCopyBody = (button: string) => (
 
     <h2 id="update">Update it</h2>
     <Code what="Your terminal">{"bun run update"}</Code>
-    <p>This pulls the new code with Git, installs the packages, updates the database and deploys. It keeps your settings and doesn't ask about them again. If your copy is from before the question about the sender of its emails, the update asks it once.</p>
+    <p>This pulls the new code with Git, installs the packages, updates the database and deploys. It keeps your settings and doesn't ask about them again.</p>
 
     <h2 id="safe">Files to back up</h2>
     <p>The setup writes three files to the folder, and Git ignores them. Keep a copy of these two in a safe place. The third, <code>wrangler.install.json</code>, is rewritten before each command.</p>

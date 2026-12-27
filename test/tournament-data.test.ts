@@ -84,31 +84,6 @@ it("keeps the other matches of a round in its webhook when a player is deleted, 
   });
 });
 
-it("takes the webhook of a round with a player whom a version before this one deletes, and reads no message for anybody else", async () => {
-  const { game } = await filled({ ...BRACKET, ready_minutes: 0 }, 4);
-  await runInDurableObject(appObject(env, game.app), ({ store }, { storage: { sql } }) => {
-    restoreWebhook(store, { id: "hook", url: "https://cards.example/hook", events: ["tournament.round"], version: 1, changed: null, oldest: null, off: null, created: 0 } as never);
-    to(store, START);
-    const waits = () => store.all("SELECT 1 FROM outbox WHERE kind = 'tournament.round'").length;
-    enter(store, ["else", "other"]);
-    const reads = (id: string) => {
-      const gone = sql.exec("DELETE FROM player WHERE external_id = ?", id);
-      gone.toArray();
-      return gone.rowsRead;
-    };
-    const few = reads("else");
-    store.all("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 500) INSERT INTO outbox (number, endpoint, kind, body, state, ends) SELECT i, 'hook', kind, json_remove(body, '$.data.matches'), 'sent', ends FROM outbox, n");
-    expect(waits()).toBe(501);
-    expect(reads("other")).toBeLessThan(few + 50);
-    // Other messages are never read, also for somebody who was in many tournaments.
-    store.all("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5000) INSERT INTO outbox (number, endpoint, kind, body, state, ends) SELECT 1000 + i, 'hook', 'goal.done', '{}', 'sent', 9e12 FROM n");
-    const [{ a }] = openMatches(store) as [any];
-    expect(reads(a)).toBeLessThan(2000);
-    expect(waits()).toBe(500);
-    expect(store.all("SELECT 1 FROM outbox WHERE instr(body, ?)", `"${a}"`)).toEqual([]);
-  });
-});
-
 it("leaves nothing of a deleted player, before, during and after", async () => {
   const { game } = await filled({ ...BRACKET, ready_minutes: 0 }, 4);
   await inApp(game, async (store, object) => {
@@ -426,18 +401,5 @@ it("counts a sign-up as a sign of the player, or somebody who only plays tournam
   const { game, id } = await filled({ ...BRACKET, ready_minutes: 0 }, 2);
   await inApp(game, (store) => {
     expect(store.all("SELECT DISTINCT played_day AS day FROM player WHERE number IN (SELECT player FROM cup_player WHERE cup = ?)", id)).toEqual([{ day: new Date().toISOString().slice(0, 10) }]);
-  });
-});
-
-it("frees the place of a player whom a version before this one deletes: by score also while it runs", async () => {
-  const { game, id } = await filled({ ...SCORE, late: true }, 3);
-  await inApp(game, (store) => {
-    const players = () => store.all("SELECT state, players FROM cup WHERE id = ?", id)[0];
-    const [one, two] = store.all<{ player: number }>("SELECT player FROM cup_player WHERE cup = ? ORDER BY player", id);
-    store.all("DELETE FROM player WHERE number = ?", one!.player); // As it does, without a word to the tournament.
-    expect(players()).toEqual({ state: "open", players: 2 });
-    to(store, START);
-    store.all("DELETE FROM player WHERE number = ?", two!.player);
-    expect(players()).toEqual({ state: "running", players: 1 });
   });
 });

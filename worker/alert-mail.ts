@@ -22,7 +22,7 @@ const triesOf = (user: string) => `alert code tries ${user}`;
 const valueOf = (user: string, to: string, code: string) => sealed(`alerts ${user} ${to.toLowerCase()} ${code}`);
 
 const STEPS: SetupStep[] = ["plan", "mail", "who", ...(LIST.open ? (["list"] as const) : [])];
-/** The step of "Set up this copy" that comes next, or null. A copy that was there before, with alerts that arrive, never sees it. A step that this version does not have is done. */
+/** The step of "Set up this copy" that comes next, or null. A copy whose alerts arrive already, or are off, never sees it. The step of a mailing list that is closed is done. */
 const stepOf = (saved: string, alerts: string, works: boolean, told: boolean): SetupStep | null => (saved ? (STEPS.find((step) => step === saved) ?? null) : alerts === "off" || (works && told) ? null : "plan");
 
 export async function opsMail(env: Env, user: string): Promise<OpsMail> {

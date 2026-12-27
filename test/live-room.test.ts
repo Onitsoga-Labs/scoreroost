@@ -356,6 +356,23 @@ describe("what others never learn", () => {
     expect(heard.find(({ type, seat }) => type === "joined" && seat === 1)).toMatchObject({ player: null, label: heard[0].seats[1].label });
   });
 
+  it("has what a player wears, as a board does, while the app shows that", async () => {
+    const hat = { key: "hat", title: "Hat", slots: ["head"] };
+    const game = await newGame({ rooms: [DUEL], items: [hat], item_use: { from: "everyone", show: true } });
+    await players(game, ["ann", "bob"]);
+    await inApp(game, (store) => store.all("UPDATE player SET worn_json = ? WHERE external_id = 'bob'", JSON.stringify({ head: "hat", back: "cape" })));
+    const both = await pair(game);
+    const seen = async () => (await connect(game, "ann", both.room)).heard;
+    const first = await seen();
+    expect(first[0].seats[1]).toMatchObject({ player: "hbob00000000", worn: { head: "hat" } }); // Nobody has a cape any more.
+    expect(first[0].seats[0]).not.toHaveProperty("worn");
+    expect(first.find(({ type, seat }) => type === "joined" && seat === 1)).toMatchObject({ worn: { head: "hat" } });
+    // Who hides wears nothing for strangers, at once.
+    await inApp(game, (_, object) => object.hide("bob", "public", LOTS));
+    await settle(60);
+    expect(JSON.stringify(await seen())).not.toContain("hat");
+  });
+
   it("is a name that was taken away, from the next connection on, and nobody hides in a private room", async () => {
     const game = await duel();
     const { room } = await pair(game);
@@ -584,6 +601,9 @@ it("starts a server's match over days without anybody there, and lets a missed c
   expect(JSON.parse((await roomIn(game, room))!.outcome_json)).toMatchObject({ why: "walkover", counts: true, result: WIN.result });
 });
 
+/** Each call says whose turn it is, for the lists of the players. These are the ones that also ring somebody. */
+const told = (turn: { mock: { calls: [string, object, number[]][] } }) => turn.mock.calls.flatMap(([room, , seats]) => seats.map((seat) => [room, seat]));
+
 it("still tells whose turn it is when the one who moved closes the game at once", async () => {
   const game = await newGame({ rooms: [CHESS] });
   await players(game, ["ann", "bob"]);
@@ -602,7 +622,7 @@ it("still tells whose turn it is when the one who moved closes the game at once"
   await settle(5);
   ann.socket!.close();
   await settle(300);
-  expect(turn.mock.calls).toEqual([[room, 1]]);
+  expect(told(turn)).toEqual([[room, 1]]);
 });
 
 it("tells a player whose phone vanished before their turn began, and nobody who heard of it", async () => {
@@ -618,15 +638,15 @@ it("tells a player whose phone vanished before their turn began, and nobody who 
     at(from + 100 * SECOND);
     await say(ann, secretMove(1));
     expect(last(bob)).toMatchObject({ type: "move", turn: 1 }); // For the room bob is still there.
-    expect(turn).not.toHaveBeenCalled();
+    expect(told(turn)).toEqual([]);
     await meanwhile(bob);
     at(from + 151 * SECOND);
     await ring(game, room);
-    const early = turn.mock.calls.length;
+    const early = told(turn).length;
     at(from + 600 * SECOND);
     await ring(game, room);
     await settle(60);
-    return [early, turn.mock.calls.slice()];
+    return [early, told(turn)];
   };
   const gone = await play("one", 0, () => {});
   expect(gone).toEqual([1, [[expect.any(String), 1]]]);

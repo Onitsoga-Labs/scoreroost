@@ -267,7 +267,7 @@ export const invites: Show = {
           <div>
             <h2>Let players ask a friend to play right now</h2>
             <p>
-              This is a separate feature for <a href="/docs/friends">friends</a> who already have your game. The invite carries your room code and ends after {INVITES.minutes.usual} minutes, or another time you choose, up to {INVITES.minutes.most}. Your game reads the list and shows a Join button.
+              This is a separate feature for <a href="/docs/friends">friends</a> who already have your game. The invite carries your room code and ends after {INVITES.minutes.usual} minutes, or another time you choose, up to {INVITES.minutes.most / 1440} days. Your game reads the list and shows a Join button.
             </p>
           </div>
           <div>

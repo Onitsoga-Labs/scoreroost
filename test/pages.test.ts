@@ -267,7 +267,7 @@ describe("who may reach an app", () => {
         expect([res.status, res.body], `${method} ${path}`).toEqual([404, { error: "no_app", message: REASONS.no_app }]);
       }
     }
-    expect((await api(bob, "GET", "")).body).toEqual({ apps: [], invites: [], workspaces: [{ id: studio.get(bob), name: "My studio", logo: null, role: "owner", state: "active", state_until: null, frozen: false, may: { boards: true, manage: true, clear: true, messages: true, own: true }, most: 100, room: 100, owned: true, offer: null, viewer_messages: false }] });
+    expect((await api(bob, "GET", "")).body).toEqual({ apps: [], workspaces: [{ id: studio.get(bob), name: "My studio", logo: null, role: "owner", state: "active", state_until: null, frozen: false, may: { boards: true, manage: true, clear: true, messages: true, own: true }, most: 100, room: 100, owned: true, offer: null, viewer_messages: false }] });
     expect((await api(ann, "GET", `/${app.id}`)).body).toMatchObject({ name: before.name, boards: before.boards, keys: before.keys });
     expect((await api(ann, "POST", `/${app.id}/players/find`, { player: "player-one" })).status).toBe(200);
     await drop(ann, app.id);

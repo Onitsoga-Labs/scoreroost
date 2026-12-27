@@ -10,13 +10,13 @@ import { useMail } from "./mail";
 import { dayLines, normal } from "./normal";
 import { Setup } from "./setup";
 
-const ICONS: Record<Need["kind"], string> = { error: SIGN.errors, job: SIGN.clock, backup: SIGN.backup, budget: SIGN.limit, size: SIGN.warning, jump: SIGN.stats, listing: SIGN.directory, alerts: SIGN.email, sign_ups: SIGN.players, studio: SIGN.studio };
+const ICONS: Record<Need["kind"], string> = { error: SIGN.errors, job: SIGN.clock, backup: SIGN.backup, budget: SIGN.limit, size: SIGN.warning, jump: SIGN.stats, listing: SIGN.directory, alerts: SIGN.email, agents: SIGN.agent, studio: SIGN.studio };
 /** The fix of a need that is a page. An error, a job and a backup are fixed on their line. */
-const FIX: Record<Need["kind"], string> = { error: "Open the errors", job: "Open the jobs", backup: "Open the jobs", budget: "Open the limits", size: "Look at the app", jump: "Look at the app", listing: "Answer", alerts: "Set up email", sign_ups: "Open the settings", studio: "Open the studio" };
+const FIX: Record<Need["kind"], string> = { error: "Open the errors", job: "Open the jobs", backup: "Open the jobs", budget: "Open the limits", size: "Look at the app", jump: "Look at the app", listing: "Answer", alerts: "Set up email", agents: "Open the settings", studio: "Open the studio" };
 
 /** Today's numbers, each with the page that holds its records. */
 const TODAY: [Exclude<keyof OpsDay, "day">, string, string][] = [
-  ["sign_ups", "Sign-ups", "developers"],
+  ["sign_ups", "New people", "developers"],
   ["apps", "Active apps", "apps"],
   ["events", "Events", "usage"],
   ["players", "Players", "usage"],
@@ -106,7 +106,7 @@ export function Overview() {
                         <th scope="col" className="n">Events</th>
                         <th scope="col" className="n">Refused</th>
                         <th scope="col" className="n">Errors</th>
-                        <th scope="col" className="n">Sign-ups</th>
+                        <th scope="col" className="n">New people</th>
                         <th scope="col" className="n">Cost</th>
                       </tr>
                     </thead>
@@ -118,7 +118,7 @@ export function Overview() {
                             {num("Events", line.day.events)}
                             {num("Refused", line.day.refused)}
                             {num("Errors", line.day.errors)}
-                            {num("Sign-ups", line.day.sign_ups)}
+                            {num("New people", line.day.sign_ups)}
                             <td className="n" data-name="Cost">{about(line.day.cost)}</td>
                           </tr>
                         ) : (

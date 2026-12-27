@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { expect, it } from "vitest";
 import { type AppObject, appObject } from "../worker/app-object";
 import { blocksOf } from "../worker/app-object/friends";
-import { type By, NEW_SHARES, type NewPart, gameCall, guestRun, guestScores, hasShare, mayGame, partCall, scoreLine, startGuest, takesGuests } from "../worker/app-object/made";
+import { type By, PART_SHARES, type NewPart, gameCall, guestRun, guestScores, hasShare, mayGame, partCall, scoreLine, startGuest, takesGuests } from "../worker/app-object/made";
 import { partOf, savePart } from "../worker/app-object/parts";
 import { countEvent, countLook, playerCall } from "../worker/app-object/score";
 import { saveRule } from "../worker/app-object/setup";
@@ -12,13 +12,13 @@ import { runDue, setTimer } from "../worker/app-object/timer";
 import { setup } from "../worker/schemas";
 import { room } from "./room";
 
-/* The parts of a day that the new parts have, and that an app without them pays what it paid before. */
+/* The parts of a day that the parts have, and that an app without them pays what it paid before. */
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const LOTS = room(1e9);
 const inside = <T>(name: string, run: (store: Store, object: AppObject) => T) => runInDurableObject(appObject(env, { id: `shares ${name}`, jurisdiction: "eu" }), (object) => run(object.store, object));
 
-it("counts an event of an app without new parts with the rows of version 0.1.1, written and read", () =>
+it("counts an event of an app without parts with a known number of rows, written and read", () =>
   inside("rows", async (store, object) => {
     await object.saveSetup(
       setup.parse({
@@ -47,7 +47,7 @@ it("counts an event of an app without new parts with the rows of version 0.1.1, 
       again: cost({ actions: [{ name: "tap", amount: 1 }] }),
     };
     expect(costs).toEqual({ first: [10, 8], best: [7, 11], kept: [3, 9], streak: [4, 13], rule: [7, 8], goal: [11, 16], again: [6, 11] });
-    // A player segment is a row of the same table, and none of the new parts.
+    // A player segment is a row of the same table, and none of the parts.
     expect(await object.saveSetup(setup.parse({ segments: [{ key: "many", title: "Many", when: { all: [["balance.coins", ">", 5]] } }] }) as never, LOTS)).toMatchObject({ saved: true });
     expect(store.extras).toBe(false);
     store.rules = undefined;
@@ -57,7 +57,7 @@ it("counts an event of an app without new parts with the rows of version 0.1.1, 
   }));
 
 const LATE = Date.parse("2026-12-23T23:30:00Z"); // Everything that opens by the hour is open.
-const PARTS = Object.keys(NEW_SHARES) as NewPart[];
+const PARTS = Object.keys(PART_SHARES) as NewPart[];
 const spend = (store: Store, rows: number) => {
   for (let i = 0; i < rows; i++) store.all("UPDATE meta SET wakes = wakes + 1");
   return "done";

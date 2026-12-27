@@ -118,9 +118,9 @@ describe("every place", () => {
 
   it("names everything that save_setup refuses once", () => {
     // What a setup can turn on, asked of the setup itself and not of the list.
-    const all = after({ unique_visitors: true, friends: "open", online: true, studio_from: ["other"], names: true, feedback: true, saves: {}, creations: {}, purchases: {}, show_platforms: true, sign_in: { email: true, page: {} }, checks: { names: true, feedback: true, calls: true }, crashes: true, rooms: [{ key: "duel", matchmaking: {} }], messages: { push: {} } }, {});
+    const all = after({ unique_visitors: true, friends: "open", online: true, studio_from: ["other"], names: true, feedback: true, saves: {}, creations: {}, purchases: {}, show_platforms: true, sign_in: { email: true, page: {} }, checks: { names: true, feedback: true, calls: true }, crashes: true, rooms: [{ key: "duel", matchmaking: {}, stand_ins: {} }], messages: { push: {} } }, {});
     const refused = turnsOn(all, {}).filter(asksPerson).map((name) => lineOf(name).children);
-    expect(refused).toHaveLength(11);
+    expect(refused).toHaveLength(12);
     expect([...REFUSED_ONCE].sort()).toEqual(refused.sort());
     for (const name of REFUSED_ONCE) {
       expect(plain(files["docs/privacy.html"]!).split("What your agent does").at(-1), name).toContain(name);

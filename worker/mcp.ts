@@ -20,7 +20,7 @@ import { RECENT, SETUP_BYTES } from "./numbers";
 import { closeOnline } from "./online";
 import { NEW_APPS_A_DAY, STUDIO_LIMITS } from "./plans";
 import { countSegments } from "./count-segments";
-import { noteChange, savedAll, setupLine } from "./changes";
+import { noteChange, setupLine } from "./changes";
 import { CREATIONS_OFF_DAYS } from "./end-dates";
 import { FEATURES, type Feature, appsNamed, asksPerson, lineOf, needLine, needsOf, onIn, turnsOn } from "./consent";
 import { playerAccounts } from "./player-mail";
@@ -28,7 +28,7 @@ import { profileOf, saveProfile } from "./profile";
 import { PUBLIC_KEY, addPublicKey, publicKeysOf, revokePublicKey } from "./public-keys";
 import { REASONS, type Reason } from "./reasons";
 import { report } from "./report";
-import { type Setup as SetupSent, board, boardKey, messageId, newsInput, origins, period, profile, roomId, screenshots, segment, setup, simulate, statsPart, type TemplateInput, webhook } from "./schemas";
+import { type Setup as SetupSent, board, boardKey, messageId, newsInput, origins, period, profile, roomId, ruleKey, screenshots, segment, setup, simulate, statsPart, type TemplateInput, webhook } from "./schemas";
 import { reachesOut } from "./studio";
 import { SECRET_KINDS } from "./which-key";
 import { issuesOf } from "./wire";
@@ -39,6 +39,8 @@ function lastLook(sent: TemplateInput[], saved?: object) {
   return sent.map((one) => (one.off || old.some((is) => JSON.stringify(is) === JSON.stringify(one)) ? one : { ...one, off: true }));
 }
 
+/** More items than this and get_setup names their keys only, until the agent asks for some. */
+const MANY_ITEMS = 100;
 /**
  * The server for coding agents. Every answer is built from named fields. It never holds a player's id, `look`, `show`, a raw event,
  * a player's name, a secret key, a hash or an email address of a player (the contact in `sign_in` is the developer's own): a player could write orders for the agent there.
@@ -224,7 +226,7 @@ function serve(who: Connection) {
           boards,
           ...Object.fromEntries(sets.map(([name, list]) => [name, list.map(({ key }) => key)])),
           ...(hooks.webhooks.length > 0 && {
-            webhooks: hooks.webhooks.map(({ id, url, events, off, failing_since }) => ({ id, url: shortUrl(url), events, off, failing_since })),
+            webhooks: hooks.webhooks.map(({ id, url, events, off, failing_since, rules_fault }) => ({ id, url: shortUrl(url), events, off, failing_since, ...(rules_fault && { rules_fault }) })),
             // No body: it names players.
             last_messages: hooks.messages.slice(0, 5).map(({ number, webhook, type, created_at, state, tries, status, next_try_at }) => ({ number, webhook, type, created_at, state, tries, status, next_try_at })),
           }),
@@ -305,10 +307,17 @@ function serve(who: Connection) {
     "get_setup",
     {
       title: "Show the setup",
-      does: "Everything that an app is set up with: boards, streaks, currencies, goals, counters, rules, leagues, player segments (`segments`), live config (`config`), `items` and `item_use`, guest_days, daily_draw_size when it is not 3, the other times that were made shorter (quiet_days, feedback_days, ledger_days, log_days), names, checks, check_config with the wording that is not ours, show_platforms, privacy_url, unique_visitors, sign_in, saves, creations, feedback, friends, online, products and purchases (what a purchase at Apple or Google gives), messages, languages, teams, studio_from, `rooms`, `ladders` and `tournaments`, with every setting. Read it before you change one with save_setup or save_boards.",
-      input: z.strictObject({ app }),
+      does: "Everything that an app is set up with: boards, streaks, currencies, goals, counters, rules, leagues, player segments (`segments`), live config (`config`), `items` and `item_use`, guest_days, daily_draw_size when it is not 3, the other times that were made shorter (quiet_days, feedback_days, ledger_days, log_days), names, checks, check_config with the wording that is not ours, show_platforms, privacy_url, unique_visitors, sign_in, saves, creations, feedback, friends, online, products and purchases (what a purchase at Apple or Google gives), messages, languages, teams, studio_from, `rooms`, `ladders` and `tournaments`, with every setting. With more than " + MANY_ITEMS + " items, `items` has their keys only: ask again with `items` for the settings of those that you need. Read it before you change one with save_setup or save_boards.",
+      input: z.strictObject({ app, items: z.array(ruleKey).min(1).max(MANY_ITEMS).optional().describe(`The keys of the items to show with their settings, for an app with more than ${MANY_ITEMS} items.`) }),
     },
-    async ({ app: id }) => inApp(id, async (_app, object) => say({ app: id, ...(await object.setup()) })),
+    async ({ app: id, items: asked }) =>
+      inApp(id, async (_app, object) => {
+        const setup = (await object.setup()) as { items?: { key: string }[] };
+        const { items = [] } = setup;
+        const shown = asked ? items.filter(({ key }) => asked.includes(key)) : items;
+        // A thousand items with their settings are hundreds of KB, more than an agent can read.
+        return say({ app: id, ...setup, ...(items.length && { items: shown.length > MANY_ITEMS ? shown.map(({ key }) => key) : shown }) });
+      }),
   );
 
   tool(
@@ -343,8 +352,8 @@ function serve(who: Connection) {
         feedback: setup.shape.feedback.describe("On: players can send the developer short messages from the game. No tool shows you one: the person reads them on the Feedback page of the app. Ask the person before you turn it on, and build the notice and the list that the guide `feedback` describes. Off takes no new messages and deletes none. Only an owner or an admin can turn it on. " + needLine("feedback")),
         friends: setup.shape.friends.describe("Friends, followers and blocks. `codes`: players become friends only by a code that one gives to the other. `open`: they can also send requests and follow players who allow it. `null` turns friends off and deletes every friend, follower, request and block, and going from `open` to `codes` deletes the requests and followers, so ask the person first. Build the Remove and Block buttons that the guide `friends` describes before you turn it on. No tool shows you who is friends with whom. Only an owner or an admin can change it. " + needLine("friends")),
         online: setup.shape.online.describe("On: friends can see who of them is online. It needs `friends`, and it is off for each player until that player turns it on. Off ends what every player chose, so ask the person first. Build the switch for the player, and read the guide `online` before you turn it on. No tool shows you who is online. Only an owner or an admin can change it. " + needLine("online")),
-        rooms: setup.shape.rooms.describe("Kinds of live matches for 2 to 16 players over a WebSocket, 10 at most. `off: true` makes no new room, and matches that run go on. They stay when you leave them out, also with `complete`. Ask the person who decides the result (`referee`) and whether strangers may meet (`matchmaking`), and read the guide `rooms` first. Only an owner or an admin can change one. " + needLine("rooms") + " " + needLine("matchmaking")),
-        ladders: setup.shape.ladders.describe("Ratings of players from their matches, 5 at most. Each needs a board of its own with `mode: latest`. With `referee: agree` two players can make up a result, so its board gives no prizes. Only an owner or an admin can change one."),
+        rooms: setup.shape.rooms.describe("Kinds of live matches for 2 to 16 players over a WebSocket, 10 at most. `off: true` makes no new room, and matches that run go on. They stay when you leave them out, also with `complete`. Ask the person who decides the result (`referee`) and whether strangers may meet (`matchmaking`), and read the guide `rooms` first. With `referee: rules`, the person's server judges each move, and one webhook needs the event `room.move`: guide `match_rules`. In a match over days (`away_seconds: null`), `matchmaking.wait_days` lets a player wait for strangers with the game closed, 1 to 7 days. With `rated: false` the ladder finds opponents and no match moves its ratings. `stand_ins` lets players leave a team or a run behind that others play against while they are away: it needs `referee: rules`, 2 seats and `away_seconds: null`, and the person's server plays that side. Ask the person before you turn on either. Only an owner or an admin can change one. " + needLine("rooms") + " " + needLine("matchmaking") + " " + needLine("stand_ins")),
+        ladders: setup.shape.ladders.describe("Ratings of players from their matches, 5 at most. Each needs a board of its own with `mode: latest`. With `referee: agree` two players can make up a result, so its board gives no prizes. Room kinds with `referee: rules` take a ladder with `server`. Only an owner or an admin can change one."),
         tournaments: setup.shape.tournaments.describe("Contests with a sign-up, a start, an end and prizes, 10 at most: `kind` is `score` (a board counts), `knockout` or `swiss` (matches, and the person's server sends each result). One that runs keeps the settings that it opened with. Ask the person for the times, the fee and the prizes. Never use it for real money: a fee can't be in a currency that players can buy. The tool `tournaments` cancels one. No tool signs a player up or sets a result. Only an owner or an admin can change one. Read the guide `tournaments`. " + needLine("tournaments")),
         teams: setup.shape.teams.describe("`{ size }` turns teams on, with the most members of one. `null` turns them off and removes nothing. Read the guide `teams` first."),
         segments: setup.shape.segments.describe("Player segments: named groups of players, each by a condition `when`. A rule or a value of live config can then name one. Only an owner or an admin can change who is in one that live config names. Read the guide `segments` first. " + needLine("segments")),
@@ -359,7 +368,7 @@ function serve(who: Connection) {
         complete: setup.shape.complete.describe("True when this is the whole setup, such as a file of the repo: what it leaves out is turned off."),
         replay: setup.shape.replay.describe("With `check: true`: also count the app's last events again with this setup. The answer has counts only."),
         // Social.
-        invites: setup.shape.invites.describe("`{ minutes }` lets a player invite a friend to play now. It needs `friends`. `null` turns it off. Only an owner or an admin can turn it on. " + needLine("play_invites")),
+        invites: setup.shape.invites.describe("`{ minutes }` lets a player invite a friend to play. `minutes` is how long it stays open, 1 to 10080, which is 7 days: minutes for a match that starts now, days for a match over days. It needs `friends`. `null` turns it off. Only an owner or an admin can turn it on. " + needLine("play_invites")),
         invite_links: setup.shape.invite_links.describe("Links that a player shares to bring in others. `open` and `web` are addresses of the game with `{code}` once: ask the person for them, and never make one up. `referral` names the action that confirms a new player and the action that the inviter gets. `null` turns the links off. Only an owner or an admin can turn them on. " + needLine("invite_links")),
         groups: setup.shape.groups.describe("Kinds of groups for boards, such as a city, up to 3. With `from: \"player\"` players choose from `values`. With `open: true` anyone can read the ranking of each group. `off: true` deletes who is in one, so ask the person first. `forget_days` deletes who is in one so many days after the last choice, so ask the person before you set or lower it. Never make a group of something sensitive, such as a religion or health. " + needLine("groups")),
         player_cards: setup.shape.player_cards.describe("What a player can see of another one: a `level`, up to 6 `goals` and up to 4 `numbers`, such as `streak.daily`. `null` turns the cards off. Only an owner or an admin can turn them on. " + needLine("player_cards") + " " + needLine("player_card_numbers")),
@@ -400,7 +409,7 @@ function serve(who: Connection) {
         if (unasked.length) return no("ask_the_person", { needs: needsOf(unasked, env.AUTH_ORIGIN), ...(goesOut.length && { ask: goesOut.join(" ") }) });
         const said = sent.replay ? await object.replay(sent, app.room) : await object.saveSetup(sent, app.room);
         const line = setupLine(said);
-        const all = savedAll(sent, await noteChange(env.DB, who, app, said, line && ask.length ? `${line} !${ask.join()}` : line));
+        const all = await noteChange(env.DB, who, app, said, line && ask.length ? `${line} !${ask.join()}` : line);
         if ("saved" in all) return say(all);
         const { refused, ...rest } = all;
         return no(refused as Reason, rest);
@@ -509,7 +518,7 @@ function serve(who: Connection) {
     "save_webhook",
     {
       title: "Set a webhook",
-      does: "Sets where we send messages about closed periods, streaks at risk, goals, levels, league moves, what a rule tells, that a player sent a message (never its text), that a live match ended or waits for the server's result, and that a player was deleted, so that the developer's server can delete them too. The messages name players, so use only the developer's own server, and ask the person to confirm the address first. " + needLine("webhooks") + " " + needLine("reminders") + " Without `id` it adds the address, or changes the webhook that has the same address. It never answers with the secret: the person reads it on the Keys and webhooks page of the app, or their server reads it with GET /v1/webhooks and the secret key. Read the guide `webhooks` first.",
+      does: "Sets where we send messages about closed periods, streaks at risk, goals, levels, league moves, what a rule tells, that a player sent a message (never its text), that a live match ended or waits for the server's result, the questions about each move of a match (`room.move`, for one webhook only: guide `match_rules`), and that a player was deleted, so that the developer's server can delete them too. The messages name players, so use only the developer's own server, and ask the person to confirm the address first. " + needLine("webhooks") + " " + needLine("reminders") + " Without `id` it adds the address, or changes the webhook that has the same address. It never answers with the secret: the person reads it on the Keys and webhooks page of the app, or their server reads it with GET /v1/webhooks and the secret key. Read the guide `webhooks` first.",
       input: z.strictObject({ app, id: webhook.shape.id.describe("Of a webhook that exists, from get_status."), url: webhook.shape.url.describe("The https address on the developer's server."), events: webhook.shape.events, off: webhook.shape.off.describe("True sends nothing more. False turns it on again.") }),
       needs: "manage",
       noKey: true,

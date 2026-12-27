@@ -66,7 +66,7 @@ const LACKS = [
   "It doesn't build balanced teams. There's no two against two, and there are no team ratings.",
   "It doesn't measure ping. If distance matters in your game, send a region as one of your fields.",
   "Ratings are plain Elo, one number per player and ladder. They don't track how sure that number is, and you can't change the formula.",
-  "ScoreRoost doesn't know the rules of your game, so it can't tell a legal move from an illegal one.",
+  "ScoreRoost doesn't know the rules of your game. Only your server can refuse an illegal move, in matches where players take turns.",
   "Nobody can watch a match or join one that has started, and there's no chat.",
   `Up to ${MATCHMAKING.waiting.toLocaleString("en-US")} players of one app can wait at the same time, and up to ${MATCHMAKING.made} of them can be guests. After that, new ones can't join the queue until there's room.`,
   `A player can join the queue ${MATCHMAKING.a_day.usual} times a day, or ${MATCHMAKING.a_day.made} times as a guest.`,
@@ -146,7 +146,7 @@ export const matchmaking: Show = {
               Two players can meet right away if they're within {MATCHMAKING.near} points of each other. Every second that both have waited adds {MATCHMAKING.wider} more. So a busy game gets close matches, and players in a quiet one can still find someone.
             </p>
             <p>
-              You decide when to give up, from {MATCHMAKING.wait.least} seconds to {MATCHMAKING.wait.most / 60} minutes.
+              You decide when to give up, from {MATCHMAKING.wait.least} seconds to {MATCHMAKING.wait.most / 60} minutes. A match over days can <a href="#closed">look for days</a>.
             </p>
           </div>
           <div>
@@ -222,6 +222,37 @@ export const matchmaking: Show = {
                 </dd>
               </div>
             ))}
+          </dl>
+        </div>
+      </section>
+
+      <section className="part wrap" id="closed">
+        <div className="split">
+          <div>
+            <h2>Find an opponent while the game is closed</h2>
+            <p>
+              For matches over days, nobody has to sit in the queue. Set <code>matchmaking.wait_days</code> from 1 to {MATCHMAKING.days}, and your game calls <code>POST /v1/public/PUBLIC_KEY/rooms/find</code> once. When somebody fits, the match begins, and whoever waited gets a message if you wrote the text for it.
+            </p>
+          </div>
+          <dl className="lines">
+            <div>
+              <dt>The search widens by the hour</dt>
+              <dd>
+                It starts at {MATCHMAKING.near} points each way and adds {MATCHMAKING.wider} for every hour of waiting.
+              </dd>
+            </div>
+            <div>
+              <dt>Ratings that only pick opponents</dt>
+              <dd>
+                Turn off rated matches for a room kind, and a ladder still finds the opponent, but no match moves its ratings.
+              </dd>
+            </div>
+            <div>
+              <dt>No waiting at all</dt>
+              <dd>
+                Players can also <a href="/turn-based-games#strangers">play against a team that somebody left behind</a>, if your server judges the moves.
+              </dd>
+            </div>
           </dl>
         </div>
       </section>

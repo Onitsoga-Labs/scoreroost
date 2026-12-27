@@ -21,7 +21,6 @@ const EMAIL = "push@made-up-game.iam.gserviceaccount.com";
 const pem = (bytes: ArrayBuffer) => `-----BEGIN ${"PRIVATE"} KEY-----\n${Buffer.from(bytes).toString("base64").replace(/.{64}/g, "$&\n")}\n-----END ${"PRIVATE"} KEY-----\n`;
 let p8: string, rsa: string;
 beforeAll(async () => {
-  await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '100')").run();
   const [ec, other] = (await Promise.all([
     crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]),
     crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", hash: "SHA-256", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) }, true, ["sign", "verify"]),
@@ -84,7 +83,7 @@ describe("get_studio", () => {
   it("shows an owner what is set, without a person, an address or a secret", async () => {
     const { actor, agent, app, apple, firebase, browser, who } = await full();
     const member = await joined(actor.workspace, "member");
-    await run("INSERT INTO invite (hash, workspace, email, role, created_by, created, expires) VALUES (?, ?, 'invited@scoreroost.test', 'member', ?, 0, ?)", "h".repeat(64), actor.workspace, actor.user, Date.now() + 60_000);
+    expect((await who.post(`/api/people/${actor.workspace}/members`, { email: "added@scoreroost.test", role: "member" })).status).toBe(200);
     await addCopyKey(env, actor, { prefix: "sr_ck_AAAAAA", hash: "c".repeat(64) }, () => {});
     await run("UPDATE workspace SET google_clients = ? WHERE id = ?", JSON.stringify([GOOGLE]), actor.workspace);
 
@@ -92,7 +91,7 @@ describe("get_studio", () => {
     expect(body).toEqual({
       name: "My studio", role: "owner", apps: 1, in_the_app: expect.stringContaining("Studio settings"),
       logo: null, viewer_messages: false, sign_in: { google: [GOOGLE], apple: [] }, play_games: [GOOGLE], steam: [{ app_id: 480, app: null }],
-      store_keys: expect.any(Array), people: 2, open_invites: 1, agents: 2, copy_keys: 1,
+      store_keys: expect.any(Array), people: 3, never_signed_in: 1, agents: 2, copy_keys: 1,
     });
     expect(body.store_keys.sort((a: { kind: string }, b: { kind: string }) => a.kind.localeCompare(b.kind))).toEqual([
       { id: apple, kind: "apns", app: null, key_id: "ABC123DEFG", team: "TEAM123456", bundles: ["com.example.game"], wrong: null },

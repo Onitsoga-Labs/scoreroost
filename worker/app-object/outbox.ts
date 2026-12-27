@@ -83,6 +83,19 @@ const COLUMNS = "id, url, events_json, version, changed, oldest, failing, off, c
 export const endpoints = (store: Store) => store.all<Endpoint>(`SELECT ${COLUMNS} FROM endpoint ORDER BY created, id`);
 export const endpoint = (store: Store, id: string) => store.all<Endpoint>(`SELECT ${COLUMNS} FROM endpoint WHERE id = ?`, id)[0];
 
+/** The one event that is a question: which moves a match takes. It never waits here. A room asks by itself: worker/ask-rules.ts. */
+const RULES_EVENT: WebhookEvent = "room.move";
+const judges = ({ events_json }: Pick<Endpoint, "events_json">) => (JSON.parse(events_json) as string[]).includes(RULES_EVENT);
+/** The webhook that judges the matches of this app, when it is on. */
+export const rulesHook = (store: Store) => endpoints(store).find((one) => one.off === null && judges(one));
+/** Writes down the last question that got no good answer. `because`: a field or a word of ask-rules.ts, and never what was in it. */
+export type RulesFault = { at: string; status: number | null; because: string };
+export const rulesFailed = (store: Store, id: string, fault: RulesFault) => void store.all("UPDATE endpoint SET fault_json = ? WHERE id = ?", JSON.stringify(fault), id);
+export const rulesFault = (store: Store, id: string) => {
+  const [row] = store.all<{ fault_json: string | null }>("SELECT fault_json FROM endpoint WHERE id = ?", id);
+  return row?.fault_json ? (JSON.parse(row.fault_json) as RulesFault) : null;
+};
+
 /** Ends the rest of a webhook: somebody asks to try it now. */
 const wake = (store: Store, id: string) => void store.all("UPDATE endpoint SET rest_until = NULL WHERE id = ? AND rest_until IS NOT NULL", id);
 
@@ -102,6 +115,8 @@ export function saveEndpoint(store: Store, asked: { id?: string; url: string; ev
   const old = all.find(({ id, url }) => (asked.id ? id === asked.id : url === asked.url));
   if (asked.id && !old) return { refused: "no_webhook" as const };
   if (!old && all.length >= MOST_WEBHOOKS) return { refused: "too_many_webhooks" as const };
+  // Two servers can't both judge one match.
+  if (asked.events.includes(RULES_EVENT) && all.some((one) => one.id !== old?.id && judges(one))) return { refused: "one_rules_webhook" as const };
 
   const events = JSON.stringify([...asked.events].sort());
   const id = old?.id ?? randomBytes(12).toString("base64url");
@@ -112,7 +127,7 @@ export function saveEndpoint(store: Store, asked: { id?: string; url: string; ev
   const failing = old && old.url === asked.url && old.off === null && !asked.off ? old.failing : null;
   store.all(
     `INSERT INTO endpoint (id, url, events_json, failing, off, created) VALUES (?, ?, ?, ?, ?, ?)
-     ON CONFLICT DO UPDATE SET url = excluded.url, events_json = excluded.events_json, failing = excluded.failing, off = excluded.off, rest_until = NULL`,
+     ON CONFLICT DO UPDATE SET url = excluded.url, events_json = excluded.events_json, failing = excluded.failing, off = excluded.off, rest_until = NULL, fault_json = iif(url = excluded.url, fault_json, NULL)`,
     id,
     asked.url,
     events,
@@ -237,9 +252,10 @@ export function tried(store: Store, sent: Line, status: number | null, now: numb
 const NAMED = `(player IN (SELECT value FROM json_each(?1)) OR (player IS NULL AND (
   EXISTS (SELECT 1 FROM json_each(body, '$.data.top') WHERE value ->> '$.player' IN (SELECT value FROM json_each(?1)))
   OR EXISTS (SELECT 1 FROM json_each(body, '$.data.players') WHERE value IN (SELECT value FROM json_each(?1)))
+  OR body ->> '$.data.stand_in.player' IN (SELECT value FROM json_each(?1))
   OR EXISTS (SELECT 1 FROM json_each(body, '$.data.matches') WHERE value ->> '$.a.player' IN (SELECT value FROM json_each(?1)) OR value ->> '$.b.player' IN (SELECT value FROM json_each(?1))))))`;
 
-type Body = { type: WebhookEvent | "studio" | "test"; created_at: string; data: { player?: string | null; players?: string[] | number; top?: { player: string }[]; matches?: { a: { player: string }; b: { player: string } }[] } };
+type Body = { type: WebhookEvent | "studio" | "test"; created_at: string; data: { player?: string | null; players?: string[] | number; stand_in?: { player: string | null }; top?: { player: string }[]; matches?: { a: { player: string }; b: { player: string } }[] } };
 
 /** The list `players`. For a tournament that ended it is a number. */
 const listed = ({ players }: Body["data"]) => (Array.isArray(players) ? players : []);
@@ -247,8 +263,8 @@ const listed = ({ players }: Body["data"]) => (Array.isArray(players) ? players 
 /** A message without these players, or null when it says nothing without them. A round of a tournament loses only their matches, and the end of a match only their names: the server has to answer both, or they count for nobody. */
 function without(body: string, gone: Set<unknown>): string | null {
   const message = JSON.parse(body) as Body;
-  const { matches, players } = message.data;
-  const left = message.type === "room.finished" && Array.isArray(players) ? { players: players.filter((id) => !gone.has(id)) } : { matches: matches?.filter(({ a, b }) => !gone.has(a.player) && !gone.has(b.player)) };
+  const { matches, players, stand_in } = message.data;
+  const left = message.type === "room.finished" && Array.isArray(players) ? { players: players.filter((id) => !gone.has(id)), ...(stand_in && { stand_in: { ...stand_in, player: gone.has(stand_in.player) ? null : stand_in.player } }) } : { matches: matches?.filter(({ a, b }) => !gone.has(a.player) && !gone.has(b.player)) };
   return Object.values(left)[0]?.length ? JSON.stringify({ ...message, data: { ...message.data, ...left } }) : null;
 }
 
@@ -272,6 +288,7 @@ export function renameInMessages(store: Store, from: string, to: string) {
     const name = (id: string) => (id === from ? to : id);
     if (data.player === from) data.player = to;
     if (Array.isArray(data.players)) data.players = [...new Set(data.players.map(name))];
+    if (data.stand_in?.player === from) data.stand_in.player = to;
     for (const line of [...(data.top ?? []), ...(data.matches ?? []).flatMap(({ a, b }) => [a, b])]) line.player = name(line.player);
     store.all("UPDATE outbox SET body = ? WHERE number = ?", JSON.stringify(message), number);
   }
@@ -282,7 +299,8 @@ export const messagesAbout = (store: Store, id: string) =>
   store.all<{ body: string }>(`SELECT body FROM outbox WHERE ${NAMED} ORDER BY number`, JSON.stringify([id])).map(({ body }) => {
     const message = JSON.parse(body) as Body;
     if (message.data.top) message.data.top = message.data.top.filter(({ player }) => player === id);
-    if (Array.isArray(message.data.players)) message.data.players = [id];
+    if (Array.isArray(message.data.players)) message.data.players = message.data.players.filter((one) => one === id);
+    if (message.data.stand_in) message.data.stand_in.player = message.data.stand_in.player === id ? id : null;
     const { matches } = message.data;
     const own = <Side extends { player: string }>(side: Side) => (side.player === id ? side : ({} as Side));
     if (matches) message.data.matches = matches.filter(({ a, b }) => a.player === id || b.player === id).map((match) => ({ ...match, a: own(match.a), b: own(match.b) }));

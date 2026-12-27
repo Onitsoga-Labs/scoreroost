@@ -286,9 +286,8 @@ class Copy {
     return this.hands.wrangler([...args, "-c", config], { account: this.install.account, show });
   }
 
-  /** `late`: a question that is newer than some copies, so an update may ask it too. */
-  ask<T>(question: string, schema: z.ZodType<T>, wrong: string, late = false): T {
-    if (this.how === "update" && !late) stop("This copy is not finished yet. Run `bun run setup`.");
+  ask<T>(question: string, schema: z.ZodType<T>, wrong: string): T {
+    if (this.how === "update") stop("This copy is not finished yet. Run `bun run setup`.");
     for (;;) {
       const answer = this.hands.ask(question) ?? stop("This needs your answer. Run it in a terminal.");
       const read = schema.safeParse(answer);
@@ -322,17 +321,17 @@ class Copy {
     this.accountName = plain(accounts[at - 1]!.name);
   }
 
-  /** Who sends the mails, once for each copy. Without a terminal nobody can answer, and a copy works without email, so then it goes on and asks the next time. */
+  /** Who sends the mails, once for each copy. Without a terminal nobody can answer, and a copy works without email, so then it goes on and the next setup asks. An update asks nothing. */
   async askSender() {
     const asked = this.install.from === undefined;
-    if (asked && !this.hands.terminal) return this.hands.say("This copy has no sender address yet, so it sends no email. Run `bun run setup` in a terminal to add one.");
+    if (asked && (!this.hands.terminal || this.how === "update")) return this.hands.say("This copy has no sender address yet, so it sends no email. Run `bun run setup` in a terminal to add one.");
     if (asked) {
-      this.hands.say(`Email is for warnings about spending limits and errors, for invites${this.install.sign_in === "codes" ? ", and for sign-in codes" : ""}. It needs a domain in this Cloudflare account that is set up for Email Sending.`);
+      this.hands.say(`Email is for warnings about spending limits and errors, for people you add${this.install.sign_in === "codes" ? ", and for sign-in codes" : ""}. It needs a domain in this Cloudflare account that is set up for Email Sending.`);
       this.hands.say("On the Free plan, mail reaches only addresses that you verified at Cloudflare. Without a domain no email is possible: then look at the owner's page from time to time.");
-      this.save({ from: this.ask("The address that sends the emails, such as hello@example.com. Press Enter to send no email:", typed.pipe(address.or(z.literal(""))), "Type a whole email address, or nothing.", true) });
+      this.save({ from: this.ask("The address that sends the emails, such as hello@example.com. Press Enter to send no email:", typed.pipe(address.or(z.literal(""))), "Type a whole email address, or nothing.") });
     }
     const { from } = this.install;
-    if (!from || (!asked && this.how === "update")) return;
+    if (!from || this.how === "update") return;
     // Wrangler knows whether the domain is set up. What it does not say is "not tested", and never stops the setup.
     const domain = from.split("@")[1]!;
     const ran = await this.wrangler(["email", "sending", "settings", domain]);
@@ -395,7 +394,7 @@ class Copy {
     if (!ran.ok) return this.failed("Cloudflare did not list your databases.", ran);
     return z.array(z.object({ name: z.string(), uuid: z.uuid() })).parse(JSON.parse(ran.out)).find((one) => one.name === name)?.uuid;
   }
-  things = (name: string): [kind: keyof Copy["has"], name: string][] => [["worker", name], ["database", `${name}-db`], ["bucket", `${name}-backups`], ["bucket", `${name}-pictures`]];
+  things = (name: string): [kind: keyof Copy["has"], name: string][] => [["worker", name], ["database", `${name}-db`], ["bucket", `${name}-backups`], ["bucket", `${name}-files`]];
 
   async pickName() {
     while (!this.install.name) {
@@ -753,7 +752,7 @@ export async function code(hands: Hands, email: string | undefined) {
   const secrets = copy.secrets() ?? stop(`${SECRETS} is gone. Put your copy of the file back, then run the command again.`);
   if (copy.unsent().some(([name]) => name === "BETTER_AUTH_SECRET")) stop(`${SECRETS} has a new BETTER_AUTH_SECRET, and the copy does not have it yet. Run \`bun run setup\` first.`);
   await copy.code(read.data, secrets.BETTER_AUTH_SECRET);
-  hands.say("It lets in the owner, somebody who has an account, and somebody with an open invite. Nobody else.");
+  hands.say("It lets in the owner, and everybody who was added in the copy. Nobody else.");
   hands.say(`If the page refuses it, BETTER_AUTH_SECRET was changed at Cloudflare and not in ${SECRETS}. Write a new one into that file and run \`bun run setup\`.`);
 }
 

@@ -7,7 +7,7 @@ import { runJob } from "../worker/jobs";
 import { QUIET_MONTHS } from "../worker/numbers";
 import { MONTHS, endQuietLogins, quietNow } from "../worker/quiet-logins";
 import { setLastDay } from "../worker/ending";
-import { Agent, Person, api } from "./agent";
+import { Agent, Person, api, madeStudio } from "./agent";
 import { turns } from "./wait";
 
 /* The life of a login: how it gets another address, the trace of each sign-in, and the end of one that nobody uses. */
@@ -19,7 +19,7 @@ let down = false;
 beforeEach(async () => {
   [mails, down] = [[], false];
   Object.assign(env, { MAIL_FROM: "sign-in@scoreroost.test", EMAIL: { send: async (sent: Mail) => (down ? Promise.reject(new Error("no")) : void mails.push(sent)) } });
-  await run("DELETE FROM ops_setting WHERE name <> 'sign_ups_per_day'"); // test/setup.ts opens the sign-up.
+  await run("DELETE FROM ops_setting");
 });
 const run = (query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).run();
 const one = <T>(query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).first<T>();
@@ -287,5 +287,30 @@ describe("a login that nobody uses", () => {
     expect((await send(desk, "GET", "/api/ops/quiet")).body).toMatchObject({ months: 24, deletes: false });
     expect((await send(new Person("x@scoreroost.test"), "GET", "/api/ops/quiet")).status).toBe(401);
     expect(await runJob(env, "logins", Date.now())).toBe(true);
+  });
+});
+
+describe("a login that somebody added and nobody used", () => {
+  const DAY = 86_400_000;
+  const NOW = Date.UTC(2029, 0, 15);
+  /** Made so many days before NOW. `proved`: they signed in. */
+  const login = (name: string, days: number, proved = 0) => run(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, '', ?1 || '@added.test', ?2, ?3, ?3)`, name, proved, new Date(NOW - days * DAY).toISOString());
+  const left = async () => (await env.DB.prepare(`SELECT id FROM "user" WHERE email GLOB '*@added.test' ORDER BY id`).all<{ id: string }>()).results.map(({ id }) => id);
+
+  it("goes after 30 days, also when the desk turned the rest off. Never one that signed in, or that owns a studio", async () => {
+    await run("INSERT INTO ops_setting (name, value) VALUES ('quiet_login_months', 'off')");
+    await run("DELETE FROM ops_audit");
+    for (const [name, days, proved] of [["young", 29, 0], ["old", 31, 0], ["used", 400, 1], ["boss", 31, 0]] as const) await login(name, days, proved);
+    await madeStudio("bosses", "boss");
+    await madeStudio("theirs");
+    await run("INSERT INTO member VALUES ('theirs', 'old', 'admin', 0)");
+    mails = [];
+    expect(await endQuietLogins(env, NOW)).toBe("off, 1 never used");
+    expect(await left()).toEqual(["boss", "used", "young"]);
+    expect(await one("SELECT count(*) AS n FROM member WHERE user = 'old'")).toEqual({ n: 0 });
+    expect((await env.DB.prepare("SELECT what, target FROM ops_audit").all()).results).toEqual([{ what: "person.unused", target: "old" }]);
+    expect(await endQuietLogins(env, NOW + 2 * DAY)).toBe("off, 1 never used");
+    expect(await left()).toEqual(["boss", "used"]);
+    expect(mails).toEqual([]); // They never wanted to hear from us.
   });
 });

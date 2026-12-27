@@ -62,8 +62,8 @@ export async function api<T>(path: string, { method = "GET", body, signal }: { m
   if (res.ok && said) return said as T;
   const { error, message, ...more } = said ?? {};
   const field = (more.issues as { message: string }[] | undefined)?.[0]?.message;
-  // The desk has words of its own for a restore that stopped half way, and a save for a copy that was just updated. They stay.
-  const words = (error === "closed_for_now" || error === "busy") && message !== REASONS[error as "busy"] ? undefined : WORDS[error];
+  // The desk has words of its own for a restore that stopped half way. They stay.
+  const words = error === "closed_for_now" && message !== REASONS.closed_for_now ? undefined : WORDS[error];
   throw error ? { ...more, code: error, message: field ?? words ?? message ?? BROKEN.message } : BROKEN;
 }
 

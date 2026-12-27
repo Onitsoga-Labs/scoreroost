@@ -25,7 +25,6 @@ import { AppPages, Overview, useApp } from "./app";
 import { AppList } from "./apps";
 import { Connect, SignIn } from "./door";
 import { Events } from "./events";
-import { Invite } from "./invite";
 import { Pages } from "./motion";
 import { page } from "./page";
 import { People } from "./people";
@@ -117,7 +116,6 @@ createRoot(document.getElementById("root")!).render(
             <Route path="/" element={<Navigate to="/app" replace />} />
             <Route path="/signin" element={<SignIn />} />
             <Route path="/connect" element={<Connect />} />
-            <Route path="/invite" element={<Invite />} />
             <Route path="/app" element={<Shell />}>
               <Route index element={<Start />} />
               <Route path="s/+new" element={<NewStudioPage />} />

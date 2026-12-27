@@ -1,5 +1,5 @@
 import { MOMENTS, type Moment, OFFERED } from "../src/message-draft";
-import { NEW_SHARES, USUAL_MESSAGES } from "../worker/app-object/made";
+import { PART_SHARES, USUAL_MESSAGES } from "../worker/app-object/made";
 import { needLine, noticeOf } from "../worker/consent";
 import { INBOX_DAYS, NEWS_DAYS } from "../worker/end-dates";
 import { CANNOT } from "../worker/guide";
@@ -166,7 +166,10 @@ export const messages: Page = {
         ))}
       </ul>
       <p>
-        <code>turn_ends</code> is the exception. A reminder needs its own words, so it's only sent if a text names it. <a href="/docs/rooms#days">How players are reminded of a turn</a>
+        <code>turn_ends</code> is an exception. A reminder needs its own words, so it's only sent if a text names it. <a href="/docs/rooms#days">How players are reminded of a turn</a>
+      </p>
+      <p>
+        <code>stand_in</code> needs its own text too. It tells a player that somebody played against what they left behind, and <code>{"{place}"}</code> is 1 if theirs won and 2 if it lost. <a href="/docs/match-rules#stand-ins">Play against a team that somebody left behind</a>
       </p>
       <p>
         For <code>rule</code>, add <code>{'{ "message": "your-key" }'}</code> to <code>do</code> of <a href="/docs/rules">a rule</a>. For <code>server</code>, send <code>template</code>, <code>values</code> for its text and, if your game needs it, <code>data</code> to <Ref id="send-messages">the same call</Ref> as above, without <code>message</code>.
@@ -218,7 +221,7 @@ export const messages: Page = {
           Sending a message to {MESSAGE_LIMITS.players} players is one call and counts as one event, but your copy writes a row for each of them. News is written once, however many players read it, so use it for everyone.
         </li>
         <li>
-          Messages can use up to {NEW_SHARES.messages.server}% of <a href="/docs/cost#a-day">what your app may write in a day</a>. After that you get <Err of="share_used" />, and scores still count. Texts that nobody waits for stop earlier, at {USUAL_MESSAGES}% of that part. The rest is for turns, invites and messages with <code>"awaited": true</code>, so a text to thousands of players leaves room for them.
+          Messages can use up to {PART_SHARES.messages.server}% of <a href="/docs/cost#a-day">what your app may write in a day</a>. After that you get <Err of="share_used" />, and scores still count. Texts that nobody waits for stop earlier, at {USUAL_MESSAGES}% of that part. The rest is for turns, invites and messages with <code>"awaited": true</code>, so a text to thousands of players leaves room for them.
         </li>
       </ul>
 

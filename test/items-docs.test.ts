@@ -44,13 +44,14 @@ it("runs every example of the page: a shop and gift codes, from a server and fro
   const state = { secret: await sealSignedIn(app.id, { id: "ann", handle, until: Date.now() + 86_400_000 }) };
   const call = async (method: string, path: string, body?: unknown, secret?: string, id?: string) =>
     (await worker(`${SITE}/v1/public/${key}${path}`, { method, headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(secret && { Authorization: `Bearer ${secret}` }), ...(id && { "Idempotency-Key": id }) }, body: body ? JSON.stringify(body) : undefined })).json();
-  const game = await run(shopOfGame, { call, state }, "return { shop, mine, buy, use, wear };");
+  const game = await run(shopOfGame, { call, state }, "return { shop, mine, buy, use, wear, dress };");
   const { items } = await game.shop();
   const potion = items.find((one: { key: string }) => one.key === "potion");
   expect(await game.buy(potion, "press-1")).toMatchObject({ balance: 280 });
   expect(await game.buy(potion, "press-1")).toMatchObject({ duplicate: true });
   expect(await game.use("potion")).toMatchObject({ amount: 2 });
   expect(await game.wear("hat", "red-hat")).toEqual({ worn: { hat: "red-hat" } });
+  expect(await game.dress({ hat: "red-hat" })).toEqual({ worn: { hat: "red-hat" } });
 
   await run(shared, {});
   const { codes } = await run(once, {}, "return { codes };");

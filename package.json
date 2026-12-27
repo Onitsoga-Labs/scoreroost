@@ -1,6 +1,6 @@
 {
   "name": "scoreroost",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "dependencies": {
@@ -56,8 +56,8 @@
       "AUTO_UPDATE": {
         "description": "**Automatic updates: type `on`, or leave `off`.** With `on`, your copy installs new versions by itself at night. **Careful: a new version can break your copy while nobody is watching.** With `off`, you start each update yourself. Either way, open the link at the end of the build log once. You can change this later in `wrangler.jsonc`."
       },
-      "PICTURES": {
-        "description": "**File storage for pictures (R2).** The logos, icons and screenshots that you and your team upload go here. It's separate from the backups. **You can leave the location empty** here too."
+      "FILES": {
+        "description": "**File storage for your files (R2).** The files of your studios go here. Today those are the logos, icons, banners and screenshots that you and your team upload. It's separate from the backups. **You can leave the location empty** here too."
       }
     }
   }

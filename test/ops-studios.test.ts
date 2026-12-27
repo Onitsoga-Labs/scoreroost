@@ -307,7 +307,7 @@ it("takes a picture down and tells the owner, or the admins when there is none",
   await put(id, "logo-admin", "admin");
   const game = await app(id);
   const picture = async (name: string, of: string | null) => {
-    await env.PICTURES.put(`${id}/${of ? `${of}/` : ""}logo/${name}.png`, "x");
+    await env.FILES.put(`studios/${id}/${of ? `apps/${of}/` : ""}logo/${name}.png`, "x");
     await run("INSERT INTO picture VALUES (?, ?, ?, 'logo', 'image/png', 1, 'x', 1, NULL)", name, id, of);
     await run(`UPDATE ${of ? "app" : "workspace"} SET logo = ? WHERE id = ?`, name, of ?? id);
   };
@@ -317,7 +317,7 @@ it("takes a picture down and tells the owner, or the admins when there is none",
   const other = await made();
   expect(await said(`/studios/${other.id}/pictures/pic-studio`, "DELETE")).toEqual([404, "no_picture"]);
   expect((await desk(`/studios/${id}/pictures/pic-studio`, "DELETE")).body).toEqual({ mailed: true });
-  expect([(await row(id))!.logo, await env.PICTURES.head(`${id}/logo/pic-studio.png`)]).toEqual([null, null]);
+  expect([(await row(id))!.logo, await env.FILES.head(`studios/${id}/logo/pic-studio.png`)]).toEqual([null, null]);
   expect([to(email), to(admin)]).toEqual([["We took a logo of your studio down"], []]);
   await alone(id);
   await desk(`/studios/${id}/pictures/pic-app`, "DELETE");
@@ -327,7 +327,7 @@ it("takes a picture down and tells the owner, or the admins when there is none",
   expect((await page(id)).pictures).toEqual([]);
   // A picture of a board or a reward is no logo.
   const third = await made();
-  await env.PICTURES.put(`${third.id}/icon/pic-icon.png`, "x");
+  await env.FILES.put(`studios/${third.id}/icon/pic-icon.png`, "x");
   await run("INSERT INTO picture VALUES ('pic-icon', ?, ?, 'icon', 'image/png', 1, 'x', 1, NULL)", third.id, (await app(third.id)).id);
   expect((await desk(`/studios/${third.id}/pictures/pic-icon`, "DELETE")).body).toEqual({ mailed: true });
   expect(to(third.email)).toEqual(["We took a picture of your studio down"]);

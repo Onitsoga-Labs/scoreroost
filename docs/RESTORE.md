@@ -2,15 +2,6 @@
 
 How to get data back. There are two tools: our own copies, and Cloudflare's history.
 
-## After a way back to 0.1.1
-
-- Restore only copies from before the update, or update again first. 0.1.1 refuses a copy with a board that has an item as a prize or a list for each creation.
-- Copies that 0.1.1 makes in that time hold none of the new parts, such as items, messages and creations. A restore of one after the next update brings these back empty.
-
-## After an update to 0.4.0
-
-Do not go back to 0.3.0. It cannot read everything that 0.4.0 saves, and it refuses some of the copies that 0.4.0 made.
-
 ## Which one
 
 | What happened | Use |
@@ -24,7 +15,7 @@ Do not go back to 0.3.0. It cannot read everything that 0.4.0 saves, and it refu
 ## What our copies hold
 
 - Every night, each app that changed: `apps/<id>/<date>.jsonl`. An app without changes gets a copy each week. The daily clean-up alone is no change. A restore is one.
-- An app's copy holds boards with their open periods, players, entries, streaks with their warnings, points, goals, counters, rules, player segments, live config, leagues with tiers and seats, teams with their members and parts, webhooks with their messages (the news of a deletion only while it waits), event keys and daily usage. It also holds the inbox of players without answers and without lines that name another player, their choices about push and news, news, items with their history, gift codes as keyed hashes, purchases, groups without those that end (copies from before `forget_days` was turned on still have them), open invite links with their codes, who came by a link, ratings, tournaments with their players, A/B tests, and creations with their content and marks. It does not hold the event log, any code for a sign-in, a move or a recovery, any secret, any name of a player or a team, or any message of a player to the developer. It has no device for push, no time zone or language of a player, no crash report, no match, no invite to play and no recent player. It does hold which players and teams may have no name, and which players may send no message. For 60 days it also holds who was merged into whom (`merged_of`), as codes made from their ids with `PLAYER_HASH_KEY`, and with the choices of that merge. So no file has the id of a guest beside the account. Cloudflare's history of the database can keep a removed name, or a group that ended, for up to 30 days.
+- An app's copy holds boards with their open periods, players, entries, streaks with their warnings, points, goals, counters, rules, player segments, live config, leagues with tiers and seats, teams with their members and parts, webhooks with their messages (the news of a deletion only while it waits), event keys and daily usage. It also holds the inbox of players without answers and without lines that name another player, their choices about push and news, news, items with their history, gift codes as keyed hashes, purchases, groups without those that end (copies from before `forget_days` was turned on still have them), open invite links with their codes, who came by a link, ratings, tournaments with their players, A/B tests, and creations with their content and marks. It does not hold the event log, any code for a sign-in, a move or a recovery, any secret, any name of a player or a team, or any message of a player to the developer. It has no device for push, no time zone or language of a player, no crash report, no match, no invite to play and no recent player. It has no team that a player left behind for others, none of the developer's either, and no search for a match over days. The game saves them again, and the developer's server saves its own again. It does hold which players and teams may have no name, and which players may send no message. For 60 days it also holds who was merged into whom (`merged_of`), as codes made from their ids with `PLAYER_HASH_KEY`, and with the choices of that merge. So no file has the id of a guest beside the account. Cloudflare's history of the database can keep a removed name, or a group that ended, for up to 30 days.
 - Every night, the accounts and apps of D1: `database/<date>.json`. The spending limits of the copy, the studios and the apps are in it, and the use of each day.
 - One copy a day. A backup that you start by hand never replaces the copy of the same day.
 - An app that is being restored is not copied, also not after a restore that stopped half way, when the app is suspended.
@@ -50,7 +41,7 @@ Do not go back to 0.3.0. It cannot read everything that 0.4.0 saves, and it refu
 
 What the restore does for you:
 
-- It reads the whole copy first. A damaged copy, or one from a newer version of the code, is refused, and the app stays as it was.
+- It reads the whole copy first. A damaged copy is refused, and the app stays as it was.
 - It saves the present state first, as `before-restore-<time>`. That copy says what is closed now. The rules for it are in one file, `worker/restore-rules.ts`. A new feature adds its rule there.
 - It keeps today's deleted list. Players on it do not come back.
 - It brings back handles, the order of players, and places.
@@ -140,7 +131,7 @@ These things stay wrong:
 - After a restore of one app, its spending limits stay as they are now. After a restore of the database they are as the copy had them. Check them. What is full is worked out again within the hour.
 - The stop of a name is lost for a team that was made after the copy. A name that was allowed again since is stopped again.
 - The number of players of that day and month can be too high. So can it be after a merge that ran again, by one for each guest of that month. Players who come back count again. Those who first came after the copy count as new once more. Opens and unique visitors stay as they are now, and a day that is missing comes from the copy.
-- A merge from before the version with `merged_of`, or one that is older than 60 days, is not known. Its guest stays gone when they are on the deleted list, and the player then lacks what the guest brought. Ask the developer to import those results.
+- A merge that is older than 60 days is not known. Its guest stays gone when they are on the deleted list, and the player then lacks what the guest brought. Ask the developer to import those results.
 - A merge that happened while the copy was written, a matter of seconds, can be in the copy by half. Choose the copy of the night before when that matters.
 - Recovery codes of players stop working, because no copy holds a code. Their games must make new ones.
 - No player has a yes to the other games of their studio any more. They may have taken it back after the copy. The developer's server sends each yes again.
@@ -237,11 +228,11 @@ The app stays closed and says "Loading a backup". Nothing is lost, as long as th
 5. Revoke again each key that was revoked after that moment. Open each studio on `/ops` and look at “Player mail”. Turn it off again where it was turned off after that moment, and where the studio got a new owner.
 6. Look at the owner of each studio, and correct the ones that changed after that moment. The trail and the desk's audit are older now too, so ask the people. The next step comes by itself at 03:15 UTC. When it finds a studio whose owner deleted the account later, and that has no note and no admin, it leaves the studio closing without an end date and mails you its id. Open Studios on `/ops`, choose "Waiting for you", open that studio, and make the right person its owner under People. They must be signed in somewhere.
 7. Open Errors and jobs on `/ops` and run the job `finish_deletions`. It deletes again each account, studio and app that was deleted before. It reads their ids from the notes in R2, under `deleted/`. A note stays 60 days.
-8. Look at the trail for people who left a workspace after that moment. They are back in it. Remove them again. A secret key, a copy key or an agent key that was stopped after that moment works again, so stop it again. An invite that was taken back after that moment works again too, and shows to its person on their start page. The safe way is to empty the table `invite`, and to ask the studios to invite again.
+8. Look at the trail for people who left a workspace after that moment. They are back in it. Remove them again. A secret key, a copy key or an agent key that was stopped after that moment works again, so stop it again. Somebody who was removed before their first sign-in has a login again, so remove them again too.
    An email address that was changed after that moment is the old one again. Somebody else may read that inbox, so tell the people that they have to change it again. The line `session.new_email` of the trail is lost too, so nothing names them.
 9. Player deletions stay safe: each app still has its own list. Cancelled sessions may work again, so end all sessions.
 10. Look at the state and the dates of each studio. An old date can be over by now. Correct what changed after that moment.
-11. A picture that was uploaded after that moment has a file and no row. In the bucket whose name ends in `pictures`, look through the folders `logo`, `icons`, `banners` and `screenshots` of each studio and app. Remove each file whose id is not in the table `picture`.
+11. A picture that was uploaded after that moment has a file and no row. In the bucket whose name ends in `files`, look under `studios/` through the folders `logo`, `icons`, `banners` and `screenshots` of each studio and app. Remove each file whose id is not in the table `picture`.
 12. Look at "End of the service" in Settings on `/ops`. A restore can lose the last day, bring back one that was called off, or bring back an older date.
    1. Do this before step 14, because the job of that step also sends the mails about the end.
    2. Compare it with what you decided. The audit in D1 is older now too, so use your own notes and the mails that went out.

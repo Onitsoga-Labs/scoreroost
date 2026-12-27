@@ -61,7 +61,7 @@ it("counts the same two again for half, then for nothing, and in full a day late
     expect(half).toBeGreaterThan(0);
     expect(none).toBeGreaterThan(half);
     expect(said.slice(none).every((one) => one === 0)).toBe(true);
-    store.all("UPDATE room_seat SET at = at - ?", DAY + HOUR);
+    store.all("UPDATE room_seat SET counted = counted - ?", DAY + HOUR);
     expect(match(store, "later")[0]).toBeGreaterThan(0);
   }));
 

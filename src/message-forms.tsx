@@ -3,7 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import type { MessageGift, MessagesSent, NewsLine, NewsList, Rewards, SavedRewards, TemplateLine } from "../worker/contract";
 import { INBOX_DAYS } from "../worker/end-dates";
 import { iconPath, pictureIn } from "../worker/looks";
-import { MESSAGE_LIMITS, MOST_BEFORE, TRIGGER, USUAL, fillText, namesInTexts, needsOwn, ownOf, takesADay, textIn } from "../worker/messages";
+import { MESSAGE_LIMITS, MOST_BEFORE, TRIGGER, USUAL, fillText, namesInTexts, ownOf, takesADay, textIn } from "../worker/messages";
 import { idForm } from "../worker/numbers";
 import type { Texts } from "../worker/texts";
 import { useApp } from "./app";
@@ -368,14 +368,14 @@ function TextForm({ old, setup }: { old?: TemplateLine; setup: Rewards }) {
       )}
       {moment.thing && !(chosen && of) &&
         (things.length || of ? (
-          <Pick label={`For which ${moment.thing}`} hint="A text for one of them is sent before one for all." value={of} onChange={setOf} options={[{ value: "", label: on === "room" ? "All but the reminder before a turn ends" : "All of them" }, ...(of && !things.some(({ key }) => key === of) ? [{ value: of, label: of }] : []), ...things.map(({ key, title }) => ({ value: key, label: title }))]} />
+          <Pick label={`For which ${moment.thing}`} hint={`A text for one of them is sent before one for all.${on === "room" ? " A reminder before a turn ends, and news that someone played against what they left behind, only go out with a text of their own." : ""}`} value={of} onChange={setOf} options={[{ value: "", label: on === "room" ? "All but the two that need their own text" : "All of them" }, ...(of && !things.some(({ key }) => key === of) ? [{ value: of, label: of }] : []), ...things.map(({ key, title }) => ({ value: key, label: title }))]} />
         ) : (
           <p className="quiet">This app has no {moment.thing} yet that fits, so nothing is sent until there is one.</p>
         ))}
       {writing.empty && <div><Button onClick={() => writing.fill(readyFor(on, of))}>Start from our text</Button></div>}
       {writing.fields(names === null ? <>Your server fills in names in curly brackets, such as <code>{"{city}"}</code>.</> : names.length ? <>It can use {names.map((name, i) => <span key={name}>{i > 0 && " and "}<code>{`{${name}}`}</code></span>)}.</> : undefined, wrong)}
       {extra === "top" && <Num label="How many places get it" hint="From 1 to 1000." least={1} most={1000} value={top} onChange={setTop} />}
-      {extra === "hours_before" && <Num label="Hours before" hint={needsOwn(on, of) ? `From 1 to ${MOST_BEFORE}, before the time for the turn is over. In a turn shorter than twice that, it's sent when half the time is left.` : `From 1 to ${MOST_BEFORE}.`} least={1} most={MOST_BEFORE} value={before} onChange={setBefore} />}
+      {extra === "hours_before" && <Num label="Hours before" hint={on === "room" ? `From 1 to ${MOST_BEFORE}, before the time for the turn is over. In a turn shorter than twice that, it's sent when half the time is left.` : `From 1 to ${MOST_BEFORE}.`} least={1} most={MOST_BEFORE} value={before} onChange={setBefore} />}
       {push.fields}
       <Num label="Hours until it is deleted" hint={`Optional, from 1 to 720. Empty means after ${inbox_days} ${inbox_days === 1 ? "day" : "days"}, as in the settings.`} least={1} most={720} optional value={gone} onChange={setGone} />
       {writing.more}

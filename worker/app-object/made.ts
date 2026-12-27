@@ -48,7 +48,7 @@ export const FRIEND_SHARES = { player: 15, server: 50 };
  * The parts of the day for what stands beside scores, in percent. `guest` and `player` are of the rows of strangers and open by the hour. `server` is of all rows of the day, and what an event sets off and the alarm use it too.
  * Together they are more than a day. That is right: `scoreLine` keeps the part of scores, whoever writes the rest.
  */
-export const NEW_SHARES = {
+export const PART_SHARES = {
   messages: { server: 25 },
   invites: { guest: 5, player: 8, server: 20 },
   items: { guest: 10, player: 20, server: 50 },
@@ -59,7 +59,7 @@ export const NEW_SHARES = {
 };
 /** Of the part for messages, in percent: so far goes everything that nobody waits for, from the server, from an event and as push. The rest is for turns, invites and `awaited`, so that a text to many players never keeps out a challenge. */
 export const USUAL_MESSAGES = 80;
-export type NewPart = keyof typeof NEW_SHARES;
+export type NewPart = keyof typeof PART_SHARES;
 /** `guest`: one that the game made, or nobody. */
 export type By = "guest" | "player" | "server";
 const SERVER_ROWS = 20; // Percent of the rows of the day that only events and what is no new part may use.
@@ -144,7 +144,7 @@ export function takesScores(store: Store) {
   return (store.takesScores ??= [...streaks, ...goals].some(takesGames) || store.all<Row>("SELECT id, key, title, settings_json FROM board").map(read).some(({ settings }) => settings.unchecked && !settings.archived));
 }
 
-/** Up to so many rows of the day the new parts may write. Above it are the rows that events of a server have, and what games have left for scores. A stop for strangers does not stop the developer's own server. */
+/** Up to so many rows of the day the parts may write. Above it are the rows that events of a server have, and what games have left for scores. A stop for strangers does not stop the developer's own server. */
 export function scoreLine(store: Store, room: Room, now = store.now(), by: By = "guest", today = store.today(now)) {
   const kept = takesScores(store) ? Math.max(0, (room.strangers * OF_GAMES.scores) / 100 - today.open_calls) : 0;
   const most = (room.rows * (100 - SERVER_ROWS)) / 100;
@@ -154,7 +154,7 @@ export function scoreLine(store: Store, room: Room, now = store.now(), by: By = 
 const countOf = (part: NewPart, by: By) => (by === "server" ? part : `open_${part}`) as Count;
 /** Whether this part has used what it may write now, or `of` percent of it. Who has no part of the day has used it. */
 export function isUsed(store: Store, room: Room, part: NewPart, by: By, now: number, of = 100) {
-  const share = (((NEW_SHARES[part] as Partial<Record<By, number>>)[by] ?? 0) * of) / 100;
+  const share = (((PART_SHARES[part] as Partial<Record<By, number>>)[by] ?? 0) * of) / 100;
   if (!share) return true;
   const today = store.today(now);
   // By our clock, as in `gameCall`.

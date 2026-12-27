@@ -151,7 +151,7 @@ export const tournaments: Page = {
           Your server <Ref id="tournament-result">sends each game</Ref>, as in the example above. It can also say that a player gives up with <code>forfeit</code>, or that players came with <code>here</code>.
         </li>
         <li>
-          Players meet in a <a href="/docs/rooms">live room</a>. Set <code>room</code> to a room kind for 2 players with <code>referee</code> set to <code>server</code>. Your server decides each room, and the result reaches the bracket by itself.
+          Players meet in a <a href="/docs/rooms">live room</a>. Set <code>room</code> to a room kind for 2 players with <code>referee</code> set to <code>server</code> or <code>rules</code>. Your server decides each room, at the end or <a href="/docs/match-rules">move by move</a>, and the result reaches the bracket by itself.
         </li>
       </ul>
       <p>For rooms, the game joins with the match, and nobody has to make the room:</p>

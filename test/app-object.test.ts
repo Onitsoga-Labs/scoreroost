@@ -6,8 +6,7 @@ import { liveRoom, matchLine } from "../worker/live";
 import { type AppObject, appObject } from "../worker/app-object";
 import type { BoardInput } from "../worker/schemas";
 import { board } from "../worker/schemas";
-import { STEPS, migrate, stepOf, stored } from "../worker/app-object/schema";
-import { rulesOf } from "../worker/app-object/setup";
+import { createTables, stepOf, stored } from "../worker/app-object/schema";
 import { firstTimer, runDue, setTimer } from "../worker/app-object/timer";
 import { room } from "./room";
 
@@ -36,7 +35,6 @@ const indexes = ({ sql }: DurableObjectStorage) =>
     )
     .toArray()
     .map((row) => row.line);
-const version = ({ sql }: DurableObjectStorage) => sql.exec("SELECT schema_version FROM meta").one().schema_version;
 const ENTRY = "INSERT INTO entry (player, board, period, segment, score, tiebreak, occurred) VALUES (?, 1, '', ?, ?, ?, 0)";
 
 it("gives a new app every table, with its keys and indexes", () =>
@@ -109,10 +107,12 @@ it("gives a new app every table, with its keys and indexes", () =>
       "rule (id) rowid",
       "run (hash)",
       "save (player, slot) rowid",
+      "search (player, kind)",
       "seat (league, week, grp, player)",
       "segment_size (segment) rowid",
       "shared (rule) rowid",
       "sign_in_nonce (hash)",
+      "stand_in (number) rowid",
       "steam_count (who)",
       "steam_gone (steam, board)",
       "steam_player (player) rowid",
@@ -169,7 +169,6 @@ it("gives a new app every table, with its keys and indexes", () =>
       "news (due)",
       "outbox (due)",
       "outbox (endpoint, due)",
-      "outbox (number)",
       "outbox (player)",
       "owned (ends)",
       "passkey (player)",
@@ -188,12 +187,17 @@ it("gives a new app every table, with its keys and indexes", () =>
       "push (due)", // Of what somebody waits for: `awaited`.
       "receiver (id) unique",
       "referral (other)",
+      "room (against_of)",
       "room (code) unique",
       "room (state)",
       "room_seat (player, room) unique",
       "rule (kind, key) unique",
       "run (player, board)",
+      "search (kind, want, rating)",
       "seat (player)",
+      "stand_in (kind, rating, tag)",
+      "stand_in (player, kind, name) unique",
+      "stand_in (tag) unique",
       "steam_gone (due)",
       "steam_gone (ends)",
       "steam_player (often, due)",
@@ -208,76 +212,31 @@ it("gives a new app every table, with its keys and indexes", () =>
       "told (zone, player)",
       "waiting_score (player)",
     ]);
-    expect(version(storage)).toBe(STEPS.length);
   }));
 
-it("adds what an older app misses, once, and keeps its data", () =>
-  inside("older", (app, storage) => {
+it("makes the tables once, and keeps what is in them", () =>
+  inside("once", (app, storage) => {
     app.store.change(NOW, () => app.store.all(ENTRY, 1, "PT", 27, -212));
-    const done = Array<string>(STEPS.length).fill("never again");
-    const steps = [...done, "ALTER TABLE entry ADD COLUMN extra TEXT", "ALTER TABLE meta ADD COLUMN extra TEXT"];
-    migrate(storage, steps);
-    expect(version(storage)).toBe(STEPS.length + 2);
-    migrate(storage, steps); // A column cannot be added twice, so this would throw if a step ran again.
-    expect(storage.sql.exec("SELECT player, score, extra FROM entry").toArray()).toEqual([{ player: 1, score: 27, extra: null }]);
-
-    migrate(storage); // The Worker was rolled back to older code.
-    expect(version(storage)).toBe(STEPS.length + 2);
+    createTables(storage); // A table cannot be made twice, so this would throw if it made them again.
+    expect(storage.sql.exec("SELECT player, score FROM entry").toArray()).toEqual([{ player: 1, score: 27 }]);
+    expect(storage.sql.exec("SELECT one FROM meta").toArray()).toEqual([{ one: 1 }]);
   }));
 
-it("gives an app of the first version the tables of the parts, and keeps its rows", () =>
-  runInDurableObject(open("first version"), async ({ store }, state) => {
-    await state.storage.deleteAll();
-    migrate(state.storage, STEPS.slice(0, 1));
-    expect(version(state.storage)).toBe(1);
-    const { sql } = state.storage;
-    sql.exec(ENTRY, 1, "PT", 27, -212);
-    sql.exec("INSERT INTO player (number, external_id, handle, created) VALUES (1, 'p', 'h', 5)");
-    sql.exec("INSERT INTO usage_day (day, events) VALUES ('2026-12-26', 3)");
-    const before = tables(state.storage);
-    expect(before).not.toContain("inbox (player, id)");
-    migrate(state.storage);
-    expect(version(state.storage)).toBe(STEPS.length);
-    expect(before.filter((table) => !tables(state.storage).includes(table))).toEqual([]);
-    expect(tables(state.storage)).toContain("inbox (player, id)");
-    expect(store.all("SELECT player, score FROM entry")).toEqual([{ player: 1, score: 27 }]);
-    expect(store.all("SELECT external_id, created, no_invites, referred, worn_json, creation_day FROM player")).toEqual([{ external_id: "p", created: 5, no_invites: 0, referred: 0, worn_json: null, creation_day: null }]);
-    expect(store.all("SELECT events, messages, creations FROM usage_day")).toEqual([{ events: 3, messages: 0, creations: 0 }]);
-    expect(store.all("SELECT groups_left, creation_bytes, creations_off FROM meta")).toEqual([{ groups_left: 0, creation_bytes: 0, creations_off: null }]);
-  }));
-
-it("finds a push that somebody waits for also when it waited before the update", () =>
-  runInDurableObject(open("second version"), async ({ store }, state) => {
-    await state.storage.deleteAll();
-    migrate(state.storage, STEPS.slice(0, 2));
-    state.storage.sql.exec("INSERT INTO player (number, external_id, handle, created) VALUES (1, 'p', 'h', 5)");
-    state.storage.sql.exec(`INSERT INTO push (player, kind, key, due, ends, values_json) VALUES (1, 'server', 'a', 5, 9, '{"awaited":true}'), (1, 'server', 'b', 4, 9, NULL)`);
-    migrate(state.storage);
-    expect(store.all("SELECT key FROM push INDEXED BY push_awaited WHERE values_json ->> '$.awaited' = 1")).toEqual([{ key: "a" }]);
-  }));
-
-it("still opens an app that a newer version set up, and leaves what it does not know", () =>
-  inside("newer", ({ store }) => {
-    const settings = rulesOf(store);
-    store.change(NOW, () => {
-      for (const kind of ["part", "made up"]) store.all("INSERT INTO extra (kind, key, title, settings_json) VALUES (?, 'one', 'One', ?)", kind, kind === "part" ? "true" : "{}");
-      for (const kind of ["cup", "made up"]) store.all("INSERT INTO timer (kind, ref, due) VALUES (?, 'one', ?)", kind, NOW - 1000);
-    });
-    store.rules = undefined;
-    expect(rulesOf(store)).toEqual(settings);
+it("leaves the timers alone that a part looks at itself", () =>
+  inside("own work", ({ store }) => {
+    store.change(NOW, () => setTimer(store, "cup", "one", NOW - 1000));
     expect(firstTimer(store)).toBeNull(); // Or the object would wake again and again.
     store.change(NOW, () => setTimer(store, "streak", "9:9", NOW - 500));
     expect(store.change(NOW, () => runDue(store, NOW))).toBe(1);
-    expect(store.all("SELECT kind FROM timer WHERE kind <> 'streak' ORDER BY kind")).toEqual([{ kind: "cup" }, { kind: "made up" }]);
+    expect(store.all("SELECT kind FROM timer WHERE kind <> 'streak'")).toEqual([{ kind: "cup" }]);
   }));
 
-it("adds nothing when one step fails", () =>
-  inside("broken", (_, storage) => {
-    const before = tables(storage);
-    const done = Array<string>(STEPS.length).fill("never again");
-    expect(() => migrate(storage, [...done, "CREATE TABLE half (n INTEGER)", "CREATE TABLE more (n INTEGER); not SQL"])).toThrow();
-    expect(tables(storage)).toEqual(before);
-    expect(version(storage)).toBe(STEPS.length);
+it("makes all tables or none", () =>
+  runInDurableObject(open("broken"), async (_, state) => {
+    await state.storage.deleteAll();
+    state.storage.sql.exec("CREATE TABLE creation_left (n INTEGER)"); // The last table of all.
+    expect(() => createTables(state.storage)).toThrow();
+    expect(state.storage.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT GLOB '_cf_*'").toArray()).toEqual([{ name: "creation_left" }]);
   }));
 
 it("never shows one app the rows of another", async () => {

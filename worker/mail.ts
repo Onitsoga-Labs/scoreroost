@@ -5,7 +5,7 @@ import { alertTo, noteAlertTo, noteSend } from "./mail-state";
 import { report } from "./report";
 import { runBy } from "./settings";
 
-/** The one person who may open the desk. They always get in, also when sign-up is closed. */
+/** The one person who may open the desk. They always get in, also when nobody added them. */
 export const isOwner = (email: string, { OPS_ROOT_EMAIL }: Pick<Env, "OPS_ROOT_EMAIL"> = ours) => !!OPS_ROOT_EMAIL && email.toLowerCase() === OPS_ROOT_EMAIL.trim().toLowerCase();
 
 /** Whether we can send an email at all. Without a sender address everything that needs an email stays off, and that includes sign-in. */
@@ -73,7 +73,7 @@ const NOTICES = {
   agent_manage: ["An agent can now manage everything", `An agent was allowed to manage everything in one of your studios: its apps, its settings, the spending limits, news and push, and your keys at Apple, Google and Steam. It can never do more than your role there.\n\n${UNDO} sign in the way you always do and stop it under Agents.`],
   agent_key: ["A new agent key for your studio", `An agent key was made for you in the studio {studio}. An agent that has it works there without a sign-in.\n\n${UNDO} sign in the way you always do and stop it under Agents.`],
   agent_ended: ["An agent lost its access", "An agent sent an old sign-in that was used before. Somebody may have copied it, so we ended the access of this agent. It can also happen when an agent goes back to old data.\n\nIf you still use the agent, let it in again. If you do not know what happened, sign in the way you always do and stop it under Agents."],
-  joined: ["Somebody joined your studio", `A person accepted an invite to your studio.\n\nIf you did not expect this, sign in the way you always do and remove them under People.`],
+  joined: ["Somebody was added to your studio", `An admin of your studio added a person to it.\n\nIf you did not expect this, sign in the way you always do and remove them under People.`],
   removed: ["You were removed from a studio", "You were removed from a studio that somebody shared with you. You can no longer open its apps, and an agent that you let into it has stopped.\n\nYour other studios stay as they were."],
   offer: ["You can become the owner of a studio", "The owner of the studio {studio} wants to make you its owner.\n\nTo answer, sign in the way you always do and open the studio. The offer ends on {until}."],
   offer_desk: ["You can become the owner of a studio", "The owner of the studio {studio} does not answer us, so we offer the studio to you.\n\nYou can say yes from {from} until {until}: sign in the way you always do and open the studio. Until you have said yes, the owner can still stop this."],

@@ -1,8 +1,8 @@
 import { APP, type App, BANNER, LOGO, placed } from "./apps";
 import { DAY } from "./app-object/store";
 import { auth } from "./auth";
-import type { MyInvite, Offer, WorkspaceLine } from "./contract";
-import { type Role, TAKES_NEW, mayOf, takesNew } from "./gate";
+import type { Offer, WorkspaceLine } from "./contract";
+import { type Role, mayOf, takesNew } from "./gate";
 import { DESK_WAIT_DAYS, limitsOf } from "./plans";
 import type { Reason } from "./reasons";
 
@@ -71,14 +71,3 @@ export function lineOf(place: Place): WorkspaceLine {
   const logo = place.frozen && !place.logo?.startsWith("own:") ? null : logoOf(place.logo);
   return { id, name, logo, role, state, state_until, frozen: !!place.frozen, may, most, room: !place.frozen && takesNew(state) ? Math.max(0, most - place.apps) : 0, owned: !!place.owned, viewer_messages: !!place.viewer_messages, offer: place.frozen ? null : offerOf(place) };
 }
-
-/** An invite `i` with its studio `w` and its maker `u`, while the studio takes new people. */
-export const INVITE = `FROM invite i JOIN workspace w ON w.id = i.workspace AND ${TAKES_NEW} JOIN user u ON u.id = i.created_by`;
-/** The invites that wait for this person, so that nobody has to find the link again. One to a studio that they are in by now does not count. Anybody can invite any address, so the list has an end: a "no" makes room for the next. */
-export const invitesFor = async (db: D1Database, user: string, email: string) =>
-  (
-    await db
-      .prepare(`SELECT i.hash AS id, w.name AS workspace, i.role, u.email AS "by", i.expires ${INVITE} WHERE i.email = ?1 AND i.expires > ?2 AND NOT EXISTS (SELECT 1 FROM member WHERE workspace = w.id AND user = ?3) ORDER BY i.created LIMIT 10`)
-      .bind(email.toLowerCase(), Date.now(), user)
-      .all<MyInvite>()
-  ).results;

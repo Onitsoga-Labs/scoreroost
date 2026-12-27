@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { auth, barredHash } from "../worker/auth";
-import type { Door, OpsOverview, OpsSettings } from "../worker/contract";
+import type { Door, OpsSettings, People } from "../worker/contract";
 import { ownPage } from "../worker/own-page";
 import { forgetKeys } from "../worker/provider-token";
 import { Agent, MCP, Person, SITE, countingLimit, worker } from "./agent";
@@ -48,7 +48,6 @@ afterEach(async () => {
   vi.restoreAllMocks();
   Object.assign(env, CODES);
   await env.DB.prepare("DELETE FROM ops_setting WHERE name = 'last_day'").run();
-  await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '0')").run(); // As a new copy is.
 });
 
 type Changes = { claims?: object; head?: object; by?: keyof typeof pairs };
@@ -72,14 +71,14 @@ const status = async (path: string, init?: RequestInit) => (await worker(`${SITE
 const post = { method: "POST", headers: { Origin: SITE, "Content-Type": "application/json" }, body: "{}" };
 
 describe("a person whom Cloudflare let in", () => {
-  it("gets an account and a session, also while sign-up is closed, and leaves only the address here", async () => {
+  it("gets an account and a session without being added, and leaves only the address here", async () => {
     const ann = new Person("ann@example.com", false);
     const before = await rows("verification");
     const jwt = await token("Ann@Example.com"); // With capitals, as Cloudflare may send it.
     expect(await arrive(ann, jwt)).toMatchObject({ page: "/app", error: null });
     expect(await me(ann)).toMatchObject({ email: "ann@example.com", ops: false });
     expect(await env.DB.prepare("SELECT name, image, emailVerified FROM user WHERE email = 'ann@example.com'").all()).toMatchObject({ results: [{ name: "", image: null, emailVerified: 1 }] });
-    expect(await rows("verification")).toBe(before); // No code, and no place of the day.
+    expect(await rows("verification")).toBe(before); // No code, and no count.
     expect([...ann.cookies.keys()]).toEqual(["__Host-scoreroost.session_token"]);
     // The same person again, and not a second account.
     await enter(ann);
@@ -148,7 +147,7 @@ describe("a person whom Cloudflare let in", () => {
   it("goes to a page of ours only", async () => {
     const ann = new Person("ann@example.com", false);
     const go = async (next: string) => (await enter(ann, {}, `?next=${encodeURIComponent(next)}`)).page;
-    for (const page of ["/app/s/one/people?x=1", "/invite", "/ops", "/connect"]) expect(await go(page)).toBe(page);
+    for (const page of ["/app/s/one/people?x=1", "/ops", "/connect"]) expect(await go(page)).toBe(page);
     for (const bad of ["//evil.test", "/\\evil.test", "https://evil.test/app", "/apple", "/auth/cloudflare", "/app/../auth/cloudflare?next=/app", "/app/%2e%2e//evil.test", "javascript:alert(1)", "/app\r\nX: 1/../../signin", ""]) expect(await go(bad), bad).toBe("/app");
     expect(ownPage(null)).toBe("/app");
   });
@@ -158,11 +157,11 @@ describe("a token that is not right", () => {
   const nobody = async (come: (who: Person) => ReturnType<typeof arrive>, error: string, what: string) => {
     const before = [await rows("user"), await rows("session")];
     const eve = new Person("eve@example.org", false);
-    expect((await come(eve)).page, what).toBe(`/signin?next=%2Finvite&error=${error}`);
+    expect((await come(eve)).page, what).toBe(`/signin?next=%2Fconnect&error=${error}`);
     expect([...eve.cookies], what).toEqual([]);
     expect([await rows("user"), await rows("session")], what).toEqual(before);
   };
-  const NEXT = "?next=/invite";
+  const NEXT = "?next=/connect";
 
   it("opens nothing", async () => {
     const wrong: Record<string, Changes> = {
@@ -270,22 +269,20 @@ describe("the settings", () => {
     expect((await owner.signIn()).to!.pathname).toBe("/app");
     expect(await me(owner)).toMatchObject({ ops: true });
     expect(await (await owner.open("/api/ops/settings")).json<OpsSettings>()).toMatchObject({ cloudflare: { team: null } }); // The desk says what is wrong.
-    // Its own rules stay: with sign-up closed, a code opens no new account.
-    expect((await new Person("new@example.org").signIn()).error).toBe("sign_up_closed");
+    // Its own rules stay: a code opens no new account for an address that nobody added.
+    expect((await new Person("new@example.org").signIn({ added: false })).error).toBe("sign_up_closed");
   });
 });
 
-it("does not call sign-up full on the desk, because no number counts here", async () => {
-  await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '1')").run();
+it("is no longer waited for once they came in, when an admin had added them", async () => {
   const owner = new Person(env.OPS_ROOT_EMAIL, false);
   await enter(owner);
-  const lines = async () => (await (await owner.open("/api/ops/overview")).json<OpsOverview>()).needs.filter(({ text }) => text.startsWith("Sign-up"));
-  Object.assign(env, CODES);
-  expect((await new Person("first@example.org", false).signIn()).error).toBeUndefined();
-  expect(await lines()).toHaveLength(1);
-  Object.assign(env, RIGHT);
-  expect(await lines()).toEqual([]);
-  expect((await enter(new Person("second@example.org", false))).page).toBe("/app");
+  const { id } = await (await owner.post("/api/studios", { name: "Guarded" })).json<{ id: string }>();
+  expect((await owner.post(`/api/people/${id}/members`, { email: "hal@example.com", role: "member" })).status).toBe(200);
+  const hal = async () => (await (await owner.open("/api/people")).json<People>()).workspaces.find((one) => one.id === id)!.people!.find(({ email }) => email === "hal@example.com")!.waits;
+  expect(await hal()).toBe(true);
+  expect((await enter(new Person("hal@example.com", false))).page).toBe("/app");
+  expect(await hal()).toBe(false);
 });
 
 it("cannot be reached past the guarded address", async () => {

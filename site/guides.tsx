@@ -26,6 +26,7 @@ import { playerAccounts } from "./player-accounts";
 import { items } from "./items";
 import { purchases } from "./purchases";
 import { creations } from "./creations";
+import { matchRules } from "./match-rules";
 import { rooms } from "./rooms";
 import { tournaments } from "./tournaments";
 import { steam } from "./steam";
@@ -1610,9 +1611,6 @@ const names: Page = {
       <p>
         If a hidden name is worse for your game than a bad one, turn on <code>unseen</code>. A new name then appears after the word check alone when the model doesn't respond, and is checked later. A name from your server also appears when the daily amount is used up. Any of them can still be refused, but a bad name can be public until the model answers again. A name that the word check stopped is refused instead. It's off by default, and it only works while the check of names is on.
       </p>
-      <p>
-        Up to version 0.3.0, a name appeared when the model didn't respond, and a name from your server also when the daily amount was used up. After an update these names wait. To keep the old way, turn on <code>unseen</code>.
-      </p>
       <Json what="In the body of POST /v1/setup">{{ checks: { names: true, unseen: true } }}</Json>
       <p>Turn it off again, and names that are already public stay public. They're still checked later.</p>
 
@@ -2610,7 +2608,7 @@ const LIMIT_LINES: [string, [string, string][]][] = [
       ["Friend code", `Works once, for ${FRIENDS.code_hours} hours`],
       ["Messages in a player's inbox", `100, for ${USUAL.inbox_days} days unless you say otherwise, and up to ${INBOX_DAYS}`],
       ["Players in one message, and texts that the app sends by itself", `${MESSAGE_LIMITS.players} and ${MESSAGE_LIMITS.templates}`],
-      ["Invite to play", `Ends after ${INVITES.minutes.usual} minutes, or up to ${INVITES.minutes.most}. ${INVITES.most} new ones a day for each player, and the first ${INVITES.sent} can ring. Another one to the same friend within ${INVITES.same} minutes changes the first`],
+      ["Invite to play", `Ends after ${INVITES.minutes.usual} minutes by default, or up to ${INVITES.minutes.most / 1440} days. ${INVITES.most} new ones a day for each player, and the first ${INVITES.sent} can ring. Another one to the same friend within ${INVITES.same} minutes changes the first`],
       ["Invite link", `Works for ${INVITE_LINKS.days.usual} days, or up to ${INVITE_LINKS.days.most}. ${INVITE_LINKS.open} at the same time and ${INVITE_LINKS.made} new ones a day for each player`],
       ["Groups on boards", `${GROUPS.kinds} kinds, with a list of up to ${GROUPS.values} values. A group of more than ${count(GROUPS.members)} players has no ranking`],
       ["Room for all game saves", "200 MB per app by default, and up to 1,000 MB. Guests created by games can use half of it."],
@@ -2977,4 +2975,4 @@ const mcp: Page = {
 
 const { streaks, points, goals, looks, profile, embed, webhooks, testApp, guests, fair } = features;
 const { rules, leagues, templates, simulator, setupFile, studio } = mechanics;
-export const guides: Page[] = [start, ...recipes, teams, boards, results, noServer, signIn, playerAccounts, steam, reading, tokens, streaks, points, goals, looks, profile, rules, items, leagues, rooms, tournaments, templates, embed, webhooks, testApp, simulator, setupFile, guests, names, friends, social, online, feedback, messages, push, checks, saves, purchases, creations, studio, fair, stats, health, players, privacy, yourData, ownCopy, cost, mcp, errors, limits, license];
+export const guides: Page[] = [start, ...recipes, teams, boards, results, noServer, signIn, playerAccounts, steam, reading, tokens, streaks, points, goals, looks, profile, rules, items, leagues, rooms, matchRules, tournaments, templates, embed, webhooks, testApp, simulator, setupFile, guests, names, friends, social, online, feedback, messages, push, checks, saves, purchases, creations, studio, fair, stats, health, players, privacy, yourData, ownCopy, cost, mcp, errors, limits, license];

@@ -1,5 +1,5 @@
 import { env, exports } from "cloudflare:workers";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Client, type OAuthClientProvider, StreamableHTTPClientTransport, auth } from "@modelcontextprotocol/client";
 import { onTestFinished, vi } from "vitest";
 import type { Store } from "../worker/app-object/store";
@@ -71,8 +71,12 @@ export class Person {
   post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     this.open(path, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json", Origin: SITE, "Sec-Fetch-Mode": "cors", ...headers } });
 
-  /** Signs in with a real code, and says where the browser goes next. How a code is asked for and sent is in code.test.ts. */
-  async signIn({ query }: { query?: string } = {}) {
+  /** Signs in with a real code, and says where the browser goes next. How a code is asked for and sent is in code.test.ts. Somebody added them before, as worker/add-login.ts does, unless a test says otherwise. */
+  async signIn({ query, added = true }: { query?: string; added?: boolean } = {}) {
+    if (added)
+      await env.DB.prepare(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, '', ?2, 0, ?3, ?3) ON CONFLICT DO NOTHING`)
+        .bind(randomUUID().replaceAll("-", ""), this.email.toLowerCase(), new Date().toISOString())
+        .run();
     const code = await ours.api.createVerificationOTP({ body: { email: this.email, type: "sign-in" } });
     // Nobody signs in on a service that cannot send mail. A test that turns the mails off still needs its people.
     const from = env.MAIL_FROM;

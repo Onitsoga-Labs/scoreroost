@@ -3,7 +3,7 @@ import { type Board, boardFor } from "./board";
 import type { Stop } from "../contract";
 import type { FeedbackWhy } from "../feedback";
 import type { NameCharacters, NameWhy } from "../player-name";
-import type { NewSetting } from "../schemas";
+import type { PartSetting } from "../schemas";
 import type { Reason } from "../reasons";
 import { creationPeriod, noList, openCreation } from "./creations";
 import { type ExperimentWhy, countIn } from "./experiment";
@@ -43,9 +43,9 @@ export type SentEvent = Omit<GameEvent, "scores"> & { scores?: Score[] };
 /** What happened on one board. `waiting`: the developer's server has to say yes first, and only a game hears it. `unusual`: the score is marked for a person to look at. Only the answer to the developer's server has it. */
 export type Outcome = { board: string; period: string; result: "counted" | "kept" | "refused" | "waiting"; reason?: Reason; unusual?: true };
 /** A refused event or batch changed nothing. It may be sent again, with the same key, when the cause is gone. */
-export type Refusal = { refused: Reason; board?: string; line?: number; why?: NameWhy | FeedbackWhy | ExperimentWhy; characters?: NameCharacters; spaces?: boolean; action?: string; name?: string; suggestions?: string[]; next_change_at?: string | null; retry_after?: number; product?: Stop["product"]; level?: Stop["level"]; part?: NewPart | NewSetting | "push"; because?: string } & OfParts;
+export type Refusal = { refused: Reason; board?: string; line?: number; why?: NameWhy | FeedbackWhy | ExperimentWhy; characters?: NameCharacters; spaces?: boolean; action?: string; name?: string; suggestions?: string[]; next_change_at?: string | null; retry_after?: number; product?: Stop["product"]; level?: Stop["level"]; part?: NewPart | PartSetting | "push"; because?: string } & OfParts;
 /** What a refusal of a new part says beside its reason: worker/reasons.ts. `winner` is null for a draw. */
-type OfParts = { price?: { currency: string; amount: number }; sign_up_from?: string; starts_at?: string; winner?: string | null; game?: number; experiment?: string; tag?: string; version?: number; taken_down?: object; seats?: number[]; issues?: { field: string; message: string }[] };
+type OfParts = { price?: { currency: string; amount: number }; slot?: string; sign_up_from?: string; starts_at?: string; winner?: string | null; game?: number; experiment?: string; tag?: string; version?: number; taken_down?: object; seats?: number[]; issues?: { field: string; message: string }[] };
 /** An event with `actions` also says what they did: see progress.ts. One with `name` says what became of it: player.ts. */
 export type Answer = Refusal | { duplicate: true } | ({ duplicate: false; name?: NameSaid; scores: Outcome[] } & Partial<ReturnType<typeof applyActions>>);
 
@@ -416,7 +416,6 @@ function countsOf({ settings }: Board, entry: Counted | null) {
 /**
  * The last events, so that a developer can see what became of each one. They are in two circles: slots 0 to 99 have the events that
  * every board took, and slots 100 to 199 those of which something was refused. So a busy app does not push out the refusal that a developer looks for.
- * What came before the second circle has its refusals in the first one too. They leave it as the others do.
  * A refused event is there without its player: that player may be a deleted one, and nothing of them may come back.
  */
 function log(store: Store, { utc_offset: _, name: __, segments: ___, country: ____, ...event }: SentEvent, answer: Exclude<Answer, { duplicate: true }>, now: number) {

@@ -1,12 +1,13 @@
 import { createHmac } from "node:crypto";
 import { DAY } from "./app-object/day";
-import { type Line, arrived } from "./app-object/outbox";
+import { type Endpoint, type Line, arrived } from "./app-object/outbox";
 import type { Rank } from "./guard";
 import { canMail, sendMail } from "./mail";
 
 /*
  * Webhooks: a stranger makes our Worker call something, here and in proof.ts. So the address has rules, checked when it is saved and again before
- * each send. We follow no redirect, we wait 10 seconds at most, and we read the status of an answer and never its body.
+ * each send. We follow no redirect, we wait 10 seconds at most, and we read the status of an answer and never its body. One question has an answer
+ * that we read: `room.move`, in ask-rules.ts.
  */
 
 const NAMES_OF_A_LAN = /\.(local|internal|localhost)$/;
@@ -81,26 +82,32 @@ export async function deliverAll(env: Env, app: string, lines: Line[]) {
 }
 
 /** Sends one message. Says the status of the answer, or null when there was none. It never throws, and writes nothing into a log. */
-export async function deliver(env: Env, app: string, { number, endpoint, url, version, changed, oldest, body }: Line): Promise<number | null> {
+export async function deliver(env: Env, app: string, { number, body, ...line }: Line): Promise<number | null> {
+  const res = await post(env, app, { ...line, id: line.endpoint }, JSON.stringify({ id: number, ...(JSON.parse(body) as object) }), 10);
+  await res?.body?.cancel().catch(() => {});
+  return res?.status ?? null;
+}
+
+/** A webhook as a call needs it. */
+export type Hook = Pick<Endpoint, "id" | "url" | "version" | "changed" | "oldest">;
+/** One signed call to the developer's server, or null when it did not answer in so many seconds. It never throws. */
+export async function post(env: Env, app: string, { id, url, version, changed, oldest }: Hook, text: string, seconds: number): Promise<Response | null> {
   if (!allowed(env, url)) return null;
   const now = Date.now();
-  const text = JSON.stringify({ id: number, ...(JSON.parse(body) as object) });
   // For a day after a new secret the older ones of that day sign too, so that the developer can change theirs without losing a message.
   const versions = changed !== null && now - changed < DAY ? [...new Set([version, version - 1, oldest ?? version - 1])] : [version];
   try {
-    const res = await fetch(url, {
+    return await fetch(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
         "User-Agent": "ScoreRoost-Webhooks",
-        "ScoreRoost-Signature": signature(versions.map((one) => secretOf(env, app, endpoint, one)), text, now),
+        "ScoreRoost-Signature": signature(versions.map((one) => secretOf(env, app, id, one)), text, now),
       },
       body: text,
       redirect: "manual", // A redirect is a failure: it could lead anywhere.
-      signal: AbortSignal.timeout(10_000),
+      signal: AbortSignal.timeout(seconds * 1000),
     });
-    await res.body?.cancel();
-    return res.status;
   } catch {
     return null;
   }

@@ -54,7 +54,6 @@ beforeEach(async () => {
   await run("UPDATE workspace SET frozen = 1");
   await run("DELETE FROM verification");
   await run("DELETE FROM ops_setting");
-  await run("INSERT INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '100')");
   Object.assign(post, { sent: [], fails: () => false });
   Object.assign(env, { EMAIL: { send: async (mail: Mail) => (post.fails(mail) ? Promise.reject(new Error("no")) : void post.sent.push(mail)) } });
 });

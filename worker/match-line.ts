@@ -143,7 +143,7 @@ export class MatchLine extends DurableObject<Env> {
         const parties = [...new Set(group.map(({ party }) => party).filter((party) => party !== null))];
         const sent = group.map(({ handle, ended, party }) => ({ handle, ended, party: party === null ? 0 : parties.indexOf(party) + 1 }));
         try {
-          return (await known.app.roomFromLine(group[0]!.kind.key, sent, known.budget)) as FromLine | { refused: string };
+          return (await known.app.roomFromLine(group[0]!.kind.key, sent, known.budget, group[0]!.fields)) as FromLine | { refused: string };
         } catch (error) {
           const { name, message } = error as Error;
           report({ event: "line_failed", app: this.ctx.id.name, name, message });

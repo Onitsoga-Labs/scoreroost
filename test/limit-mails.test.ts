@@ -686,7 +686,6 @@ describe("where the alerts go", () => {
     Object.assign(env, { OPS_ROOT_EMAIL: before });
     expect(await row("alert_to")).toBeNull();
     const leaves = new Person("leaves@scoreroost.test");
-    await run("INSERT INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '100')");
     await leaves.signIn();
     const user = (await env.DB.prepare("SELECT id FROM user WHERE email = ?").bind(leaves.email).first<string>("id"))!;
     expect(user).toBeTruthy();

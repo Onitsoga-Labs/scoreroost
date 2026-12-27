@@ -1,4 +1,4 @@
-const OWN = /^\/(app|ops|connect|invite)([/?]|$)/;
+const OWN = /^\/(app|ops|connect)([/?]|$)/;
 /** The page to open after a sign-in, for the browser and for the Worker. Only one of ours, or the apps: "//evil.test" and "/\evil.test" are other sites, and "/app/../auth" is no page. */
 export function ownPage(path: string | null) {
   if (!path || !OWN.test(path)) return "/app";

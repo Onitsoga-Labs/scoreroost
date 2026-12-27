@@ -1,5 +1,5 @@
 import { DAY, MOST, dateOf, iso } from "./day";
-import { migrate } from "./schema";
+import { createTables } from "./schema";
 import type { Room } from "../guard";
 import type { Ranked, Reads } from "./groups";
 import type { PartLife } from "./parts";
@@ -17,7 +17,7 @@ export type Did = [action: string, times: number, amount: number];
 /** So many different actions of a day have a line of their own. The rest is one line, or a game that puts a number in each name would fill the day. */
 export const MOST_ACTIONS = 100;
 
-/** The counts of a day, each a column of `usage_day`. `open_calls`, `open_saves`, `open_social`, `open_friends`, `open_taken`, `saves` and `friends` are the rows that calls of this kind wrote, and `open_players` and `open_month_players` are people: made.ts. `NEW_COUNTS` are the rows of the parts in `NEW_SHARES` there: `open_` for games, and without it for a server, an event and the alarm. A new count needs a column and its name here. */
+/** The counts of a day, each a column of `usage_day`. `open_calls`, `open_saves`, `open_social`, `open_friends`, `open_taken`, `saves` and `friends` are the rows that calls of this kind wrote, and `open_players` and `open_month_players` are people: made.ts. `NEW_COUNTS` are the rows of the parts in `PART_SHARES` there: `open_` for games, and without it for a server, an event and the alarm. A new count needs a column and its name here. */
 export const NEW_COUNTS = ["messages", "open_invites", "invites", "open_items", "items", "open_rooms", "rooms", "open_cups", "cups", "open_creations", "creations", "open_crashes"] as const;
 export const COUNTS = [
   ...["events", "requests", "players", "month_players", "new_players", "week_players", "open_calls", "open_players", "open_month_players", "open_saves", "open_social", "open_friends", "open_taken", "saves", "friends", "rows_read", "busy_ms"] as const,
@@ -94,7 +94,7 @@ class Steps {
 /** One message for a player who is in the game. */
 export type Note = { handle: string; message: object };
 
-/** The way to an app's tables, once migrate has built them. It counts what the app uses, and the rows written, because Cloudflare bills each one. */
+/** The way to an app's tables, once createTables has made them. It counts what the app uses, and the rows written, because Cloudflare bills each one. */
 export class Store {
   #storage: DurableObjectStorage;
   #rows = 0;
@@ -171,7 +171,7 @@ export class Store {
   rules?: Rules;
 
   /**
-   * Whether the app may have anything of `extra` but player segments: items, tournaments, texts, settings of the new parts. Read once when the object wakes, and true from the first write on.
+   * Whether the app may have anything of `extra` but player segments: items, tournaments, texts, settings of the parts. Read once when the object wakes, and true from the first write on.
    * Whoever looks for one of these asks this first: an event with only scores, or an idle alarm, needs no setup at all, and must not read it to find nothing.
    */
   extras: boolean;
@@ -192,7 +192,7 @@ export class Store {
   logged?: { slot: number; number: number }[];
 
   /** How many rooms are open, and the running editions that take scores of a board: rooms.ts and tournament.ts. Undefined until they are read. */
-  openRooms?: Record<"guest" | "player" | "server", number> & { at: number };
+  openRooms?: Record<"usual" | "days", Record<"guest" | "player" | "server", number>> & { at: number };
   cups?: OpenCup[];
   /** What games read about tournaments, for some seconds. */
   cupPages?: CupPages;
@@ -226,7 +226,7 @@ export class Store {
 
   /** `hash` turns a player's id into what the deleted list keeps of it. `origin` is our address, for the pictures that a read names. `signingKey` works out the key of a version that a game signs with. */
   constructor(storage: DurableObjectStorage, readonly hash: (id: string) => string, readonly origin: string, readonly signingKey: (version: number) => string) {
-    migrate(storage);
+    createTables(storage);
     this.#storage = storage;
     const [{ clock, extras }] = this.all<{ clock: number; extras: number }>("SELECT clock, EXISTS (SELECT 1 FROM extra WHERE kind <> 'segment') AS extras FROM meta") as [{ clock: number; extras: number }];
     this.offset = clock;

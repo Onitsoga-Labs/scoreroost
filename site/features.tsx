@@ -699,7 +699,7 @@ const webhooks: Page = {
               <code>{kind}</code>
             </dt>
             <dd>
-              <T>{`${WEBHOOK_KINDS[kind].when}. \`data\` has ${WEBHOOK_KINDS[kind].data}.`}</T>
+              <T>{`${WEBHOOK_KINDS[kind].when}. ${kind === "room.move" ? "The body" : "\`data\`"} has ${WEBHOOK_KINDS[kind].data}.`}</T>
             </dd>
           </div>
         ))}
@@ -707,6 +707,9 @@ const webhooks: Page = {
       <Json what="The body of a message">{MESSAGE}</Json>
       <p>
         <code>player</code> is the player ID that you sent. Webhooks work in a test app too.
+      </p>
+      <p>
+        <code>room.move</code> is different. It asks your server about a move in a match, and your response decides what happens. It isn't retried like a message either. <a href="/docs/match-rules">Judge each move on your server</a> has the format and a handler for it.
       </p>
 
       <h2 id="check">Verify the signature</h2>
@@ -974,7 +977,7 @@ const guests: Page = {
           "Passkeys only work on web pages. ScoreRoost doesn't accept passkeys from a native phone app yet.",
           "If you restore a backup, passkeys that you removed after that backup work again.",
           "You can't undo a merge.",
-          `Your copy keeps a code made from both IDs for ${DELETED_DAYS} days. If you restore a backup from before a merge in that time, the merge runs again. This works for merges made since version 0.4.0. If the app lost all its data, send the merge again.`,
+          `Your copy keeps a code made from both IDs for ${DELETED_DAYS} days. If you restore a backup from before a merge in that time, the merge runs again. If the app lost all its data, send the merge again.`,
           "Someone can start over as a new guest as often as they like. If new players get free points, only merge a guest into a player who's new to your game, or those points add up with every merge.",
           "An app export doesn't include codes. After you restore one, create new codes.",
         ]}

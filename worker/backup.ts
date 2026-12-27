@@ -39,7 +39,7 @@ const dayOfCopy = (name: string) => name.replace(/^(before-restore|at)-/, "").sl
 const COPY = /^(apps\/([^/]+)\/|database\/)(.+)\.jsonl?$/;
 
 /**
- * The control data of D1, without anything that signs somebody in: no sessions, codes, invites, offers of a handover, approvals, studios or tokens of agents, and no hash of a key.
+ * The control data of D1, without anything that signs somebody in: no sessions, codes, offers of a handover, approvals, studios or tokens of agents, and no hash of a key.
  * A public key is no secret, and the pages of a game hold it, so it is in the copy as it is.
  * A stolen copy then opens nothing. After a full loss every developer makes new keys and connects their agents again.
  * Every column is named, so that a new secret column cannot slip into a copy. The first two name one row: `controlText` pages by them.
@@ -615,7 +615,7 @@ export async function restoreApp(env: Env, app: Target, date: string): Promise<{
   const object = appObject(env, app); // Not before: the way to an object breaks when it starts again.
   const run = randomUUID(); // The app takes the pieces of the run that emptied it last, and of no other.
   const known: string[] = []; // The merges that the copy has.
-  // The whole copy is looked at before anything changes: a damaged one, or one of a newer version, must not leave the app half loaded. In the object, where each call has its own share of time.
+  // The whole copy is looked at before anything changes: a damaged one must not leave the app half loaded. In the object, where each call has its own share of time.
   try {
     for await (const lines of await read()) {
       await object.checkPart(lines);

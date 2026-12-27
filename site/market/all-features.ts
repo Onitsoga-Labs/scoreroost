@@ -1,7 +1,7 @@
 import type { Thing } from "../../src/signs";
 import { ICONS } from "../../worker/icons";
 import { MOST_LANGUAGES } from "../../worker/messages";
-import { MOST_SIGN_INS, RECENT, ROOMS, TOURNAMENTS } from "../../worker/numbers";
+import { MATCHMAKING, MOST_SIGN_INS, RECENT, ROOMS, TOURNAMENTS } from "../../worker/numbers";
 import { LIMITS } from "../../worker/reference";
 import { WEBHOOK_EVENTS, setup } from "../../worker/schemas";
 import { count, inside } from "../features";
@@ -40,6 +40,9 @@ export const GROUPS: [id: string, title: string, sign: Thing, says: string, ones
       ["Matchmaking", "Finds players with a similar rating. A player says yes first, because they may meet strangers.", "/multiplayer#line"],
       ["Ratings", "Each rated match moves a rating up or down, and a leaderboard shows it.", "/multiplayer#winner"],
       ["Reconnecting", "A player who loses the connection can come back to the same match.", "/multiplayer#signal"],
+      ["Your server judges each move", "Keep the rules and the hidden cards on your server. It gets each move and says what happens.", "/docs/rooms"],
+      ["Strangers over days", `A player looks for a match, closes the game and can get one later, within ${MATCHMAKING.days} days.`, "/docs/rooms"],
+      ["Teams left behind", "A player saves a team or a run, and others play against it while the player is away. Your server plays its side.", "/docs/rooms"],
       ["Brackets and Swiss rounds", `Up to ${TOURNAMENTS.players.matches} players. Your server sends who won each game.`, "/tournaments"],
       ["Score contests", `Up to ${count(TOURNAMENTS.players.score)} players try for the best score, or the highest total, in a set time.`, "/tournaments"],
       ["Entry fees and prizes", "In a currency from your game that players can't buy with real money. A prize can be an item too.", "/tournaments"],
@@ -75,7 +78,7 @@ export const GROUPS: [id: string, title: string, sign: Thing, says: string, ones
       ["In-game currencies", "Players earn and spend coins, and every change is logged with its reason.", "/currencies"],
       ["XP and levels", "Set a leveling curve, or list the exact XP for each level.", "/currencies"],
       ["Energy", "It refills over time, and the API says when the next point is due.", "/currencies"],
-      ["Items", "Players own, stack, use and wear them. Sell them for in-game coins, alone or in a bundle.", "/items"],
+      ["Items", "Players own, stack, use and wear them, and others can see an outfit on a board or in a match. Sell them for in-game coins, alone or in a bundle.", "/items"],
       ["Gift codes", "One code for everyone, or a list of codes that each work once.", "/items#codes"],
       ["Purchase checks", "Checks App Store and Google Play purchases before it hands over coins or items. A refund takes back what's left.", "/items#purchases"],
       ["Pity timer", "Counts how many draws in a row a player has lost, so your server can make the tenth a win.", "/currencies"],
@@ -177,7 +180,7 @@ export const GROUPS: [id: string, title: string, sign: Thing, says: string, ones
       ["Export a studio", "All its apps, boards, players and scores in one file. Keys, logos, icons, banners, crash reports, matches and devices for push aren't included.", "/docs/your-data"],
       ["Nightly backups", "Kept for up to 30 days in your own Cloudflare storage. You can restore one app at a time.", "/your-cloud"],
       ["Two ways to sign in", "Cloudflare's login for your team, or codes by email.", "/docs/your-own-copy"],
-      ["Admin page", "Only you can open it. Open sign-ups there, or block a person and their agents.", "/docs/your-own-copy"],
+      ["Admin page", "Only you can open it. Add people there, or block a person and their agents.", "/docs/your-own-copy"],
     ],
   ],
 ];

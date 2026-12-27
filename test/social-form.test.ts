@@ -192,6 +192,23 @@ describe("the settings", () => {
     expect(counts()).toBe(before + 1);
   });
 
+  it("show the time of an invite in its largest unit, and save it in minutes", async () => {
+    for (const [minutes, time, unit] of [[10_080, "7", "days"], [120, "2", "hours"], [90, "90", "minutes"]] as const) {
+      const { out } = turn("Invites", { invites: { minutes } });
+      expect([one(out, "Num").props.value, one(out, "Pick").props.value, button(out, "Save the time").disabled]).toEqual([time, unit, true]);
+    }
+    const view = turn("Invites", { invites: { minutes: 10 } });
+    one(view.out, "Num").props.onChange("8");
+    one(view.out, "Pick").props.onChange("days");
+    await settle();
+    expect([one(view.out, "Num").props.most, button(view.out, "Save the time").disabled]).toEqual([7, true]); // 8 days are too long.
+    one(view.out, "Num").props.onChange("3");
+    await settle();
+    submit(view.out);
+    await settle();
+    expect(sent()).toEqual([{ invites: { minutes: 4320 }, check: false }]);
+  });
+
   it("wait for friends where they need them, and say so", () => {
     for (const name of ["Invites", "Recent"]) {
       const view = turn(name, { friends: null });

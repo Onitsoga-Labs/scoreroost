@@ -90,7 +90,7 @@ const SAYS_NOTHING = {
   receiver: "a device that rings",
   push: "what waits to ring, for a day",
   news_taken: "that a gift of the news was taken, and what it gave is in the others",
-  play_invite: "an invite to play, for a day",
+  play_invite: "an invite to play, for a day, or until it ends where that is later",
   invite_link: "a link that they shared, for some days",
   referral: "by whom they came",
   grouped: "a choice, such as a city",
@@ -98,6 +98,7 @@ const SAYS_NOTHING = {
   owned_log: "explains what they own, and that is there too",
   code_used: "that a code was used, and what it gave is in the others",
   room_seat: "a place in a match, which the rating counts",
+  search: "a wait for a stranger, for some days, and nothing that was earned",
   experiment_done: "that a test counted them once",
 };
 

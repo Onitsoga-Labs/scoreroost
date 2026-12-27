@@ -698,8 +698,6 @@ function dropMarks(store: Store, player: number, marks: Mark[], twice = false) {
   if (marks.length) store.all("UPDATE meta SET creation_marks = max(0, creation_marks - ?)", marks.length);
 }
 
-/** The line that `player_gone` in schema.ts leaves when an older version deleted a player with creations or marks: the sums are wrong. */
-const RECOUNT = "";
 /** Works the sums out from what is there. */
 function countAgain(store: Store) {
   store.all("UPDATE creation SET likes = (SELECT count(*) FROM creation_mark m WHERE m.code = creation.code AND liked = 1) WHERE likes <> (SELECT count(*) FROM creation_mark m WHERE m.code = creation.code AND liked = 1)");
@@ -714,12 +712,6 @@ function countAgain(store: Store) {
 export function sweepLeft(store: Store, most: number) {
   const [left] = store.all<{ period: string; marks: number }>("SELECT period, marks FROM creation_left ORDER BY period LIMIT 1");
   if (!left) return 0;
-  if (left.period === RECOUNT) {
-    store.all("UPDATE creation SET reports = (SELECT count(*) FROM creation_mark m WHERE m.code = creation.code AND counted = 1) WHERE reports > (SELECT count(*) FROM creation_mark m WHERE m.code = creation.code AND counted = 1)");
-    countAgain(store);
-    store.all("DELETE FROM creation_left WHERE period = ?", RECOUNT);
-    return 1;
-  }
   let went = 0;
   for (const board of store.all<BoardRow>("SELECT id, key, title, settings_json FROM board WHERE settings_json ->> '$.creations' = 1").map(read))
     // Below 0 are the players who are hidden from everyone: hidden.ts.

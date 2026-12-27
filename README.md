@@ -40,10 +40,11 @@ Read a code out across the couch, and your friend is in. Nobody around? Matchmak
   <img src=".github/readme/match.svg" width="100%" alt="The blue egg shares a room code, and a second egg hops in. Each plays a card face down. Both cards turn over together, the blue egg wins a crown, and the other one asks for another round.">
 </p>
 
-- **Live, or over days.** You give every turn a clock, from 5 seconds to 7 days. In a long match a push can tell players when it's their turn and remind them before the time runs out, and when both are around they can play as many turns as they like.
+- **Live, or over days.** You give every turn a clock, from 5 seconds to 14 days. In a long match a push can tell players when it's their turn and remind them before the time runs out, and when both are around they can play as many turns as they like.
 - **Everyone at once.** Moves stay hidden until everybody has moved, so nobody can peek.
 - **Lost the signal?** They can come back to the same seat, and get every move they missed.
-- **Who won?** If both games say the same, it counts. Or let your own server decide.
+- **Who won?** If both games say the same, it counts. Or let your own server decide, at the end or move by move.
+- **Friend asleep?** In a match over days, a player can look for a stranger and close the game. Or play against a team that someone left behind, with your server playing its side.
 - **Make it a tournament.** Brackets, Swiss rounds or a score contest, with an entry fee in coins and a prize.
 
 It's made for cards, boards, quizzes and puzzle races. A shooter needs something faster. See [how a match runs](https://scoreroost.com/multiplayer), [how strangers meet](https://scoreroost.com/multiplayer#line) or [the rooms docs](https://scoreroost.com/docs/rooms).
@@ -104,7 +105,7 @@ It's made for cards, boards, quizzes and puzzle races. A shooter needs something
   </tr>
 </table>
 
-### The full list, all 96 of them
+### The full list, all 99 of them
 
 Every feature is in this repo, and none is locked. Open what you're curious about.
 
@@ -135,6 +136,9 @@ Every feature is in this repo, and none is locked. Open what you're curious abou
 | [Matchmaking](https://scoreroost.com/multiplayer#line) | Finds players with a similar rating. A player says yes first, because they may meet strangers. |
 | [Ratings](https://scoreroost.com/multiplayer#winner) | Each rated match moves a rating up or down, and a leaderboard shows it. |
 | [Reconnecting](https://scoreroost.com/multiplayer#signal) | A player who loses the connection can come back to the same match. |
+| [Your server judges each move](https://scoreroost.com/docs/rooms) | Keep the rules and the hidden cards on your server. It gets each move and says what happens. |
+| [Strangers over days](https://scoreroost.com/docs/rooms) | A player looks for a match, closes the game and can get one later, within 7 days. |
+| [Teams left behind](https://scoreroost.com/docs/rooms) | A player saves a team or a run, and others play against it while the player is away. Your server plays its side. |
 | [Brackets and Swiss rounds](https://scoreroost.com/tournaments) | Up to 256 players. Your server sends who won each game. |
 | [Score contests](https://scoreroost.com/tournaments) | Up to 1,000 players try for the best score, or the highest total, in a set time. |
 | [Entry fees and prizes](https://scoreroost.com/tournaments) | In a currency from your game that players can't buy with real money. A prize can be an item too. |
@@ -170,7 +174,7 @@ Every feature is in this repo, and none is locked. Open what you're curious abou
 | [In-game currencies](https://scoreroost.com/currencies) | Players earn and spend coins, and every change is logged with its reason. |
 | [XP and levels](https://scoreroost.com/currencies) | Set a leveling curve, or list the exact XP for each level. |
 | [Energy](https://scoreroost.com/currencies) | It refills over time, and the API says when the next point is due. |
-| [Items](https://scoreroost.com/items) | Players own, stack, use and wear them. Sell them for in-game coins, alone or in a bundle. |
+| [Items](https://scoreroost.com/items) | Players own, stack, use and wear them, and others can see an outfit on a board or in a match. Sell them for in-game coins, alone or in a bundle. |
 | [Gift codes](https://scoreroost.com/items#codes) | One code for everyone, or a list of codes that each work once. |
 | [Purchase checks](https://scoreroost.com/items#purchases) | Checks App Store and Google Play purchases before it hands over coins or items. A refund takes back what's left. |
 | [Pity timer](https://scoreroost.com/currencies) | Counts how many draws in a row a player has lost, so your server can make the tenth a win. |
@@ -265,14 +269,14 @@ Every feature is in this repo, and none is locked. Open what you're curious abou
 |---|---|
 | [MCP server](https://scoreroost.com/agents) | Your coding agent sets up boards, rewards and rules, and you can see what it changed. |
 | [Setup in Git](https://scoreroost.com/docs/setup-file) | One file in your repo, checked in every pull request. |
-| [Webhooks](https://scoreroost.com/docs/webhooks) | 23 event types for your server, signed and retried. |
+| [Webhooks](https://scoreroost.com/docs/webhooks) | 24 event types for your server, signed and retried. |
 | [Player analytics](https://scoreroost.com/docs/stats) | See your active, new and returning players, what they do, where they stop and how often your game is opened. |
 | [CSV files](https://scoreroost.com/docs/stats#files) | Download a leaderboard, your daily counts or the latest events as a spreadsheet file. |
 | [Studios and roles](https://scoreroost.com/docs/limits) | A studio is your team and its games, with up to 100 apps and four roles. |
 | [Export a studio](https://scoreroost.com/docs/your-data) | All its apps, boards, players and scores in one file. Keys, logos, icons, banners, crash reports, matches and devices for push aren't included. |
 | [Nightly backups](https://scoreroost.com/your-cloud) | Kept for up to 30 days in your own Cloudflare storage. You can restore one app at a time. |
 | [Two ways to sign in](https://scoreroost.com/docs/your-own-copy) | Cloudflare's login for your team, or codes by email. |
-| [Admin page](https://scoreroost.com/docs/your-own-copy) | Only you can open it. Open sign-ups there, or block a person and their agents. |
+| [Admin page](https://scoreroost.com/docs/your-own-copy) | Only you can open it. Add people there, or block a person and their agents. |
 
 </details>
 
@@ -362,7 +366,7 @@ node examples/read-board.mjs
 
 ## Fresh out of the egg
 
-**This is 0.4.0, an early version.** Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, and no push, store purchase, live match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
+**This is 0.5.0, an early version.** Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
 
 ## Help out
 

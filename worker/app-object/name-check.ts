@@ -195,7 +195,7 @@ export function checksOf(store: Store) {
   return { names: !!row.names, feedback: !!row.feedback, calls: !!row.calls, country: !!row.country, unseen: !!row.unseen };
 }
 export const checksNames = (store: Store) => checksOf(store).names;
-/** Only those that are on, for a line of a setup or a copy. Undefined when all are off, as before there were any. */
+/** Only those that are on, for a line of a setup or a copy. Undefined when all are off. */
 export function checksSent(store: Store) {
   const on = Object.entries(checksOf(store)).filter(([, is]) => is);
   return on.length ? (Object.fromEntries(on) as { names?: true; feedback?: true; calls?: true; country?: true; unseen?: true }) : undefined;

@@ -206,22 +206,16 @@ describe("one event", () => {
         expect(numbers(store, "slot >= 100")).toEqual(range(200, 300).map((n) => n * 2));
       }));
 
-    it("goes on with a log from before there were two, and fills a gap before it drops a line", () =>
-      inside("circles old", (store) => {
+    it("fills a gap before it drops a line", () =>
+      inside("circles gap", (store) => {
         boards(store);
-        // As it was written then: one circle, the slot is the number modulo 100, and each fifth event was refused.
-        for (const n of range(150, 250)) store.all("INSERT INTO event_log VALUES (?, ?, '{}', ?, ?, ?)", n % 100, n, n % 5 ? "[]" : "refused", n % 5 ? null : "closed", NOW);
-        KINDS.whole(store);
-        KINDS.taken(store);
-        expect(lines(store, "number >= 250")).toEqual([{ slot: 100, number: 250 }, { slot: 50, number: 251 }]); // The place of 150, the oldest.
-        store.all("DELETE FROM event_log WHERE number = 200");
+        for (let i = 0; i < 100; i++) KINDS.taken(store);
+        store.all("DELETE FROM event_log WHERE number = 50");
         store.logged = undefined; // As the deletion of a player does.
         KINDS.taken(store);
-        expect(lines(store, "slot = 0")).toEqual([{ slot: 0, number: 252 }]);
-        expect(numbers(store, "slot < 100")[0]).toBe(151);
-        for (let i = 0; i < 99; i++) KINDS.taken(store);
-        expect(numbers(store, "slot < 100")).toEqual(range(252, 352)); // The refusals of the old circle left it.
-        expect(numbers(store, "slot >= 100")).toEqual([250]);
+        expect(lines(store, "number IN (0, 100)")).toEqual([{ slot: 0, number: 0 }, { slot: 50, number: 100 }]);
+        KINDS.taken(store);
+        expect(numbers(store, "slot < 100")[0]).toBe(1); // Full again, so the oldest one goes.
       }));
 
     it("writes one row for a line, in an empty circle and in a full one", () =>

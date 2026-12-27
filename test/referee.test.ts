@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { type Happening, type Kind, type Line, type Mode, type State, begin, nextDue, seenBy, step, wantsAgain } from "../worker/live-room/referee";
-import { ROOMS } from "../worker/numbers";
-import type { RoomMessage } from "../worker/schemas";
+import { type Happening, type Kind, type Line, type Mode, type State, type Step, begin, nextDue, seenBy, step, wantsAgain } from "../worker/live-room/referee";
+import { clockOf, misfit, questionOf } from "../worker/live-room/rules";
+import { ROOMS, RULES } from "../worker/numbers";
+import type { RoomMessage, RulesAnswer } from "../worker/schemas";
 
 /* All rules of a match: worker/live-room/referee.ts. No object and no connection. */
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const S = 1000;
 const HOUR = 3600 * S;
-const KIND: Kind = { seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 30, round_seconds: null, rounds: 1, away_seconds: 60, when_left: "last", rematch: true, computers: false, referee: "agree" };
+const KIND: Kind = { seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 30, round_seconds: null, rounds: 1, away_seconds: 60, when_left: "last", rematch: true, computers: false, referee: "agree", missed: null };
 const DAYS: Partial<Kind> = { away_seconds: null, turn_seconds: 86_400 };
 
 /** A match that a test plays. `say` and the others take the seconds since the start. */
@@ -18,8 +19,9 @@ function match(more: Partial<Kind> = {}, mode: Mode = "line", taken = [0, 1], co
   const lines: Line[] = [];
   const free: { seat: number; ban: boolean }[] = [];
   let no: string | undefined;
+  let said: Step;
   const does = (happening: Happening, seconds = 0) => {
-    const said = step(state, kind, happening, NOW + seconds * S, () => "seed");
+    said = step(state, kind, happening, NOW + seconds * S, () => "seed");
     state = said.state;
     lines.push(...said.lines);
     free.push(...said.free);
@@ -32,6 +34,8 @@ function match(more: Partial<Kind> = {}, mode: Mode = "line", taken = [0, 1], co
     kind, lines, free, does, say,
     get state() { return state; },
     get no() { return no; },
+    /** All of the last step. */
+    get said() { return said; },
     enter: (...seats: number[]) => seats.forEach((seat) => does({ enter: seat })),
     /** Everybody is here, and the app agreed. */
     go(...seats: number[]) {
@@ -144,7 +148,7 @@ describe("before the start", () => {
     slow.enter(0);
     slow.say(0, { ready: true }, 1);
     slow.does({ drop: 0 }, 2);
-    expect(nextDue(slow.state)).toBe(NOW + 24 * HOUR);
+    expect(nextDue(slow.state)).toBe(NOW + 7 * 24 * HOUR);
     slow.does({ enter: 1 }, 3600);
     slow.say(1, { ready: true }, 3601);
     expect(slow.state.phase).toBe("starting");
@@ -564,5 +568,462 @@ describe("a match that nobody ends", () => {
     expect(forget([[end(true), 0]])).toBe(7);
     expect(forget([[end(true), 0], [end(false), 2 * DAY]])).toBe(3);
     expect(forget([[end(true), 0], [end(false), 6.9 * DAY]])).toBe(7);
+  });
+});
+
+describe("a match that the developer's server judges", () => {
+  const THREE = { seats: { least: 2, most: 3 } };
+  const LONG = { ...DAYS, missed: null };
+  /** An answer that goes on, with one view for all. */
+  const turn = (n: number, seats: number[], seconds?: number): RulesAnswer => ({ state: { n }, view: { n }, turn: { n, seats, ...(seconds && { seconds }) } });
+  const wins = (...places: number[]): RulesAnswer => ({ view: {}, result: places.map((place, seat) => ({ seat, place })) });
+  /** A match that began, with the first answer. `first` null: the question about the start is still open. */
+  function play(first: RulesAnswer | null = turn(1, [0]), more: Partial<Kind> = {}, taken = [0, 1], computers = 0, mode: Mode = "line") {
+    const one = match({ referee: "rules", ...more }, mode, taken, computers);
+    const rules = () => one.state.rules!;
+    const since = (time: number | null) => (time === null ? null : (time - NOW) / S);
+    const answer = (said: RulesAnswer, seconds: number) => {
+      expect(misfit(one.state, said)).toBeNull();
+      return one.does({ judged: { answer: said }, of: rules().asked! }, seconds);
+    };
+    one.go();
+    if (first) answer(first, 0);
+    return Object.assign(one, {
+      answer, rules,
+      fails: (failed: "event" | "server", seconds: number) => one.does({ judged: { failed }, of: rules().asked! }, seconds),
+      event: () => questionOf(one.state).event,
+      leave: (seat: number, seconds: number) => one.say(seat, { leave: true }, seconds),
+      ends: () => since(one.state.turn_ends),
+      due: () => since(nextDue(one.state)),
+      verdict: () => one.state.verdict && [one.state.verdict.why, one.state.verdict.result],
+      status: () => one.state.seats.map(({ status }) => status),
+    });
+  }
+
+  it("is lost the same way without such a server", () => {
+    const DAY = 86_400;
+    const one = match({ ...DAYS, turn_seconds: 14 * DAY, missed: 3 });
+    one.go();
+    // Bob moves each time, and ann never does.
+    for (let day = 14; day < 90 && one.state.phase === "running"; day += 14) {
+      if (one.state.turn === 1) one.move(1, day * DAY - 5);
+      one.does({ tick: true }, day * DAY);
+    }
+    expect(one.lines.filter(({ type, seat }) => type === "missed" && seat === 0)).toHaveLength(3);
+    expect(one.lines).toContainEqual(expect.objectContaining({ type: "gone", seat: 0 }));
+  });
+
+  it("does not end for nobody because somebody comes and goes all the time", () => {
+    const one = play(turn(1, [0]), LONG);
+    for (let n = 0; n < 2500; n++) one.does({ drop: 0 }, 1), one.does({ enter: 0 }, 1);
+    expect([one.verdict(), one.state.phase, one.status()]).toEqual([null, "running", ["here", "here"]]);
+    expect(one.state.n).toBeLessThan(ROOMS.lines / 2);
+    // Nobody else is quiet because of that.
+    one.does({ drop: 1 }, 2);
+    expect(one.last()).toMatchObject({ type: "away", seat: 1 });
+  });
+
+  it("is lost by whoever stops playing, also when the turns that can be missed are longer than the match", () => {
+    const DAY = 86_400;
+    const one = play(turn(1, [0], 14 * DAY), { ...DAYS, turn_seconds: 14 * DAY, missed: 3 });
+    for (const n of [1, 2, 3]) {
+      one.does({ tick: true }, n * 14 * DAY);
+      if (n < 3) one.answer(turn(n + 1, [0], 14 * DAY), n * 14 * DAY);
+    }
+    if (one.rules().asked !== null && !one.verdict()) one.answer(wins(2, 1), 42 * DAY);
+    expect(one.verdict()).toMatchObject([expect.stringMatching(/^(walkover|result)$/), [{ seat: 0, place: 2 }, { seat: 1, place: 1 }]]);
+  });
+
+  it("ends when the server gives one turn after the other to nobody", () => {
+    const one = play(turn(1, [], 1), LONG);
+    let n = 1;
+    for (; n < 5000 && !one.verdict(); n++) {
+      one.does({ tick: true }, n + 0.5);
+      if (!one.verdict()) one.answer(turn(n + 1, [], 1), n + 0.5);
+    }
+    expect(one.verdict()).toEqual(["rules_failed", null]);
+    expect(n).toBeGreaterThan(RULES.idle - 5);
+  });
+
+  it("stops the clock while a question is open, and gives exactly that time back", () => {
+    let one = play(null);
+    expect(one.event()).toEqual({ is: "start" });
+    one.answer(turn(1, [0]), 7);
+    expect(one.ends()).toBe(37);
+    one.move(0, 10);
+    one.does({ tick: true }, 500); // Long after the turn would be over.
+    expect([one.types(), one.due()]).toEqual([["joined", "joined"], 3 * 3600]);
+    one.answer({ no: "not_a_word" }, 510);
+    expect([one.said.nos, one.ends(), one.due()]).toEqual([[{ seat: 0, id: 1, reason: "rules", said: "not_a_word" }], 537, 537]);
+    // Several in a row: each waits for the one before, and all of it comes back.
+    one = play(turn(1, [0, 1]));
+    one.move(0, 10);
+    one.move(1, 12);
+    one.answer(turn(1, [0, 1]), 20);
+    expect([one.event(), one.ends()]).toEqual([{ is: "move", seat: 1, move: { x: 2 } }, 40]);
+    one.does({ tick: true }, 100);
+    one.answer(turn(1, [0, 1]), 125);
+    expect(one.ends()).toBe(145);
+    one.does({ tick: true }, 144);
+    expect(one.rules().asked).toBeNull();
+    one.does({ tick: true }, 145);
+    expect(one.event()).toEqual({ is: "time_up", seats: [0, 1] });
+  });
+
+  it("counts the time of the match without its pauses, for a server that keeps deadlines of its own", () => {
+    const one = play(null);
+    const clock = (seconds: number) => clockOf(one.state, NOW + seconds * S) / S;
+    const asked = () => questionOf(one.state).clock / S;
+    expect([asked(), clock(5)]).toEqual([0, 0]);
+    one.answer(turn(1, [0, 1]), 7); // The server took 7 seconds for the start.
+    expect(clock(9)).toBe(2);
+    one.move(0, 17);
+    one.fails("server", 22);
+    one.move(1, 30);
+    expect([asked(), clock(40)]).toEqual([10, 10]); // An outage adds nothing, and each try says the same.
+    one.answer(turn(1, [0, 1]), 47);
+    expect([asked(), clock(50)]).toEqual([10, 10]); // The move that waited behind it came in the same moment of the match.
+    one.answer({ no: "bad" }, 50);
+    expect(clock(53)).toBe(13);
+    one.move(0, 55);
+    one.answer(wins(1, 2), 56);
+    expect(clock(500)).toBe(15); // It is over.
+  });
+
+  it("does not count the time in which a match rests", () => {
+    const midnight = 12 * 3600;
+    const open = play(turn(1, [0], 3600), LONG);
+    const clock = (seconds: number) => clockOf(open.state, NOW + seconds * S) / S;
+    open.does({ rest: NOW + midnight * S }, 600);
+    open.does({ rest: NOW + midnight * S }, 1200);
+    expect([clock(1300), clock(midnight), clock(midnight + 5)]).toEqual([600, 600, 605]);
+    const asked = play(turn(1, [0], 3600), LONG);
+    asked.move(0, 600);
+    asked.does({ rest: NOW + midnight * S }, 601);
+    asked.answer(turn(2, [1], 3600), 602);
+    expect([700, midnight + 5].map((seconds) => clockOf(asked.state, NOW + seconds * S) / S)).toEqual([600, 605]);
+  });
+
+  it("gives whoever is away the same time, and all of it to who went during the pause", () => {
+    const one = play(turn(1, [0, 1], 1000));
+    one.does({ drop: 1 }, 5);
+    one.move(0, 10);
+    one.does({ drop: 0 }, 14);
+    one.does({ tick: true }, 100);
+    expect(one.status()).toEqual(["away", "away"]);
+    one.answer(turn(1, [0, 1]), 110);
+    // Seat 1 had used 5 of its 60 seconds, and seat 0 none.
+    expect(one.state.seats.map(({ gone_by }) => (gone_by! - NOW) / S)).toEqual([170, 165]);
+    one.does({ enter: 0 }, 120);
+    one.move(0, 121);
+    one.answer(turn(1, [0, 1]), 131);
+    expect(one.state.seats.map(({ gone_by }) => gone_by && (gone_by - NOW) / S)).toEqual([null, 175]);
+    one.does({ tick: true }, 175);
+    expect(one.verdict()).toEqual(["walkover", [{ seat: 0, place: 1 }, { seat: 1, place: 2 }]]);
+  });
+
+  it("lets a move that came first win, and whoever left is out after it", () => {
+    const won = play();
+    won.move(0, 5);
+    won.leave(0, 6);
+    won.leave(1, 7);
+    expect(won.status()).toEqual(["here", "here"]);
+    won.answer(wins(1, 2), 8);
+    expect([won.verdict(), won.types().slice(2)]).toEqual([["result", [{ seat: 0, place: 1 }, { seat: 1, place: 2 }]], ["move"]]);
+    const on = play();
+    on.move(0, 5);
+    on.leave(0, 6);
+    on.answer(turn(2, [1]), 7);
+    expect([on.verdict(), on.types().slice(2)]).toEqual([["walkover", [{ seat: 0, place: 2 }, { seat: 1, place: 1 }]], ["move", "left"]]);
+    // Whoever has left can't add a move to the list any more.
+    const gone = play(turn(1, [0, 1, 2]), THREE, [0, 1, 2]);
+    gone.move(0, 5);
+    gone.leave(1, 6);
+    expect(gone.move(1, 6)).toBe("too_early");
+    gone.answer(turn(1, [0, 1, 2]), 7);
+    expect([gone.event(), questionOf(gone.state).seats]).toEqual([{ is: "left", seat: 1, why: "chose" }, [0, 1, 2].map((seat) => ({ seat, in: seat !== 1, computer: false }))]);
+  });
+
+  it("takes one move of a seat at a time, and a move only counts in its own turn", () => {
+    const one = play(turn(1, [0, 1]));
+    one.move(0, 5);
+    expect(one.move(0, 5)).toBe("too_early");
+    expect(one.move(1, 6)).toBeUndefined();
+    one.answer(turn(2, [0, 1]), 7);
+    expect([one.said.nos, one.rules().asked, one.types().slice(2)]).toEqual([[{ seat: 1, id: 3, reason: "round_over" }], null, ["move"]]);
+    // The same number again: the second one is still good.
+    one.move(0, 8);
+    one.move(1, 8);
+    one.answer(turn(2, [1]), 9);
+    expect(one.event()).toMatchObject({ is: "move", seat: 1 });
+    // And not when the first answer took them out of the turn.
+    const out = play(turn(1, [0, 1]));
+    out.move(0, 5);
+    out.move(1, 5);
+    out.answer(turn(1, []), 6);
+    expect([out.said.nos[0]?.reason, out.rules().asked]).toEqual(["round_over", null]);
+  });
+
+  it("refuses what no question is about, and an answer to another question", () => {
+    const one = play(null);
+    expect([one.move(0, 1), one.move(1, 1)]).toEqual(["not_your_turn", "not_your_turn"]); // Nobody's turn before the first answer.
+    const { asked } = one.rules();
+    one.answer(turn(1, [0]), 2);
+    expect(one.move(1, 3)).toBe("not_your_turn");
+    expect(one.say(0, { id: 90, round: 2, move: 1 })).toBe("not_allowed");
+    expect(one.say(0, { id: 90, round: 1, move: 1, next: 0 })).toBe("not_allowed");
+    expect(one.result(0, [1, 2])).toBe("not_allowed");
+    one.move(0, 5);
+    const before = structuredClone(one.state);
+    one.does({ judged: { answer: wins(1, 2) }, of: asked! }, 6);
+    expect(one.state).toEqual(before);
+    one.answer({ no: "x" }, 7);
+    expect(one.say(0, { id: 1, round: 1, move: 1 }, 8)).toBe("already_moved"); // A refused one used up its id.
+  });
+
+  it("keeps the clock of a turn with the same number, and starts one for a higher number", () => {
+    const one = play();
+    one.move(0, 10);
+    one.answer({ ...turn(1, [1]), turn: { n: 1, seats: [1], seconds: 900 } }, 10);
+    expect([one.ends(), one.rules().began - NOW]).toEqual([30, 0]);
+    one.move(1, 20);
+    one.answer(turn(5, [0], 90), 20);
+    expect([one.ends(), one.rules().began - NOW]).toEqual([110, 20 * S]);
+  });
+
+  it("says when a turn is over that was for nobody", () => {
+    const one = play(turn(1, [], 5));
+    one.does({ tick: true }, 5);
+    expect([one.event(), one.types()]).toEqual([{ is: "time_up", seats: [] }, ["joined", "joined"]]);
+    expect(misfit(one.state, turn(1, [0]))).toBe("turn.n");
+    one.answer(turn(2, [0]), 6);
+    expect(one.ends()).toBe(36);
+  });
+
+  it("ends a seat after so many missed turns in a row as the kind says", () => {
+    /** Seat 0 misses until it is out. Says how many it took. */
+    const until = (kind: Partial<Kind>, between?: (one: ReturnType<typeof play>, n: number) => void) => {
+      const one = play(turn(1, [0]), { ...THREE, ...kind }, [0, 1, 2]);
+      for (let n = 1; n <= 12; n++) {
+        const over = one.ends()!;
+        one.does({ tick: true }, over);
+        expect(one.event()).toEqual({ is: "time_up", seats: [0] });
+        if (one.status()[0] === "gone") return expect(questionOf(one.state).seats[0]).toMatchObject({ in: false }), n;
+        one.answer(turn(n * 2, [0]), over);
+        between?.(one, n);
+      }
+    };
+    expect([until({}), until({ missed: 1 }), until({ missed: 10 })]).toEqual([3, 1, 10]);
+    expect([until(DAYS), until({ ...DAYS, missed: 3 }), until({ ...DAYS, missed: 10 })]).toEqual([1, 3, 10]);
+    // A move that counts starts again, and a refused one does not.
+    const move = (answer: (n: number) => RulesAnswer) => (one: ReturnType<typeof play>, n: number) => n === 2 && (one.move(0, one.ends()! - 1), one.answer(answer(n * 2), one.ends()! - 1));
+    expect(until({}, move((n) => turn(n, [0])))).toBe(5);
+    expect(until({}, move(() => ({ no: "bad" })))).toBe(3);
+    // Of two the other one wins, without a question.
+    const two = play(turn(1, [1]), { missed: 1 });
+    two.does({ tick: true }, 30);
+    expect([two.verdict(), two.rules().asked]).toEqual([["walkover", [{ seat: 0, place: 1 }, { seat: 1, place: 2 }]], null]);
+    const both = play(turn(1, [0, 1]), { missed: 1 });
+    both.does({ tick: true }, 30);
+    expect(both.verdict()).toEqual(["empty", null]);
+  });
+
+  it("needs no server when one is left, and asks it when two are", () => {
+    const last = play();
+    last.leave(1, 3);
+    expect([last.verdict(), last.rules().count, last.state.verdict!.rules]).toEqual([["walkover", [{ seat: 0, place: 1 }, { seat: 1, place: 2 }]], 1, true]);
+    const stop = play(turn(1, [0]), { ...THREE, when_left: "stop" }, [0, 1, 2]);
+    stop.move(0, 2);
+    stop.leave(2, 3);
+    expect(stop.verdict()).toBeNull();
+    stop.answer(turn(2, [1]), 4);
+    expect(stop.verdict()).toEqual(["stopped", null]);
+    const three = play(turn(1, [0]), THREE, [0, 1, 2]);
+    three.leave(0, 3);
+    expect([three.event(), three.types().at(-1)]).toEqual([{ is: "left", seat: 0, why: "chose" }, "left"]);
+    three.answer(turn(2, [1], 900), 4);
+    three.does({ drop: 2 }, 5);
+    three.does({ tick: true }, 65);
+    expect(three.verdict()).toEqual(["walkover", [{ seat: 0, place: 3 }, { seat: 1, place: 1 }, { seat: 2, place: 2 }]]);
+    // Two who lost the connection at once: both are out before the first question.
+    const four = play(turn(1, [0], 900), { seats: { least: 2, most: 4 } }, [0, 1, 2, 3]);
+    for (const seat of [1, 2]) four.does({ drop: seat }, seat);
+    four.does({ tick: true }, 70);
+    expect([four.event(), questionOf(four.state).seats.map((one) => one.in)]).toEqual([{ is: "left", seat: 1, why: "away" }, [true, false, false, true]]);
+    four.answer(turn(1, [0]), 71);
+    expect(four.event()).toEqual({ is: "left", seat: 2, why: "away" });
+  });
+
+  it("goes on against a computer, which never has a turn", () => {
+    const one = play(turn(1, [0]), { ...THREE, computers: true }, [0, 1], 1);
+    expect(misfit(one.state, turn(2, [2]))).toBe("turn.seats");
+    expect(one.say(0, { id: 9, round: 1, move: 1, as: 2 })).toBe("not_allowed");
+    one.leave(1, 3);
+    expect([one.verdict(), one.event(), questionOf(one.state).seats[2]]).toEqual([null, { is: "left", seat: 1, why: "chose" }, { seat: 2, in: true, computer: true }]);
+    expect(misfit(one.state, { view: {}, result: [{ seat: 0, place: 1 }] })).toBe("result"); // The computer has a place too.
+    one.answer(turn(2, [0]), 4);
+    one.leave(0, 5);
+    expect(one.verdict()).toEqual(["empty", null]);
+  });
+
+  it("wins by the others' leaving in a tournament too, also when the kind says stop", () => {
+    const one = play(turn(1, [0]), { when_left: "stop" }, [0, 1], 0, "cup");
+    one.leave(0, 3);
+    expect([one.verdict(), one.state.verdict!.rules]).toEqual([["walkover", [{ seat: 0, place: 2 }, { seat: 1, place: 1 }]], true]);
+  });
+
+  it("asks a player to slow down after 30 refused moves in one turn", () => {
+    const one = play();
+    for (let i = 0; i < RULES.noes; i++) (expect(one.move(0, 5)).toBeUndefined(), one.answer({ no: "bad" }, 5));
+    expect([one.move(0, 5), one.rules().asked]).toEqual(["slow_down", null]);
+    one.does({ tick: true }, 30);
+    one.answer(turn(2, [0]), 30);
+    expect(one.move(0, 31)).toBeUndefined();
+  });
+
+  it("ends for nobody when the server says so, after 3 hours and after too many lines", () => {
+    const one = play();
+    one.move(0, 5);
+    one.leave(1, 6);
+    one.answer({ void: "old_rules" }, 7);
+    expect([one.verdict(), one.rules().asks, one.due()]).toEqual([["void", null], [], null]);
+    const long = play(turn(1, [0], 86_400));
+    long.move(0, 5);
+    long.does({ tick: true }, 3 * 3600); // Also while a question is open.
+    expect(long.verdict()).toEqual(["too_long", null]);
+    const lines = play();
+    for (let n = 2; !lines.verdict() && n < 3000; n++) (lines.move(0, 5), lines.answer(turn(n, [0]), 5));
+    expect([lines.verdict(), lines.state.n]).toEqual([["too_long", null], ROOMS.lines]);
+  });
+
+  it("gives a match over days 30 more days with each move, up to a year", () => {
+    const DAY = 86_400;
+    const one = play(turn(1, [0], 14 * DAY), LONG);
+    expect(one.due()).toBe(14 * DAY);
+    const life = () => (one.state.life - NOW) / S / DAY;
+    expect(life()).toBe(30);
+    let day = 0;
+    for (let n = 2; day + 13 < 365; n++) {
+      day += 13;
+      one.move(0, day * DAY);
+      one.answer(turn(n, [0], 14 * DAY), day * DAY);
+      expect(life()).toBe(Math.min(365, day + 30));
+    }
+    one.does({ tick: true }, 365 * DAY);
+    expect(one.verdict()).toEqual(["too_long", null]);
+    // Only a move that counts does it.
+    const no = play(turn(1, [0], 14 * DAY), LONG);
+    no.move(0, 9 * DAY);
+    no.answer({ no: "bad" }, 9 * DAY);
+    expect((no.state.life - NOW) / S / DAY).toBe(30);
+  });
+
+  it("rests until midnight when the day is full, also when it is told twice", () => {
+    const midnight = 12 * 3600;
+    const one = play(turn(1, [0], 3600), LONG);
+    one.does({ rest: NOW + midnight * S }, 600);
+    one.does({ rest: NOW + midnight * S }, 1200);
+    expect(one.ends()).toBe(midnight + 3000);
+    expect(one.move(0, 1300)).toBe("over_budget");
+    one.does({ tick: true }, midnight);
+    expect(one.move(0, midnight)).toBeUndefined();
+    // A move that was asked about before: the next turn begins when somebody can move again.
+    const late = play(turn(1, [0], 3600), LONG);
+    late.move(0, 600);
+    late.does({ rest: NOW + midnight * S }, 601);
+    late.answer(turn(2, [1], 3600), 602);
+    expect([late.move(1, 700), late.ends()]).toEqual(["over_budget", midnight + 3600]);
+  });
+
+  it("refuses a move that breaks a server that is well, twice, and the match goes on", () => {
+    const one = play();
+    one.move(0, 10);
+    one.fails("event", 12);
+    expect([one.said.nos, one.said.paused, one.due()]).toEqual([[], undefined, 3 * 3600]);
+    expect(one.rules()).toMatchObject({ next: NOW + 13 * S, bad: 1, paused: false });
+    one.fails("event", 14);
+    expect([one.said.nos, one.verdict(), one.ends(), one.rules().asked]).toEqual([[{ seat: 0, id: 1, reason: "rules_failed" }], null, 34, null]);
+    // It saves nobody: the clock of that player runs on, and it counts as a refused one.
+    expect(one.state.seats[0]!.noes).toBe(1);
+    one.does({ tick: true }, 34);
+    expect(one.event()).toEqual({ is: "time_up", seats: [0] });
+    // Another event has 5 tries. The tries of the move before don't count for it.
+    for (const at of [35, 36, 37, 38]) one.fails("event", at);
+    expect(one.verdict()).toBeNull();
+    one.fails("event", 39);
+    expect(one.verdict()).toEqual(["rules_failed", null]);
+  });
+
+  it("stands still while the server is down, says so once, and tries again later and later", () => {
+    const tries = (kind: Partial<Kind>, most: number) => {
+      const one = play(turn(1, [0], 14 * 86_400), kind);
+      one.move(0, 10);
+      const waits: number[] = [];
+      let paused = 0;
+      for (let at = 10; ; ) {
+        one.fails("server", at);
+        paused += Number(!!one.said.paused);
+        if (one.verdict()) return expect([one.verdict(), paused, at]).toEqual([["rules_failed", null], 1, 10 + most]), waits;
+        const next = (one.rules().next! - NOW) / S;
+        waits.push(next - at);
+        at = Math.min(next, 10 + most);
+      }
+    };
+    const live = tries({}, 60);
+    expect([live.slice(0, 5), new Set(live.slice(3))]).toEqual([[1, 2, 4, 5, 5], new Set([5])]);
+    const days = tries(LONG, 3 * 86_400);
+    expect([days.slice(0, 4), new Set(days.slice(2))]).toEqual([[60, 300, 900, 900], new Set([900])]);
+    // It is back: everybody gets their view, also when the answer changes nothing, and the turn all of its time.
+    const one = play();
+    one.move(0, 10);
+    one.fails("server", 11);
+    one.fails("server", 40);
+    expect(one.rules().paused).toBe(true);
+    one.answer({ no: "bad" }, 50);
+    expect([one.said.view, one.rules(), one.ends()]).toEqual([true, expect.objectContaining({ paused: false, next: null, down: 0, bad: 0, since: null }), 70]);
+    one.move(0, 51);
+    one.fails("server", 52);
+    expect([one.said.paused, one.rules().next]).toEqual([true, NOW + 53 * S]);
+  });
+
+  it("forgets the move of a player who is deleted at once, and asks about their seat", () => {
+    const one = play(turn(1, [0, 1]), THREE, [0, 1, 2]);
+    one.say(0, { id: 1, round: 1, move: "swordfish" }, 5);
+    one.say(1, { id: 1, round: 1, move: "mackerel" }, 5);
+    const { asked } = one.rules();
+    one.does({ gone: 0, why: "deleted" }, 6);
+    expect(JSON.stringify(one.state)).not.toContain("swordfish");
+    expect(one.rules().asked).not.toBe(asked);
+    expect(one.event()).toMatchObject({ is: "move", seat: 1 });
+    one.answer(turn(1, [1]), 7);
+    expect([one.event(), one.ends()]).toEqual([{ is: "left", seat: 0, why: "deleted" }, 32]);
+    // One that waits behind another goes too, and whoever left before.
+    const two = play(turn(1, [0, 1]), THREE, [0, 1, 2]);
+    two.say(0, { id: 1, round: 1, move: "swordfish" }, 5);
+    two.say(1, { id: 1, round: 1, move: "mackerel" }, 5);
+    two.leave(1, 6);
+    two.does({ gone: 1, why: "deleted" }, 7);
+    expect(JSON.stringify(two.state)).not.toContain("mackerel");
+    expect(two.rules().asks.map(({ is }) => is)).toEqual(["move", "left"]);
+  });
+
+  it("knows which answers fit", () => {
+    const one = play(turn(3, [0]), THREE, [0, 1, 2]);
+    one.leave(2, 3);
+    one.answer(turn(3, [0]), 4);
+    one.move(0, 5);
+    const fits = (answer: object) => misfit(one.state, answer as RulesAnswer);
+    const next = { state: 1, view: 1, turn: { n: 3, seats: [1] } };
+    expect(fits(next)).toBeNull();
+    expect(fits({ ...next, view: undefined, views: { 0: 1 } })).toBe("views"); // Seat 1 is still in.
+    expect(fits({ ...next, view: undefined, views: { 0: 1, 1: null } })).toBeNull();
+    expect(fits({ ...next, turn: { n: 2, seats: [1] } })).toBe("turn.n");
+    for (const seats of [[2], [3], [0, 15]]) expect(fits({ ...next, turn: { n: 4, seats } })).toBe("turn.seats"); // Out, unknown, and one of each.
+    const result = (...seats: number[]) => fits({ view: 1, result: seats.map((seat) => ({ seat, place: 1 })) });
+    expect([result(0, 1), result(0, 1, 2), result(0), result(0, 1, 3), result(0, 1, 15)]).toEqual([null, null, "result", "result", "result"]);
+    expect(fits({ result: [{ seat: 0, place: 1 }, { seat: 1, place: 2 }] })).toBe("views");
+    expect([fits({ no: "x" }), fits({ void: "x" })]).toEqual([null, null]);
+    const start = play(null);
+    expect([misfit(start.state, turn(0, [0])), misfit(start.state, { no: "x" }), misfit(start.state, turn(1, [0]))]).toEqual(["turn.n", "no", null]);
   });
 });

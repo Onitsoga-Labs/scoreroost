@@ -152,7 +152,7 @@ const PAGES = [
 ] as const;
 /** The pages of a studio, in the same way. */
 const STUDIO_PAGES = [
-  ["people", SIGN.players, "People", "invite member role studio team"],
+  ["people", SIGN.players, "People", "add invite member role studio team"],
   ["agents", SIGN.agent, "Agents", "mcp claude codex cursor"],
   ["changes", SIGN.audit, "Changes", "who changed what history audit log trail"],
   ["settings", SIGN.studioSettings, "Studio settings", "name logo google apple game center play games steam player sign-in client id spending limits cost money apps owner hand over leave delete"],
@@ -183,7 +183,7 @@ function AppLink({ app, test, open, children }: { app: AppLine; test?: AppLine; 
 }
 
 /** The open studio, as one line. A press opens the list of all of them under it, in the rail. */
-function Switcher({ studio, studios, invites, open, onOpen }: { studio: WorkspaceLine; studios: WorkspaceLine[]; invites: number; open: boolean; onOpen: (open: boolean) => void }) {
+function Switcher({ studio, studios, open, onOpen }: { studio: WorkspaceLine; studios: WorkspaceLine[]; open: boolean; onOpen: (open: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const list = useId();
@@ -220,7 +220,7 @@ function Switcher({ studio, studios, invites, open, onOpen }: { studio: Workspac
         })}
         <li className="ways-on">
           <Link className="go" to={NEW_STUDIO} onClick={close}><Icon name="plus" />New studio</Link>
-          {(studios.length > 1 || invites > 0) && <Link className="go" to="/app" onClick={close}><Icon name="list" /><span>All studios{invites > 0 && <small>{invites === 1 ? "1 invite" : `${invites} invites`}</small>}</span></Link>}
+          {studios.length > 1 && <Link className="go" to="/app" onClick={close}><Icon name="list" />All studios</Link>}
         </li>
       </ul>
     </div>
@@ -241,7 +241,7 @@ export function Shell() {
   const [info, setInfo] = useState<AppInfo>();
   const [last, setLast] = useState<string>(); // The studio that was open last. Only in memory.
   const [listed, setListed] = useState(false); // Here and not in the switcher: the mark of the rail finds its place anew when the list opens.
-  const { workspaces: studios = [], apps: all = [], invites = [] } = apps.data ?? {};
+  const { workspaces: studios = [], apps: all = [] } = apps.data ?? {};
   const line = all.find(({ id }) => id === here);
   const named = studioAt(studios, all, { studio: inStudio, app: here });
   if (named && named.id !== last) setLast(named.id);
@@ -255,14 +255,14 @@ export function Shell() {
   const waiting: Record<string, [n: number | undefined, is: string]> = info?.id === here ? { feedback: [info?.feedback, "new"], crashes: [info?.crashes, "open"], creations: [info?.creations, "to look at"] } : {};
   return (
     <Frame
-      home={studios.length === 1 && !invites.length ? at! : "/app"}
+      home={studios.length === 1 ? at! : "/app"}
       app={line}
       homes={(line ? [line] : all).map(({ id, name, workspace, status }) => ({ at: `/app/${id}`, name, manage: studios.find((one) => one.id === workspace)?.may.manage, live: status === "live" }))}
       places={placesOf({ line, info: info?.id === here ? info : undefined, may, all, studio, studios, ops: !!me.data?.ops })}
       pages={
         studio && at ? (
           <>
-            <Switcher studio={studio} studios={studios} invites={invites.length} open={listed} onOpen={setListed} />
+            <Switcher studio={studio} studios={studios} open={listed} onOpen={setListed} />
             <ul>
               <li><To to={at} icon={SIGN.app} end>Apps</To></li>
               {open && line && (
@@ -287,7 +287,7 @@ export function Shell() {
             </ul>
           </>
         ) : (
-          apps.data && <To to={invites.length ? NEW_STUDIO : "/app"} icon="plus" end>New studio</To>
+          apps.data && <To to="/app" icon="plus" end>New studio</To>
         )
       }
       last={
@@ -339,7 +339,7 @@ export function placesOf({ line, info, may, all, studio, studios, ops }: { line?
     ...(may?.boards && clock ? [{ id: "clock", label: "Move the clock of the test app", also: "time forward day week", kind: clock.name, icon: SIGN.clock, to: `/app/${clock.id}#clock`, group: DO }] : []),
     ...(may?.boards && line?.test ? [{ id: "simulate", label: "Simulate players", also: "economy balance", kind, icon: SIGN.simulate, to: `${at}/rewards/+simulate`, group: DO }] : []),
     ...(may?.manage ? [{ id: "privacy", label: "Privacy of this app", also: "notice policy gdpr consent banner children text", kind, icon: SIGN.locked, to: `${at}/settings#privacy`, group: DO }] : []),
-    ...(studio?.may.manage ? [{ id: "invite", label: "Invite somebody", also: "add member person people role", kind: "People", icon: "plus", to: `${home}/people#invite`, group: DO }] : []),
+    ...(studio?.may.manage ? [{ id: "add-person", label: "Add a person", also: "invite member people role login", kind: "People", icon: "plus", to: `${home}/people#add`, group: DO }] : []),
     ...all.filter((app) => app !== line).map((app) => ({ id: `/app/${app.id}`, label: app.name, also: app.test ? "test app" : "app", kind: (studios.length > 1 && nameOf(app.workspace)) || (app.test ? "Test app" : "App"), icon: SIGN.app, logo: app, to: `/app/${app.id}`, group: "Apps" })),
     ...(studio && home
       ? [

@@ -57,7 +57,7 @@ const SMALLER = [
 
 it("knows every route that deletes or hands over, so that a new one is put in one of the two lists", () => {
   const sounds = /^DELETE |\/(delete|remove|end|close|take|owner|offer|handover|transfer|accept|ending|down)(\/|$)/;
-  const known = new Set([...FRESH, ...SMALLER, "POST /api/people/invite/accept", "POST /api/apps/:app/webhooks/remove"]);
+  const known = new Set([...FRESH, ...SMALLER, "POST /api/apps/:app/webhooks/remove"]);
   const routes = new Set(app.routes.filter(({ method, path }) => path.startsWith("/api/") && !["GET", "ALL"].includes(method)).map(({ method, path }) => `${method} ${path}`));
   expect([...routes].filter((route) => sounds.test(route) && !known.has(route))).toEqual([]);
   expect(FRESH.filter((route) => !routes.has(route))).toEqual([]);

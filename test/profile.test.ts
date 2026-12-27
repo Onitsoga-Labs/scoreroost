@@ -60,7 +60,7 @@ const open = async (path: string) => {
 };
 const stranger = async (id: string) => (await open(`/picture/${id}`)).status;
 const linked = (text: string) => JSON.parse(/<script type="application\/ld\+json">(.*?)<\/script>/s.exec(text)![1]!);
-const files = async (one: Made) => (await env.PICTURES.list({ prefix: `${one.actor.workspace}/${one.app.id}/` })).objects.map(({ key }) => key);
+const files = async (one: Made) => (await env.FILES.list({ prefix: `studios/${one.actor.workspace}/apps/${one.app.id}/` })).objects.map(({ key }) => key);
 
 beforeAll(async () => {
   await owner.signIn();
@@ -120,7 +120,7 @@ describe("the screenshots", () => {
     expect((await send(ann, "tall", new Uint8Array(400 * 1024 + 1))).body.error).toBe("picture_too_large");
     [one, two] = [await add(ann, "The first question."), await add(ann, "The result.", "tall")];
     expect((await read(ann)).screenshots).toEqual([{ id: one, shape: "wide", alt: "The first question." }, { id: two, shape: "tall", alt: "The result." }]);
-    expect(await files(ann)).toEqual([one, two].map((id) => `${ann.actor.workspace}/${ann.app.id}/screenshots/${id}.png`).sort());
+    expect(await files(ann)).toEqual([one, two].map((id) => `studios/${ann.actor.workspace}/apps/${ann.app.id}/screenshots/${id}.png`).sort());
     expect((await name(ann, [{ id: two, alt: "The end." }, { id: one, alt: "The start." }])).body.profile.screenshots.map(({ id, alt }) => [id, alt])).toEqual([[two, "The end."], [one, "The start."]]);
     for (const alt of ["", "See www.example.test", "x".repeat(161)]) expect((await name(ann, [{ id: two, alt }, { id: one, alt: "The start." }])).status).toBe(400);
   });
@@ -327,5 +327,5 @@ it("goes with its app: no row and no file is left", async () => {
 
 it("keeps the folders of the bucket", () => {
   const row = { id: "x", workspace: "w", app: "a", type: "image/jpeg" } as const;
-  expect([keyOf({ ...row, kind: "screenshot_wide" }), keyOf({ ...row, kind: "screenshot_tall" })]).toEqual(["w/a/screenshots/x.jpg", "w/a/screenshots/x.jpg"]);
+  expect([keyOf({ ...row, kind: "screenshot_wide" }), keyOf({ ...row, kind: "screenshot_tall" })]).toEqual(["studios/w/apps/a/screenshots/x.jpg", "studios/w/apps/a/screenshots/x.jpg"]);
 });

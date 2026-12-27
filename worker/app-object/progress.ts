@@ -409,12 +409,12 @@ export function mechanicLines(store: Store, after: number) {
   ]);
 }
 
-/** The settings and lists of the new parts, before the players, who have things of them. */
+/** The settings and lists of the parts, before the players, who have things of them. */
 export function partLines(store: Store) {
   const setup = rulesOf(store);
   return [
     ...Object.entries(setup.parts).map(([key, value]) => ({ part: { key, value } })),
-    ...(Object.keys(s.NEW_LISTS) as s.NewList[]).flatMap((list) => setup[list].map((one) => ({ listed: { list, one: sentListed(one) } }))),
+    ...(Object.keys(s.PART_LISTS) as s.PartList[]).flatMap((list) => setup[list].map((one) => ({ listed: { list, one: sentListed(one) } }))),
   ];
 }
 
@@ -477,8 +477,8 @@ export const LINES = [
   z.strictObject({ rule: s.customRule }),
   z.strictObject({ segment: s.playerSegment }),
   // As with live config: a setting that was saved must load.
-  z.strictObject({ part: z.strictObject({ key: z.enum(s.NEW_SETTINGS), value: z.union([z.literal(true), z.array(text), z.record(z.string(), z.json())]) }) }),
-  z.strictObject({ listed: z.strictObject({ list: z.enum(Object.keys(s.NEW_LISTS) as [s.NewList, ...s.NewList[]]), one: z.object({ key: text, title: z.string(), off: z.boolean() }).catchall(z.json()) }) }),
+  z.strictObject({ part: z.strictObject({ key: z.enum(s.PART_SETTINGS), value: z.union([z.literal(true), z.array(text), z.record(z.string(), z.json())]) }) }),
+  z.strictObject({ listed: z.strictObject({ list: z.enum(Object.keys(s.PART_LISTS) as [s.PartList, ...s.PartList[]]), one: z.object({ key: text, title: z.string(), off: z.boolean() }).catchall(z.json()) }) }),
   z.strictObject({ everyone_counter: counterHolding }),
   z.strictObject({ trial: z.strictObject({ rule: text, times: z.int().min(1), last_at: s.moment }) }),
   z.strictObject({ shared: z.strictObject({ goal: text, ...goalCounts }) }),

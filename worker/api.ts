@@ -30,9 +30,9 @@ const ALWAYS = /^\/api\/((me|account)(\/|$)|people\/[^/]+\/leave$)/;
 
 const READS = /^(GET|HEAD) /;
 /** What only takes away, and what a player or the person has a right to: a deletion, a copy, a no. Nothing holds these up. */
-const TAKES = /^DELETE |\/(copy|delete|remove|remove-entry|remove-made|remove-goal|restricted|end-secrets|revoke|decline|leave|sign-out-others)$/;
+const TAKES = /^DELETE |\/(copy|delete|remove|remove-entry|remove-made|remove-goal|restricted|end-secrets|revoke|leave|sign-out-others)$/;
 /** What goes on too when the database of the whole copy has no writes or no room left: POSTs that only read, hiding a player, and the limits themselves, which have a count of their own (worker/limit.ts). */
-const PASSES = /\/(limits|find|progress|league|history|hidden|invite)$/;
+const PASSES = /\/(limits|find|progress|league|history|hidden)$/;
 
 api.use(async (c, next) => {
   const person = await personOf(c.req.raw);

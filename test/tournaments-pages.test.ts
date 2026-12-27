@@ -215,6 +215,16 @@ it("says when a tournament by score ends, and then that it waits for the last sc
   expect(await facts(Date.now() - 60_000)).toEqual([["Start", "Players", "Ended", "Fee"], true]);
 });
 
+it("offers rooms where your server decides, after the match or move by move", async () => {
+  const { EditTournament } = await page("tournament-form");
+  const duel = (key: string, referee: string, most = 2) => ({ key, title: key, off: false, referee, seats: { least: 2, most } });
+  answer = () => ({ ...EMPTY, rooms: [duel("after", "server"), duel("moves", "rules"), duel("fun", "agree"), duel("four", "rules", 4)] });
+  const edit = show(() => EditTournament());
+  await settle();
+  const form = inside(one(loaded(edit.out), "Form"));
+  expect(field(form.out, "Where they play").options.map(({ value }: any) => value)).toEqual(["", "after", "moves"]);
+});
+
 it("corrects who won with a reason, after a question, and leads to the rooms of the match", async () => {
   const { CupMatchPage } = await page("tournaments");
   params = { id: ID, match: "1-2" };

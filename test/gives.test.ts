@@ -35,7 +35,7 @@ const inside = (name: string, run: (store: Store, object: AppObject) => void) =>
     countLook(store, ANN.id, { avatar: 1 }, NOW, LOTS, NOW);
     store.change(NOW, () => {
       saveRule(store, "items", item("potion", { stack: true, most: 10 }));
-      saveRule(store, "items", item("hat", { slot: "head" }));
+      saveRule(store, "items", item("hat", { slots: ["head"] }));
       saveRule(store, "items", item("gone", { off: true }));
     });
     await run(store, object);

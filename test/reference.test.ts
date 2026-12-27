@@ -11,7 +11,7 @@ import { jsonOf } from "../site/reference";
 import { MOST_RUNS } from "../worker/app-object/custom";
 import { MOST_PASSKEYS } from "../worker/app-object/passkey";
 import { liveRoom } from "../worker/live";
-import { GROUPS, INVITES, INVITE_LINKS, CREATIONS, MATCHMAKING, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, ROOMS } from "../worker/numbers";
+import { GROUPS, INVITES, INVITE_LINKS, CREATIONS, MATCHMAKING, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, ROOMS, STAND_INS } from "../worker/numbers";
 import { MOST_ACTIONS } from "../worker/app-object/simulate";
 import { AppObject, appObject } from "../worker/app-object";
 import { queue } from "../worker/app-object/outbox";
@@ -28,7 +28,7 @@ import { forgetRefusals } from "../worker/steam";
 import { publicReads } from "../worker/public";
 import { type Reason, statusOf } from "../worker/reasons";
 import { stopsOld } from "../worker/which-key";
-import { ALL_CALLS, type Call, EXAMPLE_BOARDS, EXAMPLE_MESSAGE, EXAMPLE_NOW, EXAMPLE_OPENS, EXAMPLE_SOCIAL, EXAMPLE_CUP, EXAMPLE_ROOM_KIND, EXAMPLE_WEBHOOK, LIMITS, APP, SITE, alwaysOf } from "../worker/reference";
+import { ALL_CALLS, type Call, EXAMPLE_BOARDS, EXAMPLE_MESSAGE, EXAMPLE_NOW, EXAMPLE_OPENS, EXAMPLE_SOCIAL, EXAMPLE_CUP, EXAMPLE_AWAY_KIND, EXAMPLE_ROOM_KIND, EXAMPLE_WEBHOOK, LIMITS, APP, SITE, alwaysOf } from "../worker/reference";
 import { NAMES, WEBHOOK_EVENTS, boardPart, origins, setup as setupSchema } from "../worker/schemas";
 import { TEMPLATES } from "../worker/templates";
 import { v1 } from "../worker/v1";
@@ -58,7 +58,7 @@ type Made = Awaited<ReturnType<typeof newApp>>;
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(EXAMPLE_NOW));
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => askedOfGoogle(input as string, init) ?? (String(input).startsWith("https://fcm.") ? Response.json({ name: "made-up" }) : new Response(null, { status: 204 })));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => (input === RULES_HOOK ? judge(JSON.parse(String(init!.body)).type) : null) ?? askedOfGoogle(input as string, init) ?? (String(input).startsWith("https://fcm.") ? Response.json({ name: "made-up" }) : new Response(null, { status: 204 })));
 });
 afterAll(() => {
   vi.useRealTimers();
@@ -178,6 +178,18 @@ async function matchApp(workspace: string) {
   return { ...made, people, newPlayer, game, connect };
 }
 
+/** The developer's server that judges matches. A test can change what it says about something that a player leaves behind. */
+const RULES_HOOK = "https://rules.example/hook";
+const rulesSay: { left: () => Response | Promise<Response> } = { left: () => Response.json({ ok: true }) };
+const judge = (type: string) => (type === "room.stand_in" ? rulesSay.left() : type === "room.move" ? Response.json({ state: {}, turn: { n: 1, seats: [0] } }) : new Response(null, { status: 204 }));
+/** The same app with matches over days that this server judges. */
+async function awayApp(workspace: string, more: object[] = []) {
+  const made = await matchApp(workspace);
+  expect((await send(made, "POST", "/v1/setup", { rooms: [EXAMPLE_AWAY_KIND, ...more] })).status).toBe(200);
+  expect((await send(made, "POST", "/v1/webhooks", { url: RULES_HOOK, events: ["room.move"] })).status).toBe(200);
+  return made;
+}
+
 /** An app with a tournament that is open now, with the id of the examples. Its players signed in, and hold gold. `joined`: who is in it already. */
 async function cupApp(workspace: string, { joined = [] as string[], tournaments = [EXAMPLE_CUP] as object[], more = {} as object } = {}) {
   const made = await newApp(workspace);
@@ -236,7 +248,7 @@ const MATES = /\/invites|\/invite-links|\/referral$|\/groups|\/player-cards$|\/p
 const LOOKS: Record<string, object> = { u_1001: { avatar: 5 } };
 
 /** What is new in each run is compared by its form. */
-const FORMS: Record<string, RegExp> = { room: /^[0-9a-f]{32}$/, run: /^[A-Za-z0-9_-]{24}$/, code: /^[A-HJ-NP-Z2-9]{8}(..)?$/, id: /^[A-Za-z0-9_-]{16}$/, secret: /^sr_(wh|ps)_[A-Za-z0-9_-]{43,}$/, handle: /^[A-Za-z0-9_-]{12}$/, label: /^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d$/, token: /^sr_pt_[A-Za-z0-9_-]{40,}$/, next: /^[A-Za-z0-9_.-]{5,200}$/, receipt: /^sr_rc_[A-Za-z0-9_-]{100,}$/ };
+const FORMS: Record<string, RegExp> = { room: /^[0-9a-f]{32}$/, run: /^[A-Za-z0-9_-]{24}$/, code: /^[A-HJ-NP-Z2-9]{8}(..)?$/, id: /^([A-Za-z0-9_-]{16}|[0-9a-f]{32})$/, secret: /^sr_(wh|ps)_[A-Za-z0-9_-]{43,}$/, handle: /^[A-Za-z0-9_-]{12}$/, label: /^[A-Z][a-z]+ [A-Z][a-z]+ [1-9]\d$/, token: /^sr_pt_[A-Za-z0-9_-]{40,}$/, next: /^[A-Za-z0-9_.-]{5,200}$/, receipt: /^sr_rc_[A-Za-z0-9_-]{100,}$/ };
 const shape = (value: unknown): unknown => {
   if (Array.isArray(value)) return value.map(shape);
   // The address of a card holds a sealed text. It starts at our own address, which a test sets.
@@ -258,6 +270,8 @@ describe("the reference", () => {
     let signing: Made | undefined;
     let shop: Made | undefined;
     let matches: Awaited<ReturnType<typeof matchApp>> | undefined;
+    let away: typeof matches;
+    let offered = "";
     let [roomOfExample, roomCode] = ["", ""];
     let [guest, chooser, run, written, mate, friend, joined] = ["", "", "", "", "", "", ""];
     const device = authenticator();
@@ -361,6 +375,18 @@ describe("the reference", () => {
         if (running) await cup.start();
         const { status, body } = await request(call, cup, call.by.includes("guest") ? cup.secrets.u_1001 : call.by.includes("player") ? await cup.token() : "");
         expect([call.id, status, body]).toEqual([call.id, 200, JSON.parse(JSON.stringify(call.example.answer).replaceAll(`${APP}/icons/`, `${env.AUTH_ORIGIN}/icons/`))]);
+        continue;
+      }
+      // Strangers for a match over days, and what players leave behind: one after the other. The second player finds what the first one left.
+      if (/\/stand-ins\/|\/rooms\/(find|against)/.test(call.path)) {
+        away ??= await awayApp("away");
+        const { params = {}, headers, body } = call.example;
+        const second = ["guest-list-stand-ins", "guest-play-stand-in"].includes(call.id);
+        const said = call.by.includes("guest")
+          ? await away.game(call.method, call.path.replace("/v1/public/:key", "").replace(":kind", params.kind!), call.id === "guest-play-stand-in" ? { ...body, stand_in: offered } : body, second ? "u_1002" : "u_1001", headers)
+          : await request(call, away);
+        expect([call.id, said.status, said.body]).toEqual([call.id, 200, shape(call.example.answer)]);
+        if (call.id === "guest-list-stand-ins") offered = said.body.stand_ins[0].id;
         continue;
       }
       // Live matches, one after the other in an app of their own.
@@ -1040,7 +1066,7 @@ describe("the refusals of the reference", () => {
       ask(`/v1/public/${app.key}/online/connect${path}`, { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `scoreroost, ${await app.token(player)}`, ...headers } });
     // Live matches.
     const duels = await matchApp("refused-rooms");
-    expect((await send(duels, "POST", "/v1/setup", { rooms: [{ key: "trio", title: "Trio", seats: { least: 2, most: 3 }, moves: "free", referee: "server" }] })).status).toBe(200);
+    expect((await send(duels, "POST", "/v1/setup", { rooms: [{ key: "trio", title: "Trio", seats: { least: 2, most: 3 }, moves: "free", referee: "server" }, { key: "asked", title: "Asked", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 30, referee: "rules", matchmaking: { wait_seconds: 60 } }] })).status).toBe(200);
     const NO_ROOM = "0".repeat(32);
     /** Each time by a new player, because one has 10 open rooms at most. */
     const makes = async (by?: string) => {
@@ -1057,33 +1083,59 @@ describe("the refusals of the reference", () => {
       return { status: res.status, body: res.webSocket ? null : ((await res.json()) as any) };
     };
     const fullRooms = async (go: () => ReturnType<typeof ask>) => {
-      const most = { ...ROOMS.of_app };
-      Object.assign(ROOMS.of_app, { games: 0, server: 0 });
+      const most = [ROOMS.of_app, ROOMS.of_app_days].map((of) => [of, { ...of }] as const);
+      for (const [of] of most) Object.assign(of, { games: 0, server: 0 });
       const said = await go();
-      Object.assign(ROOMS.of_app, most);
+      for (const [of, was] of most) Object.assign(of, was);
       return said;
     };
     const mostRooms = async (go: () => ReturnType<typeof ask>) => {
-      const most = { ...ROOMS.open };
-      Object.assign(ROOMS.open, { usual: 0 });
+      const most = [ROOMS.open, ROOMS.open_days].map((of) => [of, { ...of }] as const);
+      for (const [of] of most) Object.assign(of, { usual: 0 });
       const said = await go();
-      Object.assign(ROOMS.open, most);
+      for (const [of, was] of most) Object.assign(of, was);
       return said;
     };
-    const keptPlayer = async (name: string, go: () => ReturnType<typeof ask>) => {
-      const id = duels.people[name]!.player;
-      expect(await appObject(env, duels.app).restrict(id, true, room(1e9))).toEqual({ restricted: true });
+    const keptPlayer = async (name: string, go: () => ReturnType<typeof ask>, game = duels) => {
+      const id = game.people[name]!.player;
+      expect(await appObject(env, game.app).restrict(id, true, room(1e9))).toEqual({ restricted: true });
       const said = await go();
-      await appObject(env, duels.app).restrict(id, false, room(1e9));
+      await appObject(env, game.app).restrict(id, false, room(1e9));
       return said;
     };
-    const gameRoomTries = (go: (by?: string) => ReturnType<typeof ask>): Tries => ({
+    const gameRoomTries = (go: (by?: string) => ReturnType<typeof ask>, game = duels): Tries => ({
       too_many_rooms: () => mostRooms(go),
-      share_used: () => usedUp("open_rooms", go, duels),
-      over_budget: () => usedUp("rows_written", go, duels),
+      share_used: () => usedUp("open_rooms", go, game),
+      over_budget: () => usedUp("rows_written", go, game),
       slow_down: () => busy("LIMIT_PLAYER", go),
-      player_restricted: () => keptPlayer("u_1001", go),
+      player_restricted: () => keptPlayer("u_1001", go, game),
     });
+    // Matches over days, and what players leave behind. `asked` of the app above has nobody who judges it.
+        const aways = await awayApp("refused-away", [{ ...EXAMPLE_AWAY_KIND, key: "fair", ladder: "judged" }, { ...EXAMPLE_AWAY_KIND, key: "served", matchmaking: null, stand_ins: {} }]);
+    const LEFT = { yes: true, data: { team: ["owl"] }, card: { power: 1 } };
+    const own = { data: { team: ["robin"] } };
+    for (const kind of ["arena", "fair"]) expect((await send(aways, "PUT", `/v1/stand-ins/${kind}/robin`, own)).status).toBe(200);
+    const offeredIn = async (kind: string) => (await aways.game("GET", `/stand-ins/${kind}`)).body.stand_ins[0].id as string;
+    const [inArena, inFair] = [await offeredIn("arena"), await offeredIn("fair")];
+    const leave = (kind = "arena", by?: string, body: object = LEFT) => aways.game("PUT", `/stand-ins/${kind}`, body, by);
+    const against = (kind = "arena", stand_in = inArena, by?: string) => aways.game("POST", "/rooms/against", { kind, stand_in }, by);
+    const finds = (kind = "arena", by?: string, more: object = {}) => aways.game("POST", "/rooms/find", { kind, ...more }, by);
+    const leavesBy = (kind = "arena", id = "u_1001", body: object = LEFT, app: Made = aways) => send(app, "PUT", `/v1/players/${id}/stand-ins/${kind}`, body);
+    const house = (kind = "arena", name = "wren", body: object = own, app: Made = aways) => send(app, "PUT", `/v1/stand-ins/${kind}/${name}`, body);
+    /** As a guest that the game made. */
+    const asMade = async (go: () => ReturnType<typeof ask>) => {
+      await inStore(aways, "UPDATE player SET guest = 1 WHERE device = 1");
+      const said = await go();
+      await inStore(aways, "UPDATE player SET guest = 0 WHERE device = 1");
+      return said;
+    };
+    const answers = async (left: () => Response | Promise<Response>, go: () => ReturnType<typeof ask>) => {
+      const was = rulesSay.left;
+      rulesSay.left = left;
+      const said = await go();
+      rulesSay.left = was;
+      return said;
+    };
     // An app of its own, because an app remembers its rule for half a minute.
     const oldDuels = await matchApp("refused-old-rooms");
     expect((await send(oldDuels, "POST", "/v1/setup", { game_versions: { platforms: { ios: { oldest: "1.4.0" } }, refuse: true } })).status).toBe(200);
@@ -1686,6 +1738,7 @@ describe("the refusals of the reference", () => {
     const ofShop = (game: boolean): Record<string, Tries> => {
       const go = (method: string, path: string) => (body: object, who?: string) => (game ? shopCall : stallCall)(method, path, body, who);
       const [buy, use, wear, redeem] = [go("POST", "/items/buy"), go("POST", "/items/use"), go("PUT", "/worn/hat"), go("POST", "/redeem")];
+      const dress = go("PUT", "/worn");
       return {
         "buy-item": {
           ...itemTries(buy, "POST", "/items/buy", { item: "potion", price: PRICE }, game),
@@ -1701,6 +1754,7 @@ describe("the refusals of the reference", () => {
           not_enough_items: () => use({ item: "potion", amount: 90 }),
         },
         "wear-item": { ...itemTries(wear, "PUT", "/worn/hat", { item: "red-hat" }, game), not_worn_there: () => wear({ item: "potion" }) },
+        "wear-outfit": { ...itemTries(dress, "PUT", "/worn", { worn: { hat: "red-hat" } }, game), not_worn_there: () => dress({ worn: { hat: "potion" } }) },
         "redeem-code": {
           ...itemTries(redeem, "POST", "/redeem", { code: "OPENCODE" }, game),
           wrong_gift_code: () => redeem({ code: "NOPE" }),
@@ -3121,6 +3175,7 @@ describe("the refusals of the reference", () => {
         bad_player_secret: () => makes(WRONG),
         part_off: () => gameCall("/rooms", { kind: "duel" }, player.secret),
         unknown_room_kind: () => duels.game("POST", "/rooms", { kind: "closed" }),
+        rules_missing: () => duels.game("POST", "/rooms", { kind: "asked" }),
         rooms_full: () => fullRooms(() => makes()),
         // The same call again, after the match began without the one who made the room.
         room_started: async () => {
@@ -3140,6 +3195,13 @@ describe("the refusals of the reference", () => {
         unknown_tournament: () => toMatch("AAAAAAAAAAAA:1-1"),
         unknown_match: () => toMatch(`${roomed.id}:9-1`),
         not_your_match: () => toMatch(`${roomed.id}:1-1`, "u_1003"),
+        // The kind changed after the tournament began, and nobody judges it.
+        rules_missing: async () => {
+          expect((await send(roomed, "POST", "/v1/setup", { rooms: [{ ...duel, moves: "turns", turn_seconds: 30, referee: "rules" }] })).status).toBe(200);
+          const said = await toMatch(`${roomed.id}:1-1`);
+          expect((await send(roomed, "POST", "/v1/setup", { rooms: [duel] })).status).toBe(200);
+          return said;
+        },
         match_over: async () => {
           expect((await send(roomed, "POST", `/v1/tournaments/${roomed.id}/matches/1-1`, { forfeit: "u_1002" })).body).toMatchObject({ winner: "a", how: "forfeit" });
           return toMatch(`${roomed.id}:1-1`);
@@ -3185,6 +3247,7 @@ describe("the refusals of the reference", () => {
           return ask(`/v1/public/${games.key}/matchmaking/duel/connect`, { headers: { Upgrade: "websocket", "Sec-WebSocket-Protocol": `scoreroost, ${token}` } });
         },
         unknown_room_kind: () => opens("/matchmaking/closed/connect"),
+        rules_missing: () => opens("/matchmaking/asked/connect"),
         no_matchmaking: () => opens("/matchmaking/alone/connect"),
         sign_in_first: async () => {
           await inStore(duels, "UPDATE player SET guest = 1 WHERE device = 1");
@@ -3203,10 +3266,113 @@ describe("the refusals of the reference", () => {
         share_used: () => usedUp("open_rooms", () => opens("/matchmaking/duel/connect"), duels),
         player_restricted: () => keptPlayer("u_1001", () => opens("/matchmaking/duel/connect")),
       },
+      "guest-find-match": {
+        ...gameRoomTries((by) => finds("arena", by), aways),
+        bad_request: () => finds("arena", undefined, { fields: { size: "9" } }),
+        bad_player_secret: () => finds("arena", WRONG),
+        part_off: () => gameCall("/rooms/find", { kind: "arena" }, player.secret),
+        unknown_room_kind: () => finds("closed"),
+        rules_missing: () => duels.game("POST", "/rooms/find", { kind: "asked" }),
+        no_matchmaking: () => finds("served"),
+        sign_in_first: () => asMade(() => finds("fair")),
+        rooms_full: () => fullRooms(() => finds()),
+      },
+      "guest-stop-finding": {
+        bad_player_secret: () => aways.game("DELETE", "/rooms/find/arena", undefined, WRONG),
+        over_budget: () => noCalls(() => aways.game("DELETE", "/rooms/find/arena"), aways),
+        slow_down: () => busy("LIMIT_PLAYER", () => aways.game("DELETE", "/rooms/find/arena")),
+      },
+      "guest-leave-stand-in": {
+        share_used: () => usedUp("open_rooms", () => leave(), aways),
+        over_budget: () => usedUp("rows_written", () => leave(), aways),
+        slow_down: () => busy("LIMIT_PLAYER", () => leave()),
+        player_restricted: () => keptPlayer("u_1001", () => leave(), aways),
+        bad_request: () => leave("arena", undefined, { ...LEFT, yes: false }),
+        bad_player_secret: () => leave("arena", WRONG),
+        part_off: () => gameCall("/stand-ins/arena", LEFT, player.secret, {}, "PUT"),
+        unknown_room_kind: () => leave("closed"),
+        rules_missing: () => duels.game("PUT", "/stand-ins/asked", LEFT),
+        no_stand_ins: () => leave("alone"),
+        server_only: () => leave("served"),
+        sign_in_first: () => asMade(() => leave("fair")),
+        rules_silent: () => answers(() => new Response(null, { status: 500 }), leave),
+        taken_back: () =>
+          answers(async () => {
+            await aways.game("DELETE", "/stand-ins/arena");
+            return Response.json({ ok: true });
+          }, leave),
+        stand_in_refused: async () => {
+          const said = await answers(() => Response.json({ no: "too_strong" }), leave);
+          expect(said.body.because).toBe("too_strong");
+          return said;
+        },
+      },
+      "guest-list-stand-ins": {
+        bad_player_secret: () => aways.game("GET", "/stand-ins/arena", undefined, WRONG),
+        part_off: () => gameCall("/stand-ins/arena", undefined, player.secret, {}, "GET"),
+        unknown_room_kind: () => aways.game("GET", "/stand-ins/closed"),
+        rules_missing: () => duels.game("GET", "/stand-ins/asked"),
+        no_stand_ins: () => aways.game("GET", "/stand-ins/alone"),
+        slow_down: () => busy("LIMIT_PLAYER", () => aways.game("GET", "/stand-ins/arena")),
+      },
+      "guest-play-stand-in": {
+        ...gameRoomTries((by) => against("arena", inArena, by), aways),
+        bad_request: () => against("arena", "short"),
+        bad_player_secret: () => against("arena", inArena, WRONG),
+        part_off: () => gameCall("/rooms/against", { kind: "arena", stand_in: inArena }, player.secret),
+        unknown_room_kind: () => against("closed"),
+        rules_missing: () => duels.game("POST", "/rooms/against", { kind: "asked", stand_in: inArena }),
+        no_stand_ins: () => against("alone"),
+        stand_in_gone: () => against("arena", NO_ROOM),
+        sign_in_first: () => asMade(() => against("fair", inFair)),
+        rooms_full: () => fullRooms(() => against()),
+      },
+      "guest-take-back-stand-in": {
+        bad_player_secret: () => aways.game("DELETE", "/stand-ins/arena", undefined, WRONG),
+        over_budget: () => noCalls(() => aways.game("DELETE", "/stand-ins/arena"), aways),
+        slow_down: () => busy("LIMIT_PLAYER", () => aways.game("DELETE", "/stand-ins/arena")),
+      },
+      "leave-stand-in": {
+        bad_request: () => leavesBy("arena", "u_1001", { data: {} }),
+        part_off: () => leavesBy("arena", "u_1", LEFT, made),
+        unknown_room_kind: () => leavesBy("closed"),
+        rules_missing: () => leavesBy("asked", "u_1001", LEFT, duels),
+        no_stand_ins: () => leavesBy("alone"),
+        no_player: () => leavesBy("arena", "nobody"),
+        player_restricted: async () => {
+          await send(aways, "PUT", "/v1/players/u_1001/restricted", { on: true });
+          const said = await leavesBy();
+          await send(aways, "PUT", "/v1/players/u_1001/restricted", { on: false });
+          return said;
+        },
+        share_used: () => usedUp("rooms", () => leavesBy(), aways),
+        over_budget: () => usedUp("rows_written", () => leavesBy(), aways),
+      },
+      "take-back-stand-in": { bad_request: () => send(aways, "DELETE", "/v1/players/a%20b/stand-ins/arena"), no_player: () => send(aways, "DELETE", "/v1/players/nobody/stand-ins/arena") },
+      "save-house-stand-in": {
+        bad_request: () => house("arena", "wren", {}),
+        part_off: () => house("arena", "wren", own, made),
+        unknown_room_kind: () => house("closed"),
+        rules_missing: () => house("asked", "wren", own, duels),
+        no_stand_ins: () => house("alone"),
+        too_many_house: async () => {
+          for (let i = 1; i < STAND_INS.house; i++) expect((await house("fair", `wren-${i}`)).status).toBe(200);
+          return house("fair", "one-more");
+        },
+        share_used: () => usedUp("rooms", () => house(), aways),
+        over_budget: () => usedUp("rows_written", () => house(), aways),
+      },
+      "list-house-stand-ins": {
+        part_off: () => send(made, "GET", "/v1/stand-ins/arena"),
+        unknown_room_kind: () => send(aways, "GET", "/v1/stand-ins/closed"),
+        rules_missing: () => send(duels, "GET", "/v1/stand-ins/asked"),
+        no_stand_ins: () => send(aways, "GET", "/v1/stand-ins/alone"),
+      },
       "make-room": {
         bad_request: () => judged({ players: ["u_1001", "u_1002", "u_1003"] }),
         part_off: () => send(made, "POST", "/v1/rooms", { key: "a", kind: "duel", players: ["u_1", "u_2"] }),
         unknown_room_kind: () => judged({ kind: "closed" }),
+        rules_missing: () => judged({ kind: "asked" }),
         no_player: () => judged({ players: ["u_1001", "nobody"] }),
         player_restricted: async () => {
           await send(duels, "PUT", "/v1/players/u_1001/restricted", { on: true });
@@ -3478,6 +3644,10 @@ describe("the refusals of the reference", () => {
         too_many_webhooks: async () => {
           for (const n of [1, 2, 3]) await hook(hooks, `https://game.example/${n}`);
           return hook(hooks, "https://game.example/4");
+        },
+        one_rules_webhook: async () => {
+          expect(await hook(tested, "https://game.example/rules", "room.move")).toMatchObject({ status: 200, body: { rules_fault: null } });
+          return hook(tested, "https://game.example/other", "room.move");
         },
       },
       "new-webhook-secret": {

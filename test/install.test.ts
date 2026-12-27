@@ -180,7 +180,7 @@ class World {
   }
 }
 const whyOf = (work: Promise<unknown>) => work.then(() => expect.fail("It did not stop"), (error: Error) => (expect(error, error.stack).toBeInstanceOf(Stop), error.message));
-const WHOLE = { workers: ["scoreroost"], databases: ["scoreroost-db"], buckets: ["scoreroost-backups", "scoreroost-pictures"] };
+const WHOLE = { workers: ["scoreroost"], databases: ["scoreroost-db"], buckets: ["scoreroost-backups", "scoreroost-files"] };
 const HOME = "https://scoreroost.someone.workers.dev";
 
 let world: World;
@@ -192,7 +192,7 @@ describe("bun run setup", () => {
     expect(world.made()).toEqual(WHOLE);
     const made = world.calls.map(({ args }) => args.join(" "));
     expect(made).toContain("d1 create scoreroost-db --jurisdiction eu -c wrangler.install.json");
-    for (const name of ["backups", "pictures"]) expect(made).toContain(`r2 bucket create scoreroost-${name} -J eu -c wrangler.install.json`);
+    for (const name of ["backups", "files"]) expect(made).toContain(`r2 bucket create scoreroost-${name} -J eu -c wrangler.install.json`);
     // R2 is asked before anything is made, and the tables are there before the Worker.
     const first = (text: string) => made.findIndex((line) => line.startsWith(text));
     expect([first("r2 bucket list") < first("d1 create"), first("d1 migrations") < first("deploy ")]).toEqual([true, true]);
@@ -292,7 +292,7 @@ describe("bun run setup", () => {
 
   it("never takes a Worker, a database or a bucket that it did not make", async () => {
     const theirs = { config: "theirs", secrets: {} };
-    for (const take of [(w: World) => w.workers.set("scoreroost", theirs), (w: World) => w.databases.set("scoreroost-db", { uuid: crypto.randomUUID(), tables: false }), (w: World) => w.buckets.add("scoreroost-backups"), (w: World) => w.buckets.add("scoreroost-pictures")]) {
+    for (const take of [(w: World) => w.workers.set("scoreroost", theirs), (w: World) => w.databases.set("scoreroost-db", { uuid: crypto.randomUUID(), tables: false }), (w: World) => w.buckets.add("scoreroost-backups"), (w: World) => w.buckets.add("scoreroost-files")]) {
       world = new World();
       take(world);
       const before = structuredClone(world.made());
@@ -1114,17 +1114,15 @@ describe("the sender of the emails", () => {
     expect(world.said.join()).not.toContain("test mail");
   });
 
-  it("is asked once by an update of a copy that has no answer yet, and only in a terminal", async () => {
+  it("is asked by the next setup when a copy has no answer yet, and never by an update", async () => {
     await setup(world.hands);
     forget();
-    world.hands.terminal = false;
     await update(world.hands);
     expect(world.asked).toEqual([]);
     expect(world.install).not.toHaveProperty("from");
     expect(world.said.join()).toContain("This copy has no sender address yet");
-    world.hands.terminal = true;
     world.answers["that sends"] = ["alerts@example.com"];
-    await update(world.hands);
+    await setup(world.hands);
     await update(world.hands);
     expect([world.asked.length, from()]).toEqual([1, "alerts@example.com"]);
   });
@@ -1253,7 +1251,7 @@ describe("bun run code", () => {
     expect(answer).toEqual([400, "wrong_code"]);
   });
 
-  it("opens nothing for an address without a right to join, and tells a stranger nothing", async () => {
+  it("opens nothing for an address that nobody added, and tells a stranger nothing", async () => {
     const codeFor = await copyHere();
     Object.assign(env, { MAIL_FROM: "" });
     await env.DB.prepare("DELETE FROM ops_setting").run();
@@ -1266,7 +1264,7 @@ describe("bun run code", () => {
       expect(await check(new Person(email), "AAAAAAAA")).toEqual([400, "wrong_code"]);
       expect((await eve.post("/auth/code", { email, puzzle: "x", guesses: [0, 1, 2, 3, 4, 5, 6, 7] })).status).toBe(404);
     }
-    expect(await (await worker(`${SITE}/api/door`)).json()).toEqual({ ready: false, open: false, again: null, invites: true, signed_in: false });
+    expect(await (await worker(`${SITE}/api/door`)).json()).toEqual({ ready: false, signed_in: false });
   });
 
   it("needs a copy, its keys and one address", async () => {

@@ -21,7 +21,7 @@ const inside = new Hono<Pages>().basePath("/api");
 inside.use(async (c, next) => {
   const who = callers.get(c.req.raw)!;
   c.set("user", who.user);
-  c.set("email", ""); // Only invites read it, and no tool calls those.
+  c.set("email", ""); // Only adding a person reads it, and no tool does that.
   c.set("session", { id: "", createdAt: new Date(0) }); // Never fresh: what asks for a new sign-in stays with the person.
   c.set("via", who.via);
   await next();
@@ -44,7 +44,7 @@ async function ask(who: Connection, method: Method, path: string, body?: object 
 /** `app` comes from the gate of worker/mcp.ts, so it is in the studio of the agent. `path` starts with a slash, or is empty. */
 export const ofApp = (who: Connection, app: App, method: Method, path: string, body?: object | Uint8Array<ArrayBuffer>) => ask(who, method, `/apps/${app.id}${path}`, body);
 export const ofStudio = (who: Connection, method: Method, path: string, body?: object | Uint8Array<ArrayBuffer>) => ask(who, method, `/studios/${encodeURIComponent(who.workspace)}${path}`, body);
-/** The same for what stands under /api/people: the name of the studio. No tool invites, changes or removes a person. */
+/** The same for what stands under /api/people: the name of the studio. No tool adds, changes or removes a person. */
 export const ofPeople = (who: Connection, method: Method, path: string, body?: object) => ask(who, method, `/people/${encodeURIComponent(who.workspace)}${path}`, body);
 
 /* What worker/mcp.ts gives to the files with more tools. */

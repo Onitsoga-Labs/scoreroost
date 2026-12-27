@@ -142,7 +142,7 @@ export type MyAgents = { agents: (AgentLine & { studio: string | null })[] };
 /* ---- The apps: /api/apps ---- */
 
 /** GET /api/apps. POST { name, workspace } makes one and answers { id }. */
-export type Apps = { apps: AppLine[]; workspaces: WorkspaceLine[]; invites: MyInvite[]; last_day?: string }; // `workspaces` is empty for somebody without a studio. `invites`: those for the address of this person that still work. `last_day`: when the service ends, such as "2027-03-31" in UTC.
+export type Apps = { apps: AppLine[]; workspaces: WorkspaceLine[]; last_day?: string }; // `workspaces` is empty for somebody without a studio. `last_day`: when the service ends, such as "2027-03-31" in UTC.
 /**
  * A studio that the person is in, the ones that they own first. `state` is one of gate.ts, with `state_until` for its end. A closing one without that date waits for our desk.
  * `most`: how many live apps it may have. `room`: how many more fit now.
@@ -506,7 +506,8 @@ export type SigningKeys = { keys: SigningKeyLine[] };
  * POST …/webhooks/message { number } → { sent }, the text of that message. For whoever may manage: it can name players.
  * POST …/webhooks/send-again { number } → { queued: true }. POST …/webhooks/test { id } → { queued: true, number }.
  */
-export type WebhookLine = { id: string; url: string; events: string[]; off: boolean; failing_since: string | null };
+/** `rules_fault`: only with the event `room.move`. The last question that got no good answer: `because` is `no_answer`, `status`, `too_large`, `not_json` or the name of a field, and never what was in it. */
+export type WebhookLine = { id: string; url: string; events: string[]; off: boolean; failing_since: string | null; rules_fault?: { at: string; status: number | null; because: string } | null };
 export type MessageLine = { number: number; webhook: string; type: string; created_at: string; state: "waiting" | "sent" | "failed"; tries: number; status: number | null; next_try_at: string | null };
 export type Webhooks = { webhooks: WebhookLine[]; messages: MessageLine[] };
 
@@ -619,10 +620,10 @@ export type PlayerSocial = { groups: Record<string, string>; open_links: number;
 /** Something that a player got or a batch gives. An achievement or a quest has no amount. */
 export type GiftLine = { currency: string; amount: number } | { item: string; amount: number } | { goal: string };
 /**
- * One item, as the developer reads it. A bundle has `holds`, and nobody owns it. The rest has `stack`, `most` and `slot`. The game reads the same without `secret` and `off`: GET /v1/public/:key/items.
+ * One item, as the developer reads it. A bundle has `holds`, and nobody owns it. The rest has `stack`, `most` and `slots`. The game reads the same without `secret` and `off`: GET /v1/public/:key/items.
  * Items are changed with POST /api/apps/:app/setup.
  */
-export type ItemLine = ReturnType<typeof looksOf> & { key: string; title: string; kind: string | null; holds?: GiftLine[]; stack?: boolean; most?: number; slot?: string | null; price: { currency: string; amount: number } | null; starts: string | null; ends: string | null; secret?: boolean; off?: boolean };
+export type ItemLine = ReturnType<typeof looksOf> & { key: string; title: string; kind: string | null; holds?: GiftLine[]; stack?: boolean; most?: number; slots?: string[]; price: { currency: string; amount: number } | null; starts: string | null; ends: string | null; secret?: boolean; off?: boolean };
 /** Who can buy, use and wear items in the game, and whether others see what is worn. Null: only the server, and nobody sees it. */
 export type ItemUse = { from: "server" | "signed_in" | "everyone"; show: boolean } | null;
 /** GET /api/apps/:app/items → ItemsPage. `items_owned`: how many different things all players own together. 10,000 stands for that many or more. */
@@ -673,7 +674,7 @@ export type RoomKindLine = RoomKindInput & { reads: string };
 export type LadderLine = LadderInput & { reads: string };
 export type TournamentLine = TournamentInput & { reads: string };
 export type RoomState = "open" | "running" | "waits" | "over";
-type RoomCounts = { open: number; running: number; waits: number; ended_7d: number; disputed_7d: number; stopped_7d: number; too_long_7d: number };
+type RoomCounts = { open: number; running: number; waits: number; ended_7d: number; disputed_7d: number; stopped_7d: number; too_long_7d: number; rules_failed_7d: number };
 /** `ladders`: how many players have a rating from `from` up to 99 more. */
 export type Rooms = RoomCounts & { kinds: Record<string, RoomCounts>; ladders: { ladder: string; steps: { from: number; players: number }[] }[] } & RoomList;
 export type RoomList = { list: RoomLine[]; next: string | null };
@@ -682,6 +683,8 @@ type RoomResult = { seat: number; place: number; score?: number }[];
 export type RoomPage = RoomLine & {
   ranked: boolean;
   seats: { seat: number; player: string }[];
+  /** The side that a player left behind for others, or `house`: the name of one of the developer's own. Both null: its owner took it back or is gone. */
+  stand_in?: { seat: number; player: string | null; house: string | null };
   /** `counts` is "later" while the match waits for the server or for the next day. */
   outcome: { why: string; counts: boolean | "later"; result: RoomResult | null; ratings?: { seat: number; rating: number; change: number }[] } | null;
   settings: object | null;
@@ -793,22 +796,17 @@ export type CreationCounts = { shown: number; waiting: number; held: number; rep
 /* ---- People: /api/people ---- */
 
 /**
- * GET /api/people. `people` and `invites` are null where the person may not see them.
- * PATCH /:workspace { name }. POST /:workspace/invites { email, role } → Invited. POST /:workspace/invites/revoke { id } → { revoked: true }.
+ * GET /api/people. `people` is null where the person may not see them.
+ * PATCH /:workspace { name }. POST /:workspace/members { email, role } → Added. The person only signs in: there is nothing to accept.
  * PATCH /:workspace/members/:user { role } → { role }. DELETE /:workspace/members/:user { stop_keys? } → { removed: true }. The body can be left out. With `stop_keys`, the keys of LeftKeys stop too. POST /:workspace/leave → { left: true }.
  */
-export type People = { workspaces: (WorkspaceLine & { people: Member[] | null; invites: Invite[] | null })[] };
+export type People = { workspaces: (WorkspaceLine & { people: Member[] | null })[] };
 /** GET /api/people/:workspace/members/:user/keys: what this person made here and still works. `key`: a public key, or the first 12 characters of a secret one. */
 export type LeftKeys = { keys: { kind: "secret" | "public"; app: string; app_name: string; name: string; key: string }[] };
-/** Nobody can remove the owner or change their role. */
-export type Member = { user: string; email: string; role: Role; since: number; you: boolean };
-export type Invite = { id: string; email: string; role: Role; created: number; expires: number };
-/** The link is shown once. `sent`: we also mailed it. The code stands after `#`, so that it never reaches a server's log: /invite#<code>. */
-export type Invited = { link: string; sent: boolean };
-/** POST /api/people/invite { code } → InviteInfo, POST /api/people/invite/accept { code } or { id } → { workspace }. 404 no_invite, 403 other_address. */
-export type InviteInfo = { workspace: string; role: Role; by: string; expires: number };
-/** An invite in the list of the invited person. The sign-in proved the address, so the `id` is enough to join, and only for that person. POST /api/people/invite/decline { id } → { declined: true }: it takes the invite away. 404 no_invite. */
-export type MyInvite = InviteInfo & { id: string };
+/** Nobody can remove the owner or change their role. `waits`: they never signed in. */
+export type Member = { user: string; email: string; role: Role; since: number; you: boolean; waits: boolean };
+/** `sent`: a mail told them. Else whoever added them does. */
+export type Added = { sent: boolean };
 
 /* ---- The account: /api/account ---- */
 
@@ -824,14 +822,14 @@ export type StudioThen = { stays: boolean; apps: number; people: number };
 
 /** Cloudflare's login of a copy. `team`: the host of its sign-out, such as acme.cloudflareaccess.com. Null while the settings are wrong, and then nobody comes in that way. */
 export type CloudflareLogin = { team: string | null };
-/** Who runs this copy, for the sign-in page, an invite, the account page and the mails. `contact`: an email address or an https page. `notice`: the address of their privacy notice. Each can be empty but the name. */
+/** Who runs this copy, for the sign-in page, the account page and the mails. `contact`: an email address or an https page. `notice`: the address of their privacy notice. Each can be empty but the name. */
 export type RunBy = { name: string; contact: string; notice: string };
-/** GET /api/door. `run_by`: missing until the desk names somebody. `cloudflare`: people sign in with Cloudflare, and no code goes out. `ready`: we can send a code. `open`: a new person can join now. `again`: when they can, if not now. Null while sign-up is closed. `invites`: somebody with an invite can join all the same. `setup`: the password that lets the owner of a copy in, once, or what is wrong with it. Missing where there is none. */
-export type Door = { ready: boolean; open: boolean; again: number | null; invites: boolean; signed_in: boolean; run_by?: RunBy; cloudflare?: CloudflareLogin; setup?: "open" | "short" | "used" | "no_owner" };
+/** GET /api/door. `run_by`: missing until the desk names somebody. `cloudflare`: people sign in with Cloudflare, and no code goes out. `ready`: we can send a code. `setup`: the setup password of a copy from the deploy button. */
+export type Door = { ready: boolean; signed_in: boolean; run_by?: RunBy; cloudflare?: CloudflareLogin; setup?: "open" | "short" | "used" | "no_owner" };
 /** GET /auth/puzzle. worker/puzzle.ts solves it, for one address. */
 export type Puzzle = { puzzle: string; bits: number };
-/** POST /auth/code { email, puzzle, guesses }. The same answer for every address. `throwaway`: its domain is on the list of temporary inboxes, so it opens no new account. */
-export type CodeSent = { sent: true; throwaway: boolean };
+/** POST /auth/code { email, puzzle, guesses }. The same answer for every address. `throwaway`: its domain is on the list of temporary inboxes, so an account cannot move there: POST /api/account/email. */
+export type CodeSent = { sent: true; throwaway?: boolean };
 /* POST /auth/code/check { email, code, oauth_query? } → { url }. POST /auth/setup { email, password, oauth_query? } → { url }. */
 
 /* ---- The owner's desk: /api/ops. 404 for everybody else. Every write goes to the audit. ---- */
@@ -839,13 +837,13 @@ export type CodeSent = { sent: true; throwaway: boolean };
 /** GET /overview?days=30 */
 export type OpsOverview = { needs: Need[]; today: OpsDay; days: OpsDay[]; apps: number; people: number; many_players: number | null };
 /** What needs the owner first, the worst at the top. `to` is a page of the desk. `act` is what its fix acts on: the cause of an error, or the name of a job. */
-export type Need = { kind: "error" | "job" | "backup" | "budget" | "size" | "jump" | "listing" | "alerts" | "sign_ups" | "studio"; text: string; to: string; since: number; act?: string };
+export type Need = { kind: "error" | "job" | "backup" | "budget" | "size" | "jump" | "listing" | "alerts" | "agents" | "studio"; text: string; to: string; since: number; act?: string };
 export type OpsDay = { day: string; sign_ups: number; apps: number; events: number; players: number; refused: number; rows: number; errors: number; cost: number };
 
-/** GET /people?before= . One person: GET /people/:user . POST /people/:user/freeze { frozen } , POST /people/:user/sign-out → { ended }, DELETE /people/:user { email }. */
+/** GET /people?before= . POST /people { email } → Added: a login without a studio, or 409 has_login. One person: GET /people/:user . POST /people/:user/freeze { frozen } , POST /people/:user/sign-out → { ended }, DELETE /people/:user { email }. */
 export type OpsPeople = { people: OpsPerson[]; next: number | null };
 /** `workspace`: the first studio that they own, or empty. `frozen`: we stopped the person, with every studio that they own. `apps` counts all of those. */
-export type OpsPerson = { user: string; email: string; created: number; last_seen: number | null; workspace: string; frozen: boolean; apps: number; agents: number };
+export type OpsPerson = { user: string; email: string; waits: boolean; created: number; last_seen: number | null; workspace: string; frozen: boolean; apps: number; agents: number };
 /** `studios`: every one that they are in, their own first. */
 export type OpsPersonInfo = OpsPerson & { studios: (Pick<OpsStudio, "id" | "name" | "state" | "frozen"> & { role: Role })[]; list: OpsApp[]; trail: AuditLine[] };
 
@@ -929,7 +927,7 @@ export type AlertRules = { kinds: Record<AlertKind, "now" | "daily" | "desk">; h
 export type OpsAlerts = { rules: AlertRules; defaults: AlertRules; alerts: "on" | "off"; waiting: number };
 
 /** GET and PATCH /settings. `upload_wording`: what the check of uploads asks, as in CheckConfig. The PATCH takes the fields that are not ours, or null for ours. `check_pictures`: an AI model looks at each picture that is uploaded in this copy, and a clear nude or gore one is refused with 422 picture_refused. `ai`: whether this copy has a model. Without one, "on" is 409 no_ai_checks. `run_by`, `run_by_contact` and `run_by_notice`: who runs the copy, an email address or an https page, and the https address of their notice. An empty text takes one away. */
-export type OpsSettings = { intake: "on" | "off"; mcp: "on" | "off"; sign_ups_per_day: string; alerts: "on" | "off"; studio_moves: "on" | "off"; directory: "on" | "off"; check_pictures: "on" | "off"; upload_wording: WordingState<"uploads">; ai: boolean; quiet_login_months: string; run_by: string; run_by_contact: string; run_by_notice: string; first_setup: "" | SetupStep | "done"; last_day: string; email: boolean; cloudflare?: CloudflareLogin }; // `email`: whether we can send one. `cloudflare`: its login decides who joins.
+export type OpsSettings = { intake: "on" | "off"; mcp: "on" | "off"; alerts: "on" | "off"; studio_moves: "on" | "off"; directory: "on" | "off"; check_pictures: "on" | "off"; upload_wording: WordingState<"uploads">; ai: boolean; quiet_login_months: string; run_by: string; run_by_contact: string; run_by_notice: string; first_setup: "" | SetupStep | "done"; last_day: string; email: boolean; cloudflare?: CloudflareLogin }; // `email`: whether we can send one. `cloudflare`: its login decides who joins.
 
 /**
  * GET /quiet: the logins that nobody used for `months` months, or will not have in 30 days. `months` is null when the setting `quiet_login_months` is "off", and then the list goes by 24.

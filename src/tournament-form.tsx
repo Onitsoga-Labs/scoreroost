@@ -80,7 +80,7 @@ function Form({ old, data }: { old?: TournamentLine; data: Rewards }) {
   const names = useNames(data.tournaments, old, "Players see it.", "It opens no new sign-up. One that is open or running goes on to its end.");
   const looks = useLooks("tournament", old, { title: names.title });
   const boards = app.boards.filter((one) => fits(one, data) || (old?.kind === "score" && one.key === old.board));
-  const rooms = data.rooms.filter(({ key, off, referee, seats }) => (!off && referee === "server" && seats.least === 2 && seats.most === 2) || (old && old.kind !== "score" && old.room === key));
+  const rooms = data.rooms.filter(({ key, off, referee, seats }) => (!off && (referee === "server" || referee === "rules") && seats.least === 2 && seats.most === 2) || (old && old.kind !== "score" && old.room === key));
   const [draft, setDraft] = useState(() => {
     const score = old?.kind === "score" ? old : undefined;
     const pairs = old && old.kind !== "score" ? old : undefined;

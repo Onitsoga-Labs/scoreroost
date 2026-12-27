@@ -5,13 +5,12 @@ import type { RunBy } from "./contract";
 export const SETTINGS = {
   intake: "on", // "off" refuses every call to /v1 that writes.
   mcp: "on", // "off" closes /mcp for every agent.
-  sign_ups_per_day: "0", // Above zero, anybody can join, up to this many a day. At zero only the owner and people with an invite get in, so a new copy starts closed.
   alerts: "on",
   studio_moves: "on", // "off" stops every move of a studio by the daily job: worker/studio-state.ts.
   directory: "off", // "on" opens /apps, and developers can ask to be listed.
   check_pictures: "off", // "on" has an AI model look at each picture that is uploaded: worker/pictures.ts.
   quiet_login_months: "24", // After how many months without a sign-in a login is deleted, or "off": worker/quiet-logins.ts.
-  // Who runs this copy, shown at sign-in, on invites and in mails. Empty until the owner of the copy fills it in.
+  // Who runs this copy, shown at sign-in and in mails. Empty until the owner of the copy fills it in.
   run_by: "",
   run_by_contact: "", // An email address or an https page.
   run_by_notice: "", // The https address of their privacy notice.

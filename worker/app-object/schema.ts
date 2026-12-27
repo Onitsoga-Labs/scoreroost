@@ -1,7 +1,6 @@
 /**
- * The tables of one app: `META` and the first step are the whole start. Each step runs once in each app, in this order.
- * Version 0.1.0 is public, so never change `META` or a step: apps in the copies of others have already run them (test/steps.test.ts).
- * Add a step at the end that only adds to the tables. SQL that ends with a comment is refused, so a comment about the last line stands before it.
+ * The tables of one app. Nobody uses this yet, so a change goes into them in place.
+ * SQL that ends with a comment is refused, so a comment about the last line stands before it.
  *
  * WITHOUT ROWID where the key is the row, because every index is another billed write.
  * Every number is whole. Times are in milliseconds.
@@ -9,7 +8,6 @@
 const META = `
   CREATE TABLE IF NOT EXISTS meta (
     one INTEGER PRIMARY KEY CHECK (one = 1),
-    schema_version INTEGER NOT NULL,
     cleaned TEXT,
     guest_days INTEGER NOT NULL DEFAULT 90, -- A quiet guest goes after this.
     daily_draw_size INTEGER NOT NULL DEFAULT 3, -- How many quests of the daily draw are on each day.
@@ -57,11 +55,21 @@ const META = `
     -- Online status: online.ts. Whether it is on, and one more each time that it is turned off, as for friends in the last line. Who is online is in no table.
     online INTEGER NOT NULL DEFAULT 0,
     online_round INTEGER NOT NULL DEFAULT 1,
-    friends_round INTEGER NOT NULL DEFAULT 1 -- One more each time that friends are turned off or down, so that every switch of a player is off again without a write to any of them.
+    friends_round INTEGER NOT NULL DEFAULT 1, -- One more each time that friends are turned off or down, so that every switch of a player is off again without a write to any of them.
+    -- 1 while the values of a group that was turned off are being taken away.
+    groups_left INTEGER NOT NULL DEFAULT 0,
+    creations_off TEXT, -- The day when creations were turned off. They all go 30 days later.
+    -- The room that creations take, and the part of it that made guests take. Then how many rows \`creation_mark\` has, and how many entries stand on boards of creations.
+    creation_bytes INTEGER NOT NULL DEFAULT 0,
+    creation_guest_bytes INTEGER NOT NULL DEFAULT 0,
+    creation_marks INTEGER NOT NULL DEFAULT 0,
+    creation_entries INTEGER NOT NULL DEFAULT 0,
+    creation_told INTEGER NOT NULL DEFAULT 0, -- 1 once the owners heard that the room is nearly full.
+    check_unseen INTEGER NOT NULL DEFAULT 0, -- 1: a name shows before the AI check looked at it, when the model cannot answer.
+    check_failed INTEGER NOT NULL DEFAULT 0 -- How many rounds of names in a row got no answer.
   ) STRICT`;
 
-export const STEPS = [
-  `
+const TABLES = `
   CREATE TABLE board (
     id INTEGER PRIMARY KEY,
     key TEXT NOT NULL UNIQUE,
@@ -115,7 +123,20 @@ export const STEPS = [
     -- Whether others may ask to be friends, and may follow: \`friends_round\` of \`meta\` when the player said yes. Any other number is a no.
     takes_requests INTEGER NOT NULL DEFAULT 0,
     takes_followers INTEGER NOT NULL DEFAULT 0,
-    show_online INTEGER NOT NULL DEFAULT 0 -- The same for online status, with \`online_round\`. It says that they want to be seen, and never when they were there.
+    show_online INTEGER NOT NULL DEFAULT 0, -- The same for online status, with \`online_round\`. It says that they want to be seen, and never when they were there.
+    -- The player's own noes. The parts are off for the app, so 0 is no yes to anything until the developer turns one on.
+    no_invites INTEGER NOT NULL DEFAULT 0,
+    no_recent INTEGER NOT NULL DEFAULT 0,
+    no_groups INTEGER NOT NULL DEFAULT 0,
+    -- How many new players counted for this one, for good, so that \`most\` holds after the lines of them are gone.
+    referred INTEGER NOT NULL DEFAULT 0,
+    worn_json TEXT, -- {slot: item}, by the keys of both. NULL: nothing is worn.
+    no_creations INTEGER NOT NULL DEFAULT 0, -- 1: the developer stopped this maker.
+    -- The day of the last publish, change or report, by our clock, and how many of the first two and of the last there were on it.
+    creation_day TEXT,
+    creation_writes INTEGER NOT NULL DEFAULT 0,
+    creation_reports INTEGER NOT NULL DEFAULT 0,
+    played_day TEXT -- The last day with a seat in a match, with a tournament, or on which they bought, used or wore an item, by our clock.
   ) STRICT;
   CREATE INDEX player_reported ON player (name_reported) WHERE name_reported > 0;
   CREATE UNIQUE INDEX player_name ON player (name_key, name_tag) WHERE name_key IS NOT NULL;
@@ -240,7 +261,22 @@ export const STEPS = [
     friends INTEGER NOT NULL DEFAULT 0, -- And what it used for friends.
     -- What Cloudflare counts beside the rows written: the rows read, and how long the object was awake. Both come from a sample.
     rows_read INTEGER NOT NULL DEFAULT 0,
-    busy_ms INTEGER NOT NULL DEFAULT 0
+    busy_ms INTEGER NOT NULL DEFAULT 0,
+    messages INTEGER NOT NULL DEFAULT 0, -- Rows that messages used: their share of the day.
+    -- Rows that invites, links, recent players and groups used on a day: \`open_\` for what games asked for, and the other for servers and the alarm.
+    open_invites INTEGER NOT NULL DEFAULT 0,
+    invites INTEGER NOT NULL DEFAULT 0,
+    -- As the two above, for items, gift codes and purchases. The pairs below are the same for their parts.
+    items INTEGER NOT NULL DEFAULT 0,
+    open_items INTEGER NOT NULL DEFAULT 0,
+    open_rooms INTEGER NOT NULL DEFAULT 0,
+    rooms INTEGER NOT NULL DEFAULT 0,
+    open_cups INTEGER NOT NULL DEFAULT 0,
+    cups INTEGER NOT NULL DEFAULT 0,
+    -- The rows that crash reports wrote on this day.
+    open_crashes INTEGER NOT NULL DEFAULT 0,
+    open_creations INTEGER NOT NULL DEFAULT 0,
+    creations INTEGER NOT NULL DEFAULT 0
   ) STRICT, WITHOUT ROWID;
 
   CREATE TABLE deleted (
@@ -333,7 +369,9 @@ export const STEPS = [
     failing INTEGER, -- Since when nothing arrives. NULL when the last one did.
     off INTEGER, -- When we stopped sending, or the developer did.
     created INTEGER NOT NULL,
-    rest_until INTEGER -- After a try that failed, nothing goes there before this moment, by our clock: outbox.ts.
+    rest_until INTEGER, -- After a try that failed, nothing goes there before this moment, by our clock: outbox.ts.
+    -- The last question about a match without a good answer: when, the status and which field was wrong. Never what was in it.
+    fault_json TEXT
   ) STRICT, WITHOUT ROWID;
   CREATE TABLE outbox (
     number INTEGER PRIMARY KEY,
@@ -374,7 +412,7 @@ export const STEPS = [
     PRIMARY KEY (player, kind)
   ) STRICT, WITHOUT ROWID;
 
-  -- What a developer set up that came after the rules above: that table takes three kinds only.
+  -- Counters, rules and leagues.
   CREATE TABLE mechanic (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL CHECK (kind IN ('counter', 'rule', 'league')),
@@ -538,6 +576,18 @@ export const STEPS = [
   CREATE INDEX joined_sign_in_player ON joined_sign_in (player, added); -- In this order, so that a player without a row costs no read.
   CREATE INDEX joined_sign_in_email ON joined_sign_in (ifnull(used, added)) WHERE provider = 'email'; -- For the clean-up, so that an app without one costs it nothing.
 
+  -- Where a player went who was merged into another one. By hashes, for a restore of a copy from before the merge: restore-rules.ts.
+  CREATE TABLE merged (
+    hash TEXT NOT NULL, -- Of the id that is gone, as in the table deleted. An id can play again and go once more, so it can have several lines.
+    at INTEGER NOT NULL, -- The moment. Later than that of every merge before it that one of the two was in, so the order is always clear.
+    player INTEGER NOT NULL, -- Who has it all now.
+    into_hash TEXT NOT NULL, -- Of the id that it was merged into. Not that of player when that one was merged later.
+    born INTEGER NOT NULL, -- When the one who is gone was first seen: which one of several with the same id it was.
+    how_json TEXT NOT NULL, -- The choice: { add, keep, saves }.
+    PRIMARY KEY (hash, at)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX merged_player ON merged (player, at);
+
   -- Live config: values that a game reads when it starts. A note is for the people of the studio only: config.ts.
   CREATE TABLE config (
     key TEXT PRIMARY KEY,
@@ -547,7 +597,7 @@ export const STEPS = [
     for_json TEXT -- The values for the players of a segment, in order. NULL when everybody gets the same.
   ) STRICT, WITHOUT ROWID;
 
-  -- What a developer sets up that came after \`mechanic\`, whose list of kinds is closed. Now only player segments: segment.ts. Who is in one is worked out when it is read, and never stored.
+  -- The rest of what a developer sets up: player segments, A/B tests, and the lists and settings of the parts, such as kinds of rooms. Who is in a segment is worked out when it is read, and never stored.
   CREATE TABLE extra (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, title TEXT NOT NULL, settings_json TEXT NOT NULL, UNIQUE (kind, key)) STRICT;
   -- The last count of a segment: how many players were in it, and of how many. A change of the segment removes it.
   CREATE TABLE segment_size (segment INTEGER PRIMARY KEY, size INTEGER NOT NULL, players INTEGER NOT NULL, at INTEGER NOT NULL) STRICT;
@@ -565,7 +615,8 @@ export const STEPS = [
     ends INTEGER NOT NULL,
     marked INTEGER NOT NULL DEFAULT 0, -- 1: the model takes it for rude or spam. It hides and deletes nothing.
     look INTEGER, -- When the model looks at it, by our clock. NULL: it did, or it does not have to.
-    looks INTEGER NOT NULL DEFAULT 0 -- How often it was tried.
+    looks INTEGER NOT NULL DEFAULT 0, -- How often it was tried.
+    answered INTEGER -- When the developer answered. Once only.
   ) STRICT;
   CREATE INDEX feedback_player ON feedback (player, sent);
   CREATE INDEX feedback_look ON feedback (look) WHERE look IS NOT NULL;
@@ -689,9 +740,9 @@ export const STEPS = [
     not_removed_told INTEGER NOT NULL DEFAULT 0, -- How many of them the owners heard of.
     not_removed_at INTEGER -- When we last tried to tell them.
   ) STRICT;
-  `,
-  /* 2. Messages, invites, items, rooms, tournaments, crash reports, tests and creations. Each part is off until its setting is on, and then its tables stay empty. */
-  `
+
+  -- The parts from here on are off until their setting is on, and then their tables stay empty.
+
   -- Messages, and what rings: inbox.ts and push.ts.
   CREATE TABLE inbox (
     player INTEGER NOT NULL,
@@ -728,6 +779,7 @@ export const STEPS = [
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX push_due ON push (due);
   CREATE INDEX push_about ON push (about) WHERE about IS NOT NULL;
+  CREATE INDEX push_awaited ON push (due) WHERE values_json ->> '$.awaited' = 1;
   CREATE TABLE news (
     id INTEGER PRIMARY KEY AUTOINCREMENT, state TEXT NOT NULL, -- 'draft', 'live' or 'ended'.
     shown INTEGER NOT NULL DEFAULT 1, template TEXT, segment TEXT, -- \`shown\` 0: push only. \`segment\` NULL: everybody.
@@ -744,18 +796,6 @@ export const STEPS = [
     dropped INTEGER NOT NULL DEFAULT 0, opened INTEGER NOT NULL DEFAULT 0, ms INTEGER NOT NULL DEFAULT 0, -- \`ms\`: how long the rounds of the day ran.
     PRIMARY KEY (day, kind)
   ) STRICT, WITHOUT ROWID;
-  ALTER TABLE feedback ADD COLUMN answered INTEGER; -- When the developer answered. Once only.
-  ALTER TABLE usage_day ADD COLUMN messages INTEGER NOT NULL DEFAULT 0; -- Rows that messages used: their share of the day.
-
-  -- 1 while the values of a group that was turned off are being taken away.
-  ALTER TABLE meta ADD COLUMN groups_left INTEGER NOT NULL DEFAULT 0;
-  -- The player's own noes. The parts are off for the app, so 0 is no yes to anything until the developer turns one on.
-  ALTER TABLE player ADD COLUMN no_invites INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE player ADD COLUMN no_recent INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE player ADD COLUMN no_groups INTEGER NOT NULL DEFAULT 0;
-  -- How many new players counted for this one, for good, so that \`most\` holds after the lines of them are gone.
-  ALTER TABLE player ADD COLUMN referred INTEGER NOT NULL DEFAULT 0;
-
   -- Play invites: play-invites.ts. One line for two players in one direction. It stays 24 hours, because the limits are counted from it.
   CREATE TABLE play_invite (
     player INTEGER NOT NULL, -- Who is invited.
@@ -767,6 +807,7 @@ export const STEPS = [
     loud INTEGER, -- When it was handed on for a push. NULL: only the list has it.
     times INTEGER NOT NULL DEFAULT 1, -- How many this line stands for on the UTC day of \`sent\`.
     gone INTEGER NOT NULL, -- 24 hours after \`sent\`.
+    changes INTEGER NOT NULL DEFAULT 0, -- Quiet changes of this invite: play-invites.ts. They ring nothing, and have an end of their own.
     PRIMARY KEY (player, other)
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX play_invite_from ON play_invite (other);
@@ -809,15 +850,7 @@ export const STEPS = [
     dropped INTEGER NOT NULL DEFAULT 0, -- 1 once the list was cut, so somebody can have this player without being in it: \`leaveMet\`.
     ends INTEGER NOT NULL
   ) STRICT;
-  -- Rows that invites, links, recent players and groups used on a day: \`open_\` for what games asked for, and the other for servers and the alarm.
-  ALTER TABLE usage_day ADD COLUMN open_invites INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE usage_day ADD COLUMN invites INTEGER NOT NULL DEFAULT 0;
-
   -- Items, gift codes and purchases: items.ts, gift-codes.ts and purchases.ts.
-  ALTER TABLE player ADD COLUMN worn_json TEXT; -- {slot: item}, by the keys of both. NULL: nothing is worn.
-  -- As the two above, for items, gift codes and purchases. The pairs below are the same for their parts.
-  ALTER TABLE usage_day ADD COLUMN items INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE usage_day ADD COLUMN open_items INTEGER NOT NULL DEFAULT 0;
   -- What each player owns. No row is none.
   CREATE TABLE owned (
     player INTEGER, item INTEGER, -- The id in extra.
@@ -878,10 +911,19 @@ export const STEPS = [
     ends INTEGER NOT NULL, -- When this row goes, whatever happened. Later than that it takes no place.
     ref TEXT, -- What the server calls it, up to 64 signs, or the \`cup:\` key of a match. It comes back in the webhook.
     data_json TEXT, -- What came with it, for whoever joins. Until it is over.
-    outcome_json TEXT -- What the referee said, by seat. No player in it. A repeat gets the same answer.
+    outcome_json TEXT, -- What the referee said, by seat. No player in it. A repeat gets the same answer.
+    -- In a match over days: who has to move and until when, as { seats, ends }.
+    turn_json TEXT,
+    -- 1: its players looked for each other over days, so the match begins without anybody there.
+    found INTEGER NOT NULL DEFAULT 0,
+    -- In a match against a stand-in: its tag, or '' once its owner took it back or is gone. Whose it is, and until the end what the room has to know of it.
+    against TEXT,
+    against_of INTEGER,
+    against_json TEXT
   ) STRICT, WITHOUT ROWID;
   CREATE UNIQUE INDEX room_code ON room (code) WHERE code IS NOT NULL;
   CREATE INDEX room_open ON room (state) WHERE state <> 'over';
+  CREATE INDEX room_against ON room (against_of) WHERE against_of IS NOT NULL;
   CREATE TABLE room_seat (
     room TEXT NOT NULL,
     seat INTEGER NOT NULL, -- From 0. Below it: this player left before the start. It still counts for how many rooms one person begins in a day.
@@ -903,8 +945,38 @@ export const STEPS = [
     at INTEGER NOT NULL, -- The last match, counted or disputed.
     PRIMARY KEY (player, ladder)
   ) STRICT, WITHOUT ROWID;
-  ALTER TABLE usage_day ADD COLUMN open_rooms INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE usage_day ADD COLUMN rooms INTEGER NOT NULL DEFAULT 0;
+
+  -- Who looks for strangers for a match over days: find-match.ts. One line for each player and kind.
+  CREATE TABLE search (
+    player INTEGER NOT NULL,
+    kind INTEGER NOT NULL, -- The id in \`extra\`.
+    want TEXT NOT NULL, -- What they all have to want, by the names in \`match_on\`.
+    rating INTEGER NOT NULL, -- When the search began. It only finds those near by.
+    at INTEGER NOT NULL,
+    ends INTEGER NOT NULL,
+    call TEXT, -- A keyed hash of the key of the call, so that the same call again gives the match that it found.
+    room TEXT, -- That match. The line then goes within an hour.
+    PRIMARY KEY (player, kind)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX search_near ON search (kind, want, rating) WHERE room IS NULL;
+  -- What a player left behind for others to play against, such as a team: stand-ins.ts. One for each player and kind. We never read what is in it.
+  CREATE TABLE stand_in (
+    number INTEGER PRIMARY KEY,
+    player INTEGER NOT NULL, -- 0: the developer's.
+    kind INTEGER NOT NULL, -- The id in \`extra\`.
+    name TEXT NOT NULL, -- Of one of the developer's. '' for a player's.
+    tag TEXT NOT NULL, -- Random. The id that a player is offered begins with it.
+    data_json TEXT NOT NULL, -- For the developer's server only.
+    card_json TEXT NOT NULL, -- What other players see.
+    rating INTEGER NOT NULL, -- Its own. It begins with that of the player.
+    games INTEGER NOT NULL DEFAULT 0, -- Matches against it that ended, and those that it won.
+    won INTEGER NOT NULL DEFAULT 0,
+    at INTEGER NOT NULL, -- When it was saved.
+    ends INTEGER, -- NULL: the developer's stay.
+    UNIQUE (player, kind, name)
+  ) STRICT;
+  CREATE UNIQUE INDEX stand_in_tag ON stand_in (tag);
+  CREATE INDEX stand_in_near ON stand_in (kind, rating, tag);
 
   -- One time that a tournament runs: tournament.ts. What is set up is in \`extra\`.
   CREATE TABLE cup (
@@ -952,12 +1024,8 @@ export const STEPS = [
     how TEXT, -- played, bye, no_show, forfeit, time, gone or fixed.
     PRIMARY KEY (cup, round, slot)
   ) STRICT, WITHOUT ROWID;
-  ALTER TABLE usage_day ADD COLUMN open_cups INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE usage_day ADD COLUMN cups INTEGER NOT NULL DEFAULT 0;
 
   -- Crash reports and A/B tests: crash.ts and experiment.ts.
-  -- The rows that crash reports wrote on this day.
-  ALTER TABLE usage_day ADD COLUMN open_crashes INTEGER NOT NULL DEFAULT 0;
   -- Crashes that are the same. No player, country, device or address. The texts were masked before they came here.
   CREATE TABLE crash (
     id TEXT PRIMARY KEY, -- The first 16 characters of the keyed hash of what makes two reports the same crash. 'other' is for what found no room.
@@ -1059,94 +1127,16 @@ export const STEPS = [
     period TEXT PRIMARY KEY, -- As in entry: CODE.version.
     marks INTEGER NOT NULL -- 1 when the marks of the code go too.
   ) STRICT, WITHOUT ROWID;
+`;
 
-  ALTER TABLE meta ADD COLUMN creations_off TEXT; -- The day when they were turned off. They all go 30 days later.
-  -- The room that creations take, and the part of it that made guests take. Then how many rows \`creation_mark\` has, and how many entries stand on boards of creations.
-  ALTER TABLE meta ADD COLUMN creation_bytes INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE meta ADD COLUMN creation_guest_bytes INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE meta ADD COLUMN creation_marks INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE meta ADD COLUMN creation_entries INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE meta ADD COLUMN creation_told INTEGER NOT NULL DEFAULT 0; -- 1 once the owners heard that the room is nearly full.
-  ALTER TABLE player ADD COLUMN no_creations INTEGER NOT NULL DEFAULT 0; -- 1: the developer stopped this maker.
-  -- The day of the last publish, change or report, by our clock, and how many of the first two and of the last there were on it.
-  ALTER TABLE player ADD COLUMN creation_day TEXT;
-  ALTER TABLE player ADD COLUMN creation_writes INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE player ADD COLUMN creation_reports INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE usage_day ADD COLUMN open_creations INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE usage_day ADD COLUMN creations INTEGER NOT NULL DEFAULT 0;
-  ALTER TABLE player ADD COLUMN played_day TEXT; -- The last day with a seat in a match, with a tournament, or on which they bought, used or wore an item, by our clock.
-  CREATE INDEX outbox_round ON outbox (number) WHERE kind = 'tournament.round'; -- For the trigger below.
-
-  -- For a copy that went back to version 0.1.1, which deletes a player and knows none of these tables. SQLite gives the number out again, and the next player would have all of it.
-  -- Here the parts remove it first, so it finds nothing. A new table with a player needs its line in a trigger of its own step.
-  CREATE TRIGGER player_gone AFTER DELETE ON player BEGIN
-    DELETE FROM inbox WHERE player = OLD.number;
-    DELETE FROM inbox WHERE about = OLD.number;
-    DELETE FROM told WHERE player = OLD.number;
-    DELETE FROM receiver WHERE player = OLD.number;
-    DELETE FROM push WHERE player = OLD.number;
-    DELETE FROM push WHERE about = OLD.number;
-    DELETE FROM news_taken WHERE player = OLD.number;
-    DELETE FROM play_invite WHERE player = OLD.number;
-    DELETE FROM play_invite WHERE other = OLD.number;
-    DELETE FROM invite_link WHERE player = OLD.number;
-    DELETE FROM referral WHERE player = OLD.number;
-    DELETE FROM referral WHERE other = OLD.number;
-    DELETE FROM grouped WHERE player = OLD.number;
-    DELETE FROM met WHERE player = OLD.number;
-    DELETE FROM owned WHERE player = OLD.number;
-    DELETE FROM owned_log WHERE player = OLD.number;
-    DELETE FROM code_used WHERE player = OLD.number;
-    UPDATE purchase SET player = NULL, gave_json = '[]', short_json = NULL WHERE player = OLD.number AND goes IS NOT NULL;
-    DELETE FROM purchase WHERE player = OLD.number;
-    DELETE FROM room_seat WHERE player = OLD.number;
-    DELETE FROM rating WHERE player = OLD.number;
-    UPDATE cup_match SET won = ifnull(won, iif(a = OLD.number, 2, 1)), how = iif(won IS NULL, 'gone', how), a = iif(a = OLD.number, 0, a), b = iif(b = OLD.number, 0, b)
-      WHERE cup IN (SELECT cup FROM cup_player WHERE player = OLD.number) AND (a = OLD.number OR b = OLD.number);
-    UPDATE cup SET players = players - 1 WHERE id IN (SELECT cup FROM cup_player WHERE player = OLD.number)
-      AND EXISTS (SELECT 1 FROM cup_player WHERE cup_player.cup = cup.id AND player = OLD.number AND iif(cup.state = 'open', out IS NULL, cup.state = 'running' AND cup.settings_json ->> '$.kind' = 'score' AND out IS NOT 0));
-    -- The version before doesn't look for ids in the matches of a round. Only for somebody who has a seat, and once for all their seats. This version takes the seats first, and keeps the matches of others.
-    DELETE FROM outbox WHERE number IN (SELECT outbox.number FROM (SELECT 1 FROM cup_player WHERE player = OLD.number LIMIT 1) CROSS JOIN outbox INDEXED BY outbox_round CROSS JOIN json_each(outbox.body, '$.data.matches') AS one
-      WHERE outbox.kind = 'tournament.round' AND OLD.external_id IN (one.value ->> '$.a.player', one.value ->> '$.b.player'));
-    DELETE FROM cup_player WHERE player = OLD.number;
-    DELETE FROM experiment_done WHERE player = OLD.number;
-    -- An empty period: the sums of creations have to be worked out again. The scores and marks of their creations go as those of any deleted one.
-    INSERT INTO creation_left (period, marks) SELECT '', 0 WHERE EXISTS (SELECT 1 FROM creation WHERE player = OLD.number) OR EXISTS (SELECT 1 FROM creation_mark WHERE player = OLD.number) ON CONFLICT DO NOTHING;
-    INSERT INTO creation_left (period, marks) SELECT code || '.' || version, 1 FROM creation WHERE player = OLD.number ON CONFLICT DO UPDATE SET marks = 1;
-    DELETE FROM creation WHERE player = OLD.number;
-    DELETE FROM creation_mark WHERE player = OLD.number;
-  END;
-  `,
-  /* 3. Where a merged player went, names that wait for the AI check, quiet changes of an invite, and what rings first. */
-  `
-  -- Where a player went who was merged into another one. By hashes, for a restore of a copy from before the merge: restore-rules.ts.
-  CREATE TABLE merged (
-    hash TEXT NOT NULL,      -- Of the id that is gone, as in the table deleted. An id can play again and go once more, so it can have several lines.
-    at INTEGER NOT NULL,     -- The moment. Later than that of every merge before it that one of the two was in, so the order is always clear.
-    player INTEGER NOT NULL, -- Who has it all now.
-    into_hash TEXT NOT NULL, -- Of the id that it was merged into. Not that of player when that one was merged later.
-    born INTEGER NOT NULL,   -- When the one who is gone was first seen: which one of several with the same id it was.
-    how_json TEXT NOT NULL,  -- The choice: { add, keep, saves }.
-    PRIMARY KEY (hash, at)
-  ) STRICT, WITHOUT ROWID;
-  CREATE INDEX merged_player ON merged (player, at);
-  CREATE TRIGGER merged_gone AFTER DELETE ON player BEGIN DELETE FROM merged WHERE player = OLD.number; END;
-  ALTER TABLE meta ADD COLUMN check_unseen INTEGER NOT NULL DEFAULT 0; -- 1: a name shows before the AI check looked at it, when the model cannot answer.
-  ALTER TABLE meta ADD COLUMN check_failed INTEGER NOT NULL DEFAULT 0; -- How many rounds of names in a row got no answer.
-  ALTER TABLE play_invite ADD COLUMN changes INTEGER NOT NULL DEFAULT 0; -- Quiet changes of this invite: play-invites.ts. They ring nothing, and have an end of their own.
-  CREATE INDEX push_awaited ON push (due) WHERE values_json ->> '$.awaited' = 1;
-  `,
-];
-
-/** Brings an app's tables up to date: all missing steps, or none. A newer app is left alone, because older code can read it. */
-export function migrate(storage: DurableObjectStorage, steps = STEPS) {
+/** Makes all tables in one transaction when the object has none yet, and does nothing otherwise. */
+export function createTables(storage: DurableObjectStorage) {
   const { sql } = storage;
   storage.transactionSync(() => {
     sql.exec(META);
-    const done = sql.exec<{ schema_version: number }>("SELECT schema_version FROM meta").toArray()[0]?.schema_version ?? 0;
-    if (done >= steps.length) return;
-    for (const step of steps.slice(done)) sql.exec(step);
-    sql.exec("INSERT INTO meta (one, schema_version) VALUES (1, ?) ON CONFLICT DO UPDATE SET schema_version = excluded.schema_version", steps.length);
+    if (sql.exec("SELECT 1 FROM meta").toArray().length) return;
+    sql.exec(TABLES);
+    sql.exec("INSERT INTO meta (one) VALUES (1)");
   });
 }
 

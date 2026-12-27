@@ -55,7 +55,7 @@ export const SETUP = `{
     { "key": "gems", "title": "Gems" }
   ],
   "items": [
-    { "key": "crown", "title": "Crown", **"slot": "head"**,
+    { "key": "crown", "title": "Crown", **"slots": ["head"]**,
       "price": { "currency": "coins", "amount": 500 } },
     { "key": "potion", "title": "Potion", **"stack": true**, **"most": 20**,
       "price": { "currency": "coins", "amount": 50 } }

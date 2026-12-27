@@ -16,8 +16,8 @@ const [SECOND, MADE] = [1000, "made"];
 const playerTag = (handle: string) => `p ${handle}`;
 export const keyTag = (key: string) => `k ${key}`;
 
-/** What a connection remembers. `counts`: whether the player is in the count, so that a count reads no row. Hiding a player closes their connections, so it stays true. `shown` is false for one that is only for messages. One from before that has none, and shows its player. Null once we closed it. */
-type Held = { opened: number; counts: boolean; shown?: boolean } | null;
+/** What a connection remembers. `counts`: whether the player is in the count, so that a count reads no row. Hiding a player closes their connections, so it stays true. `shown` is false for one that is only for messages. Null once we closed it. */
+type Held = { opened: number; counts: boolean; shown: boolean } | null;
 const heldOf = (socket: WebSocket) => socket.deserializeAttachment() as Held;
 /** Open for us. One that we closed stays in the list until the other side has answered. */
 const isOpen = (socket: WebSocket) => socket.readyState === WebSocket.OPEN && heldOf(socket) !== null;
@@ -62,7 +62,7 @@ export function connect(ctx: DurableObjectState, store: Store, { player, ended, 
   if (isFull()) {
     for (const socket of ctx.getWebSockets()) if (isOpen(socket) && !isHere(ctx, socket, now)) close(socket); // Too old, or without a ping for too long: whoever is not online takes no room.
     // Who shows their status takes the place of one that is only for messages. That game reads its inbox when it starts.
-    if (shown && isFull()) oldest(madeFull() ? MADE : undefined).filter((socket) => heldOf(socket)!.shown === false).slice(0, 1).forEach(close);
+    if (shown && isFull()) oldest(madeFull() ? MADE : undefined).filter((socket) => !heldOf(socket)!.shown).slice(0, 1).forEach(close);
     if (isFull()) return refused("online_full");
   }
 
@@ -75,7 +75,7 @@ export function connect(ctx: DurableObjectState, store: Store, { player, ended, 
 }
 
 /** For the list of friends: only the connections of this one player are looked at, and none that is only for messages. */
-export const isOnline = (ctx: DurableObjectState, handle: string) => ctx.getWebSockets(playerTag(handle)).some((socket) => heldOf(socket)?.shown !== false && isHere(ctx, socket, Date.now()));
+export const isOnline = (ctx: DurableObjectState, handle: string) => ctx.getWebSockets(playerTag(handle)).some((socket) => heldOf(socket)?.shown && isHere(ctx, socket, Date.now()));
 /** Whether a message reaches the player in the game, by any connection. Never for an answer: it also knows of players who show nobody that they are here. */
 export const isConnected = (ctx: DurableObjectState, handle: string) => ctx.getWebSockets(playerTag(handle)).some((socket) => isHere(ctx, socket, Date.now()));
 

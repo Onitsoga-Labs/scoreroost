@@ -172,7 +172,7 @@ describe("the file of a studio", () => {
     const shot = (id: string, shape: string, alt: string, data: Uint8Array) => ({ screenshot: { id, shape, alt, type: "image/png", data: Buffer.from(data).toString("base64") } });
     expect(lines.slice(3, 5)).toEqual([shot(ids[1]!, "tall", "The end.", tall), shot(ids[0]!, "wide", "The start.", wide)]);
     // A file that is gone since does not stop the rest.
-    for (const { key } of (await env.PICTURES.list({ prefix: `${ws}/` })).objects) await env.PICTURES.delete(key);
+    for (const { key } of (await env.FILES.list({ prefix: `studios/${ws}/` })).objects) await env.FILES.delete(key);
     expect((await file())[3]).toMatchObject({ screenshot: { id: ids[1], type: null, data: null } });
   });
 

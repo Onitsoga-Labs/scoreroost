@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppObject, appObject } from "../worker/app-object";
-import { NEW_SHARES } from "../worker/app-object/made";
+import { PART_SHARES } from "../worker/app-object/made";
 import type { Actor } from "../worker/apps";
 import { ITEMS_SETUP } from "../worker/guide";
 import { sealGuest, sealPlayer, sealSignedIn } from "../worker/public-keys";
@@ -171,8 +171,28 @@ describe("the calls of a server", () => {
   });
 });
 
+describe("a whole outfit, and starter items without a server", () => {
+  it("is set with one call of a server or a game, and a game takes its app from the key", async () => {
+    const one = await newGame({ ...ITEMS_SETUP, item_use: { from: "everyone" }, items: [...ITEMS_SETUP.items, { key: "paint", title: "Paint", slots: ["car", "hat"] }] });
+    const other = await newGame({ ...ITEMS_SETUP, item_use: { from: "everyone" } });
+    // A shared code is how a game without a server hands out what everyone starts with.
+    expect((await server(one, "PUT", "/gift-codes/start", { title: "Start", gives: [{ item: "paint", amount: 1 }], code: "STARTER-KIT", most: 1000, from: "everyone", ends: ENDS })).status).toBe(200);
+    const { player, secret } = (await game(one, null, "POST", "/players", {})).body;
+    expect((await game(one, secret, "POST", "/redeem", { code: "STARTER-KIT" }, "start")).body).toMatchObject({ gave: [{ item: "paint", amount: 1 }] });
+    const worn = { hat: "paint", car: "paint" };
+    expect((await game(one, secret, "PUT", "/worn", { worn })).body).toEqual({ worn });
+    expect((await server(one, "PUT", `/players/${player}/worn`, { worn: { car: "paint" } })).body).toEqual({ worn: { car: "paint" } });
+    expect((await server(one, "PUT", `/players/${player}/worn`, { worn: { car: "red-hat" } })).body).toMatchObject({ error: "not_worn_there", slot: "car" });
+    for (const body of [{}, { worn: null }, { worn: { car: null } }, { worn: { "no slot": "paint" } }, { worn: Object.fromEntries(Array.from({ length: 21 }, (_, i) => [`s${i}`, "paint"])) }, { worn: {}, player }])
+      expect((await server(one, "PUT", `/players/${player}/worn`, body)).body.error, JSON.stringify(body)).toBe("bad_request");
+    // Another app has neither the player nor the secret.
+    expect((await server(other, "PUT", `/players/${player}/worn`, { worn: {} })).status).toBe(404);
+    expect((await game(other, secret, "PUT", "/worn", { worn: {} })).body.error).toBe("bad_player_secret");
+  });
+});
+
 describe("the calls of a game", () => {
-  const WRITES = [["POST", "/items/buy", HAT], ["POST", "/items/use", { item: "potion" }], ["PUT", "/worn/hat", { item: "red-hat" }]] as const;
+  const WRITES = [["POST", "/items/buy", HAT], ["POST", "/items/use", { item: "potion" }], ["PUT", "/worn/hat", { item: "red-hat" }], ["PUT", "/worn", { worn: { hat: "red-hat" } }]] as const;
 
   it("change nothing until the developer says who may, and let a guest take off what is worn", async () => {
     const one = await newGame({ ...ITEMS_SETUP, item_use: null });
@@ -186,6 +206,7 @@ describe("the calls of a game", () => {
     }
     expect(await owned(one, player)).toEqual({ "red-hat": 1 });
     expect((await game(one, secret, "PUT", "/worn/hat", { item: null })).body).toEqual({ worn: {} });
+    expect((await game(one, secret, "PUT", "/worn", { worn: {} })).body).toEqual({ worn: {} });
     // Reading is a right of whoever holds the secret, whatever the setting says.
     expect((await game(one, secret, "GET", "/items/mine")).body.items).toMatchObject([{ item: "red-hat", worn: false }]);
   });
@@ -217,7 +238,7 @@ describe("the calls of a game", () => {
   });
 
   it("list no item that is secret or off, but show it to the player who owns it", async () => {
-    const one = await newGame({ ...ITEMS_SETUP, items: [...ITEMS_SETUP.items, { key: "cape", title: "Cape", slot: "back", secret: true }, { key: "old", title: "Old", stack: true, off: true }] });
+    const one = await newGame({ ...ITEMS_SETUP, items: [...ITEMS_SETUP.items, { key: "cape", title: "Cape", slots: ["back"], secret: true }, { key: "old", title: "Old", stack: true, off: true }] });
     const open = await game(one, null, "GET", "/items");
     expect(open.body.items.map(({ key }: any) => key)).toEqual(["red-hat", "potion", "starter-pack"]);
     expect(open.text).not.toMatch(/secret|"off"/);
@@ -236,9 +257,10 @@ describe("the calls of a game", () => {
     const full = await game(one, member, "POST", "/items/use", { item: "potion" });
     expect([full.status, full.body.error]).toEqual([429, "share_used"]);
     expect(Number(full.headers.get("Retry-After"))).toBeGreaterThan(0);
-    expect(NEW_SHARES.items).toEqual({ guest: 10, player: 20, server: 50 });
+    expect(PART_SHARES.items).toEqual({ guest: 10, player: 20, server: 50 });
     // Taking something off, reading and the server go on.
     expect((await game(one, member, "PUT", "/worn/hat", { item: null })).status).toBe(200);
+    expect((await game(one, member, "PUT", "/worn", { worn: {} })).status).toBe(200);
     expect((await game(one, member, "GET", "/items/mine")).status).toBe(200);
     await event(one, "ann");
     expect((await server(one, "POST", "/players/ann/items/use", { item: "potion" })).body.amount).toBe(4);
@@ -329,5 +351,14 @@ describe("the pages and an agent", () => {
     // Every tool by its name: none gives an item or makes a code.
     expect((await agent.client!.listTools()).tools.map(({ name }) => name).filter((name) => /item|gift|code/.test(name))).toEqual(["gift_codes"]); // Batches only: test/agent-actions.test.ts holds that it shows no code.
     for (const topic of ["items", "gift_codes"]) expect((await agent.use("guide", { topic })).text).toContain("What it does not do");
+  });
+
+  it("show an agent the keys of a large catalog, and the settings of the items that it asks for", async () => {
+    expect((await server(one, "POST", "/setup", { items: Array.from({ length: 98 }, (_, i) => ({ key: `thing-${i}`, title: `Thing ${i}` })) })).body.saved).toBe(true);
+    const agent = new Agent();
+    await agent.ask(people[0]);
+    const all = (await agent.use("get_setup", { app: one.app.id })).body;
+    expect([all.items.length, all.items[0]]).toEqual([101, "red-hat"]);
+    expect((await agent.use("get_setup", { app: one.app.id, items: ["thing-7", "nope"] })).body.items).toMatchObject([{ key: "thing-7", title: "Thing 7" }]);
   });
 });

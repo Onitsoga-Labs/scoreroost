@@ -9,7 +9,7 @@ import { CATEGORIES, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES,
 import { DEFAULT_ICONS, GROW, SHOWS } from "./looks";
 import { MESSAGE_LIMITS, MOST_BEFORE, MOST_LANGUAGES, MOST_NAMES, type On, TRIGGER, USUAL } from "./messages";
 import { askFirst, openLines } from "./open-lines";
-import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, MATCHMAKING, ROOMS, ROWS, SIGNING_KEYS, UNUSUAL, WORDING } from "./numbers";
+import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, MATCHMAKING, ROOMS, ROWS, RULES, SIGNING_KEYS, UNUSUAL, WORDING, STAND_INS, SETUP_BYTES } from "./numbers";
 import { NAMES, PLAYER_NAMES, WEBHOOK_EVENTS, publicOpen } from "./schemas";
 import { storeLine } from "./store-rules";
 import { TEMPLATES } from "./templates";
@@ -56,7 +56,8 @@ export const WEBHOOK_KINDS: Record<(typeof WEBHOOK_EVENTS)[number], { when: stri
   "message.gift_taken": { when: "A player took the gift of a message or of news", data: "`player`, `message` or `news` (its id), and `gift`: what they really got" },
   "invite.sent": { when: `A player invited a friend to play. It comes for a player's first ${INVITES.sent} new invites a day, and not when an invite changes. Push can tell the friend: guide \`push\`. Use this webhook for a push service of your own`, data: "`player`, who is invited. Your server reads the invite itself from the app" },
   "referral.done": { when: "A new player who came by an invite link was confirmed", data: "`player`, who shared the link, and `times`: how many new players have counted for them so far" },
-  "room.finished": { when: "A match in a live room ended or was closed, nobody came to a room that your server made, or with `referee: \"server\"` it waits for your result", data: "`room`, `kind`, `ref` (what your server called it, or `null`), `why`, `ranked`, `players` (your ids, in the order of their seats, without anyone who was deleted), `result` (`null` when there is none) and `referee`. It never has the moves" },
+  "room.finished": { when: "A match in a live room ended or was closed, nobody came to a room that your server made, or with `referee: \"server\"` it waits for your result", data: "`room`, `kind`, `ref` (what your server called it, or `null`), `why`, `ranked`, `players` (your ids, in the order of their seats, without anyone who was deleted), `result` (`null` when there is none) and `referee`. After a match against what a player left behind, also `stand_in`: `seat`, `player` (your id of its owner, or `null`) and `house` (the name of one of yours, or `null`). It never has the moves" },
+  "room.move": { when: "Something happened in a match with `referee: \"rules\"`, and your server says what follows. It is the one webhook whose answer we read, and only one webhook can have it: guide `match_rules`", data: "`room`, `kind`, `step`, `now`, `seats`, `data`, `event` and `state`, all beside `type`, without an `id` and without a `data` around them. It names no player. The same webhook gets `room.stand_in` when a game saves something that a player leaves behind" },
   "feedback.sent": { when: "A player sent you a message", data: "`id`, `player`, `kind` and `occurred_at`. It never has the text: your server reads that with `GET /v1/players/{id}/feedback`" },
   "gift_code.redeemed": { when: "A player redeemed a gift code", data: "`player`, `batch` (the key of the batch) and `gave`: what the player really got, as `{ item, amount }`, `{ currency, amount }` or `{ goal }`. What an achievement gives by itself is not in it. It never has the code" },
   "crash.opened": { when: "Your game reported a crash that is new, or one that you marked as fixed came back in a version that should have the fix", data: "`crash` (its id), `kind`, `version`, `platform`, and `again`: how often it came back. It never has a text of the report" },
@@ -301,13 +302,20 @@ export const CANNOT = {
     "Not for shooters or anything where a tenth of a second counts. A move travels over a WebSocket, and there's no physics.",
     "There's no chat and no voice, and nobody checks what is in a move.",
     "Nobody can watch a match without a seat.",
-    "It doesn't know the rules of your game. It knows the order, the clock, the turn and the seats.",
+    "It doesn't know the rules of your game. It knows the order, the clock, the turn and the seats. With `referee: rules`, it asks your server about each move.",
     "With `referee: agree`, it can't stop two players who agree on a false result, or one person with two accounts. Let your server decide what is worth something.",
     "A changed game can read everything that its player gets, such as the `seed`. Send hidden cards from your server, to one player only.",
-    "No match goes on after a spending limit is reached. It ends with `limit` and counts for nobody.",
+    "A live match ends when a spending limit is reached, with `limit`, and counts for nobody. A match over days waits for the next day.",
     "Your coding agent sees how many matches there are, and never who played or what they did.",
     "It was never tried on Cloudflare's real network. Our tests run on one computer.",
     "Not for games made for children.",
+  ],
+  match_rules: [
+    "It has no rules, word list or cards of its own. You bring them, with the right to use them.",
+    "It can't check your rules. A mistake in them decides matches.",
+    "Moves only come over the WebSocket of a room, and never with a plain request.",
+    "Your server's bill is yours: no spending limit of your copy stops it.",
+    "It was never tried on Cloudflare's real network. Our tests run on one computer.",
   ],
   saves: [
     "It can't merge two saves. The player chooses which one to keep.",
@@ -371,7 +379,7 @@ export const CANNOT = {
     "Anyone with the public key can send opens, so read them as a trend.",
     "Opens can use only a small part of what the app may write in a day, spread over the day. Anything above that is left out, and so are too many from one visitor in a minute. The response stays the same.",
     "It doesn't name cities, or countries with fewer than 5 opens in the days you ask for.",
-    "A day from before new players or actions were counted has no such number. It reads `null`.",
+    "After a restore into an empty app, some days have no number of new players or actions. They read `null`.",
     "It keeps no list of what one player did. Actions are totals for the day.",
     "It counts up to 100 different actions a day by name, and adds up the rest. So name the kind of action, not the level or the player.",
   ],
@@ -473,6 +481,7 @@ More, when the game needs it
 - \`groups\`: a board ranked inside a city, a school or a club.
 - \`player_cards\`: what players see of each other, and the people they played with.
 - \`rooms\`: live matches for 2 to 16 players, with a line for strangers, a referee and ratings.
+- \`match_rules\`: your server judges each move of a match, for word games, card games and everything with secrets.
 - \`tournaments\`: contests with a sign-up, a start, an end and prizes, for the best score or in matches.
 - \`feedback\`: players send you a bug, an idea or another message from the game.
 - \`messages\`: an inbox in the game with messages, news and gifts from you.
@@ -1129,6 +1138,24 @@ ${"```"}
 A page with no server reads \`GET {api}/v1/public/PUBLIC_KEY/catalog\`. It only has this app, and only what is public.
 `;
 
+/** The check of a signature in a Worker, for every handler of the guide. */
+const SIGNED = `async function signed(body, header, secret) {
+  const parts = header.split(",").map((part) => part.split("="));
+  const t = Number(parts.find(([name]) => name === "t")?.[1]);
+  // Without a secret nothing passes. A message signed more than 5 minutes from now does not either.
+  if (!secret || !(Math.abs(Date.now() / 1000 - t) <= 300)) return false;
+  const bytes = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", bytes.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const ours = new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes.encode(\`\${t}.\${body}\`)));
+  // For a day after a new secret there are two \`v1\` values. One of them must fit.
+  return parts.some(([name, hex]) => {
+    if (name !== "v1" || !/^[0-9a-f]{64}$/.test(hex)) return false;
+    const theirs = Uint8Array.from(hex.match(/../g), (pair) => parseInt(pair, 16));
+    return crypto.subtle.timingSafeEqual(ours, theirs);
+  });
+}
+`;
+
 const webhooks = `# Webhooks
 
 > ${needLine("reminders")} See the guide \`privacy\`.
@@ -1139,7 +1166,7 @@ ScoreRoost sends a POST request to the game's own server when something happens.
 |---|---|---|
 ${WEBHOOK_EVENTS.map((kind) => `| \`${kind}\` | ${WEBHOOK_KINDS[kind].when} | ${WEBHOOK_KINDS[kind].data} |`).join("\n")}
 
-A message is \`{ id, type, created_at, data }\`. \`player\` is the game's own id.
+A message is \`{ id, type, created_at, data }\`. \`player\` is the game's own id. Only \`room.move\` is different: it is a question, and your answer decides a match. The handler below is not for it: guide \`match_rules\`.
 
 1. Write the handler and deploy it. Each request has the header \`ScoreRoost-Signature: t=<seconds>,v1=<hex>\`: the HMAC-SHA256 of \`<t>.<body>\` with the webhook's secret as the key.
 
@@ -1167,22 +1194,7 @@ async function handle({ type, data }) {
   console.log(type, data); // Your own code: tell the player, give the prize.
 }
 
-async function signed(body, header, secret) {
-  const parts = header.split(",").map((part) => part.split("="));
-  const t = Number(parts.find(([name]) => name === "t")?.[1]);
-  // Without a secret nothing passes. A message signed more than 5 minutes from now does not either.
-  if (!secret || !(Math.abs(Date.now() / 1000 - t) <= 300)) return false;
-  const bytes = new TextEncoder();
-  const key = await crypto.subtle.importKey("raw", bytes.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const ours = new Uint8Array(await crypto.subtle.sign("HMAC", key, bytes.encode(\`\${t}.\${body}\`)));
-  // For a day after a new secret there are two \`v1\` values. One of them must fit.
-  return parts.some(([name, hex]) => {
-    if (name !== "v1" || !/^[0-9a-f]{64}$/.test(hex)) return false;
-    const theirs = Uint8Array.from(hex.match(/../g), (pair) => parseInt(pair, 16));
-    return crypto.subtle.timingSafeEqual(ours, theirs);
-  });
-}
-${"```"}
+${SIGNED}${"```"}
 
 In Node 18 or newer:
 
@@ -1259,6 +1271,7 @@ If you write your own check, test it with this example. Its time is fixed, so sk
 
 Delivery
 
+- None of this counts for \`room.move\`. It is never stored or sent later: the room asks again by itself.
 - Answer with a status from 200 to 299 within 10 seconds. Anything else, even a redirect, is tried again after 1, 5 and 30 minutes and 2, 6 and 24 hours. Then the message has failed.
 - After a failure, a webhook gets one message a minute until one arrives, and the others wait. Other webhooks are not held up.
 - A message can come more than once, with the same \`id\`. Do its work once.
@@ -1394,7 +1407,7 @@ What it does not do
 
 - It keeps no session for your players. Your game signs them in.
 - A merge cannot be undone.
-- Your copy keeps a code made from both ids for ${DELETED_DAYS} days. If you restore a backup from before a merge in that time, the merge runs again. This works for merges made since version 0.4.0. If the app lost all its data, send the merge again.
+- Your copy keeps a code made from both ids for ${DELETED_DAYS} days. If you restore a backup from before a merge in that time, the merge runs again. If the app lost all its data, send the merge again.
 - A player can start as a new guest again and again. If you give points to new players, only merge into a player who is new in your game. Otherwise that gift adds up with each merge.
 - An export of the app does not include codes. After a restore from one, make new codes.
 `;
@@ -1789,6 +1802,8 @@ const TOTAL = {
 };
 
 const rules = `# Counters and rules
+
+These rules are about what players do. For your server judging the moves of a match, read \`match_rules\`.
 
 A counter is a whole number for each player, or one that everyone shares. A rule says: when this action arrives and a condition is true, do this. Both are data that you save once with \`save_setup\`. Call it with \`check: true\` first, and show the person each \`reads\` text.
 
@@ -2341,7 +2356,7 @@ ${"```"}
 - It uses Workers AI in the Cloudflare account that runs the copy, up to the part that Cloudflare gives for free. The spending limits can lower that for a studio or an app. When it is used up, new names wait until there is room again, also those from the server.
 - A few of the words that the word check stops can also be harmless, and sometimes two harmless words make a bad one where they meet. When the word check stops a player's name only for that, the model looks at it again. The name shows only when the model is sure that it is fine, and never without an answer. Another wording or the country can only refuse more of these. It works only while few names of that player were checked on that day. After that, such a name gets \`bad_name\` until midnight UTC. Every other name that the word check stops gets \`bad_name\` at once, and so does the name of a team.
 - When the model doesn't answer, a new name waits, and ScoreRoost asks again after a minute, then less often, up to once an hour. The player can choose another name meanwhile. If no answer comes for ${REFUSED_NAME_DAYS} days, the name is dropped and the player can send it again.
-- With \`"checks": { "names": true, "unseen": true }\` a new name shows when the model can't answer, and is checked later. A name from the server also shows when the day's amount is used up. Up to version 0.3.0 that was the only way, so after an update these names wait until you turn it on. Then a bad name can be public for a while, so ask the person before you turn it on. A name that the word check stopped is refused instead.
+- With \`"checks": { "names": true, "unseen": true }\` a new name shows when the model can't answer, and is checked later. A name from the server also shows when the day's amount is used up. A bad name can then be public for a while, so ask the person before you turn it on. A name that the word check stopped is refused instead.
 - The names from before are only checked when a person presses “Check the names that are here” on the Players page. A name that is on the list as ordinary where the player lives stays there, and is not checked again.
 - In a test app nothing goes to a model: a name with \`test_refuse\` is refused, one with \`test_unsure\` goes on the list, and all others pass. A name that would get a second look needs \`test_ok\` in it to pass.
 - \`no_ai_checks\` means that this copy has no Workers AI. An update of the copy adds it.
@@ -3155,7 +3170,7 @@ All of them start with \`{api}/v1/public/PUBLIC_KEY\`. A body is JSON, up to 4 K
 | \`/player-cards\` | a player token, \`{ handles }\` | What players show of each other, if you turned cards on. Guide \`player_cards\` |
 | \`/online/connect\` | a player token | A WebSocket that shows friends the player is online, if you turned that on. Guide \`online\` |
 | \`GET /items\` | nothing | What players can own, with prices. Guide \`items\` |
-| \`GET /items/mine\`, \`POST /items/buy\`, \`POST /items/use\`, \`PUT /worn/{slot}\` | the secret, for \`POST\` also \`Idempotency-Key\` | What the player owns, if you let the game use items. Guide \`items\` |
+| \`GET /items/mine\`, \`POST /items/buy\`, \`POST /items/use\`, \`PUT /worn/{slot}\`, \`PUT /worn\` | the secret, for \`POST\` also \`Idempotency-Key\` | What the player owns, if you let the game use items. Guide \`items\` |
 | \`POST /redeem\` | the secret, \`Idempotency-Key\`, \`{ code }\` | A gift code. Guide \`gift_codes\` |
 | \`DELETE /player\` | the secret | \`{ deleted: true }\` |
 
@@ -4538,7 +4553,7 @@ const EVENT_WORDS: Record<On, string> = {
   "friend.passed": "A friend has a better score. It comes hours later, so that it doesn't show when the friend plays. `{place}` is the place of the friend at that score",
   "friend.asked": "Somebody sent a friend request",
   "counter.full": "A refill filled a counter, such as energy",
-  room: "In a match: it is the player's turn, their turn is over soon, the match can start, or it has a result that the player wasn't there for. `turn_ends` is sent only by a text with that `of`, `hours_before` the end of the turn, or 24 hours",
+  room: "In a match: it is the player's turn, their turn is over soon, the match can start, it has a result that the player wasn't there for, or somebody played against what the player left behind. `turn_ends` is sent only by a text with that `of`, `hours_before` the end of the turn, or 24 hours. `stand_in` also needs a text of its own, and `{place}` is 1 when theirs won and 2 when it lost",
   invite: "A friend invited the player to play. The message ends with the invite",
   creation: "What the player built is shown to others now, or was taken down",
   rule: "A rule with the effect `{ message }` ran",
@@ -4917,8 +4932,11 @@ Only a friend can invite, and only with codes: \`data\` has up to 8 values, each
 - An invite is no ticket. ScoreRoost doesn't check that the room is still there and has a place. A live room says so when the friend joins it with the code: guide \`rooms\`. If the rooms are your own, check it yourself.
 - After \`cannot_invite\`, say "You can't invite this player right now". Don't guess why: the response is the same for a block, a switch that is off, and somebody who isn't a friend.
 - Who invites isn't told that a friend declined. It looks like an invite that nobody answered.
+- \`minutes\` can be 1 to ${INVITES.minutes.most.toLocaleString("en-US")}, which is ${INVITES.minutes.most / 1440} days. Use days for a match over days, and minutes for one that starts now.
 - For another room, send the invite again. Within ${INVITES.same} minutes it changes the one that is there: the friend gets the new \`data\` and the new end, and nothing rings again. Don't take the old one back first. One call is enough, and that other call also declines the friend's own invite to this player. Send the changes for one friend one after another, because the last one wins.
 - Show one badge for each friend, and replace it when their invite changes. When a push opens the game, read the list of invites. The push can be from before the change.
+- After those ${INVITES.same} minutes, a call with other \`data\` is a new invite, also while the first one is still open.
+- When a guest joins their sign-in with another player, the guest's open invites end.
 - A friend who declined sees no change until the ${INVITES.same} minutes are over. After that a new invite can reach them.
 - A player's first ${INVITES.sent} new invites a day can ring and send the webhook \`invite.sent\`. After that they arrive silently, up to ${INVITES.most} a day. After \`too_many_play_invites\` or \`invited_lately\`, wait for the time in \`Retry-After\`.
 
@@ -5168,7 +5186,7 @@ ${bullets(CANNOT.player_cards)}
 export const ITEMS_SETUP = {
   currencies: [{ key: "coins", title: "Coins" }],
   items: [
-    { key: "red-hat", title: "Red hat", slot: "hat", price: { currency: "coins", amount: 200 } },
+    { key: "red-hat", title: "Red hat", slots: ["hat"], price: { currency: "coins", amount: 200 } },
     { key: "potion", title: "Healing potion", stack: true, most: 99, price: { currency: "coins", amount: 20 } },
     { key: "starter-pack", title: "Starter pack", holds: [{ item: "red-hat", amount: 1 }, { item: "potion", amount: 5 }], price: { currency: "coins", amount: 250 } },
   ],
@@ -5196,7 +5214,7 @@ ${JSON.stringify(ITEMS_SETUP, null, 2)}
 | Setting | What it does |
 |---|---|
 | \`stack\`, \`most\` | With \`stack: true\` a player can own several, up to \`most\` (999 if you leave it out). Without it they own one or none. |
-| \`slot\` | Where it's worn, such as \`hat\`. A player wears one item in each slot. An app can have ${ITEMS.slots} slots. |
+| \`slots\` | Where it can be worn, such as \`["hat"]\`, or \`["car", "helmet"]\` on a paint that fits both. A player wears one item in each slot, and can wear the same item in several of its slots at once. An app can have ${ITEMS.slots} slots. |
 | \`price\` | \`{ currency, amount }\` for one. Without it, nobody can buy the item. |
 | \`starts\`, \`ends\` | When it's for sale. What players own stays. |
 | \`holds\` | Makes it a bundle: whoever gets it gets everything in the list, and nobody owns the bundle itself. |
@@ -5204,9 +5222,11 @@ ${JSON.stringify(ITEMS_SETUP, null, 2)}
 | \`off\` | Nobody can get, buy or wear it any more. Players keep it and can use it up. A bundle that holds it isn't sold and isn't in the public list. |
 | \`kind\` | Your own word for a group of items, such as \`weapon\`, so that your shop can sort them. |
 
-An app can have ${ITEMS.items} items. They can also have a \`description\`, an \`icon\` and a \`banner\`: guide \`looks\`. An item can't be deleted, only turned off, because players may own it. An item that you leave out of a save stays, even with \`complete\`.
+An app can have ${ITEMS.items} items. One save can be ${SETUP_BYTES / 1024} KB at most, so send a large catalog in several calls. With more than 100 items, \`get_setup\` names their keys, and shows the settings of those that you ask for in \`items\`. They can also have a \`description\`, an \`icon\` and a \`banner\`: guide \`looks\`. An item can't be deleted, only turned off, because players may own it. An item that you leave out of a save stays, even with \`complete\`.
 
 \`gives\` of an achievement or a quest, \`do\` of a rule and \`prizes\` of a board take \`{ "item": "potion", "amount": 3 }\` beside currencies.
+
+For free things for everyone, a rule on an action that your server sends gives the item, and then the player can wear it. A rule doesn't run on an action that a game sends itself, so a game without a server hands out starter items with a shared gift code with \`from: "everyone"\`, which the game sends once for each new player (guide \`gift_codes\`).
 
 ## Who can buy, use and wear
 
@@ -5216,7 +5236,7 @@ An app can have ${ITEMS.items} items. They can also have a \`description\`, an \
 - \`signed_in\`: players who signed in in the game (guide \`sign_in\`). A guest gets \`sign_in_first\`.
 - \`everyone\`: guests too. Anybody can make guests, so expect junk.
 
-With \`item_use.show: true\`, others see what a player wears: \`worn\` stands in the player's line on boards, in leagues and among friends. When the item came from a subscription that ended, others can still see it until the daily clean-up. ${needLine("worn_items")}
+With \`item_use.show: true\`, others see what a player wears: \`worn\` stands in the player's line on boards, in leagues, among friends and in matches. When the item came from a subscription that ended, others can still see it until the daily clean-up. ${needLine("worn_items")}
 
 Only an owner or an admin of the studio can change \`item_use\`. While \`from\` is not \`server\`, that is also so for the items themselves.
 
@@ -5244,6 +5264,7 @@ const owned = () => fetch(player + "/items", { headers }).then((r) => r.json());
 - \`price\` is the price that the player saw. If you changed it since, they get \`price_changed\` with the new one, and pay nothing.
 - \`POST /items/use\` with \`{ item, amount }\` takes some away when the player uses them.
 - \`PUT /worn/hat\` with \`{ "item": "red-hat" }\` puts it on, and \`{ "item": null }\` takes off what is there.
+- \`PUT /worn\` with \`{ "worn": { "hat": "red-hat" } }\` sets the whole outfit in one call, all of it or none. What you don't name comes off, and \`{ "worn": {} }\` takes off everything. \`not_worn_there\` names the first wrong \`slot\`.
 - \`GET /items/log\` has what came and went, newest first, with the reason.
 - An event must create the player first, or you get \`no_player\`.
 
@@ -5259,6 +5280,7 @@ const mine = () => call("GET", "/items/mine", undefined, state.secret); // { ite
 const buy = (item, id = crypto.randomUUID()) => call("POST", "/items/buy", { item: item.key, amount: 1, price: item.price }, state.secret, id);
 const use = (key, id = crypto.randomUUID()) => call("POST", "/items/use", { item: key, amount: 1 }, state.secret, id);
 const wear = (slot, key) => call("PUT", "/worn/" + slot, { item: key }, state.secret); // null takes it off.
+const dress = (worn) => call("PUT", "/worn", { worn }, state.secret); // The whole outfit. What you don't name comes off.
 \`\`\`
 
 - ScoreRoost checks the price, the balance and what the player owns, so a changed game can't buy for less or use what isn't there. What an item then does in the game is up to your game.
@@ -5476,6 +5498,337 @@ What it does not do:
 ${bullets(CANNOT.purchases)}
 `;
 
+/* Matches that the developer's server judges. The page site/match-rules.tsx shows the same code, and test/rules-docs.test.ts runs it. */
+const hoursOf = (hours: number) => (hours % 24 ? `${hours} hours` : `${hours / 24} days`);
+const inWords = (seconds: number) => (seconds % 86_400 === 0 ? `${seconds / 86_400} days` : seconds % 60 === 0 && seconds > 60 ? `${seconds / 60} minutes` : `${seconds} seconds`);
+const kb = (bytes: number) => `${bytes / 1024} KB`;
+/** What a server that fails means for a match. The guide and the docs page show the same lines. */
+export const RULES_FAIL: [what: string, follows: string][] = [
+  [`No response in ${RULES.seconds.usual} seconds, or ${RULES.seconds.days} over days, another status than 200, or a response that breaks a limit`, "The room sends `room.check` to see if your server is there"],
+  ["`room.check` gets a 2xx, and the question was a move", `The room asks ${RULES.tries.move} times in all. Then the move is refused with \`rules_failed\`, and the match goes on`],
+  ["`room.check` gets a 2xx, and the question was `start`, `time_up` or `left`", `The room asks ${RULES.tries.usual} times in all. Then the match ends for nobody, with \`why: "rules_failed"\``],
+  ["`room.check` fails too, the webhook is off, or the app is closed", `The match pauses and players get \`paused\`. The room tries again after ${RULES.waits.usual.slice(0, -1).join(", ")} and then every ${RULES.waits.usual.at(-1)} seconds, or over days after ${RULES.waits.days.slice(0, -1).map((s) => s / 60).join(" and ")} and then every ${RULES.waits.days.at(-1)! / 60} minutes`],
+  [`Still nothing after ${RULES.silent.usual} seconds, or ${inWords(RULES.silent.days)} over days`, 'The match ends for nobody, with `why: "rules_failed"`'],
+];
+/** The rules of the example. */
+const DUEL_RULES = `const VERSION = 1; // Raise it when old matches can't go on with new rules.
+const MOST = 50;
+const pick = () => 1 + (crypto.getRandomValues(new Uint32Array(1))[0] % MOST);
+
+// Each player has a secret number. They take turns to guess the other one's, and the first right guess wins.
+// One question goes in and one answer comes out. Nothing is kept here, so the same question can come twice.
+export function judge({ event, state }) {
+  if (event.is === "start") return goOn({ version: VERSION, secrets: [pick(), pick()], guesses: [], turn: 0, n: 1 });
+  if (state.version !== VERSION) return { void: "old_rules" };
+  // Their time is up, so the other player is next. With 2 players, \`left\` never comes: whoever stays has won.
+  if (event.is !== "move") return goOn({ ...state, turn: 1 - state.turn, n: state.n + 1 });
+
+  const { seat, move } = event;
+  const guess = move?.guess; // A changed game can send anything.
+  if (!Number.isInteger(guess) || guess < 1 || guess > MOST) return { no: "not_a_number" };
+  const secret = state.secrets[1 - seat];
+  const hint = guess === secret ? "right" : guess < secret ? "higher" : "lower";
+  const next = { ...state, guesses: [...state.guesses, { seat, guess, hint }].slice(-50), turn: 1 - seat, n: state.n + 1 };
+  if (hint !== "right") return goOn(next);
+  return { views: viewsOf(next, true), result: [{ seat, place: 1 }, { seat: 1 - seat, place: 2 }] };
+}
+
+const goOn = (state) => ({ state, views: viewsOf(state), turn: { n: state.n, seats: [state.turn] } });
+
+// What each player sees. The other one's number is only in it when the match is over.
+const viewsOf = ({ secrets, guesses }, over = false) =>
+  Object.fromEntries([0, 1].map((seat) => [seat, { mine: secrets[seat], guesses, ...(over && { theirs: secrets[1 - seat] }) }]));
+`;
+const DUEL_WORKER = `import { judge } from "./rules.js";
+
+export default {
+  async fetch(request, env) {
+    if (request.method !== "POST") return new Response(null, { status: 405 });
+    const body = await request.text(); // Check the text as it came. Parse it after.
+    const header = request.headers.get("ScoreRoost-Signature") ?? "";
+    if (!(await signed(body, header, env.SCOREROOST_RULES_SECRET))) return new Response(null, { status: 401 });
+
+    const question = JSON.parse(body);
+    if (question.type !== "room.move") return new Response(null, { status: 204 }); // \`room.check\` and \`test\`
+    return Response.json(judge(question)); // With several kinds of matches, look at question.kind first.
+  },
+};
+
+${SIGNED}`;
+const DUEL_TEST = `import { judge } from "./rules.js";
+
+const seats = [0, 1].map((seat) => ({ seat, in: true, computer: false }));
+const ask = (event, state) => {
+  const question = { type: "room.move", room: "test", kind: "guess", step: 1, now: Date.now(), seats, data: null, event, state };
+  return JSON.parse(JSON.stringify(judge(question))); // As it comes over the network.
+};
+const check = (fine, what) => {
+  if (!fine) throw new Error(what);
+};
+
+let moves = 0;
+for (let game = 0; game < 1000; game++) {
+  let said = ask({ is: "start" }, null);
+  for (let step = 0; !said.result; step++) {
+    check(step < 1000, "This match never ends.");
+    const { state, turn, views } = said;
+    const [seat] = turn.seats;
+    check(!("theirs" in views[0]) && !("theirs" in views[1]), "A player can see the other number.");
+    check(ask({ is: "move", seat, move: { guess: "7" } }, state).no, "A move that breaks the rules went through.");
+    // Now and then a player is too slow. Otherwise they guess from what they see, and from nothing else.
+    const mine = views[seat].guesses.filter((one) => one.seat === seat);
+    const low = Math.max(0, ...mine.filter(({ hint }) => hint === "higher").map(({ guess }) => guess)) + 1;
+    const high = Math.min(51, ...mine.filter(({ hint }) => hint === "lower").map(({ guess }) => guess)) - 1;
+    const guess = low + Math.floor(Math.random() * (high - low + 1));
+    said = ask(Math.random() < 0.1 ? { is: "time_up", seats: [seat] } : { is: "move", seat, move: { guess } }, state);
+    check(said.result || said.turn?.n > turn.n, "The turn has to go on.");
+    moves++;
+  }
+}
+console.log("1000 matches, " + moves + " steps");
+`;
+const DUEL_GAME = `let lastView = null;
+
+function hearDuel(message) {
+  if ((message.type === "hello" && message.state !== "open") || message.type === "view") {
+    lastView = message.view; // Everything this player may know, so draw the whole match from it.
+    const myTurn = message.to_move.includes(match.seat);
+    const seconds = message.turn_ends_at && Math.round((message.turn_ends_at + match.late - Date.now()) / 1000);
+    drawDuel(lastView, myTurn, message.paused ? "The match is paused." : myTurn ? "Your turn, " + seconds + " seconds" : "");
+  }
+  if (message.type === "paused") drawDuel(lastView, false, "The match is paused.");
+  if (message.type === "no") drawDuel(lastView, true, message.said === "not_a_number" ? "Pick a number from 1 to 50." : "That didn't work. Try again.");
+  if (message.type === "ended") drawDuel(lastView, false, message.result ? "It's over." : "This match doesn't count.");
+}
+// enterRoom(room, hearDuel), and for a guess: sendMove({ guess: 25 })
+`;
+const AWAY_RULES = `import { judge } from "./rules.js";
+
+const MOST = 50;
+
+// Before a number is saved. The game sent it, so check it like a move.
+export function mayLeave({ data }) {
+  const { secret } = data;
+  if (!Number.isInteger(secret) || secret < 1 || secret > MOST) return { no: "not_a_number" };
+  return { ok: true, data: { secret }, card: { odd: secret % 2 === 1 } }; // Only what you checked. Others see the card.
+}
+
+// In place of judge(). It also plays the side of whoever is away, inside the same answer.
+export function judgeAway(question) {
+  let said = judge(question);
+  if (!question.seats[1].computer) return said;
+  if (question.stand_in) said.state.secrets[1] = question.stand_in.data.secret; // It comes once, so keep it in the state.
+  while (said.turn?.seats[0] === 1) {
+    const move = { guess: nextGuess(said.state.guesses) };
+    said = judge({ event: { is: "move", seat: 1, move }, state: said.state });
+  }
+  return said;
+}
+
+// The middle of what the hints for seat 1 leave open. It never looks at the player's number.
+function nextGuess(guesses) {
+  const those = (hint) => guesses.filter((one) => one.seat === 1 && one.hint === hint).map(({ guess }) => guess);
+  return Math.floor((Math.max(0, ...those("higher")) + Math.min(MOST + 1, ...those("lower"))) / 2);
+}
+`;
+const AWAY_LINES = `    if (question.type === "room.stand_in") return Response.json(mayLeave(question));
+    if (question.type !== "room.move") return new Response(null, { status: 204 });
+    return Response.json(judgeAway(question));
+`;
+const AWAY_GAME = `// Only after the player said yes, and again when they change it.
+const leaveNumber = (secret) => call("PUT", "/stand-ins/guess_away", { yes: true, data: { secret } }, state.secret);
+const takeNumberBack = () => call("DELETE", "/stand-ins/guess_away", undefined, state.secret);
+const opponents = () => call("GET", "/stand-ins/guess_away", undefined, state.secret); // { stand_ins, until, mine }
+
+async function playAgainst(id, on) {
+  const made = await call("POST", "/rooms/against", { kind: "guess_away", stand_in: id }, state.secret, crypto.randomUUID());
+  if (made.room) enterRoom(made.room, on);
+  return made;
+}
+`;
+/** Something left behind in the example: its setup, both questions and the answer to the first. */
+export const AWAY_SETUP = { rooms: [{ key: "guess_away", title: "Guess a number left behind", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 86_400, away_seconds: null, referee: "rules", stand_ins: { from: "everyone" } }] } as const;
+export const AWAY_QUESTION = { type: "room.stand_in", kind: "guess_away", now: 1798372800123, data: { secret: 8 }, card: {} };
+export const AWAY_ANSWER = { ok: true, data: { secret: 8 }, card: { odd: false } };
+export const AWAY_START = {
+  type: "room.move", room: "5f0c2a9e7b1d4836a0e4c79d12f86b35", kind: "guess_away", step: 1, clock: 0, now: 1798372800123,
+  seats: [{ seat: 0, in: true, computer: false }, { seat: 1, in: true, computer: true }], data: null, event: { is: "start" },
+  stand_in: { seat: 1, house: null, card: { odd: false }, data: { secret: 8 } }, state: null,
+};
+export const AWAY_TEXT = { messages: { templates: [{ key: "number-played", on: "room", of: "stand_in", title: "Somebody played against you", text: "Open {title} to see how your number did." }] } };
+export const RULES_SETUP = { rooms: [{ key: "guess", title: "Guess my number", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 60, referee: "rules" }] } as const;
+/** A question in the middle of a match of the example, and its answer. */
+export const RULES_QUESTION = {
+  type: "room.move", room: "5f0c2a9e7b1d4836a0e4c79d12f86b35", kind: "guess", step: 3, clock: 41_250, now: 1798372800123,
+  seats: [{ seat: 0, in: true, computer: false }, { seat: 1, in: true, computer: false }], data: null,
+  event: { is: "move", seat: 1, move: { guess: 25 } },
+  state: { version: 1, secrets: [31, 8], guesses: [{ seat: 0, guess: 20, hint: "lower" }], turn: 1, n: 2 },
+};
+const [FIRST, SECOND] = [{ seat: 0, guess: 20, hint: "lower" }, { seat: 1, guess: 25, hint: "higher" }];
+export const RULES_ANSWERS = {
+  turn: { state: { version: 1, secrets: [31, 8], guesses: [FIRST, SECOND], turn: 0, n: 3 }, views: { 0: { mine: 31, guesses: [FIRST, SECOND] }, 1: { mine: 8, guesses: [FIRST, SECOND] } }, turn: { n: 3, seats: [0] } },
+  result: { view: { numbers: [31, 8] }, result: [{ seat: 1, place: 1 }, { seat: 0, place: 2 }] },
+  no: { no: "not_a_number" },
+  void: { void: "old_rules" },
+};
+const match_rules = `# Judge each move on your server
+
+> ${needLine("rooms")} See the guide \`privacy\`.
+> Read the guide \`rooms\` first. This is one of its referees, and the connection is the same. It ran in our own tests only.
+
+With \`referee: "rules"\`, a room asks the game's own server about each move and does what it says. Use it when the secrets or the rules can't be in the game: word games, card games, auto battlers. For a race, a quiz among friends or a match that can be checked at the end, \`agree\` or \`server\` is enough, and needs no call for each move.
+
+1. Save a kind with \`referee: "rules"\`. It needs \`moves: "turns"\`, 1 round and no \`round_seconds\`. With a ladder, the ladder has \`referee: "server"\`.
+2. Write the rules as one function, and play it a thousand times on your machine.
+3. Deploy the handler, and give one webhook the event \`room.move\`: guide \`webhooks\`. Only one webhook of the app can have it. Give it an address of its own.
+4. Without such a webhook that is on, no room of the kind can be made: \`rules_missing\`. Then play a match in the test app, which needs a webhook of its own.
+
+${block(RULES_SETUP)}
+
+## The question
+
+A signed POST, as every webhook. \`event.is\` says what happened:
+
+${block(RULES_QUESTION)}
+
+| \`event.is\` | More | When |
+|---|---|---|
+| \`start\` | | The match begins, and \`state\` is \`null\` |
+| \`move\` | \`seat\`, \`move\` | A player whose turn it is sent something. The room checked the seat and the turn, and nothing of the move |
+| \`time_up\` | \`seats\` | The turn is over, and these did not move. Who missed too many turns has \`in: false\` already |
+| \`left\` | \`seat\`, \`why\`: \`chose\`, \`away\` or \`deleted\` | A seat is empty for good, and the match goes on without it |
+
+- \`data\` is what the room was made with, or \`{ "match_on": { … } }\` for a match from the line with such fields, or \`null\`.
+- No id, name, look, country or platform of a player is in it. A move can hold what a player typed.
+- \`step\` counts the answers that changed the match. After a refused move the next question has the same one.
+- \`clock\` is how long the match has run when this happened, in milliseconds. It stands still while the room waits for your server. Deadlines that you keep in \`state\` count with it and never with \`now\`, or a few seconds without your server cost the players time.
+- A computer has \`computer: true\`. It never has a turn: your rules play for it inside an answer.
+- \`{ "type": "room.check" }\` asks if your server is there, and \`test\` is the test of a webhook. Answer both with a 2xx. \`room.stand_in\` is about what a player leaves behind, see below.
+
+## The answer
+
+Status 200 and JSON of up to ${kb(RULES.bytes.answer)}, in one of four forms:
+
+| Form | Meaning |
+|---|---|
+| \`{ state, views, turn }\` | The match goes on |
+| \`{ views, result }\` | It is over |
+| \`{ "no": "not_a_word" }\` | Only for a move: it is refused, and only this player gets the word. ${RULES.word} characters: a-z, 0-9 and _ |
+| \`{ "void": "old_rules" }\` | The match ends and counts for nobody. The same characters |
+
+- \`state\`: up to ${kb(RULES.bytes.state)}, and never \`null\`. It comes back with the next question. We don't read it and no player gets it.
+- \`views\`: one for each player who is still in, by seat, up to ${kb(RULES.bytes.view)} each. Or \`view\`, one for all, when the game has no secrets. Send one or the other, never both.
+- \`turn.n\`: a whole number up to ${RULES.turns.toLocaleString("en-US")} that never goes down. A higher one starts a new clock. The same one keeps the clock. After \`start\` and \`time_up\` it has to be higher.
+- \`turn.seats\`: who may move now, only players who are still in. With \`[]\` nobody may, such as while cards are shown, and \`time_up\` comes at the end.
+- So the turns fit most games. Several moves in one turn: name the same seat again. Everyone picks at once: name all seats, leave out who has picked, and put the picks in the views once the last one is in. Fast action doesn't fit, because each move waits for the server.
+- \`turn.seconds\`: ${RULES.turn.least} second to ${inWords(RULES.turn.most)}. Without it, \`turn_seconds\` counts.
+- \`result\`: \`{ seat, place, score }\` for each seat that is still in. Equal places are a tie, and \`score\` can be left out. Who left is put behind the others.
+
+## The rules, rules.js
+
+\`\`\`js
+${DUEL_RULES}\`\`\`
+
+## The handler, a Cloudflare Worker
+
+\`\`\`js
+${DUEL_WORKER}\`\`\`
+
+## A thousand matches without ScoreRoost, play.js
+
+Run it with \`node play.js\`, on Node 20 or newer, with \`"type": "module"\` in package.json:
+
+\`\`\`js
+${DUEL_TEST}\`\`\`
+
+## In the game
+
+The connection of the guide \`rooms\` stays as it is. \`drawDuel\` is your own:
+
+\`\`\`js
+${DUEL_GAME}\`\`\`
+
+- \`hello\` has \`step\`, \`view\`, \`to_move\`, \`turn_ends_at\`, \`clock\`, \`moved\` (the last \`id\` that this player used) and \`paused\`, in place of \`round\`, \`seed\` and \`turn\`. No \`round\` message comes.
+- \`view\` comes after each answer that changed the match, with \`step\`, \`view\`, \`to_move\`, \`turn_ends_at\` and \`clock\`. When a view has a deadline of your own, the time left is that deadline less \`clock\`.
+- The player's own move comes back as \`move\`. The others get \`moved\` without what it was: what they may know is in their view.
+- \`no\` with \`reason: "rules"\` has your word in \`said\`. \`rules_failed\`: your server broke on this move. \`too_early\`: the move before has no answer yet. \`slow_down\`: ${RULES.noes} refused moves in one turn, so wait for the next.
+- A refused move uses up its \`id\`. The next one needs a higher one, as \`sendMove\` does.
+- \`paused\`: your server doesn't answer. The next \`view\` says that it goes on.
+- The game sends no \`done\`, no \`result\`, and no \`next\` or \`as\` with a move.
+
+## Play against a team that somebody left behind
+
+> ${needLine("stand_ins")} See the guide \`privacy\`.
+
+A player leaves something behind: a team, a deck, a base or the recording of a run. Others play against it while they are away, and your server plays its side. The API calls it a stand-in. In the example, players leave a number that others guess. It ran in our own tests only.
+
+${block(AWAY_SETUP)}
+
+- \`stand_ins\` needs \`referee: "rules"\`, 2 seats and \`away_seconds: null\`. It is off without it.
+- \`from\`: who can save one. \`server\` without it, \`signed_in\`, or \`everyone\`. \`offer\`: how many a player can choose from, 1 to ${STAND_INS.offer.most}, ${STAND_INS.offer.usual} without it. \`keep_days\`: 1 to ${STAND_INS.keep_days.most}, ${STAND_INS.keep_days.usual} without it.
+- With a ladder, a guest that the game made can't save one or play: \`sign_in_first\`.
+
+1. Ask the player first, and send \`yes: true\` only after a yes. Show a switch that calls \`DELETE\`. That always works.
+2. The game saves it with \`PUT {api}/v1/public/PUBLIC_KEY/stand-ins/KIND\`. \`data\` is any JSON object up to ${kb(STAND_INS.bytes.data)}, and only your server gets it. \`card\` is what other players see: up to 8 values, codes and numbers only.
+3. Before it is saved, the webhook of \`room.move\` gets this question:
+
+${block(AWAY_QUESTION)}
+
+Answer \`{ "ok": true }\`, with a \`data\` or \`card\` of your own to replace what the game sent, or \`{ "no": "not_a_number" }\`. The game then gets \`stand_in_refused\` with your word in \`because\`. Without a good answer it gets \`rules_silent\`, and nothing is saved. Your own server can also save one, without this question: \`PUT {api}/v1/players/ID/stand-ins/KIND\`, with a \`card\` of any JSON up to ${kb(STAND_INS.bytes.card)}.
+
+4. \`GET {api}/v1/public/PUBLIC_KEY/stand-ins/KIND\` lists the opponents with the nearest ratings: \`id\`, \`house\`, \`player\`, \`name\`, \`look\`, \`label\`, \`rating\` and \`card\`, and \`worn\` when the app shows what players wear. They stay the same for ${STAND_INS.minutes} minutes, until \`until\`. \`mine\` is the player's own, with \`rating\`, \`played\` and \`won\`, or \`null\`.
+5. \`POST {api}/v1/public/PUBLIC_KEY/rooms/against\` with \`{ "kind", "stand_in": id }\` makes the match. The game connects to \`room\` as always. Seat 1 is a computer, and in \`seats\` of \`hello\` it has \`stand_in: true\`, the \`card\`, name, look and rating.
+6. The question \`start\` has \`stand_in\`, once. Keep what you need of it in \`state\`:
+
+${block(AWAY_START)}
+
+Your server plays seat 1 inside its answers and names both seats in the \`result\`. This goes beside rules.js, as away.js:
+
+\`\`\`js
+${AWAY_RULES}\`\`\`
+
+In worker.js, import \`mayLeave\` and \`judgeAway\` from \`./away.js\`, and put these lines in place of the last two of \`fetch\`:
+
+\`\`\`js
+${AWAY_LINES}\`\`\`
+
+In the game, under the code of the guides \`no_server\` and \`rooms\`:
+
+\`\`\`js
+${AWAY_GAME}\`\`\`
+
+- Leaving, or losing the seat after a missed turn, is a loss with \`why: "walkover"\`. There is no rematch. A player can play ${STAND_INS.a_day.usual} of these matches a day, and a guest that the game made ${STAND_INS.a_day.made}.
+- With a ladder, the player's rating moves, unless the kind has \`rated: false\`. What was left behind has a rating of its own, which begins with its owner's. The owner's rating doesn't move. The same two again within 24 hours count half from match ${LADDER.half} and nothing from match ${LADDER.none}.
+- Opponents of your own fill the list when there are few: \`PUT {api}/v1/stand-ins/KIND/NAME\` with \`{ data, card, rating }\`, up to ${STAND_INS.house} for each kind. They move no rating and stay until you delete them. \`GET {api}/v1/stand-ins/KIND\` lists them, and how many players left something.
+- The webhook \`room.finished\` and \`GET {api}/v1/rooms/ROOM\` have \`stand_in: { seat, player, house }\`. \`player\` is your id of the owner, or \`null\` once it was taken back. Give loot or tell the owner from there.
+- A text of the kind \`room\` with \`of: "stand_in"\` tells the owner. \`{place}\` is 1 when theirs won and 2 when it lost. Without such a text nothing is sent. A newer match takes the place of the message before: guide \`messages\`.
+- No nightly copy has them. After a restore, the game saves them again. They are in the player's own copy of their data, and are deleted with the player.
+
+## The clock, and a server that fails
+
+While a question is open, no clock of the match runs, and the turn gets that time back. So a slow server takes no time from a player.
+
+| What fails | What follows |
+|---|---|
+${RULES_FAIL.map((line) => `| ${line.join(" | ")} |`).join("\n")}
+
+\`GET {api}/v1/webhooks\` has \`rules_fault\` at this webhook: \`at\`, \`status\` and \`because\`, which is the field that was wrong, or \`no_answer\`, \`status\`, \`too_large\` or \`not_json\`. What was in the answer is never shown.
+
+## Keep in mind
+
+- Catch errors in your handler and answer \`no\` to that move. If a move takes your whole server down and it stays down, the match waits and then ends for nobody.
+- The same step can come twice, such as after a restart. So change nothing outside in it, and give prizes on \`room.finished\`.
+- Put no id and no name of a player into \`state\`. We can't take it out when somebody is deleted: it goes with the match.
+- Keep the version of your rules in \`state\`, because a match over days can meet newer ones.
+- Shuffle and roll on your server. The match has no \`seed\`, and a player could read one.
+- Each move goes to your server, wherever that is. What it costs there has no limit of ours.
+- A new address of the webhook can take a minute to reach matches that run.
+
+What it does not do
+
+${bullets(CANNOT.match_rules)}
+`;
+
 /* Rooms. */
 const rooms = `# Live rooms
 
@@ -5507,7 +5860,8 @@ A room holds one match for ${ROOMS.seats.least} to ${ROOMS.seats.most} players: 
 - \`moves: "turns"\`: one after the other, each in \`turn_seconds\`. The next seat follows, or the one that a move names with \`next\`.
 - \`moves: "together"\`: all in the same \`round_seconds\`. Nobody sees a move before everybody moved or the time is over.
 - \`moves: "free"\`: everybody at any time, such as in a race.
-- \`away_seconds\`: how long somebody can be gone, 60 without it. A game that closes is noticed at once, and a lost signal after up to ${ROOMS.late} seconds. With \`null\`, nobody has to stay connected and a match can take ${ROOMS.life.days / 24} days, with one move a day. Then a missed clock ends the seat.
+- \`away_seconds\`: how long somebody can be gone, 60 without it. A game that closes is noticed at once, and a lost signal after up to ${ROOMS.late} seconds. With \`null\`, nobody has to stay connected, and a match lives until ${hoursOf(ROOMS.life.days)} after the last move, ${hoursOf(ROOMS.life.most)} at most. Then a missed clock ends the seat. A turn or a round can take up to ${inWords(ROOMS.seconds.most)}.
+- \`missed\`: after how many missed clocks in a row a seat is lost, 1 to ${ROOMS.misses}. Without it, ${ROOMS.missed}, and 1 in a match over days.
 - \`when_left\`: with \`last\` the others play on, and who left stands behind them. With \`stop\` the match counts for nobody.
 - \`computers: true\`: seat 0 can fill empty seats before the start, and the first connected player plays for them. Such a match moves no rating.
 - \`counts_as: { "played": "match_played", "won": "match_won" }\`: actions that a match with a result counts, for streaks, achievements and quests.
@@ -5520,8 +5874,9 @@ A room holds one match for ${ROOMS.seats.least} to ${ROOMS.seats.most} players: 
 | \`none\` | None counts. For play among friends. |
 | \`agree\` | It counts when the games of all players say the same. If they disagree, it is \`disputed\` and counts for nobody. |
 | \`server\` | Your server reads the record and decides. For everything that is worth something. |
+| \`rules\` | Your server judges each move, and says who won. For secrets and rules that can't be in the game: guide \`match_rules\`. |
 
-A rating starts at ${LADDER.start.toLocaleString("en-US")} and moves after each match with strangers or from your server. A private room never moves one. With \`agree\`, the board of the ladder gives no prizes, because two players can make up a result.
+A rating starts at ${LADDER.start.toLocaleString("en-US")} and moves after each match with strangers or from your server. A private room never moves one. With \`agree\`, the board of the ladder gives no prizes, because two players can make up a result. A kind with \`rules\` takes a ladder with \`server\`.
 
 ## In the game
 
@@ -5638,12 +5993,12 @@ async function findMatch(on, fields = {}) {
 
 ## What your game does with a message
 
-Nothing is saved in the game for you. Build the match from the messages: the first is \`hello\`, and then every line since \`from\` comes in its order. When the game was closed, \`GET {api}/v1/public/PUBLIC_KEY/rooms\` lists the player's rooms. Call \`enterRoom\` for the one that runs, and you get the whole match again.
+Nothing is saved in the game for you. Build the match from the messages: the first is \`hello\`, and then every line since \`from\` comes in its order. When the game was closed, \`GET {api}/v1/public/PUBLIC_KEY/rooms\` lists the player's rooms. Call \`enterRoom\` for the one that runs, and you get the whole match again. A running match over days also has \`to_move\` (seats), \`your_turn\` and \`turn_ends_at\` there, and those where it is the player's turn come first.
 
 | Message of the room | Meaning |
 |---|---|
 | \`hello\` | \`now\` (the clock of the server, in milliseconds), your \`seat\`, the settings in \`kind\`, \`data\`, all \`seats\`, \`state\`, and the \`round\` with its \`seed\` and clocks while it runs. A private room that is open also has \`code\`, but not a rematch of players who met as strangers |
-| \`joined\`, \`left\`, \`ready\` | Before the start: who has \`seat\`, with the public \`name\`, \`label\`, \`look\` and \`rating\`, who gave it up, and who is ready |
+| \`joined\`, \`left\`, \`ready\` | Before the start: who has \`seat\`, with the public \`name\`, \`label\`, \`look\` and \`rating\`, and with \`worn\` when the app shows what players wear, who gave it up, and who is ready |
 | \`round\` | A round begins at \`starts_at\`, ${ROOMS.ahead} seconds ahead. \`seed\` is 32 hex characters, the same for all, for your cards or dice. With \`turns\`: whose \`turn\`, until \`turn_ends_at\` |
 | \`move\` | \`seat\` moved. With \`turns\` it also says whose \`turn\` follows. Your own move comes back too: only then it counts |
 | \`turn\` | Somebody else has the turn, because one was missed or a seat is gone |
@@ -5657,7 +6012,7 @@ Nothing is saved in the game for you. Build the match from the messages: the fir
 | \`again\` | A seat wants to play again. With \`room\`: all do, so enter that room |
 | \`no\` | Your message was refused, with \`reason\` and its \`id\`. The connection stays |
 
-\`why\` is \`result\`, \`walkover\` (the others left), \`disputed\`, \`stopped\` (somebody left and the kind says \`stop\`), \`empty\`, \`too_long\`, \`closed\`, \`limit\` (a spending limit), \`void\` or \`server\` (your server decides, and a second \`ended\` follows).
+\`why\` is \`result\`, \`walkover\` (the others left), \`disputed\`, \`stopped\` (somebody left and the kind says \`stop\`), \`empty\`, \`too_long\`, \`closed\`, \`limit\` (a spending limit), \`rules_failed\` (your server did not judge it), \`void\` or \`server\` (your server decides, and a second \`ended\` follows).
 
 | Message of the game | When |
 |---|---|
@@ -5666,13 +6021,14 @@ Nothing is saved in the game for you. Build the match from the messages: the fir
 | \`{ "id": 7, "round": 1, "move": { "x": 3 } }\` | A move. \`id\` has to go up. \`next\` names the seat whose turn follows, and \`as\` a computer for which you move |
 | \`{ "done": 1 }\` | This player has finished round 1 |
 | \`{ "result": [{ "seat": 0, "place": 1, "score": 120 }] }\` | Every seat with its place. Equal places are a tie, and \`score\` can be left out. The last one of a player counts, and the first ${ROOMS.changes} different ones are taken |
-| \`{ "again": true }\` | After the end, within ${ROOMS.rematch / 60} minutes |
+| \`{ "again": true }\` | After the end, within ${ROOMS.rematch / 60} minutes, or ${ROOMS.record.hours} hours over days |
 | \`{ "leave": true }\` | The player gives up the seat |
 
 The reasons in \`no\`: \`not_your_turn\`, \`too_early\` (before \`starts_at\`), \`round_over\`, \`already_moved\` (you sent it twice, and it counted once), \`too_large\` (over ${ROOMS.bytes.move.toLocaleString("en-US")} bytes), \`result_missing_seat\`, \`not_allowed\` (not now, or not for this player) and \`bad_request\`.
 
 - A connection closes with 1008 after ${ROOMS.burst.messages} messages in ${ROOMS.burst.seconds} seconds, or ${ROOMS.burst.refused} refused ones in a row.
-- A match takes ${ROOMS.life.usual} hours at most, and ${ROOMS.lines.toLocaleString("en-US")} lines. A room where nobody starts goes after ${ROOMS.waits.usual} hours.
+- A match takes ${ROOMS.life.usual} hours at most, and ${ROOMS.lines.toLocaleString("en-US")} lines. A room where nobody starts goes after ${ROOMS.waits.usual} hours. A match over days ends ${hoursOf(ROOMS.life.days)} after the last move, and after ${hoursOf(ROOMS.life.most)} at the latest. Its room waits ${hoursOf(ROOMS.waits.days)} for the start, or ${ROOMS.waits.usual} hours when a guest that the game created made it.
+- When the app has used up its day, a live match ends with \`limit\`. A match over days goes on after midnight UTC, and its clocks get that time back. Until then a move gets \`no\` with \`over_budget\`.
 - A private room starts when everybody with a seat is ready and enough are there. Whoever lost the connection or never came has \`away_seconds\` for it, and then loses the seat. A match over days waits for nobody: it starts when all who are connected are ready, and no seat is free or the first player is ready too.
 - For one button that starts the match, let every game send \`ready\` by itself. Only the first player's game sends it after a press.
 - A game that stays silent after \`over\` accepts what the others say, and so does a player who closed the game or left. When only one player is left before that, they win, unless their own game already sent a \`result\` that says otherwise.
@@ -5683,8 +6039,9 @@ The reasons in \`no\`: \`not_your_turn\`, \`too_early\` (before \`starts_at\`), 
 
 ## The line
 
+- The line is for players who are there now. For a match over days with the game closed, see “Strangers for a match over days” below.
 - The players are of one room kind. Their ratings are close, and the longer somebody waits, the further apart they can be. Players who blocked each other never meet.
-- \`match_on: ["language"]\` in the setup lets only players meet who sent the same \`fields\`, such as \`{ "language": "de" }\`. Put the version of your game there if two versions can't play together.
+- \`match_on: ["language"]\` in the setup lets only players meet who sent the same \`fields\`, such as \`{ "language": "de" }\`. Put the version of your game there if two versions can't play together. The match has them in \`data\`, as \`{ "match_on": { "language": "de" } }\`.
 - Send \`join\` within ${MATCHMAKING.join} seconds after the connection opens, or it can close.
 - With friends: the first sends \`{ "join": { "party_of": 2 } }\` and gets \`{ "waiting": { "party": "K7MPQXRT" } }\`. The others send \`{ "join": { "party": "K7MPQXRT" } }\`. They come into the same room.
 - A room of the line starts ${ROOMS.start.line} seconds after the first player came, without whoever is not there. If too few came, it ends as \`empty\` and nobody loses a rating.
@@ -5733,10 +6090,43 @@ async function dealFor(key, kind, players, cards) {
 }
 \`\`\`
 
+## Strangers for a match over days
+
+> ${needLine("matchmaking")}
+
+The line above needs both players there. For a match over days, a player can also look for somebody and close the game. The kind needs \`away_seconds: null\` and \`wait_days\`, 1 to ${MATCHMAKING.days}:
+
+\`\`\`json
+{
+  "rooms": [{
+    "key": "slow_duel", "title": "Slow duel", "seats": { "least": 2, "most": 2 },
+    "moves": "turns", "turn_seconds": 86400, "away_seconds": null, "referee": "agree",
+    "matchmaking": { "wait_seconds": 60, "wait_days": 3 }
+  }]
+}
+\`\`\`
+
+\`\`\`js
+// From a button. Say beside it what the other player will see.
+async function findOverDays(on) {
+  const said = await call("POST", "/rooms/find", { kind: "slow_duel" }, state.secret);
+  if (said.found) enterRoom(said.room, on);
+  return said; // Not found yet: show said.waits_until, and let the player close the game.
+}
+const stopFinding = () => call("DELETE", "/rooms/find/slow_duel", undefined, state.secret); // { stopped }
+\`\`\`
+
+- The answer is \`{ found: true, room, kind, seat }\` or \`{ found: false, kind, waits_until }\`. With \`match_on\` in the kind, send \`fields\` too.
+- A player has one search for each kind. Calling again looks again and doesn't start the wait anew, unless \`fields\` changed.
+- Your copy also looks by itself, at least 10 minutes apart. Ratings can be ${MATCHMAKING.near} apart at first, and ${MATCHMAKING.wider} more for each hour of waiting.
+- When a match is found, it begins without anybody connected. Whoever waited gets the message \`room\` with \`of: "ready"\`, if you wrote a text for it: guide \`messages\`. Without one, they see the match in \`GET {api}/v1/public/PUBLIC_KEY/rooms\` when they open the game.
+- That list has \`waiting\` while the player looks for somebody: \`kind\`, \`fields\`, \`since\` and \`until\`.
+- \`rated: false\` in a kind with a ladder uses its ratings to find opponents, and no match moves them. Then the ladder can have any referee.
+
 ## What it costs and when it goes
 
 - Each move writes one row, and by our count a match of two with 40 moves writes about 150 in all. We worked that out and did not measure it on Cloudflare. Rooms have a share of what the app may write in a day, and scores have theirs, so matches never stop scores. A full share answers \`share_used\`.
-- An app has room for ${ROOMS.of_app.games.toLocaleString("en-US")} open rooms from games and ${ROOMS.of_app.server.toLocaleString("en-US")} from your server. A room sleeps between two moves.
+- An app has room for ${ROOMS.of_app.games.toLocaleString("en-US")} open rooms from games and ${ROOMS.of_app.server.toLocaleString("en-US")} from your server. A player can be in ${ROOMS.open.usual}, and a guest that the game created in ${ROOMS.open.made}. Matches over days have places of their own: ${ROOMS.of_app_days.games.toLocaleString("en-US")} from games, ${ROOMS.of_app_days.server.toLocaleString("en-US")} from your server, ${ROOMS.open_days.usual} for a player and ${ROOMS.open_days.made} for such a guest. A room sleeps between two moves.
 - The record of a match goes ${ROOMS.record.hours} hours after its end, or after ${ROOMS.record.days} days at most when your server decides. Cloudflare's history of the storage can hold it for up to 30 days more. Who played in it and how it ended stays for ${ROOMS.record.days} days.
 - Ratings stay as long as the player. A backup has the ratings and no match.
 
@@ -5849,7 +6239,7 @@ function watchCup(id, on) {
 
 ## Matches in rooms
 
-Set \`room\` to a room kind for 2 players with \`referee: "server"\`: guide \`rooms\`. Each game of a match is then a live room, and nobody has to make it. The game joins with the match in place of a code, which also says that the player is there:
+Set \`room\` to a room kind for 2 players with \`referee: "server"\` or \`"rules"\`: guides \`rooms\` and \`match_rules\`. Each game of a match is then a live room, and nobody has to make it. The game joins with the match in place of a code, which also says that the player is there:
 
 \`\`\`js
 async function playMatch(id, on) {
@@ -5861,7 +6251,7 @@ async function playMatch(id, on) {
 }
 \`\`\`
 
-Your server decides each room as in the guide \`rooms\`, with \`POST {api}/v1/rooms/{room}/result\`. The result goes into the bracket by itself. With \`best_of\` above 1, call \`playMatch\` again for the next game while \`me.match\` is there.
+With \`server\`, your server decides each room as in the guide \`rooms\`, with \`POST {api}/v1/rooms/{room}/result\`. With \`rules\`, its last answer decides. The result goes into the bracket by itself. With \`best_of\` above 1, call \`playMatch\` again for the next game while \`me.match\` is there.
 
 If one of the two never comes into the room, the game doesn't start. The room ends shortly before the round does. If the games are even, the player who is in the room at that moment wins the match, so keep a player who waits connected. Your server gets \`room.finished\` with \`why: "empty"\`, and \`ref\` is \`cup:{id}:{match}:{game}\`.
 
@@ -6329,7 +6719,7 @@ ${Object.entries(REASONS)
 `;
 
 /** What an agent reads before it works. Every sentence must be true in the code today. */
-export const GUIDE = { start, boards, key, events, streaks, points, goals, looks, rules, leagues, templates, simulator, setup_file, studio, webhooks, test_app, guests, profiles, fair_play, web, app_profile, names, teams, feedback, messages, push, friends, online, invites, groups, player_cards, rooms, tournaments, checks, saves, purchases, no_server, sign_in, player_accounts, segments, config, crashes, experiments, game_versions, stats, items, gift_codes, privacy, creations, manage, errors };
+export const GUIDE = { start, boards, key, events, streaks, points, goals, looks, rules, leagues, templates, simulator, setup_file, studio, webhooks, test_app, guests, profiles, fair_play, web, app_profile, names, teams, feedback, messages, push, friends, online, invites, groups, player_cards, rooms, match_rules, tournaments, checks, saves, purchases, no_server, sign_in, player_accounts, segments, config, crashes, experiments, game_versions, stats, items, gift_codes, privacy, creations, manage, errors };
 const COPIES = "Every page of the docs is also Markdown, such as {api}/docs.md. The list is in {api}/llms.txt.";
 
 /** Under each sample with a secret key: which kind of key it needs. */

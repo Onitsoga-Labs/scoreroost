@@ -19,7 +19,7 @@ import { limitRows } from "./room";
 /** Every call for a secret key, by the keys with fewer rights that open it. Written out by hand: a new call fails here until somebody decided. */
 const SEND = ["POST /v1/events", "POST /v1/events/batch", "POST /v1/players/:id/feedback", "POST /v1/player-tokens", "POST /v1/runs", "POST /v1/opens", "POST /v1/cards", "POST /v1/check", "POST /v1/players/:id/referral", "POST /v1/played-together", "POST /v1/players/:id/names/report",
   "POST /v1/players/:id/creations", "PUT /v1/players/:id/creations/:code", ...["hidden", "play", "like", "report"].map((what) => `POST /v1/players/:id/creations/:code/${what}`),
-  "POST /v1/rooms", "POST /v1/rooms/:room/private", "DELETE /v1/rooms/:room",
+  "POST /v1/rooms", "POST /v1/rooms/:room/private", "DELETE /v1/rooms/:room", "PUT /v1/players/:id/stand-ins/:kind", "DELETE /v1/players/:id/stand-ins/:kind",
 ];
 const READ = [
   "GET /v1/boards", "GET /v1/boards/:board/view", "GET /v1/boards/:board/top", "GET /v1/boards/:board/buckets", "GET /v1/boards/:board/periods", "GET /v1/boards/:board/unusual", "POST /v1/boards/:board/among", "GET /v1/boards/:board/teams",
@@ -34,6 +34,7 @@ const READ = [
   "GET /v1/creations", "GET /v1/creations/:code", "GET /v1/players/:id/creations",
   "GET /v1/rooms", "GET /v1/players/:id/ratings",
   "GET /v1/tournaments", "GET /v1/tournaments/:id",
+  "GET /v1/stand-ins/:kind",
 ];
 const BOTH = ["POST /v1/receipts"];
 const FULL = [
@@ -52,7 +53,7 @@ const FULL = [
   // Texts of strangers, and a yes that puts a score on a board.
   "GET /v1/proofs", "GET /v1/proofs/:id", "POST /v1/proofs/:id",
   // What a player owns has a price, and a code gives something to whoever has it.
-  "POST /v1/players/:id/items", "POST /v1/players/:id/items/buy", "POST /v1/players/:id/items/use", "PUT /v1/players/:id/worn/:slot", "POST /v1/players/:id/redeem", "PUT /v1/gift-codes/:batch", "POST /v1/gift-codes/:batch/codes", "DELETE /v1/gift-codes/:batch",
+  "POST /v1/players/:id/items", "POST /v1/players/:id/items/buy", "POST /v1/players/:id/items/use", "PUT /v1/players/:id/worn/:slot", "PUT /v1/players/:id/worn", "POST /v1/players/:id/redeem", "PUT /v1/gift-codes/:batch", "POST /v1/gift-codes/:batch/codes", "DELETE /v1/gift-codes/:batch",
   // What one player was sent, and what every player reads.
   "GET /v1/players/:id/push", "PUT /v1/players/:id/push", "PUT /v1/players/:id/push/devices", "DELETE /v1/players/:id/push/devices/:device", "POST /v1/push/test",
   "GET /v1/players/:id/messages", "POST /v1/players/:id/messages/read", "DELETE /v1/players/:id/messages/:message", "POST /v1/players/:id/messages/:message/take", "POST /v1/players/:id/news/:news/take",
@@ -61,6 +62,8 @@ const FULL = [
   "DELETE /v1/players/:id/creations/:code", "POST /v1/players/:id/creations/stop", "POST /v1/creations/:code/decision",
   // What players did together, and a result that moves their ratings.
   "GET /v1/rooms/:room", "POST /v1/rooms/:room/result",
+  // Whom every player can play against.
+  "PUT /v1/stand-ins/:kind/:name", "DELETE /v1/stand-ins/:kind/:name",
   // What leads to a prize, and what takes a player out.
   "PUT /v1/tournaments/:id/players/:player", "DELETE /v1/tournaments/:id/players/:player", "POST /v1/tournaments/:id/matches/:match", "DELETE /v1/tournaments/:id",
   "GET /v1/webhooks", "POST /v1/webhooks", "DELETE /v1/webhooks/:id", "POST /v1/webhooks/:id/new-secret", "POST /v1/webhooks/send-again", "POST /v1/webhooks/:id/test",

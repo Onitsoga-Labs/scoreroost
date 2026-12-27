@@ -44,7 +44,7 @@ export function StudioSettings() {
         {may.own && <DeleteStudio goes={goes} />}
         {role !== "owner" && (
           <Part sign="leave" title="Leave this studio">
-            <p className="quiet">You lose its apps at once. To come back, you need a new invite.</p>
+            <p className="quiet">You lose its apps at once. To come back, an owner or an admin has to add you again.</p>
             {/* The page goes first: this studio is gone from the next list. */}
             <div><Leave id={id} name={name} onLeft={() => (go(afterStudio(studios, id), { replace: true }), apps.reload())} /></div>
           </Part>

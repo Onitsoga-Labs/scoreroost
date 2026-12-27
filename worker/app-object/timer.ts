@@ -26,9 +26,9 @@ const KINDS = [
   "hold", // No work. While it is there nothing runs, because a restore is not done. Its `due` is when that began.
 ] as const;
 /** These run in `work` of their part (parts.ts), so that many of them never hold back a streak. Here they only wait. */
-export const OWN_WORK = ["room", "cup"] as const;
+export const OWN_WORK = ["room", "cup", "search"] as const;
 export type TimerKind = (typeof KINDS)[number] | (typeof OWN_WORK)[number];
-/** A timer that a newer version set stays, and wakes nobody: somebody can go back to this version and forward again. */
+/** Those of `OWN_WORK` stay, and wake nobody here: their part looks at them. */
 const KNOWN = `kind IN ('${KINDS.join("', '")}')`;
 
 export function setTimer(store: Store, kind: TimerKind, ref: string, due: number, day: string | null = null) {

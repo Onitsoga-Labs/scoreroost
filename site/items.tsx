@@ -1,7 +1,7 @@
 import { CANNOT, ITEMS_SETUP } from "../worker/guide";
 import { CODES_DAYS, TIMES } from "../worker/end-dates";
 import { needLine, noticeOf } from "../worker/consent";
-import { GIFT_CODES, GIFT_CODE_TRIES as TRIES, ITEMS } from "../worker/numbers";
+import { GIFT_CODES, GIFT_CODE_TRIES as TRIES, ITEMS, SETUP_BYTES } from "../worker/numbers";
 import * as s from "../worker/schemas";
 import { Check, Err, ForAdults, Ref, Stores, call, count, fields } from "./features";
 import { Code, Json, type Page, T, sample } from "./layout";
@@ -49,7 +49,23 @@ export const items: Page = {
         <li>
           Achievements, quests, rules and board prizes can give items too. Use <code>{'{ "item": "potion", "amount": 3 }'}</code> wherever you'd put a currency.
         </li>
+        <li>
+          One save can be {SETUP_BYTES / 1024} KB at most, so send a large catalog in several calls. An item that you leave out of a save stays.
+        </li>
       </ul>
+
+      <h3 id="outfit">Several places and whole outfits</h3>
+      <p>
+        An item can fit several places, such as a paint for a car and a helmet. Name each of them in <code>slots</code>. A player who owns it can wear it in one or in several of them at once.
+      </p>
+      <p>
+        <Ref id="wear-outfit">One call sets a whole outfit</Ref>, all of it or none. What you don't name comes off, and <code>{'{ "worn": {} }'}</code> takes off everything.
+      </p>
+
+      <h3 id="free">Free things for everyone</h3>
+      <p>
+        A rule on an action that your server sends gives the item, and then the player can wear it. A rule doesn't run on an action that a game sends itself, so a game without a server hands out starter items with a <a href="#gift-codes">shared gift code</a>. Set the batch's <code>from</code> to <code>everyone</code>, and send the code once for each new player.
+      </p>
 
       <h2 id="server">Sell and give items from your server</h2>
       <Code what="Your server, in JavaScript">{sample("items", 0)}</Code>
@@ -93,7 +109,7 @@ export const items: Page = {
       </ul>
       <h3>Show others what a player wears</h3>
       <p>
-        Set <code>show</code> to <code>true</code>, and <code>worn</code> is part of a player's line on boards, in leagues and among friends. It's off by default. When the item came from a subscription that ended, others can still see it until the daily clean-up. <T>{needLine("worn_items")}</T>
+        Set <code>show</code> to <code>true</code>, and <code>worn</code> is part of a player's line on boards, in leagues, among friends and in matches. It's off by default. When the item came from a subscription that ended, others can still see it until the daily clean-up. <T>{needLine("worn_items")}</T>
       </p>
       <ForAdults of="worn_items" />
 

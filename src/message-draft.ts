@@ -64,7 +64,7 @@ export const MOMENTS = {
   "friend.passed": { label: "A friend passed them", about: "Some hours after a friend took their place on a board. The place in the text is the friend's.", thing: "board", title: "{friend} passed you", text: "{friend} is now number {place} in {title}." },
   invite: { label: "An invite to play", about: "When a friend invites them to play.", thing: null, title: "{friend} invites you", text: "{friend} wants to play with you." },
   "friend.asked": { label: "A friend request", about: "When someone asks to be their friend.", thing: null, title: "New friend request", text: "{friend} wants to be your friend." },
-  room: { label: "News about a match", about: "When a match is ready, when it's the player's turn, before the time for that turn is over, or when the match ended without them there.", thing: "news about a match", title: "News about your match", text: "Open the game to see it." },
+  room: { label: "News about a match", about: "When a match is ready, when it's the player's turn, before the time for that turn is over, when the match ended without them there, or when someone played against what they left behind.", thing: "news about a match", title: "News about your match", text: "Open the game to see it." },
   tournament: { label: "News about a tournament", about: "Before a tournament starts, when a match of it is ready, or when it's over or cancelled.", thing: "news about a tournament", title: "News about your tournament", text: "Open the game to see what's next." },
   creation: { label: "News about something they made", about: "When others can see something that the player made, or when it's taken down.", thing: "news about something they made", title: "News about what you made", text: "Open the game to see if others can find it." },
   "board.starts": { label: "A board starts soon", about: "News for everyone before a season or an event starts.", thing: "board", title: "{title} starts soon", text: "Get ready for the first round." },
@@ -84,7 +84,7 @@ export const isMoment = (on: string): on is Moment => Object.hasOwn(MOMENTS, on)
 
 /** Where `of` is a word and no key: each word, and what it means. */
 const OF: Partial<Record<Moment, Record<string, string>>> = {
-  room: { ready: "A match is ready", your_turn: "It's their turn", turn_ends: "Their turn ends soon", result: "A match ended without them there" },
+  room: { ready: "A match is ready", your_turn: "It's their turn", turn_ends: "Their turn ends soon", result: "A match ended without them there", stand_in: "Someone played against what they left behind" },
   tournament: { soon: "It starts soon", match: "Their match is ready", ended: "It's over", cancelled: "It's cancelled" },
   creation: { shown: "Others can see it", taken_down: "It's taken down" },
 };
@@ -95,6 +95,7 @@ const READY: Partial<Record<string, { title: string; text: string }>> = {
   "room your_turn": { title: "It's your turn", text: "Make your move in {title}." },
   "room turn_ends": { title: "Your turn ends soon", text: "You still have a move to make in {title}." },
   "room result": { title: "Your match is over", text: "Open the game to see how {title} ended." },
+  "room stand_in": { title: "Someone played against you", text: "Open the game to see how it went in {title}." },
 };
 /** What a text is about, in a list of them. */
 export function aboutText({ on, of }: Pick<TemplateLine, "on" | "of">) {

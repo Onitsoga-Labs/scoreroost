@@ -45,7 +45,7 @@ it("shows on both pages about multiplayer that rooms are untried, and the number
     const main = mainOf(name);
     expect(main.split("</section>")[0], name).toContain('class="untried"');
     const words = main.replace(/<[^>]+>/g, "");
-    for (const says of [`${ROOMS.seats.least} to ${ROOMS.seats.most} players`, `up to ${ROOMS.life.days / 24} days`, `${MATCHMAKING.near} points each way`]) expect(words, name).toContain(says);
+    for (const says of [`${ROOMS.seats.least} to ${ROOMS.seats.most} players`, `ends ${ROOMS.life.days / 24} days after the last move`, `${MATCHMAKING.near} points each way`]) expect(words, name).toContain(says);
   }
   for (const name of ["nakama", "colyseus"]) expect(mainOf(name)).toContain(`${ROOMS.of_app.games.toLocaleString("en-US")} open rooms`);
   // "Up to half of both".

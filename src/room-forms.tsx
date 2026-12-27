@@ -1,7 +1,8 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import type { BoardLine, LadderLine, Rewards, RoomKindLine, SavedRewards } from "../worker/contract";
-import { MATCHMAKING, ROOMS } from "../worker/numbers";
+import type { BoardLine, LadderLine, Rewards, RoomKindLine, SavedRewards, Webhooks } from "../worker/contract";
+import { listed } from "../worker/app-object/format";
+import { MATCHMAKING, ROOMS, STAND_INS } from "../worker/numbers";
 import type { LadderInput, RoomKindInput } from "../worker/schemas";
 import { useApp } from "./app";
 import { api, useAct, useCheck, useData } from "./api";
@@ -14,7 +15,7 @@ import { Gone, SaveRow } from "./shared";
 import type { Thing } from "./signs";
 import "./settings.css";
 import "./live-rooms.css";
-import { Check, Field, Go, Loaded, Num, Page, Pick, Sign, Suggest, Wrong, count, useTell, wrongNumber } from "./ui";
+import { Check, Field, Go, Loaded, Num, Page, Pick, Sign, State, Suggest, Wrong, count, useTell, wrongNumber } from "./ui";
 
 /* The two forms of the rooms: a kind of match, and a ladder. */
 
@@ -83,6 +84,37 @@ const long = (seconds: string) => {
   return ` That's ${count(many)} ${word}${many === 1 ? "" : "s"}.`;
 };
 
+/** The webhook that judges the moves, and whether it is on. Without one no match of this kind can be made, but the kind can be saved. */
+function MoveHook() {
+  const { app, at } = useApp();
+  const hooks = useData<Webhooks>(`${at}/webhooks`);
+  const link = (words: string) => <Link to={`/app/${app.id}/keys#webhooks`}>{words}</Link>;
+  return (
+    <div className="stack tight">
+      <Loaded from={hooks} height="4rem">
+        {({ webhooks }) => {
+          const one = webhooks.find(({ events }) => events.includes("room.move"));
+          return (
+            <>
+              <p><State is={one && !one.off ? "good" : "warn"}>{!one ? "No webhook judges the moves yet" : one.off ? "The webhook that judges the moves is off" : "A webhook judges the moves"}</State></p>
+              <p className="quiet small long">
+                {!one ? (
+                  <>Without one, no match of this kind can start. Save the room kind, then give one webhook the event “Judge the moves of a match”. {link("Go to the webhooks")}</>
+                ) : one.off ? (
+                  <>Until it's on, no match of this kind can start. {link("Turn it on")}</>
+                ) : (
+                  <>We ask <code>{new URL(one.url).host}</code> about each move. {link("See the webhook")}</>
+                )}
+              </p>
+            </>
+          );
+        }}
+      </Loaded>
+      <p className="quiet small">So far this has only run in our own tests, so play a few whole matches before you release. <a href="/docs/match-rules">How your server judges a match</a></p>
+    </div>
+  );
+}
+
 function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
   const { app } = useApp();
   const names = useNames(data.rooms, old, "Only your studio sees it.", "No one can open a room of this kind any more. Matches that are being played can finish.");
@@ -97,22 +129,34 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
     away: text(old?.away_seconds, "60"),
     when_left: old?.when_left ?? "last",
     referee: old?.referee ?? "none",
+    missed: text(old?.missed),
     ladder: old?.ladder ?? "",
+    rated: old?.rated ?? true,
     played: old?.counts_as?.played ?? "",
     won: old?.counts_as?.won ?? "",
     strangers: !!old?.matchmaking,
     wait: text(old?.matchmaking?.wait_seconds, "60"),
     match_on: old?.matchmaking?.match_on.join(", ") ?? "",
+    wait_days: text(old?.matchmaking?.wait_days),
+    leaves: !!old?.stand_ins,
+    leaves_from: (old?.stand_ins?.from ?? "server") as NonNullable<RoomKindInput["stand_ins"]>["from"],
+    offer: text(old?.stand_ins?.offer, String(STAND_INS.offer.usual)),
+    keep: text(old?.stand_ins?.keep_days, String(STAND_INS.keep_days.usual)),
     rematch: old?.rematch ?? true,
     computers: old?.computers ?? false,
   }));
   const set = (some: Partial<typeof draft>) => setDraft((now) => ({ ...now, ...some }));
-  const { least, most, moves, turn, round, rounds, away, when_left, referee, played, won, strangers, wait, rematch, computers } = draft;
+  const { least, most, moves, turn, round, rounds, away, when_left, referee, missed, played, won, strangers, wait, wait_days, leaves_from, offer, keep, rated, rematch, computers } = draft;
   const free = moves === "free";
+  const rules = referee === "rules"; // Your server says when a round is over, so the kind has none.
   const days = draft.days && !free;
   const fields = draft.match_on.split(/[\s,]+/).filter(Boolean);
-  const ladders = data.ladders.filter((one) => one.referee === referee && (!one.off || one.key === old?.ladder));
+  const usable = data.ladders.filter((one) => !one.off || one.key === old?.ladder);
+  const ladders = usable.filter((one) => !rated || one.referee === (rules ? "server" : referee)); // Without a match that moves it, any ladder can find opponents.
   const ladder = ladders.some(({ key }) => key === draft.ladder) ? draft.ladder : null; // One with another referee does not go with this kind.
+  // Your server plays the side of who is away, so it has to judge each move of a match for two that can wait.
+  const missing = [!rules && "“Your server, move by move” under “Who says how it ended”", !days && "“Players can close the game between moves”", !(Number(least) === 2 && Number(most) === 2) && "exactly 2 players"].filter((one) => one !== false);
+  const leaves = draft.leaves && !missing.length;
 
   const { seats, seconds } = ROOMS;
   const wrongSeats = !wrongNumber(least, seats.least, seats.most) && !wrongNumber(most, seats.least, seats.most) && Number(least) > Number(most) ? "This can't be lower than the fewest players." : undefined;
@@ -120,11 +164,12 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
   const sound = [
     !wrongNumber(least, seats.least, seats.most) && !wrongNumber(most, seats.least, seats.most) && !wrongSeats,
     moves !== "turns" || !wrongNumber(turn, seconds.least, seconds.most),
-    !wrongNumber(round, seconds.least, seconds.most, moves !== "together"),
-    !wrongNumber(rounds, 1, ROOMS.rounds),
+    rules || (!wrongNumber(round, seconds.least, seconds.most, moves !== "together") && !wrongNumber(rounds, 1, ROOMS.rounds)),
+    free || !wrongNumber(missed, 1, ROOMS.misses, true),
     days || !wrongNumber(away, ROOMS.away.least, ROOMS.away.most),
     referee === "none" || (!wrongName(played) && !wrongName(won)),
-    !strangers || (!wrongNumber(wait, MATCHMAKING.wait.least, MATCHMAKING.wait.most) && !wrongFields),
+    !strangers || (!wrongNumber(wait, MATCHMAKING.wait.least, MATCHMAKING.wait.most) && !wrongFields && (!days || !wrongNumber(wait_days, 1, MATCHMAKING.days, true))),
+    !leaves || (!wrongNumber(offer, 1, STAND_INS.offer.most) && !wrongNumber(keep, 1, STAND_INS.keep_days.most)),
   ].every(Boolean);
   const item: RoomKindInput | null =
     names.ok && !names.taken && sound
@@ -135,15 +180,18 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
           seats: { least: Number(least), most: Number(most) },
           moves,
           turn_seconds: moves === "turns" ? Number(turn) : null,
-          round_seconds: round.trim() ? Number(round) : null,
-          rounds: Number(rounds),
+          round_seconds: !rules && round.trim() ? Number(round) : null,
+          rounds: rules ? 1 : Number(rounds),
           away_seconds: days ? null : Number(away),
           when_left,
           rematch,
           computers,
           referee,
+          missed: !free && missed.trim() ? Number(missed) : null,
           ladder,
-          matchmaking: strangers ? { wait_seconds: Number(wait), match_on: fields } : null,
+          rated: rated || !ladder,
+          matchmaking: strangers ? { wait_seconds: Number(wait), match_on: fields, wait_days: days && wait_days.trim() ? Number(wait_days) : null } : null,
+          stand_ins: leaves ? { from: leaves_from, offer: Number(offer), keep_days: Number(keep) } : null,
           counts_as: referee !== "none" && (played || won) ? { ...(played && { played }), ...(won && { won }) } : null,
         }
       : null;
@@ -163,22 +211,31 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
       </fieldset>
       <Pick
         label="Who moves when"
+        hint={rules ? "Your server judges each move here, so it also says whose turn it is. That can be several players at once. For the other two, change “Who says how it ended” first." : undefined}
         value={moves}
         // Only a round in which all move at once needs an end. Our number for it goes again with it.
         onChange={(to) => set({ moves: to, round: to === "together" ? round || "30" : moves === "together" && round === "30" ? "" : round })}
         options={[
           { value: "turns", label: "One after the other", about: "As in chess. Only the player whose turn it is can move." },
-          { value: "together", label: "All at the same time", about: "As in rock paper scissors. No one sees a move before the round is over." },
-          { value: "free", label: "Any time", about: "As in a race or a quiz. The others see every move right away." },
+          { value: "together", label: "All at the same time", about: "As in rock paper scissors. No one sees a move before the round is over.", disabled: rules },
+          { value: "free", label: "Any time", about: "As in a race or a quiz. The others see every move right away.", disabled: rules },
         ]}
       />
-      {moves === "turns" && <Num label="Seconds for a turn" hint={`Up to ${count(seconds.most)}, which is 7 days.${long(turn)}`} least={seconds.least} most={seconds.most} value={turn} onChange={(turn) => set({ turn })} />}
-      <Num label="Rounds" hint={`Up to ${ROOMS.rounds}. The match can end earlier.`} least={1} most={ROOMS.rounds} value={rounds} onChange={(rounds) => set({ rounds })} />
-      <Num label="Seconds for a round" hint={`${moves === "together" ? "" : "Leave it empty for no limit."}${long(round)}`.trim() || undefined} least={seconds.least} most={seconds.most} optional={moves !== "together"} value={round} onChange={(round) => set({ round })} />
+      {moves === "turns" && <Num label="Seconds for a turn" hint={`Up to ${count(seconds.most)}, which is ${seconds.most / DAY} days.${long(turn)}${rules ? " Your server can give any turn another time." : ""}`} least={seconds.least} most={seconds.most} value={turn} onChange={(turn) => set({ turn })} />}
+      {rules ? (
+        <p className="quiet small">Your server also says when a round or the match is over, so there's nothing to set for rounds.</p>
+      ) : (
+        <>
+          <Num label="Rounds" hint={`Up to ${ROOMS.rounds}. The match can end earlier.`} least={1} most={ROOMS.rounds} value={rounds} onChange={(rounds) => set({ rounds })} />
+          <Num label="Seconds for a round" hint={`${moves === "together" ? "" : "Leave it empty for no limit."}${long(round)}`.trim() || undefined} least={seconds.least} most={seconds.most} optional={moves !== "together"} value={round} onChange={(round) => set({ round })} />
+        </>
+      )}
+      {!free && <Num label={`Missed ${moves === "turns" ? "turns" : "rounds"} until a player is out`} hint={`In a row, up to ${ROOMS.misses}. Leave it empty for our usual ${days ? 1 : ROOMS.missed}.`} least={1} most={ROOMS.misses} optional value={missed} onChange={(missed) => set({ missed })} />}
       <fieldset className="field">
         <legend>When someone loses the connection</legend>
         <div className="stack">
-          {!free && <Check label="Players can close the game between moves" about="For a match over days. Only a missed turn or round costs a player their seat. You can write a message for their turn, and a reminder before it runs out." checked={days} onChange={(days) => set({ days })} />}
+          {!free && <Check label="Players can close the game between moves" about="For a match over days. Only missed turns or rounds cost a player their seat. You can write a message for their turn, and a reminder before it runs out." checked={days} onChange={(days) => set({ days })} />}
+          {days && <p className="quiet small">A room waits {ROOMS.waits.days / 24} days for players, or {ROOMS.waits.usual} hours if a guest made it. The match ends {ROOMS.life.days / 24} days after the last move, and after {ROOMS.life.most / 24} days at the latest.</p>}
           {!days && <Num label="Seconds to come back" hint="After that, they lose their seat." least={ROOMS.away.least} most={ROOMS.away.most} value={away} onChange={(away) => set({ away })} />}
         </div>
       </fieldset>
@@ -198,25 +255,34 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
         options={[
           { value: "none", label: "No one", about: "The match is only for fun. No result is kept." },
           { value: "agree", label: "The players' games", about: "It counts when they all report the same. Two players who agree on a lie can still fake one, so give nothing of value for it." },
-          { value: "server", label: "Your server", about: "It gets the whole record and decides. Use this when ratings or rewards matter." },
+          { value: "server", label: "Your server, after the match", about: "It gets the whole record and decides. Use this when ratings or rewards matter." },
+          { value: "rules", label: "Your server, move by move", about: moves === "turns" ? "It checks each move, and says what every player sees and who moves next. Use this for hidden cards, or when no one should see a move that breaks the rules." : "For this, choose “One after the other” under “Who moves when” first. Your server can still let several players move at once.", disabled: moves !== "turns" },
         ]}
       />
-      {referee !== "none" && (
+      {rules && <MoveHook />}
+      {(referee !== "none" || !rated) && (
         <>
           {ladders.length > 0 ? (
-            <Pick label="Ladder" hint="Matches with strangers and those your server makes move its ratings. Matches with a code never do." value={ladder ?? ""} onChange={(ladder) => set({ ladder })} options={[{ value: "", label: "None" }, ...ladders.map(({ key, title }) => ({ value: key, label: title }))]} />
+            <Pick label="Ladder" hint={rated ? "Matches with strangers and those your server makes move its ratings. Matches with a code never do." : "Its ratings find opponents of about the same strength."} value={ladder ?? ""} onChange={(ladder) => set({ ladder })} options={[{ value: "", label: "None" }, ...ladders.map(({ key, title }) => ({ value: key, label: title }))]} />
           ) : (
             <p className="quiet small">For ratings you need a ladder where {referee === "agree" ? "the players' games decide" : "your server decides"} too. <Link to={`/app/${app.id}/rooms/ladders/+new`}>Make a ladder</Link></p>
           )}
-          <fieldset className="field">
-            <legend>Actions that a match counts</legend>
-            <p className="hint">Optional. {referee === "server" ? "Streaks, achievements and rules can listen to them, as if your server had sent an event." : "Players could fake these, so they only reach streaks and achievements that take actions from the game."}</p>
-            <div className="row bottom">
-              <Suggest label="For every player" className="mono" value={played} onChange={(played) => set({ played })} choices={actions} maxLength={32} wrong={wrongName(played)} />
-              <Suggest label="For the winner" className="mono" value={won} onChange={(won) => set({ won })} choices={actions} maxLength={32} wrong={wrongName(won)} />
+          {usable.length > 0 && (ladder || !rated || !ladders.length) && (
+            <div className="field">
+              <Check label="Matches move these ratings" about="Turn it off to only find opponents with them. Then any ladder works here." checked={rated} onChange={(rated) => set({ rated })} />
             </div>
-          </fieldset>
+          )}
         </>
+      )}
+      {referee !== "none" && (
+        <fieldset className="field">
+          <legend>Actions that a match counts</legend>
+          <p className="hint">Optional. {referee !== "agree" ? "Streaks, achievements and rules can listen to them, as if your server had sent an event." : "Players could fake these, so they only reach streaks and achievements that take actions from the game."}</p>
+          <div className="row bottom">
+            <Suggest label="For every player" className="mono" value={played} onChange={(played) => set({ played })} choices={actions} maxLength={32} wrong={wrongName(played)} />
+            <Suggest label="For the winner" className="mono" value={won} onChange={(won) => set({ won })} choices={actions} maxLength={32} wrong={wrongName(won)} />
+          </div>
+        </fieldset>
       )}
       <fieldset className="field">
         <legend>Strangers</legend>
@@ -226,7 +292,38 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
             <>
               <Need of="matchmaking" />
               <Num label="Seconds to wait for others" least={MATCHMAKING.wait.least} most={MATCHMAKING.wait.most} value={wait} onChange={(wait) => set({ wait })} />
+              {days && <Num label="Days to wait with the game closed" hint={`Optional, from 1 to ${MATCHMAKING.days}. Empty means players only wait with the game open. We keep looking, and the match can begin without anyone connected. Write a message for “A match is ready”, so that whoever waited hears of it.`} least={1} most={MATCHMAKING.days} optional value={wait_days} onChange={(wait_days) => set({ wait_days })} />}
               <Field label="Only players with the same" hint={`Optional. Up to ${MATCHMAKING.match_on} names that your game sends, such as language or map.`} className="mono" value={draft.match_on} onChange={(match_on) => set({ match_on })} maxLength={100} autoComplete="off" autoCapitalize="off" spellCheck={false} wrong={wrongFields} />
+            </>
+          )}
+        </div>
+      </fieldset>
+      <fieldset className="field">
+        <legend>Playing against someone who is away</legend>
+        <div className="stack">
+          <Check
+            label="Players can leave a team behind for others"
+            about={missing.length ? `This needs ${listed(missing)}.` : "Or a deck, a base or the recording of a run. Others play against it while its owner is away, and your server plays that side."}
+            checked={leaves}
+            disabled={missing.length > 0}
+            onChange={(leaves) => set({ leaves })}
+          />
+          {leaves && (
+            <>
+              <Need of="stand_ins" />
+              <Pick
+                label="Who saves it"
+                value={leaves_from}
+                onChange={(leaves_from) => set({ leaves_from })}
+                options={[
+                  { value: "server", label: "Your server", about: "The game can't save one itself." },
+                  { value: "signed_in", label: "The game, for players who signed in", about: "We ask your server before we save it. Your server can save one too." },
+                  { value: "everyone", label: "The game, for everyone", about: "Guests too, unless this room kind has a ladder. Then they have to sign in first." },
+                ]}
+              />
+              <Num label="How many a player can choose from" hint={`From 1 to ${STAND_INS.offer.most}. We pick those with the nearest ratings.`} least={1} most={STAND_INS.offer.most} value={offer} onChange={(offer) => set({ offer })} />
+              <Num label="Days until it is deleted" hint={`From 1 to ${STAND_INS.keep_days.most}, after the player last saved it.`} least={1} most={STAND_INS.keep_days.most} value={keep} onChange={(keep) => set({ keep })} />
+              <p className="quiet small">So far this has only run in our own tests, so try it in your game before you release.</p>
             </>
           )}
         </div>
@@ -234,7 +331,7 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
       <fieldset className="field">
         <legend>More</legend>
         <Check label="Rematch" about="When everyone wants another match, a new room opens with the same players." checked={rematch} onChange={(rematch) => set({ rematch })} />
-        <Check label="Computer players" about="The first player in a room can fill free seats with them. Your game plays their moves." checked={computers} onChange={(computers) => set({ computers })} />
+        <Check label="Computer players" about={`The first player in a room can fill free seats with them. Your ${rules ? "server" : "game"} plays their moves.`} checked={computers} onChange={(computers) => set({ computers })} />
       </fieldset>
       {names.onOff}
     </RoomSheet>
@@ -283,7 +380,7 @@ function LadderForm({ old, data }: { old?: LadderLine; data: Rewards }) {
         value={referee}
         onChange={setReferee}
         options={[
-          { value: "server", label: "Your server", about: "No one can make up a rating. Guests need to sign in to play for one." },
+          { value: "server", label: "Your server", about: "After the match or move by move. No one can make up a rating. Guests need to sign in to play for one." },
           { value: "agree", label: "The players' games", about: "Two players can agree on a lie, and one person can play against themselves. So these ratings can't give prizes." },
         ]}
       />

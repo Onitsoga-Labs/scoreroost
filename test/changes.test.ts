@@ -120,7 +120,7 @@ describe("the words", () => {
     const lines = Object.entries(files)
       .filter(([path]) => !/ops\.ts$|reference|guide|contract/.test(path))
       .flatMap(([, text]) => [...text.matchAll(/["'`]((?:app|key|public_key|copy_key|outside_key|signing_key|webhook|clock|player|workspace|studio|invite|member|handover|agent|listing|profile|board|setup|feedback|news|saves|segment|gift_code|crash|creation|room|push|tournament)\.[a-z_]+)(?=["'` ])/g)].map(([, what]) => what!.replace("copy_key.", "copy.").replace("outside_key.", "outside.")));
-    const other = ["app.restore", "app.minute", "workspace.offer", "workspace.owner", "workspace.delete", "studio.wait", "studio.warn", "studio.unheard", "studio.budgets_wait", "level.up", "streak.at_risk", "player.days_away", "player.days_known", "player.guest", "feedback.id", "feedback.player", "feedback.sent", "player.deleted", "invite.sent", "segment.away", "board.starts", "board.ends", "gift_code.redeemed", "crash.opened", "creation.waiting", "creation.reported", "creation.decided", "room.outcome_json", "room.finished", "push.at", "tournament.round", "tournament.ended"]; // Not in the list of a studio, or no line at all.
+    const other = ["app.restore", "app.minute", "workspace.offer", "workspace.owner", "workspace.delete", "studio.wait", "studio.warn", "studio.unheard", "studio.budgets_wait", "level.up", "streak.at_risk", "player.days_away", "player.days_known", "player.guest", "feedback.id", "feedback.player", "feedback.sent", "player.deleted", "invite.sent", "segment.away", "board.starts", "board.ends", "gift_code.redeemed", "crash.opened", "creation.waiting", "creation.reported", "creation.decided", "room.outcome_json", "room.turn_json", "room.against_json", "room.finished", "room.move", "room.stand_in", "room.check", "push.at", "tournament.round", "tournament.ended"]; // Not in the list of a studio, or no line at all.
     const known = new Set(lines.filter((what) => !other.includes(what)));
     expect(known.size).toBeGreaterThan(40);
     expect([...known].filter((what) => !Object.hasOwn(SAYS, what))).toEqual([]);
@@ -134,7 +134,7 @@ describe("the words", () => {
     expect(setupLine({ saved: false, boards: [{ key: "b", result: "created" }] })).toBeNull();
     expect(wordsOf({ what: "setup.save", on: "~names -goal:first" })).toBe("Changed player names. Turned off the achievement or quest `first`.");
     expect(wordsOf({ what: "setup.save", on: "+value:a ~value:b -value:c -board:d" })).toBe("Made the value `a`. Changed the value `b`. Turned off the board `d`. Removed the value `c`.");
-    // An agent said that its person agreed. A name from a later version stands as it is.
+    // An agent said that its person agreed. A name without words stands as it is.
     expect(wordsOf({ what: "setup.save", on: "~unique_visitors !unique_visitors,later" })).toMatch(/An agent did this and said that its person agreed: Unique visitors, later\.$/);
     expect(["full", "send", "read", null].map((on) => wordsOf({ what: "key.add", on }))).toEqual(["Added a secret key.", "Added a secret key for sending only.", "Added a secret key for reading only.", "Added a secret key."]);
     expect(["add", "show", "end"].map((did) => wordsOf({ what: `signing_key.${did}`, on: "2" }))).toEqual(["Made the signing key 2.", "Looked at the signing key 2.", "Ended the signing key 2."]);

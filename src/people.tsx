@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useLocation } from "react-router";
-import type { Door, Invite, Invited, LeftKeys, Member, People as Everybody } from "../worker/contract";
+import type { Added, Door, LeftKeys, Member, People as Everybody } from "../worker/contract";
 import type { Role } from "../worker/gate";
 import { api, useAct, useData } from "./api";
 import "./rooms.css";
@@ -10,7 +10,7 @@ import { Ask, Button, Check, Code, Field, Fresh, Loaded, Page, Pick, Signed, Sta
 /** What each role means, from the list in worker/gate.ts. */
 export const ROLES: Record<Role, { label: string; about: string }> = {
   owner: { label: "Owner", about: "Does everything, and can delete an app. A studio has one." },
-  admin: { label: "Admin", about: "Makes apps, keys and boards, changes settings, and invites people." },
+  admin: { label: "Admin", about: "Makes apps, keys and boards, changes settings, and adds people." },
   member: { label: "Member", about: "Makes and changes boards, and sees results." },
   viewer: { label: "Viewer", about: "Sees boards, events and players. Changes nothing." },
 };
@@ -45,7 +45,7 @@ export function Leave({ id, name, onLeft }: { id: string; name: string; onLeft: 
       <Button kind="danger" icon="sign-out" aria-label={`Leave ${name}`} onClick={() => setAsked(true)}>Leave</Button>
       {asked && (
         <Ask sign="leave" title={`Leave ${name}?`} yes="Leave the studio" busy={leave.busy} problem={leave.problem} onYes={leave.act} onNo={() => (setAsked(false), leave.clear())}>
-          <p>You lose its apps at once. To come back, you need a new invite.</p>
+          <p>You lose its apps at once. To come back, an owner or an admin has to add you again.</p>
         </Ask>
       )}
     </>
@@ -53,12 +53,24 @@ export function Leave({ id, name, onLeft }: { id: string; name: string; onLeft: 
 }
 
 function Team({ workspace, refresh }: { workspace: Workspace; refresh: () => Promise<void> }) {
-  const { id, role, may, people, invites } = workspace;
+  const { id, role, may, people } = workspace;
+  const [as, setAs] = useState<Exclude<Role, "owner">>("member");
   const at = `/api/people/${encodeURIComponent(id)}`;
   return (
     <>
       {role !== "owner" && <p className="quiet">You are here as {ROLES[role].label.toLowerCase()}. {ROLES[role].about}</p>}
-      {invites && <Invites at={at} invites={invites} open={may.manage} refresh={refresh} />}
+      {may.manage && (
+        <AddPerson
+          hint="By the email address that they sign in with. They are in the studio at once, with nothing to register or accept."
+          send={async (email) => {
+            const added = await api<Added>(`${at}/members`, { method: "POST", body: { email, role: as } });
+            refresh();
+            return added;
+          }}
+        >
+          <Pick label="What they may do" value={as} onChange={setAs} options={choices("admin", "member", "viewer")} />
+        </AddPerson>
+      )}
       {people ? <Members at={at} workspace={workspace} people={people} refresh={refresh} /> : <p className="quiet">An owner or an admin of this studio can see who is in it.</p>}
     </>
   );
@@ -76,7 +88,7 @@ export function StudioName({ id, name }: { id: string; name: string }) {
   });
   return (
     <form className="ask" onSubmit={(e) => (e.preventDefault(), title.trim() && rename.act())}>
-      <Field label="Name of the studio" hint="People see it in an invite and in their menu." value={title} onChange={setTitle} maxLength={60} autoComplete="off" wrong={rename.problem?.message} />
+      <Field label="Name of the studio" hint="Its people see it in their menu." value={title} onChange={setTitle} maxLength={60} autoComplete="off" wrong={rename.problem?.message} />
       <Button type="submit" {...rename.button} disabled={!title.trim() || title.trim() === name}>Save the name</Button>
     </form>
   );
@@ -109,7 +121,7 @@ function Members({ at, workspace: { name, may }, people, refresh }: { at: string
             <tr key={person.user}>
               <td data-name="Person"><span className="mono long">{person.email}</span></td>
               <td data-name="Role"><Signed of={person.role}>{ROLES[person.role].label}</Signed></td>
-              <td data-name="Here since"><When time={person.since} /></td>
+              <td data-name="Here since">{person.waits ? <State is="wait">not signed in yet</State> : <When time={person.since} />}</td>
               <td className="end">
                 {person.you ? (
                   <State is="good">you</State>
@@ -134,14 +146,14 @@ function Members({ at, workspace: { name, may }, people, refresh }: { at: string
         </Ask>
       )}
       {asked && !asked.change && (
-        <Remove at={`${at}/members/${encodeURIComponent(asked.who.user)}`} email={asked.who.email} studio={name} refresh={refresh} onEnd={close} />
+        <Remove at={`${at}/members/${encodeURIComponent(asked.who.user)}`} email={asked.who.email} waits={asked.who.waits} studio={name} refresh={refresh} onEnd={close} />
       )}
     </>
   );
 }
 
 /** Takes a person away. The keys that they made here work on, unless the box is ticked: a game may use them. */
-function Remove({ at, email, studio, refresh, onEnd }: { at: string; email: string; studio: string; refresh: () => Promise<void>; onEnd: () => void }) {
+function Remove({ at, email, waits, studio, refresh, onEnd }: { at: string; email: string; waits: boolean; studio: string; refresh: () => Promise<void>; onEnd: () => void }) {
   const tell = useTell();
   const left = useData<LeftKeys>(`${at}/keys`);
   const [stop, setStop] = useState(false);
@@ -153,7 +165,7 @@ function Remove({ at, email, studio, refresh, onEnd }: { at: string; email: stri
   });
   return (
     <Ask sign="delete" title="Remove this person?" yes="Remove the person" disabled={!left.data && !left.problem} busy={remove.busy} problem={remove.problem} onYes={remove.act} onNo={onEnd}>
-      <p><span className="mono long">{email}</span> loses every app of {studio} at once. To come back, they need a new invite.</p>
+      <p><span className="mono long">{email}</span> {waits ? "never signed in, and cannot any more." : `loses every app of ${studio} at once.`} You can add them again.</p>
       <Loaded from={left} height="6rem">
         {({ keys }) =>
           keys.length > 0 && (
@@ -173,94 +185,64 @@ function Remove({ at, email, studio, refresh, onEnd }: { at: string; email: stri
           )
         }
       </Loaded>
-      <p className="quiet small">They may also know keys that somebody else made. Rotate those in each app, under Keys and webhooks.</p>
+      {!waits && <p className="quiet small">They may also know keys that somebody else made. Rotate those in each app, under Keys and webhooks.</p>}
     </Ask>
   );
 }
 
-/** The link of a new invite, once. With `cloudflare`, its list must hold the person too, so here is what to send to whoever keeps it. */
-export const Made = ({ made, cloudflare, onDone }: { made: Invited & { email: string }; cloudflare: boolean; onDone: () => void }) => (
-  <Fresh sign="email" title="Copy the link now" onDone={onDone}>
-    <p>{made.sent ? <>We also mailed it to <b className="long">{made.email}</b>.</> : <>We did not mail it, so send it to <b className="long">{made.email}</b> yourself.</>} Only a person who signs in with that address can use it, and it works once.</p>
-    <Code what="the link" wrap>{made.link}</Code>
+/** What is left to do after somebody was added. Nothing, when our mail told them and Cloudflare does not decide who gets in. */
+export const toTell = (added: Added, door?: Pick<Door, "ready" | "cloudflare">) => !added.sent || !!door?.cloudflare;
+/** The words for them, and for whoever keeps the list at Cloudflare. `ready`: this copy can mail them a code. */
+export const Told = ({ email, sent, ready, cloudflare, onDone }: Added & { email: string; ready: boolean; cloudflare: boolean; onDone: () => void }) => (
+  <Fresh sign="email" title={`${email} is added`} onDone={onDone}>
+    {sent ? <p>We mailed them where to sign in.</p> : (
+      <>
+        <p>We did not mail them, so send them this:</p>
+        <Code what="the text" wrap>{`You can use our ScoreRoost now. Open ${location.origin}/app and sign in with ${email}. There is nothing to register.`}</Code>
+      </>
+    )}
+    {!ready && !cloudflare && <p>This copy sends no email, so they need a code too. Whoever runs it makes one with <code>bun run code {email}</code>.</p>}
     {cloudflare && (
       <>
         <p>Whoever runs this copy of ScoreRoost must also let this address in at Cloudflare. If all of its domain may come in, there is nothing to do. Else send them this:</p>
-        <Code what="the text" wrap>{`Please let ${made.email} sign in to our ScoreRoost. In the Cloudflare dashboard, open Zero Trust, Access controls, Applications. Then add the address to the policy of ScoreRoost.`}</Code>
+        <Code what="the text for Cloudflare" wrap>{`Please let ${email} sign in to our ScoreRoost. In the Cloudflare dashboard, open Zero Trust, Access controls, Applications. Then add the address to the policy of ScoreRoost.`}</Code>
       </>
     )}
   </Fresh>
 );
 
-/** The way in for one more person. While the studio is not `open`, only the invites that wait stand here. */
-function Invites({ at, invites, open, refresh }: { at: string; invites: Invite[]; open: boolean; refresh: () => Promise<void> }) {
+/** A form for one more person, for a studio and for the desk. `send` adds them. `children`: what else to choose. */
+export function AddPerson({ hint, send, children }: { hint: string; send: (email: string) => Promise<Added>; children?: ReactNode }) {
   const tell = useTell();
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<Invite["role"]>("member");
-  const [made, setMade] = useState<(Invited & { email: string }) | null>(); // Null once the person has the link.
-  const [taken, setTaken] = useState<string>();
+  const [told, setTold] = useState<(Added & { email: string }) | null>(); // Null once the person has read it.
   const [missing, setMissing] = useState<string>();
-  const make = useAct(async () => {
-    const to = email.trim();
-    setMade({ email: to, ...(await api<Invited>(`${at}/invites`, { method: "POST", body: { email: to, role } })) });
+  const door = useData<Door>("/api/door").data;
+  const add = useAct(async () => {
+    const to = email.trim().toLowerCase();
+    const added = await send(to);
     setEmail("");
-    refresh();
+    if (toTell(added, door)) setTold({ email: to, ...added });
+    else tell(`${to} is added. We mailed them where to sign in.`);
   });
-  const back = useAct(async ({ id }: Invite) => {
-    await api(`${at}/invites/revoke`, { method: "POST", body: { id } });
-    await refresh();
-    document.getElementById("work")?.focus(); // The button went with its line.
-    tell("The invite is taken back. Its link no longer works.");
-  });
-  const cloudflare = useData<Door>("/api/door").data?.cloudflare; // Its list decides who can sign in, and an invite alone opens nothing there.
   const { hash } = useLocation();
   useEffect(() => {
-    if (hash === "#invite") document.querySelector<HTMLElement>(".invite input")?.focus(); // The search leads here.
+    if (hash === "#add") document.querySelector<HTMLElement>(".add-person input")?.focus(); // The search leads here.
   }, [hash]);
+  if (told) return <Told {...told} ready={!!door?.ready} cloudflare={!!door?.cloudflare} onDone={() => setTold(null)} />;
   const submit = () => {
     const wrong = /^\S+@\S+\.\S+$/.test(email.trim()) ? undefined : "Type the whole email address.";
     setMissing(wrong);
-    if (!wrong) make.act();
+    if (!wrong) add.act();
   };
   return (
-    <>
-      {made ? (
-        <Made made={made} cloudflare={!!cloudflare} onDone={() => setMade(null)} />
-      ) : (
-        open && (
-          <form className="invite" onSubmit={(e) => (e.preventDefault(), submit())} noValidate>
-            <Field label="Invite a person" hint={`By the email address that they sign in with.${cloudflare ? "" : " They can join also while new accounts are closed."}`} type="email" placeholder="name@example.com" spellCheck={false} autoComplete="off" maxLength={254} autoFocus={made === null} value={email} wrong={missing} onChange={(typed) => (setEmail(typed), setMissing(undefined))} />
-            <Pick label="What they may do" value={role} onChange={setRole} options={choices("admin", "member", "viewer")} />
-            {make.problem && <Wrong>{make.problem.message}</Wrong>}
-            <div>
-              <Button type="submit" kind="main" icon="envelope-simple" {...make.button} disabled={!email.trim()}>Make the invite</Button>
-            </div>
-          </form>
-        )
-      )}
-      {back.problem && <Wrong>{back.problem.message}</Wrong>}
-      {invites.length > 0 && (
-        <table className="table">
-          <thead>
-            <tr>
-              <th scope="col">Open invite</th>
-              <th scope="col">Role</th>
-              <th scope="col">Ends</th>
-              <th scope="col"><span className="sr">Take back</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {invites.map((invite) => (
-              <tr key={invite.id}>
-                <td data-name="Open invite"><span className="mono long">{invite.email}</span></td>
-                <td data-name="Role"><Signed of={invite.role}>{ROLES[invite.role].label}</Signed></td>
-                <td data-name="Ends"><When time={invite.expires} /></td>
-                <td className="end"><Button kind="danger" aria-label={`Take back the invite for ${invite.email}`} busy={back.busy && taken === invite.id} failed={!!back.problem && taken === invite.id} onClick={() => (setTaken(invite.id), back.act(invite))}>Take back</Button></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </>
+    <form className="add-person" onSubmit={(e) => (e.preventDefault(), submit())} noValidate>
+      <Field label="Add a person" hint={hint} type="email" placeholder="name@example.com" spellCheck={false} autoComplete="off" maxLength={254} autoFocus={told === null} value={email} onChange={(text) => (setEmail(text), setMissing(undefined), add.clear())} wrong={missing} />
+      {children}
+      {add.problem && <Wrong>{add.problem.message}</Wrong>}
+      <div>
+        <Button type="submit" kind="main" icon="plus" {...add.button}>Add the person</Button>
+      </div>
+    </form>
   );
 }

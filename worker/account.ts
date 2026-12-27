@@ -71,7 +71,7 @@ account.get("/copy", async (c) => {
   // An app of somebody else is not this person's data, whatever they may do in it.
   const mine = ownedBy("?1");
   const all = async (query: string) => (await db.prepare(query).bind(user).all<Record<string, unknown>>()).results;
-  const [me, sessions, agents, workspaces, apps, keys, copyKeys, agentKeys, publicKeys, listings, profiles, pictures, invited, invites, lines, others, desk, offers, ending, lastSignIn, frozen, alerts] = await Promise.all([
+  const [me, sessions, agents, workspaces, apps, keys, copyKeys, agentKeys, publicKeys, listings, profiles, pictures, lines, others, desk, offers, ending, lastSignIn, frozen, alerts] = await Promise.all([
     userOf(db, user),
     sessionsOf(db, user),
     connectionsOf(db, user),
@@ -91,9 +91,7 @@ account.get("/copy", async (c) => {
     all(`SELECT * FROM profile WHERE app IN (SELECT id FROM app WHERE workspace IN (${mine}))`),
     // Also a picture that they sent to a studio of somebody else. Nobody else is named.
     all(`SELECT id, workspace, app, kind, type, bytes, created, iif(made_by = ?1, 1, 0) AS made_by_you FROM picture WHERE made_by = ?1 OR workspace IN (${mine})`),
-    all('SELECT w.name AS workspace, i.role, i.created, i.expires FROM invite i JOIN workspace w ON w.id = i.workspace WHERE i.email = (SELECT lower(email) FROM "user" WHERE id = ?1)'),
     // Without the address: it belongs to somebody else.
-    all("SELECT workspace, role, created, expires FROM invite WHERE created_by = ?1"),
     all("SELECT workspace, app, via, what, time FROM trail WHERE who = ?1 ORDER BY time"),
     // What others changed about them. A line about a member or their agent ends with the id of a person.
     all("SELECT workspace, what, time FROM trail WHERE who <> ?1 AND (what GLOB 'member.*' OR what GLOB 'agent.stop *') AND substr(what, -length(?1) - 1) = ' ' || ?1 ORDER BY time"),
@@ -121,8 +119,6 @@ account.get("/copy", async (c) => {
     pictures,
     agents: agents.filter((agent) => !("ends" in agent)), // Those with a key stand above.
     handover_offers: offers,
-    invites_for_you: invited,
-    invites_by_you: invites,
     your_changes: lines,
     changes_about_you: others,
     our_changes_to_your_account: desk,

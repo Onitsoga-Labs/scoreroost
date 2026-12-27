@@ -30,8 +30,6 @@ export async function cleanD1(db: D1Database, now: number) {
     db.prepare("DELETE FROM oauthConsent WHERE updatedAt < ? AND NOT EXISTS (SELECT 1 FROM oauthRefreshToken t WHERE t.clientId = oauthConsent.clientId AND t.userId = oauthConsent.userId)").bind(yesterday),
     db.prepare("DELETE FROM agent_studio WHERE NOT EXISTS (SELECT 1 FROM oauthConsent a WHERE a.clientId = client AND a.userId = user)"),
     db.prepare("DELETE FROM oauthClient WHERE createdAt < ? AND NOT EXISTS (SELECT 1 FROM oauthConsent a WHERE a.clientId = oauthClient.clientId)").bind(season),
-    // An older version deletes a studio or an app and does not know this table. A key of theirs must not outlive them.
-    db.prepare("DELETE FROM outside_key WHERE workspace NOT IN (SELECT id FROM workspace) OR (app IS NOT NULL AND app NOT IN (SELECT id FROM app))"),
   ]);
 }
 

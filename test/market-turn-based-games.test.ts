@@ -171,6 +171,8 @@ it("starts with the friend alone, and tells a player who is away that it's their
   const game = await newGame({ rooms, ...more });
   await players(game, ["ann", "bob"]);
   const turn = vi.spyOn(AppObject.prototype, "roomTurn");
+  // The app hears of every turn, and `told` are the seats that a message is for.
+  const told = () => turn.mock.calls.flatMap(([, , seats]) => (seats.length ? [seats] : []));
   const titles = (id: string) => inApp(game, (store) => linesOf(store, numberOf(store, id), null, store.now()).map(({ title }) => title));
 
   const made = (await inApp(game, (_, object) => object.makeRoom("ann", { kind: "daily" }, "k", LOTS))) as { room: string; code: string };
@@ -182,7 +184,7 @@ it("starts with the friend alone, and tells a player who is away that it's their
   await say(bob, { ready: true });
   await settle(100);
   expect((await roomIn(game, made.room))!.state).toBe("running");
-  expect(turn.mock.calls).toEqual([[made.room, 0]]);
+  expect(turn.mock.calls).toEqual([[made.room, { seats: [0], ends: expect.any(Number) }, [0]]]);
   expect(await titles("ann")).toEqual([RINGS]);
   expect(RINGS).toBe(`Your turn in ${GAME}`);
 
@@ -193,7 +195,7 @@ it("starts with the friend alone, and tells a player who is away that it's their
   expect(last(bob)).toMatchObject({ type: "move", seat: 0, turn: 1 });
   bob.socket!.close();
   await settle(100);
-  expect(turn).toHaveBeenCalledTimes(1);
+  expect(told()).toEqual([[0]]);
   expect(await titles("bob")).toEqual([]);
 
   // He comes back and moves while Ann is away: one message for the match, not two.
@@ -202,7 +204,7 @@ it("starts with the friend alone, and tells a player who is away that it's their
   const again = await connect(game, "bob", made.room);
   await say(again, { id: 1, round: 1, move: { cell: 1 } });
   await settle(100);
-  expect(turn).toHaveBeenCalledTimes(2);
+  expect(told()).toEqual([[0], [0]]);
   expect(await titles("ann")).toEqual([RINGS]);
 
   // Ann's last move ends the match. Bob hears of it, because his game has to confirm the result, and the page shows the same.
@@ -213,7 +215,7 @@ it("starts with the friend alone, and tells a player who is away that it's their
   await say(end, { result: [{ seat: 0, place: 1 }, { seat: 1, place: 2 }] });
   await say(end, { done: 1 });
   await settle(100);
-  expect(turn.mock.calls.at(-1)).toEqual([made.room, 1]);
+  expect(told()).toEqual([[0], [0], [1]]);
   expect(await titles("bob")).toEqual([RINGS]);
   expect((await roomIn(game, made.room))!.state).toBe("running");
   const won: Match = { ...begin("days"), turn: null, ends: null, last: { who: "you", cell: 0 }, end: { won: "you", row: [0, 4, 8] } };

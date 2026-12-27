@@ -8,9 +8,10 @@ import { ALERT_RULES, alertRules, alertShape, saveAlertRules } from "./alerts";
 import { confirmAlerts, opsMail, ownAddress, testMail } from "./alert-mail";
 import { type App, APP, US, WORKS, keysOf } from "./apps";
 import type { Session } from "./api";
-import { barredHash, newPeople } from "./auth";
+import { loginFor, tellAdded } from "./add-login";
+import { barredHash } from "./auth";
 import { backupsOf, checkMinute, copyName, fewerBackups, halfRestored, RESTORE_OF, restoreApp } from "./backup";
-import type { AuditLine, Need, OpsAlerts, OpsApp, OpsAppInfo, OpsApps, OpsAudit, OpsDay, OpsError, OpsErrors, OpsLicense, OpsLimits, OpsOverview, OpsPeople, OpsPerson, OpsPersonInfo, OpsSettings, OpsStudio, OpsStudioInfo, OpsStudios, OpsUsage, OpsUsageDay, TestMail, Waits } from "./contract";
+import type { Added, AuditLine, Need, OpsAlerts, OpsApp, OpsAppInfo, OpsApps, OpsAudit, OpsDay, OpsError, OpsErrors, OpsLicense, OpsLimits, OpsOverview, OpsPeople, OpsPerson, OpsPersonInfo, OpsSettings, OpsStudio, OpsStudioInfo, OpsStudios, OpsUsage, OpsUsageDay, TestMail, Waits } from "./contract";
 import { PRICE_LIST, READ_ON, type Used, cost } from "./cost";
 import { deletePerson, endStudio } from "./deletion";
 import { hasModel } from "./clef";
@@ -25,7 +26,7 @@ import { hidesName, nameUntil, readLicense, savedLicense } from "./license";
 import { LICENSE_KEYS } from "./license-keys";
 import { MANY_PLAYERS } from "./license-words";
 import { NEW_AGENTS, isFull } from "./limit";
-import { byCloudflare, loginOf } from "./cloudflare-login";
+import { loginOf } from "./cloudflare-login";
 import { type Room, asLimits, copyOf, copyShape, guards, inThe, judge, limitsOfLevel, mostIn, near, numbersFor, roomOf, saveCopyLimits } from "./guard";
 import { FULL, PRODUCTS, type Product } from "./guard-words";
 import { nearLimit } from "./limit-mails";
@@ -40,7 +41,7 @@ import { DESK_WAIT_DAYS, exceptionsOf, limitsOf } from "./plans";
 import { MONTHS, quietNow } from "./quiet-logins";
 import { REASONS } from "./reasons";
 import { UNTIL_SOLVED, report } from "./report";
-import { uploadWording, webAddress } from "./schemas";
+import { emailAddress, uploadWording, webAddress } from "./schemas";
 import { SETTINGS, type Setting, settings, uploadWords } from "./settings";
 import { read, refuse } from "./wire";
 import { mayEnd, waitsNow } from "./waits";
@@ -134,7 +135,7 @@ const appToChange = async (db: D1Database, id: string) => {
 /* ---- People ---- */
 
 const OWNED = ownedBy("user.id");
-const PEOPLE = `SELECT id AS user, email, createdAt,
+const PEOPLE = `SELECT id AS user, email, createdAt, emailVerified = 0 AS waits,
   ifnull((${OWNED} ORDER BY created, workspace LIMIT 1), '') AS workspace,
   EXISTS (SELECT 1 FROM frozen_person WHERE frozen_person.user = user.id) AS frozen,
   (SELECT count(*) FROM app WHERE status <> 'deleting' AND test_of IS NULL AND workspace IN (${OWNED})) AS apps,
@@ -145,11 +146,12 @@ const PEOPLE = `SELECT id AS user, email, createdAt,
   (SELECT max(time) FROM trail WHERE workspace IN (SELECT workspace FROM member WHERE member.user = user.id UNION ALL SELECT user.id) AND who = user.id) AS changed
   FROM user`;
 
-type PersonRow = Pick<OpsPerson, "user" | "email" | "workspace" | "apps" | "agents"> & { createdAt: string; frozen: number; signed_in: string | null; agent_seen: string | null; key_seen: number | null; changed: number | null };
-const person = ({ createdAt, frozen, signed_in, agent_seen, key_seen, changed, ...row }: PersonRow): OpsPerson => ({
+type PersonRow = Pick<OpsPerson, "user" | "email" | "workspace" | "apps" | "agents"> & { createdAt: string; frozen: number; waits: number; signed_in: string | null; agent_seen: string | null; key_seen: number | null; changed: number | null };
+const person = ({ createdAt, frozen, waits, signed_in, agent_seen, key_seen, changed, ...row }: PersonRow): OpsPerson => ({
   ...row,
   created: Date.parse(createdAt),
   frozen: !!frozen,
+  waits: !!waits,
   // Sessions and tokens leave when they expire, so this can be older than the truth, or empty.
   last_seen: Math.max(changed ?? 0, key_seen ?? 0, ...[signed_in, agent_seen].map((time) => (time ? Date.parse(time) : 0))) || null,
 });
@@ -222,13 +224,12 @@ const WAITS: Record<Waits, string> = {
 
 /** What needs the owner, the worst first. Nothing to say is an empty list. */
 async function needs(env: Env, now: number): Promise<Need[]> {
-  const [errors, limits, jobs, backup, { alerts }, { places, left, open }, listings, agentsFull, studios, large, jumped, mail, { rules }] = await Promise.all([
+  const [errors, limits, jobs, backup, { alerts }, listings, agentsFull, studios, large, jumped, mail, { rules }] = await Promise.all([
     env.DB.prepare("SELECT cause, place, name, times, first FROM ops_error WHERE solved IS NULL ORDER BY last DESC LIMIT 20").all<Pick<OpsError, "cause" | "place" | "name" | "times" | "first">>(),
     near(env.DB, now),
     jobStates(env.DB, now),
     backupState(env.DB, now),
     settings(env.DB),
-    newPeople(env.DB),
     env.DB.prepare("SELECT count(*) AS waiting, min(changed) AS since FROM listing WHERE state = 'waiting' AND proved IS NOT NULL").first<{ waiting: number; since: number | null }>(),
     isFull(NEW_AGENTS.name, NEW_AGENTS.most),
     // `since`: the end of its time, or the last line about it.
@@ -261,14 +262,7 @@ async function needs(env: Env, now: number): Promise<Need[]> {
     ...jobs.filter(({ late }) => late).map(job),
     ...studios.results.map(({ id, name, waits, since }): Need => ({ kind: "studio", text: `The studio ${name} ${WAITS[waits]}`, to: `/ops/studios/${id}`, since })),
     ...(listings?.waiting ? [{ kind: "listing", text: listings.waiting === 1 ? "1 listing waits for your answer." : `${listings.waiting} listings wait for your answer.`, to: "/ops/directory", since: listings.since! } satisfies Need] : []),
-    ...(places && !open && !byCloudflare(env) // Its list decides there, and no number of the day.
-      ? [
-          left
-            ? ({ kind: "sign_ups", text: `This hour's sign-in codes for new people are used up, with ${left} of ${places} places left today. Many asks and few new people: a program may be asking.`, to: "/ops/settings", since: new Date(now).setUTCMinutes(0, 0, 0) } satisfies Need)
-            : ({ kind: "sign_ups", text: "Sign-up is full for today. New people wait until midnight UTC, or until you let in more.", to: "/ops/settings", since: Date.parse(dateOf(now)) } satisfies Need),
-        ]
-      : []),
-    ...(agentsFull ? [{ kind: "sign_ups", text: "Agent sign-up is full for today. New agents wait until midnight UTC.", to: "/ops/settings", since: Date.parse(dateOf(now)) } satisfies Need] : []),
+    ...(agentsFull ? [{ kind: "agents", text: "Too many new agents connected today. The next ones wait until midnight UTC.", to: "/ops/settings", since: Date.parse(dateOf(now)) } satisfies Need] : []),
     ...(alerts === "on" && byMail && mail.state !== "works" ? [{ kind: "alerts", text: mail.state === "no_sender" ? "No warning mail can reach you. The copy has no sender address for email." : mail.state === "fails" ? `Warning mails may not reach you. ${mail.says}` : mail.says, to: "/ops/settings", since: mail.since ?? now } satisfies Need] : []),
     ...budgets.filter((one) => !spent(one)).map(budget),
   ];
@@ -309,6 +303,18 @@ ops.post("/people/find", async (c) => {
   return "no" in asked ? asked.no : c.json(await peopleFrom(c.env.DB, asked.ok.before, asked.ok.find));
 });
 
+/** Lets a person into the copy, without a studio: they make their own. Into a studio, its owner or an admin adds them under People. */
+ops.post("/people", async (c) => {
+  const asked = read(c, z.strictObject({ email: emailAddress }), await json(c));
+  if ("no" in asked) return asked.no;
+  const by = { user: c.var.user, email: c.env.OPS_ROOT_EMAIL.trim() };
+  const login = await loginFor(c.env, by, asked.ok.email);
+  if (typeof login === "string") return refuse(c, login);
+  if (!login.made) return refuse(c, "has_login");
+  await audit(c.env.DB, "person.add", login.user, "none to account").run();
+  return c.json({ sent: await tellAdded(c.env, by, asked.ok.email, "copy") } satisfies Added);
+});
+
 ops.get("/people/:user", async (c) => {
   const found = await personNamed(c);
   if (!found) return refuse(c, "no_person");
@@ -346,8 +352,6 @@ ops.post("/people/:user/freeze", async (c) => {
           c.env.DB.prepare(`UPDATE workspace SET frozen = ${since} WHERE frozen IS NULL AND id IN (${ownedBy("?1")})`).bind(user),
           // No second account on the same inbox, as long as the freeze lasts. The deletion of the account gives the bar its end.
           c.env.DB.prepare("INSERT OR REPLACE INTO barred (hash, until) VALUES (?, ?)").bind(bar, Number.MAX_SAFE_INTEGER),
-          // Or they let another address of theirs into a studio that goes on.
-          c.env.DB.prepare("DELETE FROM invite WHERE created_by = ?").bind(user),
         ]
       : [
           c.env.DB.prepare(`UPDATE workspace SET frozen = NULL WHERE frozen = ${since} AND id IN (${ownedBy("?1")})`).bind(user),
@@ -850,7 +854,7 @@ const onOff = z.enum(["on", "off"]);
 const FINISHED = "?1 = 'first_setup' AND ifnull((SELECT value FROM ops_setting WHERE name = 'first_setup'), '') = 'done'";
 ops.patch("/settings", async (c) => {
   const change = z
-    .strictObject({ first_setup: z.enum(["plan", "mail", "who", "list", "done"]), intake: onOff, mcp: onOff, alerts: onOff, studio_moves: onOff, directory: onOff, check_pictures: onOff, sign_ups_per_day: z.string().regex(/^\d{1,6}$/), quiet_login_months: z.string().regex(MONTHS, 'Send "off", or a number of months from 6 to 120.'),
+    .strictObject({ first_setup: z.enum(["plan", "mail", "who", "list", "done"]), intake: onOff, mcp: onOff, alerts: onOff, studio_moves: onOff, directory: onOff, check_pictures: onOff, quiet_login_months: z.string().regex(MONTHS, 'Send "off", or a number of months from 6 to 120.'),
       upload_wording: uploadWording.nullable(),
       run_by: z.string().trim().max(120).regex(/^[^\x00-\x1f\x7f]*$/, "Send one line of text."),
       run_by_contact: z.union([z.literal(""), z.email().max(254), webAddress], "Send an email address or an https page."),

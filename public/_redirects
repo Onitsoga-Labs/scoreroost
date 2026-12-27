@@ -4,8 +4,6 @@
 /signin/ / 200
 /connect / 200
 /connect/ / 200
-/invite / 200
-/invite/ / 200
 /app / 200
 /ops / 200
 /app/* / 200

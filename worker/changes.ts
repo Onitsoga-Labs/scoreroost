@@ -3,7 +3,7 @@ import { MINUTE } from "./app-object/day";
 import { type Actor, type App, US, trail } from "./apps";
 import type { ChangeLine, Changes } from "./contract";
 import { TIME_NAMES } from "./end-dates";
-import { NEW_LISTS, NEW_SETTINGS } from "./schemas";
+import { PART_LISTS, PART_SETTINGS } from "./schemas";
 
 /** Who changed what in a studio: the lines of `trail`, for its owner and admins, and the lines of a saved setup. A line has ids only, and the names are looked up when somebody reads it. */
 
@@ -15,7 +15,7 @@ export const byKey = (db: D1Database, app: App, what: string) =>
     .prepare("INSERT INTO trail (workspace, app, who, what, time) SELECT ?1, ?2, ?3, ?4, ?5 WHERE NOT EXISTS (SELECT 1 FROM trail WHERE workspace = ?1 AND time > ?5 - ?6 AND app = ?2 AND who = ?3 AND what = ?4)")
     .bind(app.workspace, app.id, KEY + app.key, what, Date.now(), MINUTE);
 
-const KINDS = { boards: "board", streaks: "streak", currencies: "currency", goals: "goal", counters: "counter", rules: "rule", leagues: "league", segments: "segment", config: "value", check_config: "wording", ...NEW_LISTS, experiments: "experiment" };
+const KINDS = { boards: "board", streaks: "streak", currencies: "currency", goals: "goal", counters: "counter", rules: "rule", leagues: "league", segments: "segment", config: "value", check_config: "wording", ...PART_LISTS, experiments: "experiment" };
 const MOST = 30; // Things in one line. The line then says how many more there are.
 type Saved = { saved?: boolean; turned_off?: { kind: string; key: string }[] } & { [list: string]: unknown };
 
@@ -27,23 +27,11 @@ export function setupLine(said: object) {
     ...Object.entries(KINDS).flatMap(([list, kind]) =>
       ((rest[list] ?? []) as { key: string; result: string }[]).filter(({ result }) => result !== "same").map(({ key, result }) => `${result === "created" ? "+" : result === "removed" ? "-" : "~"}${kind}:${key}`),
     ),
-    ...["guest_days", "daily_draw_size", ...TIME_NAMES, "names", "checks", "show_platforms", "feedback", "friends", "online", "privacy_url", "unique_visitors", "sign_in", "saves", "teams", "studio_from", ...NEW_SETTINGS].filter((name) => (rest[name] as { result: string } | undefined)?.result === "changed").map((name) => `~${name}`),
+    ...["guest_days", "daily_draw_size", ...TIME_NAMES, "names", "checks", "show_platforms", "feedback", "friends", "online", "privacy_url", "unique_visitors", "sign_in", "saves", "teams", "studio_from", ...PART_SETTINGS].filter((name) => (rest[name] as { result: string } | undefined)?.result === "changed").map((name) => `~${name}`),
     ...turned_off.map(({ kind, key }) => `-${kind}:${key}`),
   ];
   return did.length ? `setup.save ${did.slice(0, MOST).join(" ")}${did.length > MOST ? ` …${did.length - MOST}` : ""}` : null;
 }
-
-/**
- * Passes on what a save said, unless the app's object left out something of the new parts. For a moment after a deploy it can still run the version before, which saves the rest, ignores what it does not know and says that all is saved.
- * After `noteChange`, because the rest did change.
- */
-export function savedAll<T extends object>(sent: object, said: T): T | { refused: "busy"; message: string } {
-  if (!("saved" in said)) return said;
-  const names: [string, unknown][] = [...Object.entries(sent), ...Object.entries((sent as { messages?: { templates?: object } | null }).messages ?? {}).filter(([name]) => name === "templates")];
-  const lost = names.some(([name, value]) => value !== undefined && NEW_NAMES.includes(name) && !(name in said));
-  return lost ? { refused: "busy", message: "This copy was just updated, and a part of this setup was not saved. Send the same request again in a minute." } : said;
-}
-const NEW_NAMES: string[] = [...Object.keys(NEW_LISTS), "experiments", ...NEW_SETTINGS];
 
 /** Writes the line of a save, by a person, an agent or a key, and passes on the answer. */
 export async function noteChange<T extends object>(db: D1Database, who: Omit<Actor, "role"> | "key", app: App, said: T, what = setupLine(said)): Promise<T> {
@@ -93,7 +81,7 @@ export async function changesOf(db: D1Database, { user, workspace }: Actor, { ap
         you: who === user,
         agent: via && agentName(via),
         what: what.replace("copy_key.", "copy.").replace("outside_key.", "outside."), // The first ones are names of tables of ours, and no page says one.
-        on: rest === null ? null : what === "agent.stop" || what === "agent.key" ? agentName(first!) : what.startsWith("member.") && what !== "member.join" ? (person!.get(first!) ?? null) : rest,
+        on: rest === null ? null : what === "agent.stop" || what === "agent.key" ? agentName(first!) : what.startsWith("member.") ? (person!.get(first!) ?? null) : rest,
       };
     }),
     apps: apps!.results,

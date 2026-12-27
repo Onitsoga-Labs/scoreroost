@@ -18,7 +18,7 @@ import { signed } from "./setup-form";
 import { Gone, SaveRow, arrive, usePost } from "./shared";
 import "./settings.css";
 import "./items.css";
-import { Ask, Button, Check, Empty, Field, Go, Loaded, Num, Page, Part, Pick, Sign, State, Suggest, Trouble, When, Wrong, addTo, count, useTell, wrongNumber } from "./ui";
+import { Ask, Button, Check, Empty, Field, Go, Loaded, Num, Page, Part, Pick, Sign, State, Suggest, Trouble, When, Wrong, addTo, count, putIn, takeOut, useTell, wrongNumber } from "./ui";
 
 /* What players can own: the items of an app, a form for an item and for a bundle, and what one player has. worker/app-object/items.ts keeps them. */
 
@@ -107,7 +107,7 @@ function InGame({ use, reload }: { use: ItemUse; reload: () => Promise<void> }) 
             />
           )}
         </Turn>
-        <Turn id="show" needs="worn_items" name="Show others what a player wears" on={show} disabled={stuck || save.busy} onChange={(on) => (on ? setAsked(true) : save.act({ from, show: false }, "Nobody else sees what a player wears."))} about="A player's line on boards, in leagues and among friends then says what they put on." />
+        <Turn id="show" needs="worn_items" name="Show others what a player wears" on={show} disabled={stuck || save.busy} onChange={(on) => (on ? setAsked(true) : save.act({ from, show: false }, "Nobody else sees what a player wears."))} about="A player's line on boards, in leagues, among friends and in matches then says what they put on." />
       </div>
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       {!app.may.manage && <p className="quiet small">Only an owner or an admin of {app.workspace.name} can change this.</p>}
@@ -121,10 +121,10 @@ function InGame({ use, reload }: { use: ItemUse; reload: () => Promise<void> }) 
 }
 
 /** What one is, in a word or two. */
-const sortOf = (goods: Goods, { holds, stack, most, slot }: ItemLine) => (
+const sortOf = (goods: Goods, { holds, stack, most, slots = [] }: ItemLine) => (
   <div>
     <span className="long">{holds ? giftWords(goods, holds) : stack ? `Up to ${count(most!)}` : "One"}</span>
-    {slot && <p className="quiet small">worn in the slot <code>{slot}</code></p>}
+    {slots.length > 0 && <p className="quiet small long">worn in the {slots.length > 1 ? "slots" : "slot"} {slots.map((slot, i) => <span key={slot}>{i > 0 && ", "}<code>{slot}</code></span>)}</p>}
   </div>
 );
 
@@ -160,7 +160,8 @@ function List({ items, owned, owners, goods, may }: { items: ItemLine[]; owned: 
               {may && <th scope="col"><span className="sr">What you can do</span></th>}
             </tr>
           </thead>
-          <tbody ref={rows}>
+          {/* A long list moves without the motion: each row would be measured and moved on its own. */}
+          <tbody ref={shown.length > 100 ? undefined : rows}>
             {shown.map((one) => {
               const named = place.hash === `#item-${one.key}`;
               return (
@@ -252,7 +253,7 @@ function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
   const looks = useLooks("item", old && { description: old.description, icon: asSaved(old.icon), banner: asSaved(old.banner) }, { title: names.title, hint: "Optional. Say what it does in your game." });
   const [sort, setSort] = useState<keyof typeof SORTS>(old?.holds ? "bundle" : old?.stack ? "stack" : "one");
   const [most, setMost] = useState(old?.stack ? String(old.most) : "99");
-  const [slot, setSlot] = useState(old?.slot ?? "");
+  const [places, setPlaces] = useState(() => (old?.slots?.length ? old.slots : [""]).map((at, id) => ({ id, at })));
   const [holds, setHolds] = useState<GiftDraft[]>(() => draftsOf(old?.holds ?? []));
   const usable = currencies.filter(({ key, off }) => !off || key === old?.price?.currency);
   const [sells, setSells] = useState(!!old?.price);
@@ -263,12 +264,14 @@ function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
   const [kind, setKind] = useState(old?.kind ?? "");
   const [secret, setSecret] = useState(old?.secret ?? false);
 
-  const slots = [...new Set(items.flatMap((one) => one.slot ?? []))];
+  const slots = [...new Set(items.flatMap((one) => one.slots ?? []))];
+  const worn = places.flatMap(({ at }) => at || []);
+  const wrongPlace = (place: string, i: number) => wrongName(place) ?? (place && places.findIndex(({ at }) => at === place) < i ? "You named this place already." : undefined);
   const kinds = [...new Set(items.flatMap((one) => one.kind ?? []))];
   const [from, until] = [momentOf(starts), momentOf(ends)];
   const order = from && until && from >= until ? "The sale must end after it starts." : undefined;
   const gifts = readGifts(goods, holds);
-  const fits = !wrongName(kind) && (sort === "bundle" ? !!gifts : !wrongName(slot) && (sort === "one" || (!!most.trim() && !wrongNumber(most, 1, 1e9))));
+  const fits = !wrongName(kind) && (sort === "bundle" ? !!gifts : !places.some(({ at }, i) => wrongPlace(at, i)) && (sort === "one" || (!!most.trim() && !wrongNumber(most, 1, 1e9))));
   const fitsSale = !sells || (!!currency && !!amount.trim() && !wrongNumber(amount, 1, 1e9) && (!starts.trim() || from) && (!ends.trim() || until) && !order);
   const item =
     names.ok && !names.taken && fits && fitsSale
@@ -278,7 +281,7 @@ function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
           off: names.off,
           ...looks.settings,
           kind: kind || null,
-          ...(sort === "bundle" ? { holds: gifts } : { stack: sort === "stack", ...(sort === "stack" && { most: Number(most) }), slot: slot || null }),
+          ...(sort === "bundle" ? { holds: gifts } : { stack: sort === "stack", ...(sort === "stack" && { most: Number(most) }), slots: worn }),
           price: sells ? { currency, amount: Number(amount) } : null,
           starts: sells ? from : null,
           ends: sells ? until : null,
@@ -318,7 +321,23 @@ function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
           ) : (
             <>
               {sort === "stack" && <Num label="How many a player can hold" hint="With more, the rest is left out." least={1} most={1e9} value={most} onChange={setMost} />}
-              <Suggest label="Where it's worn" hint={`Optional. Your own word for a place, such as hat. A player wears one item in each, and an app can have ${ITEMS.slots}.`} className="mono" value={slot} onChange={(to) => setSlot(to.trim())} maxLength={32} choices={slots.map((value) => ({ value }))} wrong={wrongName(slot)} />
+              <fieldset className="field">
+                <legend>Where it's worn</legend>
+                <p className="hint">Optional. Your own word for a place, such as hat. A player wears one item in each, and an app can have {ITEMS.slots}. Name more places for one that fits several, such as a paint.</p>
+                <div className="stack">
+                  {places.map(({ id, at }, i) => (
+                    <div key={id} className={places.length > 1 ? "gift" : undefined}>
+                      <Suggest label={places.length > 1 ? `Place ${i + 1}` : "Place"} className="mono" value={at} onChange={(to) => setPlaces(places.map((one) => (one.id === id ? { id, at: to.trim() } : one)))} maxLength={32} choices={slots.map((value) => ({ value }))} wrong={wrongPlace(at, i)} />
+                      {places.length > 1 && <Button kind="plain" icon="trash" aria-label={`Remove ${at || `place ${i + 1}`}`} onClick={(e) => takeOut(e.currentTarget, () => setPlaces(places.filter((one) => one.id !== id)))} />}
+                    </div>
+                  ))}
+                  {worn.length === places.length && places.length < ITEMS.slots && (
+                    <div>
+                      <Button icon="plus" data-add="" onClick={() => putIn(() => setPlaces([...places, { id: places.at(-1)!.id + 1, at: "" }]))}>Add another place</Button>
+                    </div>
+                  )}
+                </div>
+              </fieldset>
             </>
           )}
           <fieldset className="field">

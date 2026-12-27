@@ -31,7 +31,7 @@ const LACKS: [on: Key[], says: string][] = [
   [["playfab", "nakama", "colyseus"], "ScoreRoost has no hosting for game servers."],
   [["playfab", "nakama", "colyseus"], "ScoreRoost has no live matches for shooters or anything with shared physics."],
   [["playfab", "nakama", "colyseus"], "ScoreRoost has no voice or text chat."],
-  [["nakama", "colyseus"], "ScoreRoost has no way to run your own code inside a match, or to check a move against the rules of your game."],
+  [["nakama", "colyseus"], "ScoreRoost has no way to run your own code inside it. Your own server can judge each move over a webhook."],
   [["nakama", "colyseus"], "ScoreRoost has no way to watch a match or join one that has started."],
   [["nakama", "colyseus"], "ScoreRoost has no ratings for teams, such as two against two."],
   [["playfab", "lootlocker"], "ScoreRoost has no payments for real money."],
@@ -129,13 +129,12 @@ const OURS = {
   boards: "Daily, weekly, monthly, season and one-off boards, plus the last 24 hours or 7 days. Ties share a rank or get a second number, and one request returns a player's rank and who's near them.",
   license: `Source available. A studio that earned less than ${FREE_UNDER} in 12 months doesn't pay us, and a larger one needs a commercial license to use it in production. Cloudflare may bill you for what your copy uses.`,
 };
-const DAYS = ROOMS.life.days / 24;
 /** What the two pages about multiplayer say about our rooms. */
 const MATCHES = {
   engines: "An HTTP API, and a WebSocket for matches. The match code to copy in the docs is JavaScript, so in another language you or your coding agent write it.",
-  search: `By rating, once you set up ratings. The search starts at ${MATCHMAKING.near} points each way and widens while players wait. You can also match on up to ${MATCHMAKING.match_on} fields of your own, and friends can queue together.`,
-  days: `Each turn has a clock, from ${ROOMS.seconds.least} seconds to ${ROOMS.seconds.most / 86_400} days, and a live match can last up to ${ROOMS.life.usual} hours. If you set it up so that nobody has to stay connected, a match can take up to ${DAYS} days.`,
-  winner: "Your server reads the moves and sends the result, or the players' games report it. If those disagree, the match counts for nobody.",
+  search: `By rating, once you set up ratings. The search starts at ${MATCHMAKING.near} points each way and widens while players wait. You can also match on up to ${MATCHMAKING.match_on} fields of your own, and friends can queue together. In a match over days, a player can look for up to ${MATCHMAKING.days} days with the game closed.`,
+  days: `Each turn has a clock, from ${ROOMS.seconds.least} seconds to ${ROOMS.seconds.most / 86_400} days, and a live match can last up to ${ROOMS.life.usual} hours. If you set it up so that nobody has to stay connected, a match ends ${ROOMS.life.days / 24} days after the last move, and after ${ROOMS.life.most / 24} days at the latest.`,
+  winner: "Your server judges each move, or checks them at the end and sends the result, or the players' games report it. If those disagree, the match counts for nobody.",
   progress: "Daily to seasonal leaderboards, streaks with freezes, achievements, quests, XP and coins. A match with a result can count toward streaks, achievements and quests.",
 };
 const ACCOUNT: [string, ReactNode] = [
@@ -719,12 +718,12 @@ export const nakamaAlternative = shown(
     h1: "A Nakama alternative that runs on Cloudflare",
     lead: "Nakama is a game server from Heroic Labs that can run your own match code, with chat, groups and SDKs for the big engines. ScoreRoost does less. It fits turn-based and simple live games, comes with leaderboards, streaks and quests, and you deploy it to your own Cloudflare account.",
     pick: [
-      ["your match needs game code on the server", "you want an SDK for your engine", "your players need chat"],
+      ["your match needs a game loop on the server", "you want an SDK for your engine", "your players need chat"],
       ["your game is turn-based, a quiz or a puzzle race", "you want streaks and quests built in", "you don't want to run a server or a database"],
     ],
     better: [
       [
-        "Your match needs game code on the server",
+        "Your match needs a game loop on the server",
         <>
           Its server-authoritative matches run your own game loop, which checks what players send and can run up to 60 times a second. <From at={NK.home} />
         </>,
@@ -788,7 +787,7 @@ export const nakamaAlternative = shown(
           Relayed matches for games that trust their clients, and authoritative ones with your own code at 1 to 60 ticks a second. <From at={NK.home} />
         </>,
         <>
-          <a href="/multiplayer">Rooms for {ROOMS.seats.least} to {ROOMS.seats.most} players</a>, with moves in turns, all together or at any time. ScoreRoost keeps the order and the clock. It can't tell whether a move is legal.
+          <a href="/multiplayer">Rooms for {ROOMS.seats.least} to {ROOMS.seats.most} players</a>, with moves in turns, all together or at any time. ScoreRoost keeps the order and the clock. It doesn't know your rules, so your server has to judge the moves if they matter.
         </>,
       ],
       [
@@ -891,14 +890,14 @@ export const colyseusAlternative = shown(
     title: "Colyseus alternative for turn-based games | ScoreRoost",
     description: "A Colyseus alternative for turn-based games, quizzes and puzzle races, with leaderboards and streaks built in. See where Colyseus is the better choice.",
     h1: "A Colyseus alternative without server code",
-    lead: "Colyseus is a Node.js framework: you write the server of your game, and it keeps every player in sync. With ScoreRoost you set up turns, rounds and clocks, and write no server. That's enough for card games, quizzes and puzzle races, and too little for anything fast.",
+    lead: "Colyseus is a Node.js framework: you write the server of your game, and it keeps every player in sync. With ScoreRoost you set up turns, rounds and clocks, and need no server for a match among friends. That's enough for card games, quizzes and puzzle races, and too little for anything fast.",
     pick: [
-      ["the server has to know your game's rules", "your game is fast, such as a shooter", "you like writing the server yourself"],
+      ["your game's code has to run inside the match server", "your game is fast, such as a shooter", "you like writing the server yourself"],
       ["players take turns or answer together", "a match can take days", "you want streaks, quests and leaderboards with it"],
     ],
     better: [
       [
-        "The server has to know your rules",
+        "Your code has to run inside the match server",
         <>
           You write the room in TypeScript, and only the server can change the state of the game. <From at={CO.state} />
         </>,
@@ -941,7 +940,7 @@ export const colyseusAlternative = shown(
           A room for each kind of match, with its state and its rules, in TypeScript or JavaScript. <From at={CO.room} />
         </>,
         <>
-          The settings of a match, and the game itself. ScoreRoost keeps the order and the clock. It can't tell whether a move is legal.
+          The settings of a match, and the game itself. ScoreRoost keeps the order and the clock. If your server should judge the moves, you write one function for that.
         </>,
       ],
       [

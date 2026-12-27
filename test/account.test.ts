@@ -5,8 +5,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { AppObject, appObject } from "../worker/app-object";
 import { type Actor, addKey, createApp } from "../worker/apps";
 import { auth, placeHash } from "../worker/auth";
-import { codeOfHour, codesOfDay, codesTo, codesToInvited, tagsOf } from "../worker/code";
-import { deletePerson, inviteMails } from "../worker/deletion";
+import { codeOfHour, codesOfDay, codesTo, tagsOf } from "../worker/code";
+import { deletePerson } from "../worker/deletion";
 import { ownerMark } from "../worker/mail-state";
 import { codesToNew } from "../worker/new-email";
 import { erasePlayer } from "../worker/players";
@@ -26,8 +26,6 @@ const signedIn = async (email: string) => {
   const { user, workspace } = (await env.DB.prepare("SELECT u.id AS user, m.workspace FROM user u JOIN member m ON m.user = u.id WHERE u.email = ? AND m.role = 'owner' ORDER BY m.created").bind(email).first<{ user: string; workspace: string }>())!;
   return { person, actor: { user, workspace, role: "owner" } as Actor };
 };
-/** An invite to a workspace. The hash is made up, so nobody can accept it. */
-const invite = (from: Actor, email: string) => run("INSERT INTO invite VALUES (?, ?, ?, 'viewer', ?, 1, 9e15)", `hash-of-${from.workspace}-${email}`, from.workspace, email, from.user);
 const run = (query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).run();
 
 /** An app with a key, one player, a day of usage and one deleted player. */
@@ -110,9 +108,6 @@ describe("a person's own account", () => {
     await run("INSERT INTO ops_audit (what, target, detail, time) VALUES ('app.status', ?, NULL, 3)", his.app.id);
     // What the desk allows each of the two, and the last warning.
     for (const { workspace } of [actor, eli.actor]) await run("UPDATE workspace SET limits_json = '{\"apps\":7}', warned = 9 WHERE id = ?", workspace);
-    await invite(eli.actor, ann.email);
-    await invite(eli.actor, "third@scoreroost.test");
-    await invite(actor, "friend@scoreroost.test");
     await run("INSERT INTO copy_key VALUES ('hash-of-copy', ?, 'sr_ck_AAAAAA', ?, 1, NULL, NULL), ('hash-of-his', ?, 'sr_ck_BBBBBB', ?, 1, NULL, NULL)", actor.workspace, actor.user, eli.actor.workspace, eli.actor.user);
     const { body, headers } = await api(ann, "GET", "/copy");
     expect(headers.get("Content-Disposition")).toBe('attachment; filename="scoreroost-account.json"');
@@ -123,8 +118,6 @@ describe("a person's own account", () => {
       public_keys: [{ app: made.app.id, name: "website", made_by_you: 1 }],
       directory_listings: [{ app: made.app.id, title: "A made-up game", state: "draft" }],
       app_profiles: [{ app: made.app.id, words: '{"type":"game","name":"A made-up game"}' }],
-      invites_for_you: [{ workspace: "My studio", role: "viewer", expires: 9e15 }],
-      invites_by_you: [{ workspace: actor.workspace, role: "viewer" }],
       changes_about_you: [{ workspace: eli.actor.workspace, what: `member.viewer ${actor.user}` }],
       apps: [{ id: made.app.id, name: "Puzzle" }],
       keys: [{ name: "server", prefix: made.prefix, kind: "full", registered_by_you: 1 }],
@@ -132,7 +125,7 @@ describe("a person's own account", () => {
       agents: [{ name: "Ann's agent", write: true }],
       our_changes_to_your_account: [{ what: "person.sign_out", target: actor.user }, { what: "app.status", target: made.app.id }],
     });
-    for (const other of ["friend@", "third@", "eli@", "hash-of-", his.app.id, "His game", eli.actor.user]) expect(JSON.stringify(body), other).not.toContain(other);
+    for (const other of ["eli@", "hash-of-", his.app.id, "His game", eli.actor.user]) expect(JSON.stringify(body), other).not.toContain(other);
     expect((await api(eli.person, "DELETE", "", { email: eli.person.email })).body).toEqual({ deleted: true });
     expect(body.your_changes.map(({ what }: { what: string }) => what)).toEqual(expect.arrayContaining(["workspace.create", "agent.allow", "app.create", "key.add full"]));
     expect(body.sessions.length).toBeGreaterThan(0);
@@ -176,7 +169,6 @@ describe("deleting an account", () => {
     const bobsAgent = new Agent("Bob's agent");
     await bobsAgent.ask(bob.person);
     const bobsApp = await newApp(bob.actor, "Bob's game");
-    await invite(bob.actor, "friend@scoreroost.test");
     // The tables that hold nothing about a person.
     await run("INSERT INTO ops_setting VALUES ('alerts', 'on')");
     await run("INSERT INTO ops_error (cause, place, name, message, app, first, last, times, solved) VALUES ('cause', 'place', 'Error', 'message', NULL, 1, 1, 1, NULL)");
@@ -191,7 +183,7 @@ describe("deleting an account", () => {
     // Nobody signs in with another company now. The table came with Better Auth, and it is emptied all the same.
     const elsewhere = (id: string, user: string) => run("INSERT INTO account (id, accountId, providerId, userId, createdAt, updatedAt) VALUES (?, '1', 'none', ?, '2026-01-01', '2026-01-01')", id, user);
     await elsewhere("bobs", bob.actor.user);
-    await run("DELETE FROM verification WHERE id IN ('sign-up', 'codes asked for', 'agents registered')"); // The three counts that all people share.
+    await run("DELETE FROM verification WHERE id = 'agents registered'"); // The count that all people share.
     await run("INSERT INTO handover VALUES (?, ?, ?, 1, 9e15)", cat.actor.workspace, cat.actor.user, cat.actor.user);
     await run("INSERT INTO frozen_person VALUES (?, 1)", cat.actor.user);
     await run("DELETE FROM verification WHERE identifier LIKE 'apps:%' OR identifier LIKE 'studios:%'");
@@ -212,11 +204,8 @@ describe("deleting an account", () => {
     const second = await newApp(ann.actor, "Her other game");
     await run("INSERT INTO member VALUES (?, ?, 'admin', ?)", bob.actor.workspace, ann.actor.user, Date.now());
     await run("INSERT INTO member VALUES (?, ?, 'member', ?)", cat.actor.workspace, ann.actor.user, Date.now());
-    // Bob and Cat are in hers. Invites go to her, from her there, and from her here.
+    // Bob and Cat are in hers.
     await run("INSERT INTO member VALUES (?, ?, 'admin', ?), (?, ?, 'viewer', ?)", ann.actor.workspace, bob.actor.user, Date.now(), ann.actor.workspace, cat.actor.user, Date.now());
-    await invite(bob.actor, email);
-    await invite({ ...bob.actor, user: ann.actor.user }, "one@scoreroost.test");
-    await invite(ann.actor, "two@scoreroost.test");
     const inBobs = { ...ann.actor, workspace: bob.actor.workspace, role: "admin" } as Actor;
     const shared = `sr_sk_${randomBytes(32).toString("base64url")}`;
     await addKey(env.DB, inBobs, bobsApp.app, { name: "hers", prefix: shared.slice(0, 12), hash: createHash("sha256").update(shared).digest("hex") });
@@ -224,12 +213,12 @@ describe("deleting an account", () => {
     const code = (id: string, identifier: string, value: string) => run("INSERT INTO verification VALUES (?, ?, ?, '2030-01-01', '2026-01-01', '2026-01-01')", id, identifier, value);
     await auth.api.createVerificationOTP({ body: { email, type: "sign-in" } });
     await code("count", `notice:${ann.actor.user}`, "");
-    await code("mails", inviteMails(email), "");
+    await code("adds", `people added by ${ann.actor.user}`, "");
+    await code("adds-mailed", `mails to people added by ${ann.actor.user}`, "");
     await code("codes", codesTo(email), "");
     await code("codes-day", codesOfDay(email), "");
     await code("codes-hour", codeOfHour(email), "");
     await code("tags", tagsOf(email), "");
-    await code("codes-invited", codesToInvited(email), "");
     await code("codes-new", codesToNew(email), "");
     await code("grant", "a-code-for-an-agent", JSON.stringify({ type: "authorization_code", userId: ann.actor.user }));
     await run("INSERT INTO ops_audit (what, target, time) VALUES ('person.freeze', ?, 1)", ann.actor.user);
@@ -268,9 +257,10 @@ describe("deleting an account", () => {
     }
     // What is left of her names her by the bare id: her lines in other people's workspaces, and what the owner did. Her keys there go on and name nobody.
     // We had stopped her, so a keyed hash keeps her address out.
-    // One of the day's places for new people was taken, and one for new agents. Her new apps and studios of today count on, under a keyed hash, so that a new account gives no fresh day. All of it ends at midnight.
-    expect(kept.filter(([table]) => table === "verification").map(([, row]) => [row.identifier, row.value]).sort()).toEqual([["agents registered", "1"], [`apps:${placeHash(email)}`, "2"], ["sign-up", "1"], [`studios:${placeHash(email)}`, "1"]]);
-    expect(kept.map(([table]) => table).sort()).toEqual(["api_key", "barred", "copy_key", "ops_audit", "ops_audit", "public_key", "trail", "verification", "verification", "verification", "verification"]);
+    // The counts of mails to her address stay too, or somebody who is added and removed again and again would get mails without end.
+    // One of the day's places for new agents was taken. Her new apps and studios of today count on, under a keyed hash, so that a new account gives no fresh day. All of it ends at midnight.
+    expect(kept.filter(([table]) => table === "verification").map(([, row]) => [row.identifier, row.value]).sort()).toEqual([["agents registered", "1"], [`apps:${placeHash(email)}`, "2"], [`studios:${placeHash(email)}`, "1"], ...[codesTo, codesOfDay, codeOfHour, tagsOf, codesToNew].map((name) => [name(email), ""])].sort());
+    expect(kept.map(([table]) => table).sort()).toEqual(["api_key", "barred", "copy_key", "ops_audit", "ops_audit", "public_key", "trail", ...Array(8).fill("verification")]);
     expect(kept.filter(([table]) => table === "ops_audit").map(([, { what, target, detail }]) => [what, target, detail]).sort()).toEqual([["person.freeze", ann.actor.user, null], ["person.left", ann.actor.user, "account to deleted"]]);
     expect(kept.find(([table]) => table === "api_key")![1]).toMatchObject({ app: bobsApp.app.id, created_by: null });
     expect(kept.find(([table]) => table === "public_key")![1]).toMatchObject({ created_by: null });

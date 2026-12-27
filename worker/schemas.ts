@@ -7,7 +7,7 @@ import { VERSION, compareVersions } from "./versions";
 import { ICONS } from "./icons";
 import { CATEGORIES, CATEGORY_WORDS, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES, TYPES, UNSEEN as HIDDEN, plain } from "./listing-words";
 import type { Looks } from "./looks";
-import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, type CreationReason, CRASHES, DAILY_DRAW, EXPERIMENTS, FIX_REASONS, GAME_VERSIONS, GIFT_CODES, GROUPS, GUEST_DAYS, ITEMS, INVITES, INVITE_LINKS, KEEP_PERIODS, MATCHMAKING, MOST_AHEAD_DAYS, MOST_COMPARED, MOST_SEGMENTS, NAME_LENGTH, NAME_WAIT, NAME_WORDS, PLAYER_CARDS, RECENT, PLAY_DATA, PLAY_STEPS, PURCHASES, ROOMS, TOURNAMENTS, SAVES_ROOM, SEASON_DAYS, SIMULATED, TEAM_SIZE, UNUSUAL, WORDING, idForm } from "./numbers";
+import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, type CreationReason, CRASHES, DAILY_DRAW, EXPERIMENTS, FIX_REASONS, GAME_VERSIONS, GIFT_CODES, GROUPS, GUEST_DAYS, ITEMS, INVITES, INVITE_LINKS, KEEP_PERIODS, MATCHMAKING, MOST_AHEAD_DAYS, MOST_COMPARED, MOST_SEGMENTS, NAME_LENGTH, NAME_WAIT, NAME_WORDS, PLAYER_CARDS, RECENT, PLAY_DATA, PLAY_STEPS, PURCHASES, ROOMS, RULES, STAND_INS, LADDER, TOURNAMENTS, SAVES_ROOM, SEASON_DAYS, SIMULATED, TEAM_SIZE, UNUSUAL, WORDING, idForm } from "./numbers";
 import { MOST_BEFORE, MOST_NAMES, TRIGGER, TRIGGERS, USUAL, USUAL_PUSH, namesInTexts, ownOf } from "./messages";
 import { PARTS } from "./puzzle";
 import { MAIL_WORDS, MOST_RETURNS, MOST_SIGN_IN_IDS, MOST_STEAM_APP, OWN_WORDS, PAGE_WORDS, PLAY_SECRET, SIGN_IN_ID, STEAM_KEY, mayReturn } from "./sign-in-words";
@@ -321,7 +321,7 @@ export const counter = z
     refill: z.strictObject({ amount: whole.refine((amount) => amount !== 0, "Send a number other than 0."), every_seconds: z.int().min(1).max(31_536_000) }).nullable().default(null),
     resets: z.enum(["never", "day", "week", "month"]).default("never"),
     secret: z.boolean().default(false),
-    // On: anybody with the public key can read the number. Left out, it stays as it is, so that an older file does not close it.
+    // On: anybody with the public key can read the number. Left out, it stays as it is, so that a file without it does not close it.
     public: z.boolean().optional(),
   })
   .refine((counter) => counter.least <= counter.start && counter.start <= counter.most, "`start` must be from `least` to `most`.")
@@ -695,14 +695,14 @@ export const gameVersions = z
 export type GameVersions = z.output<typeof gameVersions>;
 
 /**
- * The new parts in a setup. The file of a part has the rest: `check`, `settings` and `words` in worker/app-object/parts.ts.
- * `NEW_LISTS` are lists of things with a key, each with the word for one of them. `templates` are in `messages`. `NEW_SETTINGS` are the settings beside them.
+ * The parts in a setup. The file of a part has the rest: `check`, `settings` and `words` in worker/app-object/parts.ts.
+ * `PART_LISTS` are lists of things with a key, each with the word for one of them. `templates` are in `messages`. `PART_SETTINGS` are the settings beside them.
  * Left out, each stays, also with `complete`. A list that is sent with `complete` turns off what it leaves out, but for `items` and `products`.
  */
-export const NEW_LISTS = { items: "item", products: "product", groups: "group", rooms: "room", ladders: "ladder", tournaments: "tournament", templates: "template" } as const;
-export type NewList = keyof typeof NEW_LISTS;
-export const NEW_SETTINGS = ["messages", "languages", "invites", "invite_links", "player_cards", "recent_players", "item_use", "purchases", "crashes", "game_versions", "creations"] as const;
-export type NewSetting = (typeof NEW_SETTINGS)[number];
+export const PART_LISTS = { items: "item", products: "product", groups: "group", rooms: "room", ladders: "ladder", tournaments: "tournament", templates: "template" } as const;
+export type PartList = keyof typeof PART_LISTS;
+export const PART_SETTINGS = ["messages", "languages", "invites", "invite_links", "player_cards", "recent_players", "item_use", "purchases", "crashes", "game_versions", "creations"] as const;
+export type PartSetting = (typeof PART_SETTINGS)[number];
 const price = z.strictObject({ currency: ruleKey, amount: z.int().min(1).max(1e9) });
 /** Something that a player can own, or with `holds` a bundle, which is unpacked when somebody gets it. */
 export const item = z
@@ -711,7 +711,7 @@ export const item = z
     kind: code("a kind").nullable().default(null), // The developer's own word for a group of items.
     stack: z.boolean().default(false), // Whether a player can own more than one.
     most: z.int().min(1).max(1e9).optional(), // Of a stack, for one player.
-    slot: ruleKey.nullable().default(null), // Where it is worn.
+    slots: z.array(ruleKey).max(ITEMS.slots).refine((slots) => unique(slots, (one) => one), "Name each slot once.").default([]), // Where it can be worn.
     holds: z.array(goods).min(1).max(ITEMS.held).refine(namedOnce, "Name each currency and each item once.").optional(),
     price: price.nullable().default(null),
     // Of the sale only. What a player owns stays.
@@ -719,7 +719,7 @@ export const item = z
     ends: exact.nullable().default(null),
     secret: z.boolean().default(false), // Left out of the public list.
   })
-  .refine(({ holds, stack, most, slot }) => !holds || (!stack && most === undefined && slot === null), { path: ["holds"], message: "Nobody owns a bundle, so one with `holds` has no `stack`, `most` or `slot`." })
+  .refine(({ holds, stack, most, slots }) => !holds || (!stack && most === undefined && !slots.length), { path: ["holds"], message: "Nobody owns a bundle, so one with `holds` has no `stack`, `most` or `slots`." })
   .refine(({ holds, stack, most }) => !!holds || stack || (most ?? 1) === 1, { path: ["most"], message: "A player can own more than 1 only with `stack`." })
   .refine(({ starts, ends }) => starts === null || ends === null || starts < ends, { path: ["ends"], message: "`ends` must be after `starts`." })
   .overwrite(({ most, ...one }) => ({ ...one, ...(one.stack && { most: most ?? 999 }) }));
@@ -808,13 +808,21 @@ export const roomKind = z
     when_left: z.enum(["last", "stop"]).default("last"),
     rematch: z.boolean().default(true),
     computers: z.boolean().default(false),
-    referee: z.enum(["none", "agree", "server"]).default("none"),
+    referee: z.enum(["none", "agree", "server", "rules"]).default("none"),
+    missed: z.int().min(1).max(ROOMS.misses).nullable().default(null), // Clocks in a row until a seat is lost. Null: `missesOf` in live-room/referee.ts.
     ladder: ruleKey.nullable().default(null),
+    rated: z.boolean().default(true), // False: the ladder finds opponents, and no match moves it.
     matchmaking: z
       .strictObject({
         wait_seconds: z.int().min(MATCHMAKING.wait.least).max(MATCHMAKING.wait.most),
         match_on: z.array(z.string().regex(/^[a-z0-9_]{1,32}$/, "Use 1 to 32 small letters, numbers or _ for a name.")).max(MATCHMAKING.match_on).refine((names) => unique(names, (name) => name), "Name each field once.").default([]),
+        wait_days: z.int().min(1).max(MATCHMAKING.days).nullable().default(null), // With the game closed, for a match over days.
       })
+      .nullable()
+      .default(null),
+    // Players leave something behind, such as a team, and others play against it while they are away.
+    stand_ins: z
+      .strictObject({ from: sentBy.default("server"), offer: z.int().min(1).max(STAND_INS.offer.most).default(STAND_INS.offer.usual), keep_days: z.int().min(1).max(STAND_INS.keep_days.most).default(STAND_INS.keep_days.usual) })
       .nullable()
       .default(null),
     counts_as: z.strictObject({ played: action.shape.name.optional(), won: action.shape.name.optional() }).refine(({ played, won }) => played !== undefined || won !== undefined, "Name an action for `played`, `won` or both.").nullable().default(null),
@@ -822,7 +830,11 @@ export const roomKind = z
   .refine((kind) => (kind.moves === "turns") === (kind.turn_seconds !== null), { path: ["turn_seconds"], message: '`turn_seconds` goes with `moves: "turns"`, which needs it.' })
   .refine((kind) => kind.moves !== "together" || kind.round_seconds !== null, { path: ["round_seconds"], message: '`moves: "together"` needs `round_seconds`.' })
   .refine((kind) => kind.moves !== "free" || kind.away_seconds !== null, { path: ["away_seconds"], message: '`away_seconds: null` needs `moves` `turns` or `together`: only a missed clock ends a seat there.' })
-  .refine((kind) => !kind.counts_as || kind.referee !== "none", { path: ["counts_as"], message: "`counts_as` needs a `referee`." });
+  .refine((kind) => !kind.matchmaking?.wait_days || kind.away_seconds === null, { path: ["matchmaking", "wait_days"], message: "`wait_days` needs `away_seconds: null`: only a match over days can begin without its players." })
+  .refine((kind) => !kind.stand_ins || (kind.referee === "rules" && kind.away_seconds === null && kind.seats.least === 2 && kind.seats.most === 2), { path: ["stand_ins"], message: '`stand_ins` needs `referee: "rules"`, 2 seats and `away_seconds: null`: your server plays the side of whoever is away.' })
+  .refine((kind) => kind.rated || kind.ladder !== null, { path: ["rated"], message: "`rated: false` needs a `ladder`, whose ratings find the opponents." })
+  .refine((kind) => !kind.counts_as || kind.referee !== "none", { path: ["counts_as"], message: "`counts_as` needs a `referee`." })
+  .refine((kind) => kind.referee !== "rules" || (kind.moves === "turns" && kind.rounds === 1 && kind.round_seconds === null), { path: ["referee"], message: '`referee: "rules"` needs `moves: "turns"`, 1 round and no `round_seconds`: your server says when a turn or a round is over.' });
 /** Ratings from matches, shown on a board. */
 export const ladder = z.strictObject({ key: ruleKey, title, off: z.boolean().default(false), board: boardKey, referee: z.enum(["agree", "server"]) });
 export type RoomKindInput = z.infer<typeof roomKind>;
@@ -888,12 +900,32 @@ export const roomResult = z
   .refine((lines) => unique(lines, ({ seat }) => String(seat)), "Name each seat once.");
 export type RoomResult = z.infer<typeof roomResult>;
 const round = z.int().min(1).max(ROOMS.rounds);
+/** What the developer's server says of what a player left behind: app-object/stand-ins.ts. A game sends codes and numbers only, because other players see the card. */
+export const cardOfServer = z.record(z.string(), z.unknown()).refine((card) => wrongSize(card, STAND_INS.bytes.card) === null, `Send a JSON object of ${STAND_INS.bytes.card} bytes at most.`);
+const leftData = z.record(z.string(), z.unknown()).refine((data) => wrongSize(data, STAND_INS.bytes.data) === null, `Send a JSON object of ${STAND_INS.bytes.data / 1024} KB at most.`);
+/* What the developer's server answers in a match with `referee: "rules"`: live-room/rules.ts. Fields that we don't know are dropped. */
+const said = z.string().regex(new RegExp(`^[a-z0-9_]{1,${RULES.word}}$`), "Use 1 to 32 small letters, numbers or _.");
+const views = { view: z.unknown().optional(), views: z.record(z.string(), z.unknown()).optional() };
+export const rulesAnswers = {
+  no: z.object({ no: said }),
+  void: z.object({ void: said }),
+  result: z.object({ ...views, result: roomResult }),
+  turn: z.object({
+    ...views,
+    state: z.unknown().refine((state) => state !== undefined && state !== null, "Send the state of the match."),
+    turn: z.object({ n: z.int().min(0).max(RULES.turns), seats: z.array(seat).max(ROOMS.seats.most).refine((seats) => new Set(seats).size === seats.length, "Name each seat once."), seconds: z.int().min(RULES.turn.least).max(RULES.turn.most).optional() }),
+  }),
+};
+export type RulesAnswer = { [Form in keyof typeof rulesAnswers]: z.infer<(typeof rulesAnswers)[Form]> }[keyof typeof rulesAnswers];
+/** What it answers when a game sends something that a player leaves behind: app-object/stand-ins.ts. Its own `data` or `card` takes the place of what the game sent. */
+export const leaveAnswers = { no: rulesAnswers.no, ok: z.object({ ok: z.literal(true), data: leftData.optional(), card: cardOfServer.optional() }) };
+export type LeaveAnswer = z.infer<typeof leaveAnswers.no> | z.infer<typeof leaveAnswers.ok>;
 /** What a game says in a room. The size of a move is looked at by itself, so that the answer can name it. */
 export const roomMessage = z.union([
   z.strictObject({ ready: z.boolean() }),
   z.strictObject({ remove: seat }),
   z.strictObject({ fill: z.int().min(0).max(ROOMS.seats.most - 1) }),
-  z.strictObject({ id: z.int().min(1).max(MOST), round, move: z.json(), next: seat.optional(), as: seat.optional() }),
+  z.strictObject({ id: z.int().min(1).max(MOST), round: round.default(1), move: z.json(), next: seat.optional(), as: seat.optional() }),
   z.strictObject({ done: round }),
   z.strictObject({ result: roomResult }),
   z.strictObject({ again: z.literal(true) }),
@@ -901,16 +933,25 @@ export const roomMessage = z.union([
 ]);
 export type RoomMessage = z.infer<typeof roomMessage>;
 /** The one thing that a game says in the line. */
+const matchFields = z.record(z.string().max(32), z.string().regex(/^[A-Za-z0-9_.-]{1,32}$/));
 export const lineMessage = z.strictObject({
   join: z.union([
     z.strictObject({ party: typedCodeOf(8) }),
-    z.strictObject({ fields: z.record(z.string().max(32), z.string().regex(/^[A-Za-z0-9_.-]{1,32}$/)).optional(), party_of: z.int().min(2).max(ROOMS.seats.most).optional() }),
+    z.strictObject({ fields: matchFields.optional(), party_of: z.int().min(2).max(ROOMS.seats.most).optional() }),
   ]),
 });
 /** The name of a room. */
 export const roomId = z.string().regex(/^[0-9a-f]{32}$/, "Send `room` as the answer that made it has it: 32 hex characters.");
 /** `data`: everybody with the code reads it. */
 export const gameRoom = z.strictObject({ kind: ruleKey, data: playData.optional() });
+/** Strangers for a match over days. */
+export const findRoom = z.strictObject({ kind: ruleKey, fields: matchFields.optional() });
+/** `yes`: the player agreed that others play against it. */
+export const gameStandIn = z.strictObject({ yes: z.literal(true), data: leftData, card: playData.default({}) });
+export const serverStandIn = z.strictObject({ yes: z.literal(true), data: leftData, card: cardOfServer.default({}) });
+export const houseStandIn = z.strictObject({ data: leftData, card: cardOfServer.default({}), rating: z.int().min(LADDER.floor).max(STAND_INS.rating).optional() });
+export const houseName = z.strictObject({ kind: ruleKey, name: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/, "Use 1 to 32 letters, numbers, - or _ for a name.") });
+export const againstRoom = z.strictObject({ kind: ruleKey, stand_in: z.string().regex(/^[0-9a-f]{32}$/, "Send the `id` of one from the list.") });
 /** By the code of a private room, or by the match of a tournament. */
 export const joinRoom = z
   .strictObject({ code: typedCodeOf(8).optional(), match: z.string().max(200).regex(/^[A-Za-z0-9_-]+:[A-Za-z0-9_:-]+$/, "Send the tournament and the match, with `:` between them.").optional() })
@@ -1368,7 +1409,7 @@ export const studioYes = z.strictObject({ on: z.boolean() });
 
 /* ---- Webhooks, the test app, cards and receipts ---- */
 
-export const WEBHOOK_EVENTS = ["period.closed", "streak.at_risk", "goal.done", "level.up", "league.moved", "rule.tell", "feedback.sent", "score.waiting", "room.finished", "message.gift_taken", "player.deleted", "gift_code.redeemed", "purchase.counted", "purchase.refunded", "invite.sent", "referral.done", "crash.opened", "experiment.ended", "creation.waiting", "creation.reported", "creation.decided", "tournament.round", "tournament.ended"] as const;
+export const WEBHOOK_EVENTS = ["period.closed", "streak.at_risk", "goal.done", "level.up", "league.moved", "rule.tell", "feedback.sent", "score.waiting", "room.finished", "message.gift_taken", "player.deleted", "gift_code.redeemed", "purchase.counted", "purchase.refunded", "invite.sent", "referral.done", "crash.opened", "experiment.ended", "creation.waiting", "creation.reported", "creation.decided", "tournament.round", "tournament.ended", "room.move"] as const;
 export const webhook = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_-]{16}$/, "Use an id from the list of webhooks.").optional(), // Without it, a new one is made.
   url: z.string().max(500),
@@ -1454,7 +1495,8 @@ export const agentKeyName = z
   .max(60)
   .refine((name) => !/\p{C}/u.test(name) && !hasContact(name), "Use a plain name, without an email address or an IP address.");
 
-export const inviteInput = z.strictObject({ email: z.email().max(254).transform((text) => text.toLowerCase()), role: z.enum(["admin", "member", "viewer"]) });
+/** A person who is added to a studio: worker/people.ts. */
+export const personInput = z.strictObject({ email: emailAddress, role: z.enum(["admin", "member", "viewer"]) });
 
 /* ---- The profile of an app: worker/profile.ts ---- */
 
@@ -1607,6 +1649,8 @@ export const itemChange = z.strictObject({ item: ruleKey, amount: z.int().min(-1
 export const itemBuy = z.strictObject({ item: ruleKey, amount: z.int().min(1).max(100).default(1), price });
 export const itemUsed = z.strictObject({ item: ruleKey, amount: z.int().min(1).max(1e6).default(1) });
 export const wear = z.strictObject({ item: ruleKey.nullable() });
+/** A whole outfit: each slot with its item. */
+export const outfit = z.strictObject({ worn: z.record(ruleKey, ruleKey).refine((worn) => Object.keys(worn).length <= ITEMS.slots, `Name ${ITEMS.slots} slots at most.`) });
 export const itemLogPart = z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(100), from: z.coerce.number().int().min(1).optional() });
 /** Gift codes. Without `code`, each code of the batch works once. A batch that is there keeps what is left out of `code` and `most`. */
 export const codeBatch = z.strictObject({

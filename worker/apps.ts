@@ -10,7 +10,7 @@ import { type Room, guards, judge, roomOf } from "./guard";
 import { midnight, takeOne } from "./limit";
 import { OWN, drawingAt } from "./looks";
 import { NEW_APPS_A_DAY, limitsOf } from "./plans";
-import { NEW_LISTS, NEW_SETTINGS, type NewList, type Setup, type SignInSettings, setup } from "./schemas";
+import { PART_LISTS, PART_SETTINGS, type PartList, type Setup, type SignInSettings, setup } from "./schemas";
 import { type OwnWords, ownAfter } from "./clef-words";
 import { GOES_ON, LAST_DAY, isEnding } from "./settings";
 import type { SecretKind } from "./which-key";
@@ -196,9 +196,9 @@ export const opensUp = (all: Sent, saved: Sent) => {
 function partsChange(sent: object, saved: object, complete: boolean) {
   const [now, old] = [sent, saved] as Record<string, unknown>[] as [Record<string, unknown>, Record<string, unknown>];
   const differs = (value: unknown, is: unknown) => value !== undefined && JSON.stringify(value) !== JSON.stringify(is ?? null) && !(value === false && !is);
-  if (NEW_SETTINGS.some((name) => differs(now[name], old[name]))) return true;
+  if (PART_SETTINGS.some((name) => differs(now[name], old[name]))) return true;
   const byServer = ((old.item_use as { from?: string } | undefined)?.from ?? "server") === "server";
-  return [...(Object.keys(NEW_LISTS) as NewList[]), "experiments"].some((list) => {
+  return [...(Object.keys(PART_LISTS) as PartList[]), "experiments"].some((list) => {
     if (!now[list] || (list === "items" && byServer)) return false;
     const [things, had] = [now[list], old[list] ?? []] as Record<string, unknown>[][] as [Record<string, unknown>[], Record<string, unknown>[]];
     if (complete && list !== "items" && list !== "products" && had.some(({ key, off }) => !off && !things.some((one) => one.key === key))) return true; // It turns off what it leaves out.

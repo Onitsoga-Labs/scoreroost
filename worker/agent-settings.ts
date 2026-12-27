@@ -17,7 +17,7 @@ import { idsBeside, steamAppFor } from "./sign-in-ids";
 
 /* The settings of the studio and of its apps, for an agent. */
 
-const IN_THE_APP = "A person does the rest in the app: invites and roles under People, agents and agent keys under Agents, and copy keys, the copy of all data, the owner and the deletion of the studio under Studio settings. A secret or a key file goes in with make_link or on a page of the app, never through this chat.";
+const IN_THE_APP = "A person does the rest in the app: they add people and set roles under People, agents and agent keys under Agents, and copy keys, the copy of all data, the owner and the deletion of the studio under Studio settings. A secret or a key file goes in with make_link or on a page of the app, never through this chat.";
 
 /** A read of our pages that the gate of the tool has let through already. It is refused only when a role changed meanwhile. */
 const read = async <T>(asked: Promise<Said>) => {
@@ -37,9 +37,9 @@ async function studioNow(who: Connection) {
     read<{ keys: OutsideKeyInfo[] }>(ofStudio(who, "GET", "/outside-keys")),
     read<{ keys: unknown[] }>(ofStudio(who, "GET", "/copy-keys")),
     read<{ agents: unknown[] }>(ofPeople(who, "GET", "/agents")),
-    env.DB.prepare("SELECT (SELECT count(*) FROM member WHERE workspace = ?1) AS people, (SELECT count(*) FROM invite WHERE workspace = ?1 AND expires > ?2) AS open_invites")
-      .bind(who.workspace, Date.now())
-      .first<{ people: number; open_invites: number }>(),
+    env.DB.prepare("SELECT (SELECT count(*) FROM member WHERE workspace = ?1) AS people, (SELECT count(*) FROM member JOIN user ON user.id = member.user WHERE workspace = ?1 AND emailVerified = 0) AS never_signed_in")
+      .bind(who.workspace)
+      .first<{ people: number; never_signed_in: number }>(),
   ]);
   return {
     ...all,
@@ -101,7 +101,7 @@ export function settingsTools({ who, tool, inApp }: Kit) {
     "get_studio",
     {
       title: "Show the studio",
-      does: "Shows the studio of this connection: its name, the role of your person and the number of apps. For an owner or an admin also: its logo, whether viewers read what players write, the client IDs for sign-in, the Steam App IDs and which app uses each, the keys at Apple and Google without their secrets, and the number of people, open invites, agents and copy keys. Never an email address or a secret.",
+      does: "Shows the studio of this connection: its name, the role of your person and the number of apps. For an owner or an admin also: its logo, whether viewers read what players write, the client IDs for sign-in, the Steam App IDs and which app uses each, the keys at Apple and Google without their secrets, and the number of people, of those who never signed in, of agents and of copy keys. Never an email address or a secret.",
       input: z.strictObject({}),
     },
     async () => say(await studioNow(who)),

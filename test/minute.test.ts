@@ -3,7 +3,6 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppObject, appObject } from "../worker/app-object";
 import { listBoards } from "../worker/app-object/board";
-import { STEPS } from "../worker/app-object/schema";
 import { DAY, MINUTE, minuteName, minuteOf } from "../worker/app-object/day";
 import type { App } from "../worker/apps";
 import { RESTORE_OF, backUp, backupsOf, checkMinute, comeBack, copyName, finishRestores, restoreApp } from "../worker/backup";
@@ -171,19 +170,6 @@ describe("a restore to a chosen minute", () => {
     await restoreApp(env, second.app, second.name);
     expect(await row(second.app)).toEqual({ status: "suspended", rewound_json: null });
     expect(await names(second.app)).toEqual(["ann", "bob"]);
-  });
-
-  it("migrates an app of an older version, and still comes back to now", async () => {
-    const { app, name } = await played();
-    STEPS.push("CREATE TABLE of_later (one INTEGER) STRICT");
-    try {
-      await evictDurableObject(appObject(env, app));
-      expect(await rows(app, "SELECT * FROM of_later")).toEqual([]);
-      expect((await restoreApp(env, app, name)).players).toBe(2);
-      expect(await rows(app, "SELECT * FROM of_later")).toEqual([]);
-    } finally {
-      STEPS.pop();
-    }
   });
 
   it("goes nowhere for a minute that is no good", async () => {

@@ -3,6 +3,8 @@
 export const DAY = 86_400_000;
 export const HOUR = 3_600_000;
 export const MINUTE = 60_000;
+/** A login that an admin added and nobody used goes after so many days: worker/quiet-logins.ts. */
+export const UNUSED_DAYS = 30;
 /** A moment as a text. No moment stays null. */
 export function iso(time: number): string;
 export function iso(time: number | null | undefined): string | null;

@@ -28,8 +28,8 @@ const SETUP = {
   rules: [{ key: "r", title: "R", on: "drop", do: [{ item: "potion", amount: 5 }] }],
   leagues: [{ key: "week", title: "Week", on: "tap", tiers: ["One"], size: 10, up: 1, down: 0, public: true }],
   items: [
-    { key: "hat", title: "Hat", slot: "head", price: COINS(50) },
-    { key: "cap", title: "Cap", slot: "head" },
+    { key: "hat", title: "Hat", slots: ["head"], price: COINS(50) },
+    { key: "cap", title: "Cap", slots: ["head"] },
     { key: "potion", title: "Potion", stack: true, most: 10, price: COINS(5), secret: true },
     { key: "pack", title: "Pack", holds: [{ item: "hat", amount: 1 }, { item: "potion", amount: 3 }, COINS(4)], price: COINS(20) },
     { key: "old", title: "Old", stack: true, off: true },
@@ -55,6 +55,7 @@ const change = (object: AppObject, item: string, amount: number, more: object = 
 const buy = (object: AppObject, item: string, amount: number, price: object, who: Caller = ANN, key = `k${++keys}`) => object.buyItem(who, itemBuy.parse({ item, amount, price }), key, LOTS) as Promise<any>;
 const use = (object: AppObject, item: string, amount: number, who: Caller = ANN) => object.consumeItem(who, { item, amount }, `k${++keys}`, LOTS) as Promise<any>;
 const wear = (object: AppObject, slot: string, item: string | null, who: Caller = ANN) => object.wearItem(who, slot, item, LOTS) as Promise<any>;
+const outfit = (object: AppObject, worn: Record<string, string>, who: Caller = ANN, budget = LOTS) => object.wearOutfit(who, worn, budget) as Promise<any>;
 const amounts = (object: AppObject, who: Caller = ANN) => Object.fromEntries(((object.itemsOf(who) as any).items as { item: string; amount: number }[]).map(({ item, amount }) => [item, amount]));
 const rows = (store: Store) => store.today(store.now()).rows_written;
 /** What each player owns is the sum of their lines, while all of these are there. */
@@ -188,7 +189,7 @@ it("shows what a player wears on public boards, in leagues and to nobody who ask
     expect((object.view("b", {} as never) as any).list[0]).not.toHaveProperty("worn"); // The server has a call of its own.
     // Off, in another slot, or restricted: nobody sees it, and no row is written.
     const hat = SETUP.items[0]!;
-    await save(object, { items: [{ ...hat, slot: "hand" }] });
+    await save(object, { items: [{ ...hat, slots: ["hand"] }] });
     expect(shown()).toEqual([undefined, undefined]);
     await save(object, { items: [{ ...hat, off: true }] });
     expect(shown()).toEqual([undefined, undefined]);
@@ -280,7 +281,7 @@ it("refuses a setup that names what is not there, or closes what somebody can pa
     // A price needs its currency, also when a whole file leaves the currency out.
     expect(await wrong({ currencies: [{ key: "coins", title: "Coins", off: true }] })).toMatchObject({ refused: "setup_in_use", currency: "coins", item: "hat" });
     expect(await wrong({ complete: true, items: [] })).toMatchObject({ refused: "setup_in_use" });
-    expect(await wrong({ items: Array.from({ length: 10 }, (_, i) => ({ key: `s${i}`, title: "S", slot: `slot${i}` })) })).toMatchObject({ refused: "bad_request" });
+    expect(await wrong({ items: Array.from({ length: 20 }, (_, i) => ({ key: `s${i}`, title: "S", slots: [`slot${i}`] })) })).toMatchObject({ refused: "bad_request" });
     // What a player has fixes what it is.
     await change(object, "potion", 2);
     expect(await wrong({ items: [{ ...potion, stack: false, most: 1 }] })).toMatchObject({ refused: "setup_in_use", item: "potion", fields: ["stack"] });
@@ -311,7 +312,7 @@ it("says which currencies somebody can get for money, and keeps them out of a fe
 it("keeps a file as it was sent, and fills in what is left out", () => {
   expect(itemSchema.parse({ key: "a", title: "A", stack: true }).most).toBe(999);
   expect(itemSchema.parse({ key: "a", title: "A", most: 1 })).not.toHaveProperty("most");
-  for (const wrong of [{ most: 2 }, { holds: [] }, { holds: [COINS(1)], stack: true }, { holds: [COINS(1)], slot: "head" }, { holds: [{ goal: "ten" }] }, { holds: [COINS(1), COINS(2)] }, { starts: "2026-12-24T00:00:00Z", ends: "2026-12-23T00:00:00Z" }, { price: COINS(0) }])
+  for (const wrong of [{ most: 2 }, { holds: [] }, { holds: [COINS(1)], stack: true }, { holds: [COINS(1)], slots: ["head"] }, { holds: [{ goal: "ten" }] }, { holds: [COINS(1), COINS(2)] }, { starts: "2026-12-24T00:00:00Z", ends: "2026-12-23T00:00:00Z" }, { price: COINS(0) }])
     expect(itemSchema.safeParse({ key: "a", title: "A", ...wrong }).success, JSON.stringify(wrong)).toBe(false);
   return inside(async (_, object) => {
     const file = (await object.setup()) as any;
@@ -324,7 +325,7 @@ it("lists items for the server, and for anybody without the secret ones and thos
     const keys = (open: boolean) => (object.itemList(open) as any).items.map(({ key }: { key: string }) => key);
     expect(keys(false)).toEqual(["hat", "cap", "potion", "pack", "old", "soon"]);
     expect(keys(true)).toEqual(["hat", "cap", "pack", "soon"]);
-    expect((object.itemList(true) as any).items[0]).toEqual({ key: "hat", title: "Hat", description: null, icon: expect.stringContaining("treasure-chest"), banner: null, kind: null, stack: false, most: 1, slot: "head", price: COINS(50), starts: null, ends: null });
+    expect((object.itemList(true) as any).items[0]).toEqual({ key: "hat", title: "Hat", description: null, icon: expect.stringContaining("treasure-chest"), banner: null, kind: null, stack: false, most: 1, slots: ["head"], price: COINS(50), starts: null, ends: null });
   }));
 
 /** The text that says that a sale ends in an hour: worker/app-object/news.ts sets the timer. */
@@ -448,3 +449,118 @@ it("counts an item that somebody buys, uses or wears as a sign of life", () =>
     await wear(object, "head", null);
     expect(day()).toBeNull();
   }));
+
+const PAINT = { key: "paint", title: "Paint", slots: ["car", "helmet"] };
+const HORN = { key: "horn", title: "Horn", slots: ["car"] };
+/** The same app with a paint for two places, and Ann owns it, the hat and the horn. */
+const painted = (run: (store: Store, object: AppObject) => Promise<void> | void) =>
+  inside(async (store, object) => {
+    expect(await save(object, { items: [PAINT, HORN] })).toMatchObject({ saved: true });
+    for (const item of ["paint", "horn", "hat"]) await change(object, item, 1);
+    await run(store, object);
+  });
+const stored = (store: Store) => store.all<{ worn_json: string | null }>("SELECT worn_json FROM player WHERE external_id = 'ann'")[0]!.worn_json;
+
+it("lets one item fit several places, and takes it out of all of them when it is gone", () =>
+  painted(async (store, object) => {
+    expect(await wear(object, "car", "paint")).toEqual({ worn: { car: "paint" } });
+    expect(await wear(object, "helmet", "paint")).toEqual({ worn: { car: "paint", helmet: "paint" } });
+    expect(await wear(object, "head", "paint")).toEqual({ refused: "not_worn_there" });
+    const listed = (object.itemList(false) as any).items.filter(({ key }: any) => ["paint", "horn", "pack"].includes(key));
+    expect(listed.map(({ key, slots }: any) => [key, slots])).toEqual([["pack", undefined], ["paint", ["car", "helmet"]], ["horn", ["car"]]]);
+    // The setup reads back as it was sent, so that it can be saved again.
+    const read = (await object.setup()) as any;
+    const [paint, horn] = ["paint", "horn"].map((key) => read.items.find((one: any) => one.key === key));
+    expect([paint.slots, horn.slots]).toEqual([["car", "helmet"], ["car"]]);
+    expect((await save(object, { items: [paint, horn], check: true })).items.map(({ result }: any) => result)).toEqual(["same", "same"]);
+    const said = await save(object, { items: [PAINT], check: true });
+    expect(said.items[0]).toMatchObject({ result: "same", reads: "A player can own one. It can be worn in the slots `car` and `helmet`, in one or in several at once. It isn't sold." });
+    // It loses one place, and nobody sees it there.
+    expect(await save(object, { items: [{ key: "paint", title: "Paint", slots: ["helmet"] }] })).toMatchObject({ saved: true });
+    expect((await outfit(object, { helmet: "paint" })).worn).toEqual({ helmet: "paint" });
+    await save(object, { items: [PAINT] });
+    await outfit(object, { car: "paint", helmet: "paint" });
+    await change(object, "paint", -1);
+    expect(stored(store)).toBeNull();
+  }));
+
+it("refuses a bundle with places, one place twice and more places than there can be", () => {
+  const many = (length: number) => Array.from({ length }, (_, i) => `s${i}`);
+  for (const wrong of [{ holds: [COINS(1)] }, { slots: ["car", "car"] }, { slots: many(21) }]) expect(itemSchema.safeParse({ ...PAINT, ...wrong }).success, JSON.stringify(wrong)).toBe(false);
+  expect(itemSchema.safeParse({ ...PAINT, slots: many(20) }).success).toBe(true);
+});
+
+it("counts every place of every item toward the limit, and changes where an owned one fits", () =>
+  painted(async (_, object) => {
+    // head, car and helmet are there: 17 more are 20.
+    const more = (length: number) => ({ items: [{ key: "big", title: "Big", slots: Array.from({ length }, (_, i) => `s${i}`) }] });
+    expect(await save(object, more(18))).toMatchObject({ refused: "bad_request" });
+    expect(await save(object, more(17))).toMatchObject({ saved: true });
+    expect(await save(object, { items: [{ ...PAINT, slots: ["car", "head"] }] })).toMatchObject({ saved: true });
+  }));
+
+it("sets a whole outfit at once, all of it or nothing", () =>
+  painted(async (store, object) => {
+    await wear(object, "head", "hat");
+    expect(await outfit(object, { car: "paint", helmet: "paint" })).toEqual({ worn: { car: "paint", helmet: "paint" } }); // The hat comes off.
+    const all = { head: "hat", car: "horn", helmet: "paint" };
+    expect(await outfit(object, all)).toEqual({ worn: all });
+    const before = rows(store);
+    expect(await outfit(object, { helmet: "paint", car: "horn", head: "hat" })).toEqual({ worn: all });
+    expect(rows(store)).toBe(before);
+    // The first wrong one is named, and nothing changes: not there, not owned, not an item, off.
+    expect(await outfit(object, { car: "paint", head: "horn", helmet: "horn" })).toEqual({ refused: "not_worn_there", slot: "head" });
+    expect(await outfit(object, { head: "cap" })).toEqual({ refused: "not_worn_there", slot: "head" });
+    expect(await outfit(object, { car: "none" })).toEqual({ refused: "not_worn_there", slot: "car" });
+    await save(object, { items: [{ ...HORN, off: true }] });
+    expect(await outfit(object, all)).toEqual({ refused: "not_worn_there", slot: "car" });
+    expect(stored(store)).toBe(JSON.stringify(all));
+    expect(await outfit(object, all, { id: "nobody" })).toEqual({ refused: "no_player" });
+    // To take everything off passes a restriction and a full limit, and the second time writes nothing.
+    await object.restrict("ann", true, LOTS);
+    expect(await outfit(object, { head: "hat" })).toEqual({ refused: "player_restricted" });
+    expect(await outfit(object, {}, ANN, room(0))).toEqual({ worn: {} });
+    const after = rows(store);
+    expect(await outfit(object, {}, ANN, room(0))).toEqual({ worn: {} });
+    expect([stored(store), rows(store)]).toEqual([null, after]);
+  }));
+
+it("lets a game set its outfit only while it may, and take it off at any time", () =>
+  painted(async (_, object) => {
+    await save(object, { item_use: { from: "everyone" } });
+    const { player } = (await object.startGuest(LOTS)) as { player: string };
+    const guest: Caller = { holder: player };
+    await change(object, "paint", 1, {}, player);
+    expect(await outfit(object, { car: "paint" }, guest)).toEqual({ worn: { car: "paint" } });
+    await save(object, { item_use: null });
+    expect(await outfit(object, { helmet: "paint" }, guest)).toEqual({ refused: "server_only" });
+    expect(await outfit(object, {}, guest)).toEqual({ worn: {} });
+    expect(await outfit(object, {}, { holder: "nobody" })).toEqual({ refused: "bad_player_secret" });
+  }));
+
+it("holds 1,000 items in 20 places, and a copy brings all of them back", async () => {
+  const slots = Array.from({ length: 19 }, (_, i) => `place${i}`); // `head` is the 20th.
+  const items = Array.from({ length: 1000 - SETUP.items.length }, (_, i) => ({ key: `thing-${i}`, title: `Thing number ${i}`, slots: [slots[i % 19]!, slots[(i + 1) % 19]!] }));
+  const lines: string[] = [];
+  let worn: Record<string, string> = {};
+  await inside(async (_, object) => {
+    for (let at = 0; at < items.length; at += 250) expect(await save(object, { items: items.slice(at, at + 250) })).toMatchObject({ saved: true });
+    expect(await save(object, { items: [{ key: "one-more", title: "M" }] })).toMatchObject({ refused: "too_many_rules" });
+    for (let i = 0; i < 19; i++) await change(object, `thing-${i}`, 1);
+    worn = Object.fromEntries(slots.map((slot, i) => [slot, `thing-${i}`]));
+    expect(await outfit(object, worn)).toEqual({ worn });
+    expect((object.itemList(true) as any).items.length).toBeGreaterThan(990);
+    for (let from: string | null = null; ; ) {
+      const part = exportPart(object.store, from);
+      lines.push(...part.lines);
+      if (!(from = part.next)) break;
+    }
+  });
+  await runInDurableObject(open(), async (other) => {
+    await other.checkPart(lines);
+    await other.restorePart(lines);
+    expect(rulesOf(other.store).items).toHaveLength(1000);
+    expect((other.itemsOf(ANN) as any).items.filter(({ worn }: any) => worn)).toHaveLength(19);
+    expect(await outfit(other, worn)).toEqual({ worn });
+  });
+});

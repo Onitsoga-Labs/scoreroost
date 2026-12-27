@@ -136,11 +136,11 @@ describe("the search over studios", () => {
     expect(alone[0]).toMatchObject({ kind: "App" });
   });
 
-  it("leads to the pages of the open studio, and invites only where the person may", () => {
+  it("leads to the pages of the open studio, and adds people only where the person may", () => {
     expect(find("people")[0]).toMatchObject({ to: "/app/s/s1/people" });
     expect(find("people", studios[1])[0]).toMatchObject({ to: "/app/s/s2/people" });
-    expect(find("invite").some(({ to }) => to === "/app/s/s1/people#invite")).toBe(true);
-    expect(find("invite", studios[1]).some(({ to }) => to?.includes("#invite"))).toBe(false);
+    expect(find("add a person").some(({ to }) => to === "/app/s/s1/people#add")).toBe(true);
+    expect(find("add a person", studios[1]).some(({ to }) => to?.includes("#add"))).toBe(false);
     // Somebody without a studio has no pages of one.
     expect(placesOf({ all: [], studios: [], ops: false }).map(({ to }: { to: string }) => to)).toEqual(["/app/s/+new", "/app/account"]);
   });

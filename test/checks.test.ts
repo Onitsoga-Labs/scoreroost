@@ -535,7 +535,7 @@ describe("pictures that people upload", () => {
     const res = await who.open("/api/ops/settings", { method: body ? "PATCH" : "GET", headers: { Origin: SITE, "Content-Type": "application/json", "Sec-Fetch-Mode": "cors" }, body: body && JSON.stringify(body) });
     return { status: res.status, body: (await res.json()) as any };
   };
-  const stored = async () => (await env.PICTURES.list()).objects.length;
+  const stored = async () => (await env.FILES.list()).objects.length;
 
   it("only a sure answer for nudity or gore is refused, and all else goes on", async () => {
     vi.useRealTimers();

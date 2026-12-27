@@ -27,7 +27,7 @@ describe("cookies", () => {
     const ann = new Person("ann@scoreroost.test");
     const set = watch(ann);
     // Looking at any page leaves nothing.
-    for (const path of ["/", "/signin", "/invite", "/apps", "/api/door", "/auth/puzzle", "/api/me", "/health", "/auth/oauth2/authorize?client_id=x"]) await ann.open(path);
+    for (const path of ["/", "/signin", "/apps", "/api/door", "/auth/puzzle", "/api/me", "/health", "/auth/oauth2/authorize?client_id=x"]) await ann.open(path);
     expect([...set]).toEqual([]);
     await ann.signIn();
     expect([...set]).toEqual([SESSION]);
@@ -80,12 +80,12 @@ describe("our code", () => {
 
   it("is all read here", () => {
     const files = Object.keys(code);
-    for (const file of ["../index.html", "../src/invite.tsx", "../src/door.tsx", "../public/embed.js", "../public/card.js", "../worker/embed.ts", "../site/home.tsx"]) expect(files).toContain(file);
+    for (const file of ["../index.html", "../src/door.tsx", "../public/embed.js", "../public/card.js", "../worker/embed.ts", "../site/home.tsx"]) expect(files).toContain(file);
     // Without `css` in vitest.config.ts a style file is an empty text here, and the checks below would find nothing in it.
     expect(files.filter((file) => !code[file]!.trim())).toEqual([]);
   });
 
-  it("keeps two things in the browser's storage: the code of an invite until the tab closes, and one sign-in of a player until they are back from Google or Apple", () => {
+  it("keeps one thing in the browser's storage: one sign-in of a player until they are back from Google or Apple", () => {
     const uses = lines.filter(({ line }) => /localStorage|sessionStorage|indexedDB|cookieStore|document\.cookie|serviceWorker|navigator\.storage|\bcaches\.open|window\.name/.test(line));
     expect(uses.map(({ file, line }) => `${file}: ${line}`)).toEqual([
       // Text of samples that the docs print, for a developer's own game: the player's answer about crash reports, and the game's own memory. No page of ours runs them.
@@ -96,9 +96,6 @@ describe("our code", () => {
       // The same, for the example of a match.
       'site/rooms.tsx: state = JSON.parse(localStorage.getItem("last-stick") ?? "{}");',
       'site/rooms.tsx: localStorage.setItem("last-stick", JSON.stringify(next));',
-      "src/invite.tsx: export const keptInvite = () => sessionStorage.getItem(KEPT);",
-      "src/invite.tsx: const forget = () => sessionStorage.removeItem(KEPT);",
-      "src/invite.tsx: sessionStorage.setItem(KEPT, hash.slice(1));",
       // Text of a sample that the docs print, for the page of a developer's own web game: what it keeps while the player signs in, until they are back. No page of ours runs it.
       'worker/guide.ts: sessionStorage.setItem("sign-in", JSON.stringify(waits)); // It goes when the player is back.',
       'worker/guide.ts: const waits = JSON.parse(sessionStorage.getItem("sign-in"));',

@@ -239,7 +239,8 @@ describe("a guest made by the game", () => {
   it("stays longer when it has something else than an entry, whichever table it is in", () =>
     inside("holds", (store) => {
       game(store);
-      const holds = HOLDS.map((table) => ({ table, id: guest(store) }));
+      // What somebody left behind goes with its room kind, and this game has none.
+      const holds = HOLDS.filter((table) => table !== "stand_in").map((table) => ({ table, id: guest(store) }));
       const empty = guest(store);
       for (const { table, id } of holds) fill(store, table, row(store, id)!.number);
       clean(store, NOW + 3 * DAY);

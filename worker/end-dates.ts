@@ -118,7 +118,7 @@ export const APP_TABLES: Record<string, End> = {
   pushed: { column: "day", days: 90 }, // Counts only.
   receiver: { column: "seen", days: 90 }, // The last sign of a device. Sooner with its player, or after a no to push.
   push: { column: "ends", days: 0 }, // What waits to ring. Sooner when it rang, or with either of the two players.
-  play_invite: { column: "gone", days: 0 }, // 24 hours after it was sent, or with either of the two players.
+  play_invite: { column: "gone", days: 0 }, // 24 hours after it was sent, or when it ends where that is later. Sooner with either of the two players.
   invite_link: { column: "ends", days: 0 }, // Sooner with its player.
   referral: { column: "ends", days: 0 }, // Sooner with either of the two players.
   met: `each line goes after the days in the setup, ${RECENT.days.usual} unless changed and ${RECENT.days.most} at most, or with either of the two players`, // app-object/recent.ts.
@@ -131,6 +131,8 @@ export const APP_TABLES: Record<string, End> = {
   purchase: "at `goes`: a kind that can be bought again after 180 days, a refund after 400. Such a row stays without its player when that one is deleted, or the same purchase would count again. The others go with their player", // app-object/purchases.ts
   room: "at its `ends`", // app-object/rooms.ts
   room_seat: "goes with its player, or with its room",
+  stand_in: { column: "ends", days: 0 }, // `keep_days` after it was saved, or sooner with its player. The developer's own say nothing of anybody and stay.
+  search: { column: "ends", days: 0 }, // Sooner with its player, or when the player stops.
   rating: "goes with its player",
   cup: "CUP_DAYS after it ended, once all are paid", // app-object/tournament.ts
   cup_player: "goes with its player, or with the tournament",
@@ -152,7 +154,7 @@ export const DELETE_AT_SOURCE = `Delete the player in your own data too. After $
 /** In D1. */
 export const D1_TABLES: Record<string, End> = {
   // Better Auth's tables. It writes a date as a text.
-  user: "until they delete their account, or `quiet_login_months` after the last sign-in, 24 by default. Never while they own a studio", // worker/quiet-logins.ts
+  user: "until they delete their account, or `quiet_login_months` after the last sign-in, 24 by default. 30 days after somebody added them, when they never signed in. Never while they own a studio", // worker/quiet-logins.ts
   last_sign_in: "goes with its user",
   account: "goes with its user",
   session: { column: "expiresAt", days: 0, iso: true },
@@ -183,7 +185,6 @@ export const D1_TABLES: Record<string, End> = {
   listing: "goes with its app",
   profile: "goes with its app",
   picture: "until it is replaced or taken away, or goes with its app or studio. An icon or a banner that nothing shows: 31 days", // worker/pictures.ts
-  invite: { column: "expires", days: 0 }, // 7 days after it was made.
   trail: { column: "time", days: 365 },
   workspace: "until its owner deletes it or their account. With an admin in it, it stays for 30 days after the account, and longer when one of them takes it or while it is played",
   app: "until its owner deletes it",

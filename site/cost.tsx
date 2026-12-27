@@ -1,7 +1,7 @@
 import { COPY, FULL, OF_GAMES, ON_BILL, PRODUCTS, type Plan, type Product, dayOf, dollars, usualOf } from "../worker/guard-words";
 import { TIMES } from "../worker/end-dates";
 import { MESSAGE_LIMITS } from "../worker/messages";
-import { CRASHES, CREATIONS, GROUPS, ROOMS, ROWS, SAVES_ROOM } from "../worker/numbers";
+import { CRASHES, CREATIONS, GROUPS, ROOMS, ROWS, RULES, SAVES_ROOM } from "../worker/numbers";
 import * as s from "../worker/schemas";
 import { count, inside } from "./features";
 import type { Page } from "./layout";
@@ -133,6 +133,11 @@ export const cost: Page = {
         <b>Rankings inside a <a href="/docs/social#groups">group</a> read two rows for each player in it, or three when it has <code>forget_days</code>.</b> For one app they can use up to {GROUPS.reads.most}% of the rows your copy may read in a day, so raise that limit if your groups are large and busy.
       </p>
 
+      <h3 id="matches">What a match on your rules uses</h3>
+      <p>
+        When <a href="/docs/match-rules">your server judges the moves</a>, your copy sends it one request for each move, one at the start and one when a turn runs out. If one fails, a second request checks that your server is there, and the question is sent again. The time your copy waits for the response counts as running time, so a server that takes a second for each move adds a second each time. It waits up to {RULES.seconds.usual} seconds, or {RULES.seconds.days} in a match over days.
+      </p>
+
       <h2 id="a-day">What a day allows</h2>
       <p>This is what a new copy with one studio takes. Each line is for a day with only that kind of traffic, and the lines for your server count the extra row from a week later.</p>
       <table>
@@ -221,7 +226,7 @@ export const cost: Page = {
           <b>Workers AI:</b> only the <a href="/docs/checks">AI checks</a> use it, and only the ones you turned on. New names then wait until there's room again, or until midnight UTC. If you turned on <a href="/docs/names#unseen"><code>unseen</code></a>, names from your server appear and are checked later. Messages arrive without a mark, uploads go through unchecked, and <code>POST /v1/check</code> is refused.
         </li>
         <li>
-          <b>Emails:</b> codes for new people and invites stop first. After that, people who have an account can still get one code an hour, and emails to you keep going out. Neither counts toward the limit. If your games send <a href="/docs/player-accounts#email">sign-in codes to players</a>, those can use up to half of the month's emails and never the rest. Strangers can use up the part for new players.
+          <b>Emails:</b> codes for people who never signed in, and the email that says you added someone, stop first. After that, people who signed in before can still get one code an hour, and emails to you keep going out. Neither counts toward the limit. If your games send <a href="/docs/player-accounts#email">sign-in codes to players</a>, those can use up to half of the month's emails and never the rest. Strangers can use up the part for new players.
         </li>
         <li>
           <b>Requests, rows read and running time of the apps' databases:</b> reads stop first, so boards, ranks and progress can't be loaded while scores from your server still count. After that, scores are refused too. Without running time, webhooks also wait until midnight UTC. You can change where reads stop, or let them go on for as long as scores.
@@ -247,6 +252,9 @@ export const cost: Page = {
         </li>
         <li>
           <b>Calls that take something away go on.</b> Deleting or hiding a player works at every limit, and each such call costs one. If a secret key leaks, stop it on the page of the app.
+        </li>
+        <li>
+          <b>Your own server has its own bill.</b> <a href="/docs/webhooks">Webhooks</a> and the questions of <a href="/docs/match-rules">matches that your server judges</a> are requests to it. No limit of your copy counts what they cost there, so set one with your host.
         </li>
         <li>
           <b>Workers Logs has no limit.</b> Your copy writes its errors and a few other lines into Cloudflare's log. On the paid plan, Cloudflare can bill you for what goes past the amount that it includes.

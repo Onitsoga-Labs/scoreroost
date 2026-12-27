@@ -23,6 +23,11 @@ export const TITLE = "Invites, groups and cards";
 const MOST_COUNTED = 10_000; // The server stops counting here.
 const upTo = (n: number) => (n >= MOST_COUNTED ? `${count(MOST_COUNTED)} or more` : count(n));
 const many = (n: number, one: string, more = `${one}s`) => `${upTo(n)} ${n === 1 ? one : more}`;
+/* The setup has the time of an invite in minutes. It is shown in the largest unit that holds it without a rest. */
+const MINUTES_IN = { minutes: 1, hours: 60, days: 1440 };
+type Unit = keyof typeof MINUTES_IN;
+const unitOf = (minutes: number): Unit => (minutes % 1440 === 0 ? "days" : minutes % 60 === 0 ? "hours" : "minutes");
+const lasts = (minutes: number) => many(minutes / MINUTES_IN[unitOf(minutes)], unitOf(minutes).slice(0, -1));
 
 type Numbers = { data?: SocialCounts; problem?: Problem; reload: () => Promise<void> };
 /** `live`: this person can change it now. */
@@ -71,7 +76,7 @@ function Seen({ setup }: { setup: Rewards }) {
       {!some && <p className="quiet">All of it is off: invites to play, recent players, invite links, groups and player cards.</p>}
       {some && (
         <ul className="dots">
-          {invites && <li>A player can invite a friend to play. An invite ends after {many(invites.minutes, "minute")}.</li>}
+          {invites && <li>A player can invite a friend to play. An invite ends after {lasts(invites.minutes)}.</li>}
           {recent_players && <li>Players see {listWords(recent_players)}.</li>}
           {invite_links && <li>Players can share invite links that work for {many(invite_links.days, "day")}.{invite_links.referral && ` Up to ${many(invite_links.referral.most, "new player")} count for who shared one.`}</li>}
           {groups.map((group) => <li key={group.key}><b>{group.title}:</b> {groupWords(group)}</li>)}
@@ -141,9 +146,13 @@ function Invites({ setup: { invites, friends }, numbers, reload, live }: Works) 
   const { app } = useApp();
   const setting = useSetting(reload);
   const { save, asked, setAsked } = setting;
-  const [minutes, setMinutes] = useState(String(invites?.minutes ?? INVITES.minutes.usual));
-  useEffect(() => setMinutes(String(invites?.minutes ?? INVITES.minutes.usual)), [invites?.minutes]);
-  const fits = !wrongNumber(minutes, INVITES.minutes.least, INVITES.minutes.most);
+  const kept = invites?.minutes ?? INVITES.minutes.usual;
+  const [unit, setUnit] = useState<Unit>(unitOf(kept));
+  const [time, setTime] = useState(String(kept / MINUTES_IN[unitOf(kept)]));
+  useEffect(() => (setUnit(unitOf(kept)), setTime(String(kept / MINUTES_IN[unitOf(kept)]))), [kept]);
+  const most = Math.floor(INVITES.minutes.most / MINUTES_IN[unit]);
+  const minutes = Number(time) * MINUTES_IN[unit];
+  const can = live && !wrongNumber(time, INVITES.minutes.least, most) && minutes !== invites?.minutes;
   return (
     <Turn
       id="invites"
@@ -152,15 +161,24 @@ function Invites({ setup: { invites, friends }, numbers, reload, live }: Works) 
       on={!!invites}
       disabled={!live || save.busy || (!friends && !invites)}
       onChange={(on) => (on ? setAsked(true) : void save.act({ invites: null }, "Invites to play are off."))}
-      about={<>A player invites a friend to a round that runs now, and your game sends the code of the room with it. <a href="/docs/social#invites">How to build it</a></>}
+      about={<>A player invites a friend to play, and your game sends the code of the room with it. <a href="/docs/social#invites">How to build it</a></>}
     >
       {!friends && <NeedsFriends what="Invites" />}
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       {invites && (
         <>
-          <form className="ask" onSubmit={(e) => (e.preventDefault(), live && fits && Number(minutes) !== invites.minutes && save.act({ invites: { minutes: Number(minutes) } }, "The time of an invite is saved."))}>
-            <Num label="Minutes until an invite ends" hint="It counts for new invites." least={INVITES.minutes.least} most={INVITES.minutes.most} value={minutes} onChange={(to) => (save.clear(), setMinutes(to))} disabled={!live} />
-            <Button type="submit" {...save.button} disabled={!live || !fits || Number(minutes) === invites.minutes}>Save the time</Button>
+          <form className="stack" onSubmit={(e) => (e.preventDefault(), can && save.act({ invites: { minutes } }, "The time of an invite is saved."))}>
+            <div className="pair">
+              <Num label="An invite ends after" least={INVITES.minutes.least} most={most} value={time} onChange={(to) => (save.clear(), setTime(to))} disabled={!live} />
+              <Pick
+                label="Unit"
+                value={unit}
+                onChange={(to) => (save.clear(), setUnit(to))}
+                options={[{ value: "minutes", label: "Minutes", disabled: !live }, { value: "hours", label: "Hours", disabled: !live }, { value: "days", label: "Days", disabled: !live }]}
+              />
+            </div>
+            <p className="hint">Minutes are enough for a round that starts now. For a match over days, give your friend some days, {lasts(INVITES.minutes.most)} at most. It counts for new invites.</p>
+            <div className="row"><Button type="submit" {...save.button} disabled={!can}>Save the time</Button></div>
           </form>
           <p className="quiet small">A friend sees the invite when your game asks for the list. To put it into their inbox too, add a text for <code>invite</code> under <Link to={`/app/${app.id}/messages`}>Messages</Link>.</p>
           <Figures of={{ invites, invite_links: null }} numbers={numbers} />

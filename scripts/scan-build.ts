@@ -42,6 +42,7 @@ const ALLOWED: { file: RegExp; word: string; why: string }[] = [
   ...["code_batch", "news_taken"].map((word) => ({ file: /\/docs\/(your-data\.(html|md)|search\.json)$/, word, why: "Two kinds of line in a file of a studio have the name of their table, and whoever reads the file needs it." })),
   { file: /\/docs\/(cost\.(html|md)|search\.json)$/, word: "Durable Objects", why: "Whoever runs a copy finds this name on the bill and beside the second spending limit." },
   ...["OPS_ROOT_EMAIL", "AUTH_ORIGIN", "MAIL_FROM", "PLAYER_MAIL_FROM", "SIGN_IN", "AUTO_UPDATE"].map((word) => ({ file: /\/docs\/(your-own-copy\.(html|md)|search\.json)$/, word, why: "Whoever has a copy from the deploy button writes this one at Cloudflare or in wrangler.jsonc." })),
+  { file: /./, word: "stand_in", why: "The API has a field and a webhook with the name of this table." },
 ];
 
 /** Cloudflare reads these two as settings and never serves them. */

@@ -22,10 +22,13 @@ const waits = ({ members }: Unit) => members[0]!.kind.wait_seconds * SECOND;
 /** Players of one kind who want the same, and are hidden from everybody or are not. Only they can meet. */
 const sameFor = (one: Waiting) => JSON.stringify([one.kind.key, one.hidden, ...one.kind.match_on.map((name) => one.fields[name] ?? "")]);
 const blocked = (one: Unit, other: Unit) => one.members.some((a) => other.members.some((b) => a.blocks.includes(b.handle) || b.blocks.includes(a.handle)));
-/** From when two fit: the longer the newer one waits, the further apart their ratings can be. */
-const fitsAt = (one: Unit, other: Unit) => Math.max(one.since, other.since) + Math.max(0, (Math.abs(one.rating - other.rating) - MATCHMAKING.near) / MATCHMAKING.wider) * SECOND;
+/** From when two fit: the longer they wait, the further apart their ratings can be. */
+const fitsAt = (one: Unit, other: Unit, from: Whose) => from(one.since, other.since) + Math.max(0, (Math.abs(one.rating - other.rating) - MATCHMAKING.near) / MATCHMAKING.wider) * SECOND;
 
-export function groups(all: Waiting[], now: number): Groups {
+/** Whose waiting counts for two: `Math.max` is that of the newer one, and `Math.min` that of whoever waits longer. */
+type Whose = (one: number, other: number) => number;
+
+export function groups(all: Waiting[], now: number, from: Whose = Math.max): Groups {
   const said: Groups = { go: [], nobody: [], next: null };
   const later = (time: number) => {
     if (time > now && (said.next === null || time < said.next)) said.next = time;
@@ -57,7 +60,7 @@ export function groups(all: Waiting[], now: number): Groups {
       let size = first.members.length;
       for (const other of pool) {
         if (size === seats.most) break;
-        if (other === first || gone.has(other) || size + other.members.length > seats.most || group.some((one) => blocked(one, other) || fitsAt(one, other) > now)) continue;
+        if (other === first || gone.has(other) || size + other.members.length > seats.most || group.some((one) => blocked(one, other) || fitsAt(one, other, from) > now)) continue;
         group.push(other);
         size += other.members.length;
       }
@@ -73,7 +76,7 @@ export function groups(all: Waiting[], now: number): Groups {
     left.forEach((one, i) => {
       later(one.since + waits(one) / 2);
       later(one.since + waits(one));
-      for (const other of left.slice(i + 1)) if (!blocked(one, other)) later(fitsAt(one, other));
+      for (const other of left.slice(i + 1)) if (!blocked(one, other)) later(fitsAt(one, other, from));
     });
   }
   return said;

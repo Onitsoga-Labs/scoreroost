@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import type { MessageLine, WebhookLine, Webhooks as Said } from "../worker/contract";
+import { RULES } from "../worker/numbers";
 import type { WEBHOOK_EVENTS } from "../worker/schemas";
 import { useApp } from "./app";
-import { api, useAct, useData } from "./api";
+import { type Problem, api, useAct, useData } from "./api";
 import { useRows } from "./motion";
 import { Need } from "./privacy";
 import "./settings.css";
-import { Ask, Button, Check, Code, Empty, Field, Icon, Loaded, Part, Sign, State, Switch, When, Wrong, useTell } from "./ui";
+import { Ask, Button, Check, Code, Empty, Field, Icon, Loaded, Part, Sign, State, Switch, When, Wrong, count, useTell } from "./ui";
 import { type Health, advice, healthOf } from "./webhook-health";
 
 /** What we tell a developer's server of, in words. A kind without words here is a type error. */
@@ -21,6 +22,7 @@ const KINDS: Record<(typeof WEBHOOK_EVENTS)[number], string> = {
   "message.gift_taken": "A player took a gift from a message",
   "score.waiting": "A score waits for your server",
   "room.finished": "A match ended",
+  "room.move": "Judge the moves of a match",
   "player.deleted": "A player was deleted",
   "gift_code.redeemed": "A player redeemed a gift code",
   "purchase.counted": "A purchase counted",
@@ -37,6 +39,7 @@ const KINDS: Record<(typeof WEBHOOK_EVENTS)[number], string> = {
 };
 /** A line from the server names its kind as text. */
 const wordsFor = (kind: string) => (kind === "test" ? "A test from here or your server" : ((KINDS as Record<string, string>)[kind] ?? kind));
+const JUDGES = "room.move"; // The one event that is a question. It never waits in the list of messages.
 const MOST = 3;
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 
@@ -50,22 +53,27 @@ const HEALTH: Record<Health, [is: "good" | "warn" | "bad" | "none" | "wait", wor
   stopped: ["bad", "Turned off by us"],
   off: ["none", "Off"],
   waiting: ["wait", "No answer yet"],
-  quiet: ["none", "Nothing sent lately"],
+  quiet: ["none", "No messages lately"],
 };
 
-/** The address and the kinds, for a new webhook and for a change. */
-function HookFields({ url, events, onUrl, onEvents, wrong }: { url: string; events: string[]; onUrl: (url: string) => void; onEvents: (events: string[]) => void; wrong?: string }) {
+const TAKEN = "one_rules_webhook";
+/** The refusal in the words of this page. The server names the event by its code. */
+const inWords = (problem?: Problem) => (problem?.code === TAKEN ? { ...problem, message: `Another webhook judges the moves already, and only one can. Take “${KINDS[JUDGES]}” from that one first.` } : problem);
+
+/** The address and the kinds, for a new webhook and for a change. `judge`: another webhook that judges the moves. */
+function HookFields({ url, events, onUrl, onEvents, wrong, judge }: { url: string; events: string[]; onUrl: (url: string) => void; onEvents: (events: string[]) => void; wrong?: string; judge?: WebhookLine }) {
+  const box = (kind: string, about: string, disabled?: boolean) => <Check key={kind} label={wordsFor(kind)} about={about} disabled={disabled} checked={events.includes(kind)} onChange={(checked) => onEvents(checked ? [...events, kind] : events.filter((one) => one !== kind))} />;
   return (
     <>
       <Field label="Address on your server" hint="An https address with a domain name." className="mono" inputMode="url" value={url} onChange={onUrl} maxLength={500} autoComplete="off" spellCheck={false} placeholder="https://game.example/hooks/scoreroost" wrong={wrong} />
       <Need of="webhooks" />
       <fieldset className="field">
         <legend>Tell it when</legend>
-        <div>
-          {Object.entries(KINDS).map(([kind, words]) => (
-            <Check key={kind} label={words} about={kind} checked={events.includes(kind)} onChange={(checked) => onEvents(checked ? [...events, kind] : events.filter((one) => one !== kind))} />
-          ))}
-        </div>
+        <div>{Object.keys(KINDS).map((kind) => kind !== JUDGES && box(kind, kind))}</div>
+      </fieldset>
+      <fieldset className="field">
+        <legend>Ask it to</legend>
+        <div>{box(JUDGES, judge ? `${JUDGES}. ${hostOf(judge.url)} does this already, and only one webhook can.` : `${JUDGES}. We ask during a match and wait for the answer. Only one webhook can do this.`, !!judge && !events.includes(JUDGES))}</div>
       </fieldset>
     </>
   );
@@ -101,6 +109,7 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
     tell(what === "change" ? "The webhook is saved." : what === "remove" ? "The webhook is removed." : "The new secret is shown under the webhook.");
   });
   const close = () => (setAsked(undefined), act.clear());
+  const judge = data.data?.webhooks.find(({ events }) => events.includes(JUDGES));
 
   return (
     <Part sign="webhook" title="Webhooks" side={<a href="/docs/webhooks#check">How to check the signature</a>}>
@@ -137,18 +146,18 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
               ) : webhooks.length ? (
                 <details>
                   <summary>Add another webhook</summary>
-                  <NewHook reload={data.reload} />
+                  <NewHook judge={judge} reload={data.reload} />
                 </details>
               ) : (
-                <NewHook reload={data.reload} />
+                <NewHook judge={judge} reload={data.reload} />
               ))}
             {webhooks.length > 0 && <Messages messages={messages} webhooks={webhooks} reload={data.reload} />}
           </>
         )}
       </Loaded>
       {asked?.what === "change" && (
-        <Ask sign="change" title="Change the webhook" calm yes="Save the webhook" disabled={!changed.url.trim() || !changed.events.length} busy={act.busy} problem={act.problem} onYes={() => act.act(asked)} onNo={close}>
-          <HookFields url={changed.url} events={changed.events} onUrl={(url) => setChanged((old) => ({ ...old, url }))} onEvents={(events) => setChanged((old) => ({ ...old, events }))} />
+        <Ask sign="change" title="Change the webhook" calm yes="Save the webhook" disabled={!changed.url.trim() || !changed.events.length} busy={act.busy} problem={inWords(act.problem)} onYes={() => act.act(asked)} onNo={close}>
+          <HookFields judge={judge?.id === asked.hook.id ? undefined : judge} url={changed.url} events={changed.events} onUrl={(url) => setChanged((old) => ({ ...old, url }))} onEvents={(events) => setChanged((old) => ({ ...old, events }))} />
         </Ask>
       )}
       {asked?.what === "secret" && (
@@ -169,7 +178,7 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
   );
 }
 
-function NewHook({ reload }: { reload: () => Promise<void> }) {
+function NewHook({ judge, reload }: { judge?: WebhookLine; reload: () => Promise<void> }) {
   const { at } = useApp();
   const tell = useTell();
   const [url, setUrl] = useState("");
@@ -181,9 +190,11 @@ function NewHook({ reload }: { reload: () => Promise<void> }) {
     await reload();
     tell("The webhook is added. Its secret is behind “Show the secret”.");
   });
+  const taken = make.problem?.code === TAKEN; // Every other refusal is about the address.
   return (
     <form className="stack" onSubmit={(e) => (e.preventDefault(), url.trim() && events.length && make.act())}>
-      <HookFields url={url} events={events} onUrl={setUrl} onEvents={setEvents} wrong={make.problem?.message} />
+      <HookFields url={url} events={events} onUrl={setUrl} onEvents={setEvents} judge={judge} wrong={taken ? undefined : make.problem?.message} />
+      {taken && <Wrong>{inWords(make.problem)!.message}</Wrong>}
       <div>
         <Button type="submit" icon="plus" {...make.button} disabled={!url.trim() || !events.length}>
           Add the webhook
@@ -231,6 +242,7 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
   };
   const { is, arrived, failed, lost } = healthOf(hook, messages);
   const [state, words] = HEALTH[is];
+  const told = hook.events.filter((kind) => kind !== JUDGES);
   const problem = show.problem ?? turn.problem ?? send.problem;
   return (
     <li className="hook">
@@ -270,6 +282,7 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
         )}
         <div role="status">{test !== undefined && <Tested message={messages.find((one) => one.number === test)} />}</div>
       </div>
+      {hook.events.includes(JUDGES) && <Judge hook={hook} />}
       {secret && <Code what="the secret" wrap>{secret}</Code>}
       {manage && (
         <div className="row hook-acts">
@@ -295,8 +308,51 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
         </div>
       )}
       {problem && <Wrong>{problem.message}</Wrong>}
-      <p className="quiet small">Told when: {hook.events.map(wordsFor).join(", ")}.</p>
+      {told.length > 0 && <p className="quiet small">Told when: {told.map(wordsFor).join(", ")}.</p>}
     </li>
+  );
+}
+
+const KB = 1024;
+const WORD = `a reason has 1 to ${RULES.word} small letters, numbers or _.`;
+/** What was wrong with a field of an answer, by its name in worker/schemas.ts and in `misfit` of worker/live-room/rules.ts. The first that fits counts, and one inside a field goes by that field. */
+const FIELDS: [name: string, says: string][] = [
+  ["turn.n", "It has to be a whole number that never goes down. After the start of a match, and after a turn whose time ran out, it has to be higher than before."],
+  ["turn.seats", "Give the seats of players who are still in the match, each one once. Computer players never get a turn: your server makes their moves by itself."],
+  ["turn.seconds", `Use a whole number from ${count(RULES.turn.least)} to ${count(RULES.turn.most)}, or leave it out.`],
+  ["turn", "Unless the match is over, each answer needs the turn that comes next, with its number and its seats."],
+  ["state", `It was missing or larger than ${RULES.bytes.state / KB} KB. Unless the match is over, send the whole state in each answer.`],
+  ["views", `Send one for each player who is still in the match, up to ${RULES.bytes.view / KB} KB each. If your game has no secrets, you can send one view for all.`],
+  ["view", `It was larger than ${RULES.bytes.view / KB} KB. Send only what a player needs to see.`],
+  ["result", "Name every seat once, with a place from 1. Leave out seats that no one took."],
+  ["no", `Only a move can be refused, and ${WORD}`],
+  ["void", `To end a match that counts for no one, give a reason: ${WORD}`],
+];
+/** What was wrong with the last answer that failed, and what to do. */
+function whatFailed({ because, status }: NonNullable<WebhookLine["rules_fault"]>) {
+  if (because === "no_answer") return `We got no whole answer in time. Your server has ${RULES.seconds.usual} seconds, or ${RULES.seconds.days} in a match over days.`;
+  if (because === "status") return advice(status).replace("a status from 200 to 299", "status 200"); // Here only 200 is a yes.
+  if (because === "too_large") return `The answer was larger than ${RULES.bytes.answer / KB} KB. Keep less in the state and in the views.`;
+  if (because === "not_json") return "The answer wasn't a JSON object. Look for an error page or an empty answer.";
+  const [, says] = FIELDS.find(([name]) => because === name || because.startsWith(`${name}.`)) ?? [];
+  return <>The field <code>{because}</code> didn't fit. {says}</>;
+}
+
+/** The webhook that judges the moves of matches: how that differs from a message, and the last answer that failed. */
+function Judge({ hook: { off, rules_fault: fault } }: { hook: WebhookLine }) {
+  return (
+    <div className="stack tight">
+      <p><b>Judges the moves of matches</b></p>
+      <p className="quiet small">We ask it during a match and wait for the answer. If players can leave a team behind for others, we also ask it before the game saves one. These questions never show under “Last messages”, and only one webhook can get them. <a href="/docs/match-rules">How your server judges a match</a></p>
+      {off && <p>While it's off, no new match of these room kinds can start. A match that is being played stands still at the next move. It ends without counting {RULES.silent.usual} seconds later, or {RULES.silent.days / 86_400} days later in a match over days.</p>}
+      {fault && (
+        <div className="stack tight tested">
+          <State is="warn">An answer in a match failed</State>
+          <p className="small">{whatFailed(fault)}</p>
+          <p className="quiet small">That was <When time={fault.at} />. We don't keep what was in an answer, so look in your server's log. This is the last one that failed, and it still shows after you fixed it.</p>
+        </div>
+      )}
+    </div>
   );
 }
 

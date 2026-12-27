@@ -66,7 +66,7 @@ export function listDeleted(store: Store, hash: string, at: number, now: number)
  * The tables that say whether a player has anything that is worth keeping. A feature that gives a player something adds its table here.
  * Two questions go by it: may a guest that the game made go early (clean.ts), and may an account take a guest in (signed-in.ts).
  */
-export const HOLDS = ["entry", "balance", "streak", "progress", "counter", "rank", "feedback", "save", "bond", "waiting_score", "owned", "purchase", "rating", "cup_player", "creation", "creation_mark"];
+export const HOLDS = ["entry", "balance", "streak", "progress", "counter", "rank", "feedback", "save", "bond", "waiting_score", "owned", "purchase", "rating", "cup_player", "creation", "creation_mark", "stand_in"];
 /** A gift in the inbox that nobody took is worth keeping too. The rest of an inbox is not, or a welcome text would keep every empty guest. */
 const HAS_OPEN_GIFT = "EXISTS (SELECT 1 FROM inbox WHERE inbox.player = player.number AND gift_json IS NOT NULL AND taken IS NULL)";
 /** The same as SQL, about the row of `player` in the statement around it. */
@@ -98,6 +98,7 @@ export function remove(store: Store, players: { number: number; id: string }[], 
     dropProofs(store, number);
     store.all("DELETE FROM passkey WHERE player = ?", number);
     store.all("DELETE FROM joined_sign_in WHERE player = ?", number);
+    store.all("DELETE FROM merged WHERE player = ?", number); // Where others went who were merged into them.
     store.all("DELETE FROM passkey_ask WHERE player = ?", number);
     store.all("DELETE FROM event_key WHERE player = ?", number);
     store.all("DELETE FROM event_log WHERE json_extract(event_json, '$.player') = ?", id);

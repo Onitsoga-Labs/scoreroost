@@ -8,7 +8,7 @@ import { type Tell, inboxLife, later, readInbox, tell, tellSoon, untell } from "
 import { newsLife } from "../worker/app-object/news";
 import { setHidden } from "../worker/app-object/hidden";
 import { mergePlayers } from "../worker/app-object/merge";
-import { NEW_SHARES, USUAL_MESSAGES, startGuest } from "../worker/app-object/made";
+import { PART_SHARES, USUAL_MESSAGES, startGuest } from "../worker/app-object/made";
 import { boardFor } from "../worker/app-object/board";
 import { clean } from "../worker/app-object/clean";
 import { countEvent, enter } from "../worker/app-object/score";
@@ -472,7 +472,7 @@ describe("a text that the app sends", () => {
       const small = (store.room = room(400)); // 12,000 rows a day, of which messages have 3,000.
       const kinds = () => store.all<{ kind: string }>("SELECT kind FROM inbox ORDER BY id").map(({ kind }) => kind);
       const say = (percent: number) => {
-        store.all("UPDATE usage_day SET messages = ?", (small.rows * NEW_SHARES.messages.server * percent) / 10_000);
+        store.all("UPDATE usage_day SET messages = ?", (small.rows * PART_SHARES.messages.server * percent) / 10_000);
         store.change(NOW, () => (tell(store, line(store, { key: `goal ${percent}` }), NOW), tell(store, line(store, { kind: "invite", of: undefined, key: `invite ${percent}`, data: null }), NOW)));
       };
       say(USUAL_MESSAGES - 1);

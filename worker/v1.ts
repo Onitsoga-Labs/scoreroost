@@ -18,6 +18,7 @@ import { progress } from "./calls/progress";
 import { serverPush } from "./calls/push";
 import { serverPurchases } from "./calls/purchases";
 import { serverRooms } from "./calls/rooms";
+import { serverStandIns } from "./calls/stand-ins";
 import { segments } from "./calls/segments";
 import { shown } from "./calls/shown";
 import { serverSaves } from "./calls/saves";
@@ -282,6 +283,7 @@ v1.route("/", serverItems); // What players own, and gift codes.
 // Purchases.
 v1.route("/", serverPurchases);
 v1.route("/", serverRooms); // Rooms.
+v1.route("/", serverStandIns);
 v1.route("/", serverTournaments); // Tournaments.
 v1.route("/", serverHealth); // Crash reports, and the results of A/B tests.
 // Creations.

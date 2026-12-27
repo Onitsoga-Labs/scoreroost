@@ -260,8 +260,6 @@ export type Repo = Pick<Hands, "fetch" | "say" | "wait"> & {
   /** Puts the files of the new version in place of the old ones. The .github folder belongs to the person. */
   replace(): void;
   write(file: string, text: string): void;
-  /** When the new version was made, in milliseconds, as its commit says. The workflow of version 0.1.1 and before has no other wait. */
-  made: number;
 };
 const partsOf = (json: string) => z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }).parse(JSON.parse(json)).version.split(".").map(Number) as [number, number, number];
 
@@ -276,7 +274,6 @@ export async function update(repo: Repo, env: Env) {
   if (env.GITHUB_EVENT_NAME === "schedule") {
     const byHand = 'Open Actions in this repo, choose "Update ScoreRoost" and press Run workflow. To stop the updates at night, set AUTO_UPDATE in wrangler.jsonc to "off".';
     if (step === 0) return say(`This copy has the newest version, ${version}.`);
-    if (Date.now() < repo.made + WAITS_DAYS * 86_400_000) return say(`Version ${version} is newer. It is less than ${WAITS_DAYS} days old, so it waits.`);
     if (now[0] > was[0]) stop(`Version ${version} is a big one, and it can need something from you. Nothing was changed. Read what is new at ${REPO}, then start it yourself. ${byHand}`);
     // The first commit is that of Cloudflare's form.
     const since = git("log", "-1", "--format=%H", "--fixed-strings", `--author=<${BY}>`).trim() || git("rev-list", "--max-parents=0", "HEAD").trim().split("\n").at(-1)!;
@@ -323,7 +320,6 @@ export async function repoIn(folder: string, hands: Hands): Promise<Repo> {
       for (const file of ours("ls-files", "-z", "--", ".", ":!.github").split("\0").filter(Boolean)) cpSync(join(root, file), join(folder, file));
     },
     write: (file, text) => writeFileSync(join(folder, file), text),
-    made: Number(ours("log", "-1", "--format=%ct")) * 1000,
   };
 }
 
@@ -360,10 +356,6 @@ if (import.meta.main) {
     if (command === undefined) await deploy(hands, process.env);
     else if (command === "update" && file) {
       await update(await repoIn(file, hands), process.env);
-    } else if (command === "keep" && file) {
-      // The workflow of version 0.1.0 brings the files in by itself and then calls this. It stays, because no update can change a workflow.
-      const { readFileSync, writeFileSync } = await import("node:fs");
-      writeFileSync(join(import.meta.dirname, "..", SETTINGS), kept(hands.read(SETTINGS) ?? stop(`${SETTINGS} is gone.`), readFileSync(file, "utf8")));
     } else stop("Use `bun scripts/button.ts`, or `bun scripts/button.ts update <folder>`.");
   } catch (error) {
     console.error(error instanceof Stop ? `\n${error.message}` : `\nThis stopped at something unexpected: ${(error as Error).message.split("\n")[0]}`);

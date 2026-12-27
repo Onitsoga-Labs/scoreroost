@@ -24,7 +24,6 @@ const send = async (who: Person, method: string, path: string) => {
 const listed = async (who: Person, studio: string) => (await (await who.open(`/api/people/${studio}/agents`)).json<StudioAgents>()).agents;
 
 beforeAll(async () => {
-  await run("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '20')");
   for (const who of [ann, bob, cat]) {
     await who.signIn();
     id[who.email] = (await env.DB.prepare("SELECT id FROM user WHERE email = ?").bind(who.email).first<string>("id"))!;

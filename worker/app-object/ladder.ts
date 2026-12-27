@@ -35,16 +35,17 @@ export const changesOf = (sides: Side[], weight: (one: Side, other: Side) => num
     return { seat: one.seat, rating, change: rating - one.rating };
   });
 
-/** How much the next match of these two counts, by how many of theirs moved a rating within 24 hours. By our clock, as the seats. */
+/** How much the next match of these two counts, by how many of theirs moved a rating within 24 hours. `counted` is that moment, by our clock, because a match over days ends long after they sat down. */
 function again(store: Store, one: number, other: number) {
   const [{ n }] = store.all<{ n: number }>(
-    "SELECT count(*) AS n FROM room_seat a CROSS JOIN room_seat b ON b.player = ? AND b.room = a.room WHERE a.player = ? AND a.counted = 1 AND b.counted = 1 AND a.at > ?",
+    "SELECT count(*) AS n FROM room_seat a CROSS JOIN room_seat b ON b.player = ? AND b.room = a.room WHERE a.player = ? AND a.counted > ? AND b.counted > 0",
     other,
     one,
     Date.now() - DAY,
   ) as [{ n: number }];
-  return n + 1 >= LADDER.none ? 0 : n + 1 >= LADDER.half ? 0.5 : 1;
+  return braked(n);
 }
+const braked = (times: number) => (times + 1 >= LADDER.none ? 0 : times + 1 >= LADDER.half ? 0.5 : 1);
 
 /** Halfway back to the start when the board began a new period since the last match. It happens with the next match, so no job writes a row for each player. */
 const fresh = (row: Rated | undefined, period: string | null): Rated =>
@@ -69,12 +70,15 @@ const periodNow = (store: Store, ladder: Ladder, now: number) => {
 
 /** Who sat where, for a result. `writes` is false for a player whom the developer only keeps: they are an opponent, and nothing about them is written. */
 export type Seated = { seat: number; player: number; party: number; writes: boolean };
+/** The side of what a player left behind: stand-ins.ts. It has a rating of its own, and `times` says how often the two met within 24 hours. `moved` hears the new rating. */
+export type StandsIn = { seat: number; rating: number; games: number; times: number; moved: (rating: number) => void };
 /** Moves the ratings of a match. A player who was deleted counts as one with the rating of the start. Call it only inside `store.change`. */
-export function rate(store: Store, ladder: Ladder, room: string, seated: Seated[], result: RoomResult, now: number): Change[] {
+export function rate(store: Store, ladder: Ladder, room: string, seated: Seated[], result: RoomResult, now: number, stands?: StandsIn): Change[] {
   const period = periodNow(store, ladder, now);
   const rows = new Map<number, Rated>();
   const sides = result.map(({ seat, place }): Side => {
     const who = seated.find((one) => one.seat === seat);
+    if (seat === stands?.seat) return { seat, player: null, party: 0, place, rating: stands.rating, games: stands.games };
     if (!who) return { seat, player: null, party: 0, place, rating: LADDER.start, games: LADDER.first };
     const row = fresh(rowOf(store, who.player, ladder.id), period);
     rows.set(seat, row);
@@ -83,12 +87,15 @@ export function rate(store: Store, ladder: Ladder, room: string, seated: Seated[
   if (sides.length < 2) return [];
   const known = new Map<string, number>();
   const weight = (one: Side, other: Side) => {
+    if (stands && (one.seat === stands.seat || other.seat === stands.seat)) return braked(stands.times);
     if (one.player === null || other.player === null) return 1;
     const pair = `${Math.min(one.seat, other.seat)} ${Math.max(one.seat, other.seat)}`;
     if (!known.has(pair)) known.set(pair, again(store, one.player, other.player));
     return known.get(pair)!;
   };
-  const changes = changesOf(sides, weight).filter(({ seat }) => seated.some((one) => one.seat === seat && one.writes));
+  const all = changesOf(sides, weight);
+  if (stands) stands.moved(all.find(({ seat }) => seat === stands.seat)!.rating);
+  const changes = all.filter(({ seat }) => seated.some((one) => one.seat === seat && one.writes));
   for (const { seat, rating } of changes) {
     const { player } = seated.find((one) => one.seat === seat)!;
     const row = rows.get(seat)!;
@@ -96,7 +103,7 @@ export function rate(store: Store, ladder: Ladder, room: string, seated: Seated[
     put(store, player, ladder.id, next);
     show(store, player, ladder, next, now);
   }
-  store.all("UPDATE room_seat SET counted = 1 WHERE room = ? AND seat >= 0", room);
+  store.all("UPDATE room_seat SET counted = ? WHERE room = ? AND seat >= 0", Date.now(), room);
   return changes;
 }
 

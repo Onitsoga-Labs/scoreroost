@@ -99,7 +99,7 @@ describe("the check of a file", () => {
 
 const run = (query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).run();
 const first = <T>(query: string, ...values: unknown[]) => env.DB.prepare(query).bind(...values).first<T>();
-const files = async () => (await env.PICTURES.list()).objects.map(({ key }) => key).sort();
+const files = async () => (await env.FILES.list()).objects.map(({ key }) => key).sort();
 /** Where the file of each row has to be. */
 const rows = async () => (await env.DB.prepare("SELECT id, workspace, app, kind, type FROM picture").all<Parameters<typeof keyOf>[0]>()).results.map(keyOf).sort();
 const fromPage = { Origin: SITE, "Sec-Fetch-Mode": "cors" };
@@ -149,7 +149,7 @@ describe("a logo", () => {
     for (const [type, file] of Object.entries(SMALLEST)) {
       const address = await upload(ann, studioLogo(), file);
       const id = idIn(address);
-      const key = `${actor.workspace}/logo/${id}.${{ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[type]}`;
+      const key = `studios/${actor.workspace}/logo/${id}.${{ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" }[type]}`;
       expect([await rows(), await files()]).toEqual([[key], [key]]);
       expect(await first("SELECT app, kind, type, bytes, made_by FROM picture")).toEqual({ app: null, kind: "logo", type, bytes: file.length, made_by: actor.user });
       expect((await seen(ann)).workspaces).toMatchObject([{ logo: address }]);
@@ -287,9 +287,9 @@ describe("who may set a logo", () => {
 
 /** Runs `then` when the file of an upload is about to be stored: its row is there, and the logo is not yet. */
 const beforeStoring = (then: (call: number) => unknown) => {
-  const put = env.PICTURES.put.bind(env.PICTURES);
+  const put = env.FILES.put.bind(env.FILES);
   let calls = 0;
-  vi.spyOn(env.PICTURES, "put").mockImplementation(async (...args: Parameters<R2Bucket["put"]>) => {
+  vi.spyOn(env.FILES, "put").mockImplementation(async (...args: Parameters<R2Bucket["put"]>) => {
     await then(++calls);
     return put(...args);
   });
@@ -304,14 +304,14 @@ describe("changes that meet or stop half way", () => {
     const logos = await Promise.all([upload(ann, studioLogo()), upload(ann, studioLogo(), webp())]);
     const logo = (await logoIn("workspace", actor.workspace))!;
     expect(logos.map(idIn)).toContain(logo);
-    expect((await rows()).map((key) => key.replace(/\.\w+$/, ""))).toEqual([`${actor.workspace}/logo/${logo}`]);
+    expect((await rows()).map((key) => key.replace(/\.\w+$/, ""))).toEqual([`studios/${actor.workspace}/logo/${logo}`]);
     expect(await files()).toEqual(await rows());
   });
 
   it("keeps the old logo when the file is not stored, and takes the row that was left with a later change", async () => {
     const old = await upload(ann, studioLogo());
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(env.PICTURES, "put").mockRejectedValueOnce(new Error("R2 did not answer"));
+    vi.spyOn(env.FILES, "put").mockRejectedValueOnce(new Error("R2 did not answer"));
     expect((await call(ann, "POST", studioLogo(), png())).status).toBe(500);
     expect([await logoIn("workspace", actor.workspace), (await rows()).length, (await files()).length]).toEqual([idIn(old), 2, 1]);
     await upload(ann, studioLogo());
@@ -320,7 +320,7 @@ describe("changes that meet or stop half way", () => {
     await upload(ann, studioLogo());
     expect([(await rows()).length, (await files()).length]).toEqual([1, 1]);
     // Taking the logo away takes all of it at once.
-    vi.spyOn(env.PICTURES, "put").mockRejectedValueOnce(new Error("R2 did not answer"));
+    vi.spyOn(env.FILES, "put").mockRejectedValueOnce(new Error("R2 did not answer"));
     await call(ann, "POST", studioLogo(), png());
     await call(ann, "DELETE", studioLogo());
     expect([await rows(), await files()]).toEqual([[], []]);
@@ -329,7 +329,7 @@ describe("changes that meet or stop half way", () => {
   it("answers with the new logo when the old file cannot be removed, and removes it later", async () => {
     await upload(ann, appLogo());
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(env.PICTURES, "delete").mockRejectedValueOnce(new Error("R2 did not answer"));
+    vi.spyOn(env.FILES, "delete").mockRejectedValueOnce(new Error("R2 did not answer"));
     const fresh = await upload(ann, appLogo());
     expect([await logoIn("app", app), (await rows()).length, (await files()).length]).toEqual([idIn(fresh), 2, 2]);
     await call(ann, "DELETE", appLogo());
@@ -415,7 +415,7 @@ describe("the address of a picture", () => {
     expect(await status(address)).toBe(404);
     await run("UPDATE workspace SET state = 'active'");
     expect(await status(address)).toBe(200);
-    await env.PICTURES.delete(`${actor.workspace}/logo/${idIn(address)}.png`);
+    await env.FILES.delete(`studios/${actor.workspace}/logo/${idIn(address)}.png`);
     expect(await status(address)).toBe(404);
   });
 
@@ -436,12 +436,12 @@ describe("the end of a picture", () => {
     const stays = (await createApp(env.DB, dan.actor, "Stays"))!;
     const kept = await upload(ann, studioLogo());
     for (const path of [`/api/studios/${dan.actor.workspace}/logo`, appLogo(gone.id), appLogo(stays.id)]) await upload(dan.person, path);
-    const of = async (workspace: string) => [(await rows()).filter((key) => key.startsWith(workspace)).length, (await files()).filter((key) => key.startsWith(workspace)).length];
+    const of = async (workspace: string) => [(await rows()).filter((key) => key.startsWith(`studios/${workspace}/`)).length, (await files()).filter((key) => key.startsWith(`studios/${workspace}/`)).length];
     expect(await of(dan.actor.workspace)).toEqual([3, 3]);
-    // Folders that a person understands. No id of an app is the word `logo`.
-    expect((await files()).filter((key) => key.startsWith(dan.actor.workspace)).map((key) => key.split("/").slice(1, -1).join("/")).sort()).toEqual(["logo", `${gone.id}/logo`, `${stays.id}/logo`].sort());
+    // Folders that a person understands.
+    expect((await files()).filter((key) => key.startsWith(`studios/${dan.actor.workspace}/`)).map((key) => key.split("/").slice(2, -1).join("/")).sort()).toEqual(["logo", `apps/${gone.id}/logo`, `apps/${stays.id}/logo`].sort());
     expect([gone.id, stays.id, dan.actor.workspace].every((id) => /^[\w-]{16}$/.test(id))).toBe(true);
-    await env.PICTURES.put(`${dan.actor.workspace}/${gone.id}/icons/no-row-knows-this.png`, "x");
+    await env.FILES.put(`studios/${dan.actor.workspace}/apps/${gone.id}/icons/no-row-knows-this.png`, "x");
 
     await deleteApp(env, gone);
     expect(await of(dan.actor.workspace)).toEqual([2, 2]);
@@ -450,12 +450,12 @@ describe("the end of a picture", () => {
     expect(await of(dan.actor.workspace)).toEqual([1, 1]);
 
     await upload(dan.person, appLogo(stays.id));
-    await env.PICTURES.put(`${dan.actor.workspace}/logo/no-row-knows-this.png`, "x");
-    await env.PICTURES.put(`${dan.actor.workspace}more/other`, "x"); // Another folder.
+    await env.FILES.put(`studios/${dan.actor.workspace}/logo/no-row-knows-this.png`, "x");
+    await env.FILES.put(`studios/${dan.actor.workspace}more/other`, "x"); // Another folder.
     await deleteStudio(env, dan.actor.workspace);
     await forgetPictures(env, { workspace: dan.actor.workspace });
-    expect([await rows(), await files()]).toEqual([[`${actor.workspace}/logo/${idIn(kept)}.png`], [`${actor.workspace}/logo/${idIn(kept)}.png`, `${dan.actor.workspace}more/other`].sort()]);
-    await env.PICTURES.delete(`${dan.actor.workspace}more/other`);
+    expect([await rows(), await files()]).toEqual([[`studios/${actor.workspace}/logo/${idIn(kept)}.png`], [`studios/${actor.workspace}/logo/${idIn(kept)}.png`, `studios/${dan.actor.workspace}more/other`].sort()]);
+    await env.FILES.delete(`studios/${dan.actor.workspace}more/other`);
   });
 
   it("can be taken down by the desk, which hears which studio it was", async () => {

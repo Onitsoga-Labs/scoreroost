@@ -30,7 +30,7 @@ type Settings = { variants: Values[]; goal: Goal; share: number };
 export type Test = { id: number; key: string; title: string; starts: string; until: string } & Settings;
 type Player = { number: number; id: string };
 
-/** Settings that cannot be read take part in nothing, and end as too early. A newer version could have made them. */
+/** Settings that cannot be read take part in nothing, and end as too early: one damaged row must not stop the timers of the app. */
 const isWhole = ({ variants, goal, share }: Partial<Settings>) => Array.isArray(variants) && variants.length > 0 && !!goal && typeof share === "number";
 const runs = (test: Test, today: string) => test.starts <= today && today < test.until && isWhole(test);
 /** Those that run now. An app without one reads nothing. */

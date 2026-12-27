@@ -3,7 +3,7 @@ import { noteChange } from "../changes";
 import { redeemGift } from "../gift-code-tries";
 import { full, strangersOut } from "../guard";
 import { visitorOf } from "../limit";
-import { codeBatch, itemBuy, itemChange, itemLogPart, itemUsed, moreCodes, playerId, redeem, ruleKey, wear } from "../schemas";
+import { codeBatch, itemBuy, itemChange, itemLogPart, itemUsed, moreCodes, outfit, playerId, redeem, ruleKey, wear } from "../schemas";
 import { type Api, answer, json, keyOf, object, read, refuse, small, under } from "../wire";
 import { named, proved } from "./friends";
 
@@ -38,19 +38,31 @@ for (const [calls, base, find] of [
   });
 
   // To take something off passes a full limit. To put it on does not, and is refused before it uses up what a player may still take away today.
+  const overFull = (c: Context<Api>) => {
+    const stop = calls === serverItems ? full(c.var.app, { writes: true, stranger: false }) : null;
+    if (stop) return refuse(c, "over_budget", { product: stop.product, level: stop.level });
+    return calls === gameItems && strangersOut(c.var.app.room) ? refuse(c, "over_budget") : null;
+  };
   calls.put(`${base}/worn/:slot`, small, async (c) => {
     const slot = read(c, ruleKey, c.req.param("slot"));
     if ("no" in slot) return slot.no;
     const body = read(c, wear, await json(c));
     if ("no" in body) return body.no;
-    const { app } = c.var;
-    if (body.ok.item !== null) {
-      const stop = calls === serverItems ? full(app, { writes: true, stranger: false }) : null;
-      if (stop) return refuse(c, "over_budget", { product: stop.product, level: stop.level });
-      if (calls === gameItems && strangersOut(app.room)) return refuse(c, "over_budget");
-    }
-    const found = await find(c, body.ok.item === null ? null : "items");
-    return "no" in found ? found.no : answer(c, await object(c).wearItem(found.who, slot.ok, body.ok.item, app.room));
+    const puts = body.ok.item !== null;
+    const stop = puts && overFull(c);
+    if (stop) return stop;
+    const found = await find(c, puts ? "items" : null);
+    return "no" in found ? found.no : answer(c, await object(c).wearItem(found.who, slot.ok, body.ok.item, c.var.app.room));
+  });
+
+  calls.put(`${base}/worn`, small, async (c) => {
+    const body = read(c, outfit, await json(c));
+    if ("no" in body) return body.no;
+    const puts = Object.keys(body.ok.worn).length > 0;
+    const stop = puts && overFull(c);
+    if (stop) return stop;
+    const found = await find(c, puts ? "items" : null);
+    return "no" in found ? found.no : answer(c, await object(c).wearOutfit(found.who, body.ok.worn, c.var.app.room));
   });
 
   calls.post(`${base}/redeem`, small, async (c) => {

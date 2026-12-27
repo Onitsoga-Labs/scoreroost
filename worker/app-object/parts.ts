@@ -1,10 +1,11 @@
 import type { z } from "zod";
 import type { Room } from "../guard";
-import { type GameVersions, type CreationsSetting, type LadderInput, type NewSetting, type PushSetting, type RoomKindInput, type Setup, type TournamentInput, type sentBy } from "../schemas";
+import { type GameVersions, type CreationsSetting, type LadderInput, type PartSetting, type PushSetting, type RoomKindInput, type Setup, type TournamentInput, type sentBy } from "../schemas";
 import type { listBoards } from "./board";
 import { crashLife } from "./crash";
 import { creationsLife } from "./creations";
 import { experimentLife } from "./experiment";
+import { searchLife } from "./find-match";
 import { giftCodesLife } from "./gift-codes";
 import { groupsLife } from "./groups";
 import { inboxLife } from "./inbox";
@@ -16,12 +17,13 @@ import { type PurchaseSettings, purchasesLife } from "./purchases";
 import { pushLife } from "./push";
 import { recentLife } from "./recent";
 import { roomsLife } from "./rooms";
+import { standInsLife } from "./stand-ins";
 import type { Refusal } from "./score";
 import { type Refused, type Rules, type Saved, type TurnedOff, rulesOf } from "./setup";
 import { DAY, type Store } from "./store";
 import { tournamentLife } from "./tournament";
 
-/** The settings of the new parts as they are stored. Each is a row of `extra` with kind `part`, so an event reads them with the rest of the setup. */
+/** The settings of the parts as they are stored. Each is a row of `extra` with kind `part`, so an event reads them with the rest of the setup. */
 export type Parts = {
   /** `order`: the keys of the templates, as they were sent. The first one that fits is taken. */
   messages: { inbox_days?: number; order?: string[]; push?: PushSetting | null };
@@ -83,7 +85,7 @@ export type PartLife = {
    */
   check?(store: Store, sent: Partial<Setup>, after: Whole, now: number, copied: boolean): Refused | Checked | null;
   /** Its settings. */
-  settings?: { [Name in NewSetting]?: Setting<Parts[Name]> };
+  settings?: { [Name in PartSetting]?: Setting<Parts[Name]> };
   /** What one thing of its lists does, in plain sentences. */
   words?: { [List in Exclude<keyof Rules, "parts">]?: (one: Rules[List][number], after: Whole) => string };
   /** A player goes. Both sides of a row that names two. The row of the player is still there, and goes right after it. */
@@ -126,7 +128,9 @@ export const lives = (): PartLife[] => [
   itemsLife,
   giftCodesLife,
   purchasesLife,
+  standInsLife, // Before the rooms: it looks for the seats of a guest.
   roomsLife,
+  searchLife,
   tournamentLife,
   crashLife,
   experimentLife,
@@ -147,9 +151,9 @@ export function checkParts(store: Store, sent: Partial<Setup>, after: Whole, now
   return all;
 }
 /** The one setting, as its part has it. */
-export const settingOf = (name: NewSetting) => lives().find(({ settings }) => settings?.[name])?.settings![name] as Setting<unknown> | undefined;
+export const settingOf = (name: PartSetting) => lives().find(({ settings }) => settings?.[name])?.settings![name] as Setting<unknown> | undefined;
 
-/** The noes in `player` that came with the new parts. `no_creations` is a stop by the developer. A copy of the app and the restore of one go through this list too. */
+/** The noes in `player` that came with the parts. `no_creations` is a stop by the developer. A copy of the app and the restore of one go through this list too. */
 export const NEW_NOES = ["no_invites", "no_recent", "no_groups", "no_creations"] as const;
 
 /** The noes of a player go to another one: it is the same person. A no to groups also takes the player out of theirs. */

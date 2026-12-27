@@ -279,7 +279,7 @@ describe("an address that has nothing", () => {
 
   it("is not a page of the app: public/_redirects names every page of src/main.tsx", () => {
     const pages = [...main.matchAll(/<Route path="(\/[^"]+)"/g)].map(([, path]) => path!.replace("/*", "")).filter((path) => path !== "/kit"); // Only vite dev has /kit.
-    expect(pages).toEqual(expect.arrayContaining(["/signin", "/connect", "/invite", "/app", "/ops"]));
+    expect(pages).toEqual(expect.arrayContaining(["/signin", "/connect", "/app", "/ops"]));
     for (const page of pages) expect(isApp(page), page).toBe(true);
     for (const address of ["/app/x", "/app/x/boards/+new", "/ops/apps/x"]) expect(isApp(address), address).toBe(true);
     for (const address of ["/", "/nothing", "/docs", "/docs/nothing", "/appx", "/signin/x"]) expect(isApp(address), address).toBe(false);

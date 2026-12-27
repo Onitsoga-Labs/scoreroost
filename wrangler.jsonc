@@ -31,7 +31,7 @@
   },
   "r2_buckets": [
     { "binding": "BACKUPS", "bucket_name": "scoreroost-backups", "jurisdiction": "eu" },
-    { "binding": "PICTURES", "bucket_name": "scoreroost-pictures", "jurisdiction": "eu" } // Logos: worker/pictures.ts. Apart from the backups.
+    { "binding": "FILES", "bucket_name": "scoreroost-files", "jurisdiction": "eu" } // Files of studios, such as logos and icons: worker/pictures.ts. Apart from the backups.
   ],
   "ai": { "binding": "AI" }, // Workers AI, for the AI checks: worker/clef.ts. Nothing asks it until somebody turns a check on.
   "send_email": [{ "name": "EMAIL" }], // worker/mail.ts. On this machine the text of a mail goes to a file, and the log names it.

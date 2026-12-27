@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { missesOf } from "../worker/live-room/referee";
+import { ROOMS } from "../worker/numbers";
 import { ladder, roomAnswer, roomKind } from "../worker/schemas";
 import { type Element, all, mount, one, settle, words } from "./hooks";
 
@@ -44,7 +46,7 @@ const field = (tree: unknown, label: string) => all(tree, ({ props }) => typeof 
 const posts = () => calls.filter(({ method }) => method === "POST");
 
 const DUEL = { ...roomKind.parse({ key: "duel", title: "Duel", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 30 }), reads: "A match for 2 players." };
-const COUNTS = { open: 1, running: 2, waits: 1, ended_7d: 40, disputed_7d: 2, stopped_7d: 0, too_long_7d: 0 };
+const COUNTS = { open: 1, running: 2, waits: 1, ended_7d: 40, disputed_7d: 2, stopped_7d: 0, too_long_7d: 0, rules_failed_7d: 0 };
 const NUMBERS = { ...COUNTS, kinds: { duel: COUNTS }, ladders: [], list: [], next: null };
 const EMPTY = { streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [], rooms: [], ladders: [] };
 const BOARD = { key: "ratings", title: "Ratings", mode: "latest", order: "high", ties: "shared", archived: false };
@@ -135,6 +137,12 @@ it("says which messages about turns a match over days has, and opens the text th
   const off = await turns();
   expect(says(off)[0]).toEqual(["no text yet", "off"]);
   expect(words(off)).toContain("6 hours before the time is over");
+  // Only a kind with teams left behind has the third line, and one text for all news about a match doesn't cover it.
+  const teams = { from: "server", offer: 3, keep_days: 30 };
+  has([{ ...long, stand_ins: teams }], [{ key: "any", on: "room", of: null, off: false }]);
+  expect(says(await turns())).toEqual([["on", "no text yet", "no text yet"], ["/app/a1/messages/text/any", "/app/a1/messages/text/+new?on=room&of=turn_ends", "/app/a1/messages/text/+new?on=room&of=stand_in"]]);
+  has([{ ...long, turn_seconds: 60, stand_ins: teams }], [{ key: "team", on: "room", of: "stand_in", off: false }]); // Nobody is reminded of so short a turn.
+  expect(says(await turns())).toEqual([["on"], ["/app/a1/messages/text/team"]]);
   has([long], [], { messages: null });
   const none = await turns();
   expect([says(none), words(none).includes("Messages to players are off")]).toEqual([[[], []], true]);
@@ -190,6 +198,169 @@ it("makes a kind that the server takes, whatever was chosen before", async () =>
   await settle();
   expect(posts().at(-1)!.body).toEqual({ rooms: [sheet().item], check: false });
   expect(went).toHaveBeenCalledWith("/app/a1/rooms#room-duel");
+});
+
+const editKind = async (setup: object = EMPTY) => {
+  const { EditRoomKind } = await page("room-forms");
+  answer = ({ method }) => (method === "POST" ? { saved: true, rooms: [] } : setup);
+  const edit = inside(show(() => EditRoomKind()).out);
+  await settle();
+  const form = inside(loaded(edit.out));
+  return {
+    out: () => form.out,
+    item: () => one(form.out, "RoomSheet").props.item,
+    set: async (label: string, to: unknown) => (field(form.out, label).onChange(to), await settle()),
+    there: (label: string) => all(form.out, ({ props }) => typeof props.label === "string" && props.label.startsWith(label)).length > 0,
+    may: (label: string, value: string) => !field(form.out, label).options.find((one: any) => one.value === value).disabled,
+  };
+};
+
+it("lets a server judge each move only where players take turns, and sends what fits", async () => {
+  const LADDER = { off: false, board: "ratings", reads: "" };
+  const form = await editKind({ ...EMPTY, ladders: [{ ...LADDER, key: "fun", title: "Fun", referee: "agree" }, { ...LADDER, key: "ranked", title: "Ranked", referee: "server" }] });
+  await form.set("Title", "Words");
+  await form.set("Who moves when", "together");
+  await form.set("Rounds", "5");
+  expect(form.may("Who says how it ended", "rules")).toBe(false);
+  await form.set("Who moves when", "turns");
+  await form.set("Seconds for a round", "nonsense"); // It is not on the page any more, so it can't stop the save.
+  expect([form.item(), form.may("Who says how it ended", "rules"), has(form.out(), "MoveHook")]).toEqual([null, true, false]);
+  await form.set("Who says how it ended", "rules");
+  expect([form.there("Rounds"), form.there("Seconds for a round"), form.may("Who moves when", "together"), form.may("Who moves when", "free"), has(form.out(), "MoveHook")]).toEqual([false, false, false, false, true]);
+  expect(all(inside(one(form.out(), "MoveHook")).out, ({ props }) => props.href === "/docs/match-rules")).toHaveLength(1);
+  expect(field(form.out(), "Ladder").options.map(({ value }: any) => value)).toEqual(["", "ranked"]);
+  await form.set("Ladder", "ranked");
+  await form.set("Players can close the game between moves", true);
+  expect(roomKind.parse(form.item())).toEqual(form.item());
+  expect(form.item()).toMatchObject({ referee: "rules", moves: "turns", rounds: 1, round_seconds: null, away_seconds: null, ladder: "ranked" });
+  await form.set("Who says how it ended", "server"); // What was written before is still there.
+  await form.set("Seconds for a round", "");
+  expect(form.item()).toMatchObject({ referee: "server", rounds: 5, ladder: "ranked" });
+});
+
+it("lets strangers wait with the game closed only in a match over days", async () => {
+  const form = await editKind();
+  await form.set("Title", "Words");
+  await form.set("Players can look for a match", true);
+  expect([form.there("Days to wait"), form.item().matchmaking.wait_days]).toEqual([false, null]);
+  await form.set("Players can close the game between moves", true);
+  expect(form.item().matchmaking.wait_days).toBeNull();
+  await form.set("Days to wait", "7");
+  expect(roomKind.parse(form.item())).toEqual(form.item());
+  expect(form.item().matchmaking.wait_days).toBe(7);
+  await form.set("Days to wait", "8");
+  expect(form.item()).toBeNull();
+  await form.set("Players can close the game between moves", false); // What is hidden can't stop the save.
+  expect(form.item().matchmaking.wait_days).toBeNull();
+});
+
+it("takes any ladder when no match moves its ratings", async () => {
+  const LADDER = { off: false, board: "ratings", reads: "" };
+  const form = await editKind({ ...EMPTY, ladders: [{ ...LADDER, key: "fun", title: "Fun", referee: "agree" }, { ...LADDER, key: "ranked", title: "Ranked", referee: "server" }] });
+  const offered = () => field(form.out(), "Ladder").options.map(({ value }: any) => value);
+  await form.set("Title", "Words");
+  expect(form.there("Matches move these ratings")).toBe(false);
+  await form.set("Who says how it ended", "server");
+  expect(offered()).toEqual(["", "ranked"]);
+  expect(form.there("Matches move these ratings")).toBe(false); // Without a ladder there is nothing to turn off.
+  await form.set("Ladder", "ranked");
+  await form.set("Matches move these ratings", false);
+  expect([offered(), form.item().rated]).toEqual([["", "fun", "ranked"], false]);
+  await form.set("Ladder", "fun");
+  expect(form.item()).toMatchObject({ ladder: "fun", rated: false });
+  await form.set("Who says how it ended", "none"); // Its ratings can still find opponents.
+  expect(roomKind.parse(form.item())).toEqual(form.item());
+  expect(form.item()).toMatchObject({ ladder: "fun", rated: false, referee: "none" });
+  await form.set("Who says how it ended", "server");
+  await form.set("Matches move these ratings", true);
+  expect(form.item()).toMatchObject({ ladder: null, rated: true });
+});
+
+it("lets players leave a team behind only where your server plays that side, and says what is missing", async () => {
+  const form = await editKind();
+  const LEAVE = "Players can leave a team behind";
+  const team = () => field(form.out(), LEAVE);
+  await form.set("Title", "Arena");
+  expect(team()).toMatchObject({ disabled: true, checked: false, about: "This needs “Your server, move by move” under “Who says how it ended” and “Players can close the game between moves”." });
+  await form.set("Who says how it ended", "rules");
+  await form.set("Players can close the game between moves", true);
+  await form.set("Most players", "3");
+  expect(team()).toMatchObject({ disabled: true, about: "This needs exactly 2 players." });
+  await form.set("Most players", "2");
+  expect([team().disabled, form.item().stand_ins]).toEqual([false, null]);
+  await form.set(LEAVE, true);
+  expect(form.item().stand_ins).toEqual({ from: "server", offer: 3, keep_days: 30 });
+  expect(all(form.out(), ({ type }) => type?.name === "Need").map(({ props }) => props.of)).toContain("stand_ins");
+  await form.set("Who saves it", "signed_in");
+  await form.set("How many a player can choose", "5");
+  await form.set("Days until it is deleted", "90");
+  expect(roomKind.parse(form.item())).toEqual(form.item());
+  expect(form.item().stand_ins).toEqual({ from: "signed_in", offer: 5, keep_days: 90 });
+  await form.set("Days until it is deleted", "91");
+  expect(form.item()).toBeNull();
+  await form.set("Who says how it ended", "server"); // Then nothing is left behind, and the hidden number can't stop the save.
+  expect([form.item().stand_ins, team().checked]).toEqual([null, false]);
+});
+
+it("keeps every setting of a kind that was made over the API", async () => {
+  params = { key: "arena" };
+  const { reads, ...arena } = { ...DUEL, key: "arena", title: "Arena", away_seconds: null, referee: "rules", ladder: "fun", rated: false, matchmaking: { wait_seconds: 60, match_on: [], wait_days: 3 }, stand_ins: { from: "everyone", offer: 4, keep_days: 7 } };
+  const form = await editKind({ ...EMPTY, rooms: [{ ...arena, reads }], ladders: [{ key: "fun", title: "Fun", off: false, board: "ratings", referee: "agree", reads: "" }] });
+  expect(form.item()).toEqual(arena);
+});
+
+it("asks how many turns a player can miss, and says ours where nothing is written", async () => {
+  const form = await editKind();
+  await form.set("Title", "Words");
+  const usual = (away_seconds: number | null) => `our usual ${missesOf({ ...DUEL, away_seconds, missed: null })}.`;
+  expect([form.item().missed, field(form.out(), "Missed turns").hint.endsWith(usual(60))]).toEqual([null, true]);
+  await form.set("Players can close the game between moves", true);
+  expect(field(form.out(), "Missed turns").hint.endsWith(usual(null))).toBe(true);
+  expect(has(form.out(), "p", "waits 7 days for players, or 2 hours if a guest made it. The match ends 30 days after the last move, and after 365 days")).toBe(true);
+  expect(field(form.out(), "Seconds for a turn").hint).toContain("1,209,600, which is 14 days.");
+  await form.set("Missed turns", "2");
+  expect(form.item().missed).toBe(2);
+  await form.set("Missed turns", String(ROOMS.misses + 1));
+  expect(form.item()).toBeNull();
+  await form.set("Who moves when", "free"); // No clock, so nothing to miss.
+  expect([form.there("Missed"), form.item().missed]).toEqual([false, null]);
+  await form.set("Who moves when", "together");
+  await form.set("Missed rounds", "4");
+  expect(form.item().missed).toBe(4);
+});
+
+it("says whether a webhook judges the moves, and leads to it", async () => {
+  const form = await editKind({ ...EMPTY, rooms: [] });
+  await form.set("Who says how it ended", "rules");
+  const says = async (webhooks: object[]) => {
+    answer = () => ({ webhooks, messages: [] });
+    const part = inside(one(form.out(), "MoveHook"));
+    await settle();
+    const tree = loaded(part.out);
+    return [one(tree, "State").props.is, words(tree), all(tree, ({ props }) => !!props.to)[0]!.props.to];
+  };
+  const hook = { id: "h1", url: "https://rules.example/moves", events: ["room.move"], off: false, failing_since: null };
+  expect(await says([{ ...hook, events: ["room.finished"] }])).toEqual(["warn", expect.stringContaining("No webhook judges the moves yet"), "/app/a1/keys#webhooks"]);
+  expect(await says([{ ...hook, off: true }])).toEqual(["warn", expect.stringContaining("is off"), "/app/a1/keys#webhooks"]);
+  expect(await says([hook])).toEqual(["good", expect.stringContaining("rules.example"), "/app/a1/keys#webhooks"]);
+});
+
+it("counts the matches that ended because the server gave no good answer, and leads to the reason", async () => {
+  const { RoomsPage } = await page("live-rooms");
+  let failed = 4;
+  answer = ({ url }) => (url.endsWith("/setup") ? { ...EMPTY, rooms: [DUEL] } : { ...NUMBERS, rules_failed_7d: failed });
+  const now = async () => {
+    const view = show(() => RoomsPage());
+    await settle();
+    return inside(one(loaded(one(loaded(view.out), "Loaded")), "Now")).out;
+  };
+  const some = await now();
+  expect([words(some).includes("No good answer from your server4 10%"), has(some, "WhatFailed")]).toEqual([true, true]);
+  failed = 0;
+  expect(has(await now(), "WhatFailed")).toBe(false);
+  const view = await match(() => ({ ...MATCH, state: "over", outcome: { why: "rules_failed", counts: false, result: null } }));
+  const link = inside(one(loaded(view.out), "WhatFailed"));
+  expect(link.out.props.to).toBe("/app/a1/keys#webhooks");
 });
 
 it("offers a ladder only the boards that can show ratings, and says in words why another one can't", async () => {
@@ -249,6 +420,15 @@ it("asks before it gives the result of a match, and sends one that the server ta
   one(decide.out, "Ask").props.onYes();
   await settle();
   expect(posts().at(-1)!.body).toEqual({ void: true });
+});
+
+it("says whose team the other side of a match was", async () => {
+  for (const [who, says] of [[{ player: "bob", house: null }, "bob left this behind"], [{ player: null, house: "wren" }, "Your opponent wren"], [{ player: null, house: null }, "took back since"]] as const) {
+    const view = await match(() => ({ ...MATCH, state: "over", seats: [MATCH.seats[0]], stand_in: { seat: 1, ...who } }));
+    const rows = all(inside(one(loaded(view.out), "Seats")).out, ({ type }) => type === "tr").slice(1);
+    expect(rows.map(words)).toEqual([expect.stringContaining("ann"), expect.stringContaining(says)]);
+    expect(words(rows[0])).not.toContain("behind");
+  }
 });
 
 it("adds the seat of a player who was deleted since, once the server names it", async () => {

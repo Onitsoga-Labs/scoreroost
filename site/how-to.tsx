@@ -787,11 +787,11 @@ const multiplayer: Page = {
       </p>
       <h3 id="days">One round a day</h3>
       <p>
-        With <code>away_seconds</code> set to <code>null</code>, nobody has to stay connected. This gives each round a day, and a player who misses one loses the seat. The file stays as it is: whoever opens it again is back in the match.
+        With <code>away_seconds</code> set to <code>null</code>, nobody has to stay connected. This gives each round a day, and a player who misses one loses the seat, unless you allow more with <code>missed</code>. The file stays as it is: whoever opens it again is back in the match.
       </p>
       <Json what="In the body of POST /v1/setup">{HANDS_DAYS}</Json>
       <p>
-        A match like that can take up to {ROOMS.life.days / 24} days. The file opens one match, so if players can have several, show them the list instead.
+        A match like that ends {ROOMS.life.days / 24} days after the last move, or after {ROOMS.life.most / 24} days at the latest. The file opens one match, so if players can have several, show them the list instead.
         {ON_WEBSITE && (
           <>
             {" "}
@@ -809,7 +809,7 @@ const multiplayer: Page = {
         </li>
         <li>They can send a move that your rules don't have. The room passes it on, so your game has to check it, as this one does.</li>
         <li>
-          Two friends can agree on a false result, and one person can play both sides. Give nothing of value for a match like this, or <a href="/docs/rooms#server">let your server decide</a>: it gets every move and works out the result.
+          Two friends can agree on a false result, and one person can play both sides. Give nothing of value for a match like this, or <a href="/docs/rooms#server">let your server decide</a>: it gets every move and works out the result. If a rule or a secret has to stay out of the game, it can <a href="/docs/match-rules">judge each move</a>.
         </li>
       </ul>
       <p>Rooms also have limits that no setting changes:</p>

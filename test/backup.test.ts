@@ -203,7 +203,7 @@ describe("a restore", () => {
     expect(large.lines.at(-1)).toMatch(/^\{"usage"/);
   });
 
-  it("fills an archived board again, keeps who may read it, and takes a copy from before the new settings", async () => {
+  it("fills an archived board again, and keeps who may read it", async () => {
     const app = await newApp("closed");
     const object = appObject(env, app);
     const [board] = [BOARDS.find(({ key }) => key === "sum")!];
@@ -216,11 +216,6 @@ describe("a restore", () => {
     await object.restorePart(copy);
     expect(await picture(app)).toEqual(before);
     expect(before.boards[0]).toMatchObject({ public: true, archived: true });
-
-    const { season_start, season_days, public: _, archived, ...old } = JSON.parse(copy[0]!).board;
-    await object.wipe();
-    await object.restorePart([JSON.stringify({ board: old }), ...copy.slice(1)]);
-    expect((await picture(app)).boards[0]).toMatchObject({ public: false, archived: false, season_start: null, season_days: null });
   });
 
   it("never opens a board to the public again that was closed after the copy", async () => {
@@ -383,7 +378,7 @@ describe("a restore", () => {
     await backUp(env, Date.now());
     const good = await file(app);
     await one(app, "p-later");
-    // The last line is broken off, or is of a kind that a later version writes.
+    // The last line is broken off, or is of a kind that nothing here reads.
     for (const bad of [good.trimEnd().slice(0, -5), `${good}{"save":{"player":"p-kept"}}`]) {
       await env.BACKUPS.put(`apps/newer/${today()}.jsonl`, bad);
       const error = await restoreApp(env, app, today()).catch((e: Error) => e.message);
@@ -1093,7 +1088,6 @@ describe("the nightly copy", () => {
         `INSERT INTO public_key (key, app, name, origins_json, created) VALUES ('sr_pk_example', 'whole', 'website', '[]', 0)`,
         `INSERT INTO listing (app, slug, title, url, created, changed) VALUES ('whole', 'whole', 'A made-up game', 'https://game.example.test/', 0, 0)`,
         `INSERT INTO profile (app, words, screenshots, created, changed) VALUES ('whole', '{"type":"game","name":"A made-up game"}', '[]', 0, 0)`,
-        `INSERT INTO invite (hash, workspace, email, role, created_by, created, expires) SELECT 'SECRET-invite', id, 'SECRET@example.test', 'viewer', 'u1', 0, 0 FROM workspace LIMIT 1`,
       ].map((statement) => env.DB.prepare(statement)),
     );
     // The limits of all three levels, and the use of apps that are gone. What is full is worked out again.
@@ -1131,8 +1125,8 @@ describe("the nightly copy", () => {
     expect(copy.listing).toMatchObject([{ app: "whole", slug: "whole", title: "A made-up game", state: "draft" }]);
     expect(copy.profile).toMatchObject([{ app: "whole", words: '{"type":"game","name":"A made-up game"}', screenshots: "[]" }]);
 
-    // An invite and an offer of a handover are ways in, and last 7 days. An old copy must not let an agent in again.
-    const leftOut = ["invite", "handover", "agent_studio", "account", "session", "verification", "oauthClient", "oauthResource", "oauthClientResource", "oauthRefreshToken", "oauthAccessToken", "oauthConsent", "oauthClientAssertion", "ops_error", "ops_error_hour", "ops_alert", "job_run"];
+    // An offer of a handover is a way in, and lasts 7 days. An old copy must not let an agent in again.
+    const leftOut = ["handover", "agent_studio", "account", "session", "verification", "oauthClient", "oauthResource", "oauthClientResource", "oauthRefreshToken", "oauthAccessToken", "oauthConsent", "oauthClientAssertion", "ops_error", "ops_error_hour", "ops_alert", "job_run"];
     const { results } = await env.DB.prepare(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT LIKE '#_cf%' ESCAPE '#' AND name <> 'd1_migrations'",
     ).all<{ name: string }>();

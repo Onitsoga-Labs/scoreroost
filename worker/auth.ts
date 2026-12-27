@@ -7,13 +7,11 @@ import { env } from "cloudflare:workers";
 import { createHmac } from "node:crypto";
 import { z } from "zod";
 import { alone, trail } from "./apps";
-import { TAKES_NEW } from "./gate";
 import { inboxOf, isThrowaway } from "./inbox";
 import { lettersOf } from "./letters";
-import { midnight, takeOne } from "./limit";
 import { isOwner } from "./mail";
 import { report } from "./report";
-import { GOES_ON, isEnding, settings } from "./settings";
+import { isEnding } from "./settings";
 
 /** What an agent may do. A person can leave out "write", and gives "manage" only when they pick it. */
 export const READ = "read";
@@ -23,63 +21,17 @@ export const MANAGE = "manage"; // The settings of the studio and its apps, the 
 /** A keyed hash. A code and an email address are easy to guess from a plain one. */
 export const sealed = (text: string) => createHmac("sha256", env.BETTER_AUTH_SECRET).update(text).digest("base64url");
 
-/* Who may join: whoever has an invite, and anybody with a real address, up to `sign_ups_per_day`. The owner changes that on the desk, and zero closes it for people without an invite. The places free up at midnight UTC. */
-const NEW_PEOPLE = "sign-up";
-const ASKS = "codes asked for";
-const nextHour = () => new Date().setUTCMinutes(60, 0, 0);
-/**
- * Asking takes no place, so it has its own count: we must not become a way to mail strangers. An hour has as many asks as a day has places.
- * It starts again each hour, so whoever uses it up to keep others out must go on all day, and hears nothing for it.
- */
-const asksAnHour = (places: number) => places && Math.max(20, places);
-
-/** Today's places, and how many are taken. `invites`: whether an invite lets somebody in. `asked` is how much of this hour's asks is gone, from 0 to 1. `again`: when a full count starts anew. */
-export async function newPeople(db: D1Database) {
-  const { sign_ups_per_day, last_day } = await settings(db);
-  const places = last_day ? 0 : Number(sign_ups_per_day) || 0; // Nobody new comes in once the service has a last day.
-  const { results } = await db
-    .prepare("SELECT id, value + 0 AS n FROM verification WHERE id IN (?, ?) AND expiresAt > ?")
-    .bind(NEW_PEOPLE, ASKS, new Date().toISOString())
-    .all<{ id: string; n: number }>();
-  const count = (name: string) => results.find(({ id }) => id === name)?.n ?? 0;
-  const left = Math.max(0, places - count(NEW_PEOPLE));
-  const asked = places ? Math.min(1, count(ASKS) / asksAnHour(places)) : 0;
-  return { places, left, asked, invites: !last_day, open: left > 0 && asked < 1, again: !places ? null : left ? nextHour() : midnight() };
-}
-
-/**
- * Counts one ask for a code, and says whether the hour had one left. It counts for every address, known or not, and before we look at it:
- * how many are gone shows on the sign-in page, so a count of strangers only would tell who has an account.
- */
-export const countAsk = async () => takeOne(ASKS, asksAnHour((await newPeople(env.DB)).places), nextHour());
+/* Who may join: nobody signs up. An admin adds an address (worker/add-login.ts), and only the owner of the copy and whoever Cloudflare lets in get a login by themselves. */
 
 /** The name under which we remember that an inbox stays out: worker/ops.ts and worker/deletion.ts. */
 export const barredHash = (email: string) => sealed(`barred ${inboxOf(email)}`);
 /** The name under which an inbox has its count of new apps and studios of the day. A new account on the same inbox gets the same one. */
 export const placeHash = (email: string) => sealed(`free place ${inboxOf(email)}`);
-const isBarred = async (email: string) => !!(await env.DB.prepare("SELECT 1 FROM barred WHERE hash = ? AND until > ?").bind(barredHash(email), Date.now()).first());
+export const isBarred = async (email: string) => !!(await env.DB.prepare("SELECT 1 FROM barred WHERE hash = ? AND until > ?").bind(barredHash(email), Date.now()).first());
+/** Whether an account may move to this address: worker/new-email.ts. */
 export const mayJoin = async (email: string) => isOwner(email) || (!isThrowaway(email) && !(await isBarred(email)));
-/** The same for somebody whom Cloudflare Access let in. Its policy is the list of who may join, so they need no place of the day and no invite. */
+/** The same for somebody whom Cloudflare Access let in. Its policy is the list of who may join. */
 const mayJoinByCloudflare = async (email: string) => isOwner(email) || (!(await isEnding(env.DB)) && !(await isBarred(email)));
-
-/** Codes a day for all the invites of one person. The id of the person comes after the name. */
-export const FOR_INVITER = { name: "codes for invites by ", most: 20 };
-/**
- * Who invited this address, with an invite that still works. Of several, one whose codes of the day are not used up, so that nobody can spoil the invite of somebody else. It lets them in when nobody else can join. The address is the one that a code goes to, or that a code has proved.
- * The studio must still take people, as in worker/people.ts.
- */
-export const inviterOf = async (email: string) =>
-  (await mayJoin(email))
-    ? env.DB.prepare(`SELECT i.created_by FROM invite i JOIN workspace w ON w.id = i.workspace AND ${TAKES_NEW} WHERE i.email = ? AND i.expires > ? AND ${GOES_ON}
-          ORDER BY EXISTS (SELECT 1 FROM verification v WHERE v.id = ? || i.created_by AND v.expiresAt > ? AND v.value + 0 >= ?), i.created DESC LIMIT 1`)
-        .bind(email.toLowerCase(), Date.now(), FOR_INVITER.name, new Date().toISOString(), FOR_INVITER.most)
-        .first<string>("created_by")
-    : null;
-
-/** Whether an address without an account and without an invite gets a code. */
-export const mayAsk = async (email: string) => isOwner(email) || ((await newPeople(env.DB)).left > 0 && (await mayJoin(email)));
-/** Whether an address that a code has proved may open an account. It takes one of the day's places. When none is left, an invite is enough. */
-const takePlace = async (email: string) => isOwner(email) || ((await mayJoin(email)) && (await takeOne(NEW_PEOPLE, (await newPeople(env.DB)).places, midnight()))) || !!(await inviterOf(email));
 
 /** The name of our own way in for worker/cloudflare-login.ts. Better Auth gives it to the hooks below, and no request can choose it. */
 const BY_CLOUDFLARE = "/sign-in/cloudflare";
@@ -147,7 +99,7 @@ export const authOptions = (database: BetterAuthOptions["database"], config: Con
         create: {
           before: async (user, context) => {
             // The sign-in page says why.
-            if (!user.email || !user.emailVerified || !(await (context?.path === BY_CLOUDFLARE ? mayJoinByCloudflare : takePlace)(user.email))) throw new APIError("FORBIDDEN", { code: "SIGN_UP_CLOSED" });
+            if (!user.email || !user.emailVerified || !(await (context?.path === BY_CLOUDFLARE ? mayJoinByCloudflare : isOwner)(user.email))) throw new APIError("FORBIDDEN", { code: "SIGN_UP_CLOSED" });
             return { data: { ...user, name: "", image: null } };
           },
         },
@@ -165,6 +117,8 @@ export const authOptions = (database: BetterAuthOptions["database"], config: Con
           after: async (session, context) => {
             await env.DB.batch([
               trail(env.DB, alone(session.userId), "session.start", null, true),
+              // Whoever Cloudflare let in proved the address too. A code did so before.
+              env.DB.prepare('UPDATE "user" SET emailVerified = 1 WHERE id = ? AND emailVerified = 0').bind(session.userId),
               env.DB.prepare("INSERT INTO last_sign_in (user, month) VALUES (?, ?) ON CONFLICT DO UPDATE SET month = excluded.month, warned = NULL").bind(session.userId, new Date().toISOString().slice(0, 7)),
             ]);
             const old = await context?.getSignedCookie(context.context.authCookies.sessionToken.name, context.context.secret);

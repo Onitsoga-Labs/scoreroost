@@ -7,7 +7,7 @@ import { liveRoom, matchLine } from "../live";
 import { ENTER, type Enter } from "../live-room";
 import { WAIT, type Enter as Wait } from "../match-line";
 import { updateStop } from "../public";
-import { gameRoom, joinRoom, linePart, roomId, roomPart } from "../schemas";
+import { findRoom, gameRoom, joinRoom, linePart, roomId, roomPart } from "../schemas";
 import { type Api, answer, json, keyOf, object, read, refuse, small, under } from "../wire";
 import { guestOf } from "./guests";
 import { passOf, stillOpen } from "./online";
@@ -32,6 +32,20 @@ gameRooms.post("/:key/rooms", small, async (c) => {
   if ("no" in key) return key.no;
   const body = read(c, gameRoom, await json(c));
   return "no" in body ? body.no : answer(c, await object(c).makeRoom(who.who, body.ok, key.ok, c.var.app.room));
+});
+
+gameRooms.post("/:key/rooms/find", small, async (c) => {
+  const who = await guestOf(c, COUNTED);
+  if ("no" in who) return who.no;
+  const key = c.req.header("Idempotency-Key") === undefined ? { ok: null } : keyOf(c);
+  if ("no" in key) return key.no;
+  const body = read(c, findRoom, await json(c));
+  return "no" in body ? body.no : answer(c, await object(c).findMatch(who.who, body.ok, key.ok, c.var.app.room));
+});
+
+gameRooms.delete("/:key/rooms/find/:kind", async (c) => {
+  const who = await guestOf(c, null);
+  return "no" in who ? who.no : answer(c, await object(c).stopFinding(who.who, c.req.param("kind")));
 });
 
 gameRooms.post("/:key/rooms/join", small, async (c) => {

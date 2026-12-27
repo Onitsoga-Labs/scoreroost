@@ -112,7 +112,7 @@ describe("the setup", () => {
     await setUp(made, { ...COINS, segments: [away] });
     expect((await v1(made, "GET", "/setup")).body.segments).toEqual([{ ...away, off: false }]);
     expect((await setUp(made, { segments: [away] })).segments).toMatchObject([{ result: "same" }]);
-    // A file from before there were segments leaves them alone.
+    // A file that names no segments leaves them alone.
     const file = await setUp(made, { ...COINS, complete: true });
     expect(file).not.toHaveProperty("segments");
     expect((await v1(made, "GET", "/setup")).body.segments).toMatchObject([{ off: false }]);

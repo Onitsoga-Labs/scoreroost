@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import type { OpsPeople, OpsPerson, OpsPersonInfo } from "../../worker/contract";
+import type { Added, OpsPeople, OpsPerson, OpsPersonInfo } from "../../worker/contract";
 import { api, useCheck, useData } from "../api";
+import { AddPerson } from "../people";
 import { Button, Empty, Field, Id, Loaded, Page, Part, Signed, State, When, Wrong, count, useTell } from "../ui";
 import { AppTable, AuditTable, Risk, Scroll, StudioStatus, num, useSend } from "./kit";
 
-const Frozen = ({ is }: { is: boolean }) => (is ? <State is="bad">frozen</State> : <State is="good">open</State>);
+const Frozen = ({ is, waits }: { is: boolean; waits: boolean }) => (is ? <State is="bad">frozen</State> : waits ? <State is="wait">not signed in yet</State> : <State is="good">open</State>);
 
 const Developers = ({ people }: { people: OpsPerson[] }) => (
   <Scroll label="Developers">
@@ -17,18 +18,18 @@ const Developers = ({ people }: { people: OpsPerson[] }) => (
           <th scope="col" className="n">Apps</th>
           <th scope="col" className="n">Agents</th>
           <th scope="col">Last seen</th>
-          <th scope="col">Signed up</th>
+          <th scope="col">Added</th>
         </tr>
       </thead>
       <tbody>
         {people.map((person) => (
           <tr key={person.user}>
             <td data-name="Email"><Link className="whole long" to={`/ops/developers/${encodeURIComponent(person.user)}`}>{person.email}</Link></td>
-            <td data-name="State"><Frozen is={person.frozen} /></td>
+            <td data-name="State"><Frozen is={person.frozen} waits={person.waits} /></td>
             {num("Apps", person.apps)}
             {num("Agents", person.agents)}
             <td data-name="Last seen"><When time={person.last_seen} /></td>
-            <td data-name="Signed up"><When time={person.created} /></td>
+            <td data-name="Added"><When time={person.created} /></td>
           </tr>
         ))}
       </tbody>
@@ -47,6 +48,14 @@ export function People() {
   const found = useCheck<OpsPeople>("/api/ops/people/find", want && JSON.stringify({ find: want, before: older }));
   return (
     <Page title="Developers" about="People and their studios.">
+      <AddPerson
+        hint="They sign in with this address and make their own studio. To share one of yours, add them under People in that studio."
+        send={async (email) => {
+          const added = await api<Added>("/api/ops/people", { method: "POST", body: { email } });
+          people.reload();
+          return added;
+        }}
+      />
       <Field
         label="Find a developer"
         hint="Part of an email address, or a user id."
@@ -80,7 +89,7 @@ export function People() {
                 <Developers people={people} />
               ) : (
                 <Empty sign="players" title={before ? "No older developer" : "No developer yet"}>
-                  <p className="quiet">A person shows here after their first sign-in.</p>
+                  <p className="quiet">Add the first one above, or in a studio.</p>
                 </Empty>
               )}
               <div className="row">
@@ -114,9 +123,9 @@ export function Person() {
         {(it) => (
           <>
             <dl className="facts small-facts">
-              <div><dt>State</dt><dd><Frozen is={it.frozen} /></dd></div>
+              <div><dt>State</dt><dd><Frozen is={it.frozen} waits={it.waits} /></dd></div>
               <div><dt>Person</dt><dd><Id>{it.user}</Id></dd></div>
-              <div><dt>Signed up</dt><dd><When time={it.created} /></dd></div>
+              <div><dt>Added</dt><dd><When time={it.created} /></dd></div>
               <div><dt>Last seen</dt><dd><When time={it.last_seen} /></dd></div>
               <div><dt>Agents</dt><dd>{count(it.agents)}</dd></div>
             </dl>

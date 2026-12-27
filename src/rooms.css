@@ -63,10 +63,10 @@ section.testbar { gap: var(--s-4) var(--s-5); padding: var(--s-4) var(--s-5); sc
 .went .mono { white-space: nowrap; }
 
 /* The invite stands first, with the roles side by side. */
-.invite { display: grid; gap: var(--s-4); padding-bottom: var(--s-5); }
-.invite fieldset { max-width: none; }
-.invite fieldset > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--s-2); }
-.invite .choice + .choice { margin-top: 0; }
+.add-person { display: grid; gap: var(--s-4); padding-bottom: var(--s-5); }
+.add-person fieldset { max-width: none; }
+.add-person fieldset > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--s-2); }
+.add-person .choice + .choice { margin-top: 0; }
 
 /* The keys of somebody who goes: the app over the name of the key, and its first characters beside them. */
 .left-keys { display: grid; border-top: 1px solid var(--line); }

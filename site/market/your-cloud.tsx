@@ -19,7 +19,7 @@ const COPY_DAYS = 30;
 
 /* ---- The map ---- */
 
-type Part = "worker" | "database" | "backups" | "pictures" | "game";
+type Part = "worker" | "database" | "backups" | "files" | "game";
 const PARTS: Record<Part, { title: string; holds: ReactNode; /** What it keeps, in rows where a paragraph would be too long. */ has?: [group: string, things: string][]; long: [what: string, days: string][] }> = {
   game: {
     title: "Each game gets its own database",
@@ -47,13 +47,13 @@ const PARTS: Record<Part, { title: string; holds: ReactNode; /** What it keeps, 
     holds: "Every night, your copy backs up each game that changed, plus the main database. Messages from players and your answers, public names, players' IDs on a game store, the devices for push with their time zone and language, crash reports, matches, invites to play and recent players aren't in the backups. Each player's choices for push are. The bucket is created in the EU.",
     long: [["A backup", `up to ${COPY_DAYS} days`]],
   },
-  pictures: {
-    title: "One bucket for your images",
-    holds: "It holds the logos, icons, banners and screenshots your team uploads. Players can't upload pictures. The bucket is created in the EU.",
+  files: {
+    title: "One bucket for your files",
+    holds: "It holds the files of your studios. Today those are the logos, icons, banners and screenshots your team uploads. Players can't upload pictures. The bucket is created in the EU.",
     long: [["An image in use", "until you replace or remove it"]],
   },
 };
-const BOXES: [part: Part, name: string][] = [["database", "The database"], ["backups", "The backups"], ["pictures", "The images"]];
+const BOXES: [part: Part, name: string][] = [["database", "The database"], ["backups", "The backups"], ["files", "The files"]];
 /** Three made-up games, and where their players stand on the wire. */
 const GAMES: [name: string, players: number[]][] = [
   ["Daily crossword", [6, 13, 17, 26, 31, 35, 44, 52, 58, 61, 72, 80, 85, 93]],

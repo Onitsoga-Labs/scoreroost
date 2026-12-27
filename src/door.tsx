@@ -8,7 +8,6 @@ import { api, toSignIn, useAct, useData } from "./api";
 import { Words } from "./app";
 import "./door.css";
 import { Gate, IN, OPEN, RunBy, SHUT } from "./gate";
-import { keptInvite } from "./invite";
 import { Button, Field, Icon, Loaded, Pick, Sign, Trouble, Wrong, focusIt } from "./ui";
 
 /* The pages outside the app: sign in, and let an agent in. */
@@ -39,9 +38,7 @@ export function SignIn() {
   const [query] = useSearchParams();
   const error = query.get("error");
   const agent = query.has("client_id");
-  // Somebody who comes back without `next` may still have an invite that waits.
-  const next = ownPage(query.get("next") ?? (!agent && keptInvite() ? "/invite" : null));
-  const invited = !agent && next === "/invite";
+  const next = ownPage(query.get("next"));
   const door = useData<Door>("/api/door");
   const [open, setOpen] = useState(0);
   const [spare, setSpare] = useState<boolean>(); // With Cloudflare's login: whether the person has a code. False once they came back from there.
@@ -51,9 +48,8 @@ export function SignIn() {
   // Somebody who is signed in has nothing to do here, unless a new sign-in is asked for: by an agent's question, or by the page that deletes an account.
   const through = !!door.data?.signed_in && !agent && !error && !query.has("again");
   useEffect(() => void (through && location.replace(next)), [through, next]);
-  const full = door.data?.ready && !door.data.open;
   return (
-    <Gate open={full && !open ? SHUT / 2 : open}>
+    <Gate open={open}>
       {trouble && (
         <div className="note bad" role="alert">
           <Icon name="warning-circle" />
@@ -61,16 +57,15 @@ export function SignIn() {
         </div>
       )}
       <Loaded from={through ? { ...door, data: undefined } : door} height="29rem">
-        {({ ready, open: places, again, invites, cloudflare, setup }) => {
-          const title = agent ? "Sign in to let your agent in" : invited ? "Sign in to see your invite" : "Sign in";
-          const then = agent ? "Your agent's question comes next." : invited ? "Your invite comes next." : next.startsWith("/app") ? "Your apps come next." : "Your page comes next.";
+        {({ ready, cloudflare, setup }) => {
+          const title = agent ? "Sign in to let your agent in" : "Sign in";
+          const then = agent ? "Your agent's question comes next." : next.startsWith("/app") ? "Your apps come next." : "Your page comes next.";
           return cloudflare && !spare ? (
             <ByCloudflare
               {...cloudflare}
               title={title}
-              about={`${invited ? "Use the email address that the invite was made for." : cloudflare.team ? "Cloudflare asks who you are." : ""}${cloudflare.team ? "" : " Only a code works at the moment."} ${then}`.trim()}
+              about={`${cloudflare.team ? "Cloudflare asks who you are." : "Only a code works at the moment."} ${then}`}
               to={`/auth/cloudflare?${question(new URLSearchParams(query)).oauth_query ?? new URLSearchParams({ next })}`}
-              invited={invited}
               out={query.has("out")}
               back={spare === false}
               onCode={() => setSpare(true)}
@@ -80,10 +75,9 @@ export function SignIn() {
           ) : (
             <ByEmail
               mails={ready}
-              closed={places ? undefined : again ? `New accounts are full for now, and open again ${whenIs(again)}. An invite still works.` : invites ? "A new account needs an invite." : "We take no new accounts at the moment."}
               next={next}
               title={title}
-              about={`${agent ? "Next, you choose what it may do." : invited ? "Use the email address that the invite was made for." : places ? "" : "You sign in with a code."}${places && !invited ? " New here? The same code makes your account." : ""}`.trim()}
+              about={agent ? "Next, you choose what it may do." : "We email you a code. There’s nothing to register."}
               then={then}
               onOpen={setOpen}
               onBack={cloudflare && (() => setSpare(false))}
@@ -98,7 +92,7 @@ export function SignIn() {
 }
 
 /** Cloudflare asks who somebody is, on its own page. A link, and nothing here opens it by itself: a sign-out or a refusal must end on this page. */
-const ByCloudflare = ({ team, title, about, to, invited, out, back, onCode }: CloudflareLogin & { title: string; about: string; to: string; invited: boolean; out: boolean; back: boolean; onCode: () => void }) => (
+const ByCloudflare = ({ team, title, about, to, out, back, onCode }: CloudflareLogin & { title: string; about: string; to: string; out: boolean; back: boolean; onCode: () => void }) => (
   <div className="way">
     <div className="upper">
       <div className="stack tight">
@@ -111,16 +105,10 @@ const ByCloudflare = ({ team, title, about, to, invited, out, back, onCode }: Cl
           <p>You are signed out here. Cloudflare still knows you in this browser. <a href={`https://${team}/cdn-cgi/access/logout`}>Sign out there too</a>, and you leave every other site that you open through it.</p>
         </div>
       )}
-      {invited && team && (
-        <div className="note">
-          <Icon name="envelope-simple" />
-          <p>No code from Cloudflare? Then whoever runs this copy has to let your address in first.</p>
-        </div>
-      )}
     </div>
     {team && <a className="button main" href={to}>Continue with Cloudflare</a>}
     <div className="stack tight">
-      <p className="quiet small">We keep your email address for your account. No password, no name.</p>
+      <p className="quiet small">{team && "No code from Cloudflare? Then whoever runs this copy has to let your address in first. "}We keep your email address for your login. No password, no name.</p>
       <div className="row"><Button kind="plain" onClick={onCode}>I have a code</Button></div>
     </div>
   </div>
@@ -193,12 +181,6 @@ function BySetup({ state, next, title, then, onOpen, back: usual, onBack }: { st
 
 const WAIT = 30; // Seconds before a new code can be asked for.
 const LETTERS = 8;
-/** The day only when it is another one: a reader far from UTC gets the new places in the middle of their day. */
-const whenIs = (time: number) => {
-  const then = new Date(time);
-  const clock = then.toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
-  return then.toDateString() === new Date().toDateString() ? `at ${clock}` : `tomorrow at ${clock}`;
-};
 /** As the server reads an address, so that nobody solves a puzzle for one that it refuses. */
 const wrongAddress = (email: string) =>
   !/^[^@]+@[^@]+\.[^@]+$/.test(email)
@@ -206,10 +188,10 @@ const wrongAddress = (email: string) =>
     : !/^(?!\.)(?!.*\.\.)([\w'+\-.]*)[\w+-]@([a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/i.test(email) && "We cannot use this address. Look for a space, two dots in a row or a letter with a mark.";
 
 /** First the address, then the code, on this page. Without `mails` this copy cannot send a code, so the person brings one that `bun run code` made (scripts/install.ts). `onBack` leads to the login of Cloudflare, where that is the usual way. `onOpen` hears how far the door is open: a little more with each part of the puzzle, and all the way with the right code. */
-function ByEmail({ mails, closed, next, title, about, then, onOpen, onBack, onSetup }: { mails: boolean; closed?: string; next: string; title: string; about: string; then: string; onOpen: (open: number) => void; onBack?: () => void; onSetup?: () => void }) {
+function ByEmail({ mails, next, title, about, then, onOpen, onBack, onSetup }: { mails: boolean; next: string; title: string; about: string; then: string; onOpen: (open: number) => void; onBack?: () => void; onSetup?: () => void }) {
   const [email, setEmail] = useState("");
   // Where the code went, which is not always what stands in the field now. `times` is 0 for somebody who came back with a code that they have.
-  const [sent, setSent] = useState<{ to: string; throwaway: boolean; times: number }>();
+  const [sent, setSent] = useState<{ to: string; times: number }>();
   const [code, setCode] = useState("");
   const [parts, setParts] = useState(0);
   const [through, setThrough] = useState(false);
@@ -230,8 +212,8 @@ function ByEmail({ mails, closed, next, title, about, then, onOpen, onBack, onSe
     setParts(0);
     try {
       const { puzzle, bits } = await api<Puzzle>("/auth/puzzle");
-      const { throwaway } = await api<CodeSent>("/auth/code", { method: "POST", body: { email: to, puzzle, guesses: await solve(puzzle, to, bits, setParts) } });
-      setSent({ to, throwaway, times: (sent?.times ?? 0) + 1 });
+      await api<CodeSent>("/auth/code", { method: "POST", body: { email: to, puzzle, guesses: await solve(puzzle, to, bits, setParts) } });
+      setSent({ to, times: (sent?.times ?? 0) + 1 });
       setCode("");
       setWait(WAIT);
     } finally {
@@ -257,7 +239,7 @@ function ByEmail({ mails, closed, next, title, about, then, onOpen, onBack, onSe
     const wrong = sent ? code.length < LETTERS && `Type all ${LETTERS} letters and digits of the code.` : wrongAddress(typed);
     if (!refuse(wrong, event.currentTarget)) void (sent ? check.act(code) : mails ? send.act() : toCode());
   };
-  const toCode = () => (send.clear(), setSent({ to: typed, throwaway: false, times: 0 }));
+  const toCode = () => (send.clear(), setSent({ to: typed, times: 0 }));
   /** For somebody whose page is new and whose code is not: a phone drops a page while they read their mail. */
   const have = (event: MouseEvent<HTMLButtonElement>) => {
     if (!refuse(wrongAddress(typed), event.currentTarget.form)) toCode();
@@ -283,18 +265,12 @@ function ByEmail({ mails, closed, next, title, about, then, onOpen, onBack, onSe
                 {!mails ? <>It is the last one that was made for <b>{sent.to}</b>.</> : !sent.times ? <>It is in the last mail we sent to <b>{sent.to}</b>.</> : <>{sent.times > 1 ? "Another code" : "A code"} is on its way to <b>{sent.to}</b>{sent.times > 1 ? ". If none comes, try the last one you got." : ", if that address can sign in."}</>}
               </p>
             </div>
-            {sent.throwaway && (
-              <div className="note warn">
-                <Icon name="warning-circle" />
-                <p>This looks like a temporary address. It cannot open a new account, so use one that you keep.</p>
-              </div>
-            )}
             {/* A new field after each send takes the focus, which the button loses while it waits. */}
             <CodeField key={sent.times} value={code} onChange={type} busy={check.busy} wrong={missing ?? check.problem?.message} again={!!check.problem && check.problem.code !== "offline"} />
           </div>
           <Button type="submit" kind="main" busy={check.busy}>{check.busy ? "Signing in" : "Sign in"}</Button>
           <div className="stack tight">
-            <p className="quiet small">{mails ? "The code works once, for as long as the mail says. No new mail after a minute? Use the newest code you got, or look in the spam folder." : "The code works once, for 10 minutes."}</p>
+            <p className="quiet small">{mails ? "The code works once, for as long as the mail says. No new mail after a minute? Look in the spam folder, or ask whoever runs this copy to add your address." : "The code works once, for 10 minutes."}</p>
             {send.problem && <Wrong>{send.problem.message}</Wrong>}
             <div className="row">
               {mails && <Button busy={send.busy} disabled={wait > 0 || check.busy} onClick={() => send.act()}>{send.busy ? (parts < PARTS ? `Solving, ${parts} of ${PARTS}` : "Sending") : wait ? `New code in ${wait} s` : "Send a new code"}</Button>}
@@ -315,18 +291,12 @@ function ByEmail({ mails, closed, next, title, about, then, onOpen, onBack, onSe
                 <p>This copy of ScoreRoost sends no code by email. Ask whoever runs it for one. They make it with <code>bun run code</code> and your address.</p>
               </div>
             )}
-            {mails && closed && (
-              <div className="note">
-                <Icon name="clock" />
-                <p>{closed} If you have an account, sign in as always.</p>
-              </div>
-            )}
             <Field label="Email address" type="email" name="email" autoComplete="email" spellCheck={false} autoFocus readOnly={send.busy} value={email} wrong={missing ?? send.problem?.message} onChange={(typed) => (setEmail(typed), setMissing(undefined), send.clear())} />
             {!(missing ?? send.problem) && <Parts done={send.busy ? parts : undefined} />}
           </div>
           <Button type="submit" kind="main" icon={mails ? "envelope-simple" : undefined} busy={send.busy}>{send.busy ? working : mails ? "Send me a code" : "I have a code"}</Button>
           <div className="stack tight">
-            <p className="quiet small">{send.busy ? "Your browser solves a small puzzle first. It slows down programs that ask for many codes." : "We keep this address for your account. No password, no name."}</p>
+            <p className="quiet small">{send.busy ? "Your browser solves a small puzzle first. It slows down programs that ask for many codes." : "We keep this address for your login. No password, no name."}</p>
             {mails && <div className="row"><Button kind="plain" disabled={send.busy} onClick={have}>I have a code</Button>{onSetup && <Button kind="plain" disabled={send.busy} onClick={onSetup}>Use the setup password</Button>}</div>}
             {onBack && <div className="row"><Button kind="plain" onClick={onBack}>Sign in with Cloudflare</Button></div>}
           </div>

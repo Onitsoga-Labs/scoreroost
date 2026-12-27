@@ -172,6 +172,7 @@ const PAGE_SIGNS: Record<string, Thing> = {
   "/docs/rules": "rule",
   "/docs/items": "item",
   "/docs/rooms": "room",
+  "/docs/match-rules": "rule",
   "/docs/tournaments": "tournament",
   "/docs/players": "players",
   "/docs/guests": "guest",

@@ -1,5 +1,5 @@
 import type * as s from "../schemas";
-import { type Condition, type CounterInput, type CurrencyInput, type Effect, type GoalInput, type LeagueInput, type NameSettings, type RuleInput, type SegmentInput, type Setup, type Side, type StreakInput, NEW_LISTS, NEW_SETTINGS, type NewList, type NewSetting, sidesOf, type TournamentInput } from "../schemas";
+import { type Condition, type CounterInput, type CurrencyInput, type Effect, type GoalInput, type LeagueInput, type NameSettings, type RuleInput, type SegmentInput, type Setup, type Side, type StreakInput, PART_LISTS, PART_SETTINGS, type PartList, type PartSetting, sidesOf, type TournamentInput } from "../schemas";
 import { foreign, listBoards, planBoards, read as readBoard, type Row as BoardRow, teamless, unpayable } from "./board";
 import { type Clock, type Counter, counterValue } from "./counter";
 import { describeConfig, planConfig, readConfig } from "./config";
@@ -40,7 +40,7 @@ import { APP_PARTS, type AppPart, type OwnWords, ownAfter, wordingState, wordsFo
 import type { FeatureNeed, Rewards } from "../contract";
 import { REFUSED_NAME_DAYS, SAVES_OFF_DAYS, TIMES as LONGEST, TIME_NAMES, type Time } from "../end-dates";
 import { USUAL } from "../messages";
-import { DAILY_DRAW, ONLINE } from "../numbers";
+import { DAILY_DRAW, ITEMS, ONLINE } from "../numbers";
 import { appsNamed, needsOf, turnsOn } from "../consent";
 import { studioFrom } from "../studio";
 
@@ -55,11 +55,11 @@ export type Rules = {
 };
 /** The lists that this file saves. */
 type List = Exclude<keyof Rules, "parts" | "experiments">;
-type OldList = Exclude<List, NewList>;
-const KIND = { streaks: "streak", currencies: "currency", goals: "goal", counters: "counter", rules: "rule", leagues: "league", segments: "segment", ...NEW_LISTS } as const;
+type CoreList = Exclude<List, PartList>;
+const KIND = { streaks: "streak", currencies: "currency", goals: "goal", counters: "counter", rules: "rule", leagues: "league", segments: "segment", ...PART_LISTS } as const;
 const LISTS = Object.keys(KIND) as List[];
-const isNew = (list: List): list is NewList => list in NEW_LISTS;
-const MOST: Record<List, number> = { streaks: 5, currencies: 5, goals: 50, counters: 20, rules: 50, leagues: 3, segments: 20, items: 200, products: 50, groups: 3, rooms: 10, ladders: 5, tournaments: 10, templates: 30 };
+const isPart = (list: List): list is PartList => list in PART_LISTS;
+const MOST: Record<List, number> = { streaks: 5, currencies: 5, goals: 50, counters: 20, rules: 50, leagues: 3, segments: 20, items: ITEMS.items, products: 50, groups: 3, rooms: 10, ladders: 5, tournaments: 10, templates: 30 };
 /** What a save turns off only when it says so, also with `complete`: players paid for them. */
 const STAYS: List[] = ["items", "products"];
 const LOOKS = Object.keys(PLAIN);
@@ -71,12 +71,12 @@ const LIVE: Record<HeldList, string[]> = {
   counters: ["title", "off", ...LOOKS, "secret", "public", "start", "least", "most", "refill"], // Not `for` and `resets`: they say what a stored number means.
   rules: ["title", "off", "on", "when", "once", "do", "trial"],
   leagues: ["title", "off", ...LOOKS, "tiers", "size", "up", "down", "public"],
-  items: ["title", "off", ...LOOKS, "kind", "most", "slot", "price", "starts", "ends", "secret"],
+  items: ["title", "off", ...LOOKS, "kind", "most", "slots", "price", "starts", "ends", "secret"],
   products: ["title", "off", ...LOOKS, "gives"],
   groups: ["title", "off", "values", "least", "open", "forget_days"], // Not `from`: what a server set about players would become their own choice, or public.
   ladders: ["title", "off"],
 };
-/** Where each list is kept: `rule` takes the first three kinds only, and schema.ts says why. */
+/** Where each list is kept. `rule` and `mechanic` each take only the kinds of their CHECK in schema.ts. */
 const TABLE: Record<List, "rule" | "mechanic" | "extra"> = { streaks: "rule", currencies: "rule", goals: "rule", counters: "mechanic", rules: "mechanic", leagues: "mechanic", segments: "extra", items: "extra", products: "extra", groups: "extra", rooms: "extra", ladders: "extra", tournaments: "extra", templates: "extra" };
 
 /** So that nobody can change what the store keeps. */
@@ -104,12 +104,11 @@ function readRules(store: Store): Rules {
       continue;
     }
     if (kind === "part") {
-      if ((NEW_SETTINGS as readonly string[]).includes(key)) Object.assign(rules.parts, { [key]: JSON.parse(settings_json) });
+      Object.assign(rules.parts, { [key]: JSON.parse(settings_json) });
       continue;
     }
-    const list = LISTS.find((name) => KIND[name] === kind);
-    // A kind that a newer version made. Whoever goes back to this one must still open their app.
-    if (list) (rules[list] as object[]).push({ id, key, title, ...JSON.parse(settings_json) });
+    const list = LISTS.find((name) => KIND[name] === kind)!;
+    (rules[list] as object[]).push({ id, key, title, ...JSON.parse(settings_json) });
   }
   return rules;
 }
@@ -161,10 +160,10 @@ export const shorterTimes = (store: Store): Partial<Record<Time, number>> => Obj
 /** A test, with its days in the place of its end. One that ended is in no setup. */
 const sentExperiment = ({ id: _, until, ...one }: Rules["experiments"][number]) => ({ ...one, days: (Date.parse(until) - Date.parse(one.starts)) / DAY, off: false });
 
-/** The new parts in that form: each list that has something, and each setting that is on. The templates are in `messages`, for whoever saves that. */
+/** The parts in that form: each list that has something, and each setting that is on. The templates are in `messages`, for whoever saves that. */
 function partsSent(rules: Rules) {
-  const lists = (Object.keys(NEW_LISTS) as NewList[]).filter((list) => list !== "templates" && rules[list].length);
-  const settings = NEW_SETTINGS.filter((name) => rules.parts[name] !== undefined);
+  const lists = (Object.keys(PART_LISTS) as PartList[]).filter((list) => list !== "templates" && rules[list].length);
+  const settings = PART_SETTINGS.filter((name) => rules.parts[name] !== undefined);
   return Object.fromEntries<unknown>([
     ...lists.map((list) => [list, (rules[list] as Listed[]).map(sentListed)] as const),
     ...(rules.experiments.length ? [["experiments", rules.experiments.map(sentExperiment)] as const] : []),
@@ -197,7 +196,7 @@ export function readSetup(store: Store) {
     guest_days: guestDays(store),
     ...(drawSize(store) !== DAILY_DRAW.usual && { daily_draw_size: drawSize(store) }),
     ...shorterTimes(store),
-    // Only when on, as `studio_from`: an app without names reads as it did before there were any.
+    // Only when on, as `studio_from`: most apps have no names.
     ...(namesOn(store) && { names: nameSettings(store) }),
     ...(checks && { checks }),
     ...(Object.keys(wording).length && { check_config: wording }),
@@ -252,7 +251,7 @@ export function describeRules(store: Store) {
   const setup = rulesOf(store);
   const { streaks, currencies, goals, counters, rules, leagues, segments, items } = setup;
   const tried = new Map(readTrials(store).map(({ rule, times, last_at }) => [rule, { times, last_at }]));
-  const all = Object.fromEntries((["streaks", "currencies", "goals", "counters", "rules", "leagues"] as const).map((list) => [list, heldIn(store, list, setup[list].map(({ id }) => id))])) as Record<Exclude<OldList, "segments">, Set<number>>;
+  const all = Object.fromEntries((["streaks", "currencies", "goals", "counters", "rules", "leagues"] as const).map((list) => [list, heldIn(store, list, setup[list].map(({ id }) => id))])) as Record<Exclude<CoreList, "segments">, Set<number>>;
   const held = (list: keyof typeof all, id: number) => all[list].has(id);
   const rare = store.all<{ rule: number; level: number; count: number }>("SELECT rule, level, count FROM rare ORDER BY rule, level");
   const drawn = drawnOn(store, goals, store.now());
@@ -429,7 +428,7 @@ function circle(goals: Goal[]) {
 /** Whether anybody can read a counter after a save. Left out, `public` stays, unless the counter became secret or one for each player. */
 const isShown = (sent: CounterInput, before?: Counter) => sent.public ?? (!!before?.public && sent.for === "everyone" && !sent.secret);
 
-/** The days of a group after a save. Left out, they stay, or a file from before them would keep the city of each player for good. A kind that had none counts from today for who is in it. */
+/** The days of a group after a save. Left out, they stay, or a file that does not name them would keep the city of each player for good. A kind that had none counts from today for who is in it. */
 const daysOf = (sent: { forget_days?: number | null }, before?: Group) => (sent.forget_days === undefined ? before?.forget_days : (sent.forget_days ?? undefined));
 
 /** The marks of a streak or an achievement after a save. Left out, they stay, unless the achievement cannot have them any more. */
@@ -453,10 +452,10 @@ function clockOf({ refill, off }: CounterInput, before: Counter | undefined, now
 export type Saved = { key: string; result: "created" | "changed" | "same"; reads: string };
 const said = (is: boolean, reads: string) => ({ result: is ? ("changed" as const) : ("same" as const), reads });
 type Said = ReturnType<typeof said>;
-export type Refused = Refusal & { streak?: string; currency?: string; goal?: string; counter?: string; rule?: string; segment?: string; value?: string; name?: string; fields?: string[]; app?: string; experiment?: string; issues?: object[]; message?: string } & { [one in (typeof NEW_LISTS)[NewList]]?: string };
+export type Refused = Refusal & { streak?: string; currency?: string; goal?: string; counter?: string; rule?: string; segment?: string; value?: string; name?: string; fields?: string[]; app?: string; experiment?: string; issues?: object[]; message?: string } & { [one in (typeof PART_LISTS)[PartList]]?: string };
 /** What `complete` turns off, because the file leaves it out. */
 export type TurnedOff = { kind: (typeof KIND)[List] | "board" | "value" | "experiment"; key: string; reads: string };
-type Planned = { turned_off?: TurnedOff[]; saved: boolean; needs?: FeatureNeed[]; boards: Saved[]; segments?: Saved[]; config?: { key: string; result: Saved["result"] | "removed"; reads: string }[]; check_config?: { key: AppPart; result: "changed" | "same"; reads: string }[] } & Record<Exclude<OldList, "segments">, Saved[]> & { [list in NewList | "experiments"]?: Saved[] } & { [name in NewSetting]?: Said } & {
+type Planned = { turned_off?: TurnedOff[]; saved: boolean; needs?: FeatureNeed[]; boards: Saved[]; segments?: Saved[]; config?: { key: string; result: Saved["result"] | "removed"; reads: string }[]; check_config?: { key: AppPart; result: "changed" | "same"; reads: string }[] } & Record<Exclude<CoreList, "segments">, Saved[]> & { [list in PartList | "experiments"]?: Saved[] } & { [name in PartSetting]?: Said } & {
   [one in Time | "guest_days" | "daily_draw_size" | "names" | "checks" | "show_platforms" | "feedback" | "friends" | "online" | "saves" | "teams" | "privacy_url" | "unique_visitors" | "sign_in" | "studio_from"]?: Said;
 };
 export type SetupAnswer = Refused | Planned;
@@ -529,8 +528,8 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
   for (const list of LISTS) {
     const rules = after[list] as unknown as (Record<string, unknown> & { id: number; key: string })[];
     const items = sentList(list) ?? [];
-    // A file from before there were segments or new parts must not turn them off.
-    if (sent.complete && !STAYS.includes(list) && ((list !== "segments" && !isNew(list)) || sentList(list))) {
+    // A file that names no segments or no parts must not turn them off.
+    if (sent.complete && !STAYS.includes(list) && ((list !== "segments" && !isPart(list)) || sentList(list))) {
       for (const [at, one] of rules.entries()) {
         if (one.off || items.some(({ key }) => key === one.key)) continue;
         const { id: _, ...settings } = one;
@@ -569,13 +568,13 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
     if (rules.length > MOST[list]) return { refused: "too_many_rules" };
   }
 
-  const settings: { name: NewSetting; changed: boolean }[] = [];
-  for (const name of NEW_SETTINGS) {
+  const settings: { name: PartSetting; changed: boolean }[] = [];
+  for (const name of PART_SETTINGS) {
     const asked = (sent as Record<string, unknown>)[name];
     if (asked === undefined) continue;
     const before = old.parts[name] ?? null;
     // `false` is how a switch says off.
-    const value = asked === null || asked === false ? null : ((settingOf(name)?.stored?.(asked, before, store.now()) ?? asked) as Parts[NewSetting]);
+    const value = asked === null || asked === false ? null : ((settingOf(name)?.stored?.(asked, before, store.now()) ?? asked) as Parts[PartSetting]);
     const changed = JSON.stringify(value) !== JSON.stringify(before);
     if (value === null) delete after.parts[name];
     else Object.assign(after.parts, { [name]: value });
@@ -663,7 +662,7 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
   for (const one of results.rules) one.reads = ruleInWords(after.rules.find(({ key }) => key === one.key)!, after.counters, apps, after.currencies, after.segments, after.items);
   for (const one of results.segments) one.reads = segmentInWords(after.segments.find(({ key }) => key === one.key)!, after.counters);
   for (const one of results.leagues) one.reads = leagueInWords(after.leagues.find(({ key }) => key === one.key)!);
-  for (const list of Object.keys(NEW_LISTS) as NewList[]) {
+  for (const list of Object.keys(PART_LISTS) as PartList[]) {
     const words = results[list].length ? (lives().find(({ words }) => words?.[list])?.words![list] as ((one: Listed, after: Whole) => string) | undefined) : undefined;
     for (const one of results[list]) one.reads = words?.(after[list].find(({ key }) => key === one.key)!, after) ?? "";
   }
@@ -682,7 +681,7 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
   // Left out, the switch stays, also with `complete`: a file without it must not delete every name.
   const names = sent.names === undefined ? undefined : !!sent.names;
   const old_names = nameSettings(store);
-  const new_names = typeof sent.names === "object" ? { ...old_names, ...sent.names } : old_names; // What is left out stays, also from before names were off.
+  const new_names = typeof sent.names === "object" ? { ...old_names, ...sent.names } : old_names; // What is left out stays, also while names are off.
   const renamed = JSON.stringify(new_names) !== JSON.stringify(old_names);
   const turned = renamed || (names !== undefined && names !== namesOn(store));
   if (renamed) writes.push(() => store.all("UPDATE meta SET names_json = ?", JSON.stringify(new_names)));
@@ -766,7 +765,7 @@ export function planSetup(store: Store, sent: Setup, apps?: Map<string, string> 
       boards: sent.complete ? boards.boards.filter(({ key }) => named.has(key)) : boards.boards,
       ...lists,
       ...(sent.segments && { segments }),
-      ...Object.fromEntries(Object.entries(news).filter(([list]) => sentList(list as NewList))),
+      ...Object.fromEntries(Object.entries(news).filter(([list]) => sentList(list as PartList))),
       ...(parts.experiments && { experiments: parts.experiments }),
       ...Object.fromEntries(settings.map(({ name, changed }) => [name, said(changed, settingOf(name)?.words(after.parts[name] ?? null, after) ?? "")])),
       ...(config && { config: config.config }),

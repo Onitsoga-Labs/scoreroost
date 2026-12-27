@@ -86,6 +86,7 @@ it("says to who is signed out only that, answers 404 to everybody but the owner,
     ["GET", "/nothing"],
     ["GET", "/overview?days=30"],
     ["GET", "/people"],
+    ["POST", "/people", { email: "new@example.com" }],
     ["GET", `/people/${bobs.actor.user}`],
     ["POST", `/people/${bobs.actor.user}/freeze`, { frozen: true }],
     ["POST", `/people/${bobs.actor.user}/sign-out`, {}],
@@ -428,13 +429,14 @@ it("goes on with a restore when the browser goes away", async () => {
 
 it("changes a setting without a deploy, and intake off refuses writes", async () => {
   await clear("ops_audit", "ops_setting");
-  expect((await desk<OpsSettings>("/settings")).body).toEqual({ intake: "on", mcp: "on", sign_ups_per_day: "0", alerts: "on", studio_moves: "on", directory: "off", check_pictures: "off", upload_wording: wordingState("uploads"), ai: true, quiet_login_months: "24", run_by: "", run_by_contact: "", run_by_notice: "", first_setup: "", last_day: "", email: false });
+  expect((await desk<OpsSettings>("/settings")).body).toEqual({ intake: "on", mcp: "on", alerts: "on", studio_moves: "on", directory: "off", check_pictures: "off", upload_wording: wordingState("uploads"), ai: true, quiet_login_months: "24", run_by: "", run_by_contact: "", run_by_notice: "", first_setup: "", last_day: "", email: false });
   mail(true);
-  expect((await desk<OpsSettings>("/settings", "PATCH", { intake: "off", sign_ups_per_day: "5" })).body).toMatchObject({ intake: "off", sign_ups_per_day: "5", email: true });
+  expect((await desk("/settings", "PATCH", { sign_ups_per_day: "5" })).status).toBe(400); // There is no sign-up to open.
+  expect((await desk<OpsSettings>("/settings", "PATCH", { intake: "off" })).body).toMatchObject({ intake: "off", email: true });
   const refused = await v1(bobs.key, "/boards", { boards: [{ key: "all", title: "All", mode: "best" }] });
   expect([refused.status, (await refused.json<{ error: string }>()).error]).toEqual([503, "closed_for_now"]);
   await desk("/settings", "PATCH", { intake: "on" });
-  expect(await audited()).toEqual(["intake on to off", "sign_ups_per_day 0 to 5", "intake off to on"].map((detail) => ({ what: `setting.${detail.split(" ")[0]}`, target: null, detail })));
+  expect(await audited()).toEqual(["intake on to off", "intake off to on"].map((detail) => ({ what: `setting.${detail.split(" ")[0]}`, target: null, detail })));
   await clear("ops_setting");
 });
 
@@ -627,13 +629,13 @@ it("puts what needs the owner in order, the worst first, and says nothing when t
 });
 
 it("says on the desk that no more agents can register today", async () => {
-  const lines = async () => (await desk<OpsOverview>("/overview")).body.needs.filter(({ text }) => text.startsWith("Agent"));
+  const lines = async () => (await desk<OpsOverview>("/overview")).body.needs.filter(({ kind }) => kind === "agents");
   const count = (taken: number, until: number) =>
     env.DB.prepare("INSERT OR REPLACE INTO verification (id, identifier, value, expiresAt, createdAt, updatedAt) VALUES ('agents registered', 'agents registered', ?, ?, '', '')").bind(String(taken), new Date(until).toISOString()).run();
   await count(999, Date.now() + HOUR);
   expect(await lines()).toEqual([]);
   await count(1000, Date.now() + HOUR);
-  expect(await lines()).toEqual([{ kind: "sign_ups", text: "Agent sign-up is full for today. New agents wait until midnight UTC.", to: "/ops/settings", since: Date.parse(dateOf(Date.now())) }]);
+  expect(await lines()).toEqual([{ kind: "agents", text: "Too many new agents connected today. The next ones wait until midnight UTC.", to: "/ops/settings", since: Date.parse(dateOf(Date.now())) }]);
   await count(1000, Date.now() - HOUR); // A count of an earlier day.
   expect(await lines()).toEqual([]);
 });
@@ -930,7 +932,6 @@ it("prices usage as a hand-made example does", async () => {
 });
 
 it("keeps the other addresses of a frozen person out, and lifts only what that freeze stopped", async () => {
-  await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '100')").run();
   const eve = new Person("eve@scoreroost.test");
   const { actor } = await make(eve, "eves-game");
   await owner.signIn(); // The session of the test before is of a fixed day, and ends.
@@ -940,21 +941,50 @@ it("keeps the other addresses of a frozen person out, and lifts only what that f
     env.DB.prepare("INSERT INTO workspace (id, name, created, frozen) VALUES ('stopped', 'Stopped', 1, 5)"),
     env.DB.prepare("INSERT INTO member VALUES ('stopped', ?, 'owner', 2)").bind(actor.user),
   ]);
-  const { link } = await (await eve.post(`/api/people/${bobs.actor.workspace}/invites`, { email: "alt@scoreroost.test", role: "admin" })).json<{ link: string }>();
-  const alt = new Person("alt@scoreroost.test");
-  await alt.signIn();
+  const add = async (who: Person, email: string) => (await (await who.post(`/api/people/${bobs.actor.workspace}/members`, { email, role: "admin" })).json<{ error?: string }>()).error;
 
   await desk(`/people/${actor.user}/freeze`, "POST", { frozen: true });
-  expect((await new Person("eve+2@scoreroost.test").signIn()).error).toBe("sign_up_closed");
   expect((await eve.signIn()).error).toBeUndefined(); // Her own account still opens, for the copy and the deletion.
-  expect(await (await alt.post("/api/people/invite/accept", { code: link.split("#")[1] })).json()).toMatchObject({ error: "no_invite" });
+  expect(await add(eve, "alt@scoreroost.test")).toBe("frozen");
+  expect(await add(bob, "eve+2@scoreroost.test")).toBe("barred_address");
+  expect((await new Person("eve+2@scoreroost.test").signIn({ added: false })).error).toBe("sign_up_closed");
+  expect(await all("SELECT id FROM user WHERE email IN ('alt@scoreroost.test', 'eve+2@scoreroost.test')")).toEqual([]);
 
   // The bar has no end while the freeze lasts.
   expect(await all("SELECT until > 9e15 AS far FROM barred")).toEqual([{ far: 1 }]);
   await desk(`/people/${actor.user}/freeze`, "POST", { frozen: false });
   expect(await all("SELECT w.id, w.frozen FROM workspace w JOIN member m ON m.workspace = w.id WHERE m.user = ? AND m.role = 'owner' ORDER BY w.frozen", actor.user)).toEqual([{ id: actor.workspace, frozen: null }, { id: "stopped", frozen: 5 }]);
   expect(await all("SELECT * FROM barred")).toEqual([]);
-  expect((await new Person("eve+2@scoreroost.test").signIn()).error).toBeUndefined();
+  expect(await add(bob, "eve+2@scoreroost.test")).toBeUndefined();
+  expect((await new Person("eve+2@scoreroost.test").signIn({ added: false })).error).toBeUndefined();
+});
+
+it("lets a person into the copy without a studio, and writes their id and never the address", async () => {
+  await owner.signIn();
+  await clear("ops_audit", "verification");
+  mail(true);
+  const email = "guest@scoreroost.test";
+  const add = (to: string) => desk<{ sent?: boolean; error?: string }>("/people", "POST", { email: to });
+  expect(await add("Guest@ScoreRoost.test")).toEqual({ status: 200, body: { sent: true } });
+  const [login] = await all<{ id: string; emailVerified: number }>("SELECT id, emailVerified FROM user WHERE email = ?", email);
+  expect(login!.emailVerified).toBe(0);
+  expect(await all("SELECT 1 AS n FROM member WHERE user = ?", login!.id)).toEqual([]);
+  expect(post.sent.map(({ to, subject }) => [to, subject])).toEqual([[email, "You can sign in to ScoreRoost"]]);
+  expect(await audited()).toEqual([{ what: "person.add", target: login!.id, detail: "none to account" }]);
+  const listed = async () => (await desk<OpsPeople>("/people/find", "POST", { find: email })).body.people;
+  expect(await listed()).toMatchObject([{ email, waits: true, workspace: "", apps: 0 }]);
+
+  // One that is there gets no second login, no mail and no line.
+  for (const known of [email, bob.email]) expect((await add(known)).body.error, known).toBe("has_login");
+  expect([post.sent.length, (await audited()).length]).toEqual([1, 1]);
+  expect((await desk("/people", "POST", { email: "not an address" })).status).toBe(400);
+  expect((await desk("/people", "POST", { email: "x@scoreroost.test", role: "admin" })).status).toBe(400);
+
+  const guest = new Person(email, false);
+  await guest.signIn({ added: false });
+  expect((await guest.open("/api/me")).status).toBe(200);
+  expect(await listed()).toMatchObject([{ waits: false }]);
+  await clear("ops_audit");
 });
 
 it("writes a line for a test mail, without the address or the code", async () => {

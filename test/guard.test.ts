@@ -58,10 +58,11 @@ async function whole(name: string) {
         streaks: [{ key: "daily", title: "Daily", on: "play", every: "day" }],
         goals: [{ key: "ten", title: "Ten", steps: [{ on: "tap", count: 10 }] }],
         counters: [{ key: "taps", title: "Taps" }, { key: "all", title: "All", for: "everyone" }],
-        items: [{ key: "hat", title: "Hat", slot: "head" }, { key: "potion", title: "Potion", stack: true, price: { currency: "coins", amount: 1 } }],
+        items: [{ key: "hat", title: "Hat", slots: ["head"] }, { key: "potion", title: "Potion", stack: true, price: { currency: "coins", amount: 1 } }],
         rooms: [
           { key: "chat", title: "Chat", seats: { least: 2, most: 4 }, moves: "free", matchmaking: { wait_seconds: 60 } },
           { key: "judged", title: "Judged", seats: { least: 2, most: 2 }, moves: "free", referee: "server" },
+          { key: "days", title: "Days", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 86_400, away_seconds: null, referee: "rules", matchmaking: { wait_seconds: 60, wait_days: 3 }, stand_ins: { from: "everyone" } },
         ],
         ladders: [{ key: "ranked", title: "Ranked", board: "ratings", referee: "server" }],
         tournaments: ["opens", "runs"].map((key) => ({ key, title: key, kind: "knockout", starts: new Date(NOON + HOUR).toISOString(), sign_up_minutes: 120, from: "signed_in" })),
@@ -111,6 +112,12 @@ async function whole(name: string) {
     const { room: judged } = (await app.serverRoom({ key: "j", kind: "judged", players: ["guest", "new"] }, LOTS)) as { room: string };
     await app.roomStarts(judged, [0, 1]);
     await app.roomOver(judged, { why: "server", result: null, gone: [], disputed: [] }, [], { rows: 0, requests: 0, busy: 0 }, LOTS);
+    // A match over days: somebody waits for strangers, one player left a team behind, and one is the developer's.
+    expect(await app.saveWebhook({ url: "https://game.example/rules", events: ["room.move"], off: false } as never, LOTS)).toHaveProperty("secret");
+    expect(await app.findMatch(player, { kind: "days" }, null, LOTS)).toMatchObject({ found: false });
+    expect(await app.leaveBehind({ id: "p" }, "days", TEAM, LOTS)).toHaveProperty("until");
+    expect(await app.leaveHouse("days", "robin", TEAM, LOTS)).toHaveProperty("saved_at");
+    const { stand_ins } = app.offer(player, "days") as { stand_ins: { id: string; house: boolean }[] };
     await app.saveSetup(setup.parse({ names: { from: "everyone" } }) as never, LOTS); // Now, because an event sets no name after it.
     const hello = playerMessage.parse({ title: "Hello", text: "A gift for you", gift: [{ currency: "coins", amount: 5 }] });
     await app.sendMessages({ players: ["p"], message: hello }, "gift", LOTS);
@@ -126,13 +133,14 @@ async function whole(name: string) {
     store.change(NOON, () => runCup(store, runs, NOON + HOUR, LOTS));
     store.change(NOON, () => store.all("UPDATE player SET device = 2 WHERE external_id = 'pal'"));
     const pal = { id: "pal", handle: store.all<{ handle: string }>("SELECT handle FROM player WHERE external_id = 'pal'")[0]!.handle, until: NOON + DAY };
-    return { app: object, cup, runs, pal, own, theirs, away, message, news, asked, hello, player, code, guestly, friendly, link, joins, run, handle, other, room: private_, door, over, judged };
+    return { app: object, cup, runs, pal, own, theirs, away, message, news, asked, hello, player, code, guestly, friendly, link, joins, run, handle, other, room: private_, door, over, judged, stand_in: stand_ins.find(({ house }) => house)!.id };
   });
 }
 
 type Fixture = Awaited<ReturnType<typeof whole>>;
 type Calls = Record<string, (made: Fixture) => unknown[]>;
 const AT = new Date(NOON).toISOString();
+const TEAM = { data: { team: ["owl"] }, card: { power: 1 } };
 const text = { kind: "bug", text: "It stops here." };
 const proof = (id: string, provider: "google" | "apple" | "steam", nonce: string) => ({ id, provider, nonce, ends: NOON + HOUR });
 
@@ -217,6 +225,10 @@ const NEED_ROOM: Calls = {
   redeemCode: () => [{ id: "p" }, "NONE", { player: false, guests: false }, "k", BUDGET],
   makeRoom: ({ player }) => [player, { kind: "chat" }, "new", BUDGET],
   joinRoom: ({ other, door }) => [other, { code: door }, BUDGET],
+  findMatch: ({ other }) => [other, { kind: "days" }, null, BUDGET],
+  leaveBehind: () => [{ id: "mate" }, "days", TEAM, BUDGET],
+  against: ({ player, stand_in }) => [player, { kind: "days", stand_in }, null, BUDGET],
+  leaveHouse: () => ["days", "wren", TEAM, BUDGET],
   serverRoom: () => [{ key: "k", kind: "judged", players: ["guest", "new"] }, BUDGET],
   answerRoom: ({ judged }) => [judged, null, BUDGET],
   enterLine: () => [{ player: "p", ended: 0 }, "chat", BUDGET],
@@ -241,6 +253,7 @@ const NEED_ROOM_FOR_A_YES: Calls = {
   guestChoice: ({ player }) => [player, "segments", true, BUDGET],
   setGuestName: ({ player }) => [player, { name: "Wrenna", check: false }, BUDGET],
   wearItem: () => [{ id: "p" }, "head", "hat", BUDGET],
+  wearOutfit: () => [{ id: "p" }, { head: "hat" }, BUDGET],
   setPush: () => [{ id: "guest" }, { push: true }, BUDGET],
 };
 /** These take away, so nothing stops them, and the same again writes nothing. */
@@ -266,6 +279,7 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
   "messages that are stopped": ["stopFeedback", () => ["p", true, BUDGET]],
   "a message that is done": ["finishFeedback", () => ["AAAAAAAAAAAAAAAA", true, BUDGET]],
   "an item that a player takes off": ["wearItem", () => [{ id: "p" }, "head", null, BUDGET]],
+  "an outfit that a player takes off": ["wearOutfit", () => [{ id: "p" }, {}, BUDGET]],
   deleteGiftCodes: ["deleteGiftCodes", () => ["launch"]],
   "a like that is taken back": ["likeCreation", ({ theirs }) => [{ id: "p" }, theirs, false, BUDGET]],
   "a creation that its maker hides": ["hideCreation", ({ own }) => [{ id: "p" }, own, true, BUDGET]],
@@ -301,6 +315,9 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
   removeWebhook: ["removeWebhook", () => ["AAAAAAAAAAAAAAAA"]],
   endSigningKey: ["endSigningKey", () => [1]],
   leaveRoom: ["leaveRoom", ({ player, room }) => [player, room]],
+  stopFinding: ["stopFinding", ({ player }) => [player, "days"]],
+  "a team that a player takes back": ["takeBack", () => [{ id: "p" }, "days"]],
+  dropHouse: ["dropHouse", () => ["days", "robin"]],
   closeRoom: ["closeRoom", ({ judged }) => [judged]],
   "a player who leaves a tournament": ["leaveCup", ({ cup }) => [{ id: "new" }, cup]],
   stopCup: ["stopCup", ({ cup }) => [cup]],
@@ -316,9 +333,10 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
  * `addCrash` has a cap of its own and never tells the game that the room is full: test/crashes.test.ts.
  * What a room asks of its app: a running match counts what it used also on a full day, and hears then that it has to end, and a result waits for the next day. A group from the line gets its refusal in a field of its own: test/rooms.test.ts.
  * `setDevice` needs a key in D1 before it writes, and `removeDevice` a device: test/push.test.ts.
+ * `rulesFailed` writes over one row of a webhook, after a question that got no good answer: test/rules.test.ts.
  * `setMailCode` writes one row for each mail, and the number of mails is the limit: test/player-mail.test.ts.
  */
-const BY_THEMSELVES = ["setMailCode", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "namesBack", "forward", "resetClock", "connectSteam", "newSteamKey", "addCrash", "roomFromLine", "roomStarts", "roomReport", "roomOver", "unseat", "roomTurn", "roomRemind", "setDevice", "removeDevice"];
+const BY_THEMSELVES = ["setMailCode", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "namesBack", "forward", "resetClock", "connectSteam", "newSteamKey", "addCrash", "roomFromLine", "roomStarts", "roomReport", "roomOver", "unseat", "roomTurn", "roomRemind", "setDevice", "removeDevice", "rulesFailed"];
 
 const callOf = (made: Fixture, method: string, args: unknown[]) => runInDurableObject(made.app, (app) => (app as unknown as Record<string, (...args: unknown[]) => Promise<any>>)[method]!(...args));
 
@@ -337,7 +355,7 @@ describe("every method that writes", () => {
       if (method === "setSwitches" || method === "relate" || method === "setGroups") continue; // The next list has their no.
       if (["likeCreation", "hideCreation", "decideCreation"].includes(method)) continue; // So has it theirs.
       if (method === "setGuestName") continue; // It says no to nothing: to take a name away stands in the next list.
-      const no = method === "hide" ? ["p", "everyone", LOTS] : method === "guestChoice" ? [...args(made).slice(0, 2), false, LOTS] : method === "wearItem" ? [{ id: "p" }, "head", null, LOTS] : [...args(made).slice(0, 1), method === "restrict", LOTS];
+      const no = method === "hide" ? ["p", "everyone", LOTS] : method === "guestChoice" ? [...args(made).slice(0, 2), false, LOTS] : method === "wearItem" ? [{ id: "p" }, "head", null, LOTS] : method === "wearOutfit" ? [{ id: "p" }, {}, LOTS] : [...args(made).slice(0, 1), method === "restrict", LOTS];
       expect(await callOf(made, method, no), method).not.toHaveProperty("refused");
     }
     await inside("full", (store) => setRows(store, BUDGET.rows));

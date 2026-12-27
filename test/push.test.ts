@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { planRound, pushDue, pushLife, pushStats, readPush } from "../worker/app-object/push";
-import { NEW_SHARES, USUAL_MESSAGES } from "../worker/app-object/made";
+import { PART_SHARES, USUAL_MESSAGES } from "../worker/app-object/made";
 import { exportPart } from "../worker/app-object/export";
 import { mergePlayers } from "../worker/app-object/merge";
 import { DAY, type Store } from "../worker/app-object/store";
@@ -212,7 +212,7 @@ describe("what somebody waits for", () => {
       const asked = outside();
       const used = (n: number) => store.all("UPDATE usage_day SET messages = ?", n);
       const say = (more: object, key: string) => app.sendMessages(messageSend.parse({ template: "dare", ...more }), key, small);
-      const usual = (small.rows * NEW_SHARES.messages.server * USUAL_MESSAGES) / 10_000;
+      const usual = (small.rows * PART_SHARES.messages.server * USUAL_MESSAGES) / 10_000;
       used(usual - 1);
       expect(await say({ players: ["p0"] }, "one")).toMatchObject({ sent: 1 });
       expect(await news({ ends: NOW + 5 * DAY })).toMatchObject({ id: 1 });
@@ -227,7 +227,7 @@ describe("what somebody waits for", () => {
       expect(jobs.map(({ row }) => row.player)).toEqual([at.number("p1")]);
       expect(pushDue(store, Date.now())).toBe(Date.parse("2027-01-07T00:00:00Z"));
       expect(waits()).toMatchObject([{ player: at.number("p0") }]); // It keeps its place.
-      used((small.rows * NEW_SHARES.messages.server) / 100);
+      used((small.rows * PART_SHARES.messages.server) / 100);
       expect(await say({ players: ["p1"], awaited: true }, "four")).toEqual({ refused: "share_used", part: "messages" });
       expect(asked).toEqual([]);
     }, DARE));
@@ -239,7 +239,7 @@ describe("what somebody waits for", () => {
       const small = room(400);
       const say = (more: object, key: string) => app.sendMessages(messageSend.parse({ players: ["p0"], ...more }), key, small);
       expect(await say({ template: "ahead" }, "one")).toMatchObject({ sent: 1 });
-      store.all("UPDATE usage_day SET messages = ?", (small.rows * NEW_SHARES.messages.server * USUAL_MESSAGES) / 10_000);
+      store.all("UPDATE usage_day SET messages = ?", (small.rows * PART_SHARES.messages.server * USUAL_MESSAGES) / 10_000);
       vi.setSystemTime(NOW + 5 * MINUTE);
       store.room = small;
       expect(await say({ template: "dare", awaited: true }, "two")).toMatchObject({ sent: 1 });

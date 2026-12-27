@@ -22,7 +22,7 @@ import { picturesOf } from "./studio";
 import { SAFE, refuse } from "./wire";
 
 /**
- * Pictures of studios and apps. Each is a file in R2 in the EU, apart from the backups, and a row in D1. `keyOf` has the folders of the files.
+ * Pictures of studios and apps. Each is a file in the bucket `FILES` in the EU, apart from the backups, and a row in D1. `keyOf` has the folders of the files.
  * `logo` of a studio or an app is null, 'own:<n>' for one of our own drawings, which the pages draw, or the id of a picture.
  * An icon or a banner belongs to an app that is no test app. The setup of that app names it as `picture:<id>`: this file does not know for what. The test app shows the same ones.
  * `banner` of an app is the id of such a banner too.
@@ -39,10 +39,12 @@ const FILED = "id, workspace, app, kind, type";
 const FOLDERS: Record<Kind, string> = { logo: "logo", icon: "icons", banner: "banners", screenshot_wide: "screenshots", screenshot_tall: "screenshots" };
 const ENDINGS: Record<Filed["type"], string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 /**
- * Where the file of a row is: <studio>/logo/ for the logo of a studio, and <studio>/<app>/logo/, icons/, banners/ or screenshots/ for an app.
- * Every id of an app is made by newId() and has 16 characters, so none is the word `logo`.
+ * The folders of `FILES`. The first ones say whose a file is: `studios/<studio>/`, and under it `apps/<app>/`.
+ * A new kind of file gets a folder under its studio or app, and never a new bucket. Each folder ends with "/", so that no id is the beginning of another.
  */
-export const keyOf = ({ id, workspace, app, kind, type }: Filed) => [workspace, ...(app === null ? [] : [app]), FOLDERS[kind], `${id}.${ENDINGS[type]}`].join("/");
+const folderOf = (studio: string, app: string | null) => `studios/${studio}/${app === null ? "" : `apps/${app}/`}`;
+/** Where the file of a row is. It is made from the row alone, never from an address. */
+export const keyOf = ({ id, workspace, app, kind, type }: Filed) => `${folderOf(workspace, app)}${FOLDERS[kind]}/${id}.${ENDINGS[type]}`;
 export const UNUSED_DAYS = 31; // One more than a copy of an app is kept, so that no restore brings back a setup whose picture is gone.
 const UPLOADS_AN_HOUR = 20; // For each person, also those that we refuse: looking at a file is the work.
 
@@ -182,7 +184,7 @@ export function checkPicture(file: Uint8Array, kind: keyof typeof KINDS): { type
 
 /** The file first, then the row: a stop between the two leaves a row that we can find, and never a file that nobody knows. */
 async function drop(env: Env, row: Filed) {
-  await env.PICTURES.delete(keyOf(row));
+  await env.FILES.delete(keyOf(row));
   await env.DB.prepare("DELETE FROM picture WHERE id = ?").bind(row.id).run();
 }
 
@@ -234,10 +236,10 @@ export async function cleanUnused(env: Env, now: number) {
 
 /** Every picture of a studio, or of one app of it, goes: the files first, then the rows. All that stands in its folder, so that a file without a row goes too. Running it twice does no harm. */
 export async function forgetPictures(env: Env, { workspace, app = null }: { workspace: string; app?: string | null }) {
-  const prefix = app === null ? `${workspace}/` : `${workspace}/${app}/`;
+  const prefix = folderOf(workspace, app);
   for (let more = true; more; ) {
-    const { objects, truncated } = await env.PICTURES.list({ prefix });
-    if (objects.length) await env.PICTURES.delete(objects.map(({ key }) => key));
+    const { objects, truncated } = await env.FILES.list({ prefix });
+    if (objects.length) await env.FILES.delete(objects.map(({ key }) => key));
     more = truncated;
   }
   await env.DB.prepare("DELETE FROM picture WHERE workspace = ?1 AND (?2 IS NULL OR app = ?2)").bind(workspace, app).run();
@@ -336,7 +338,7 @@ async function keep<E extends Pages>(c: Context<E>, app: string | null, kind: ke
     return n >= most ? refuse(c, full) : refuse(c, "not_allowed");
   }
   const row: Filed = { id, workspace, app, kind, type: seen.type };
-  await c.env.PICTURES.put(keyOf(row), file);
+  await c.env.FILES.put(keyOf(row), file);
   // A deletion marks the app or the studio first, and then lists the files. Ours can come after that list, and then only we know of it.
   const there = await c.env.DB.prepare(
     "SELECT 1 FROM picture p JOIN workspace w ON w.id = p.workspace LEFT JOIN app a ON a.id = p.app WHERE p.id = ? AND w.state <> 'deleting' AND (p.app IS NULL OR a.status <> 'deleting')",
@@ -435,7 +437,7 @@ const HEADERS = (type: Filed["type"]) => ({
 /** For a signed-in route that has checked who asks: `app` is theirs, or null for the desk. Also a screenshot that waits for a yes. Null when there is none, and nothing between keeps it. */
 export async function privatePicture(env: Env, id: string, app: string | null) {
   const row = ID.test(id) ? await env.DB.prepare(`SELECT ${FILED} FROM picture WHERE id = ?1 AND (?2 IS NULL OR app = ?2)`).bind(id, app).first<Filed>() : null;
-  const file = row && (await env.PICTURES.get(keyOf(row)));
+  const file = row && (await env.FILES.get(keyOf(row)));
   return file && new Response(file.body, { headers: { ...HEADERS(row.type), "Cross-Origin-Resource-Policy": "same-origin", "Cache-Control": "private, no-store" } });
 }
 
@@ -473,7 +475,7 @@ pictures.get("/:id", async (c, next) => {
   if (fullOf(row.guards, ["r2_b"], true)) return next(); // The page then shows the default. Pictures of other studios go on.
   const key = keyOf(row);
   const head = c.req.method === "HEAD";
-  const file = head ? await c.env.PICTURES.head(key) : await c.env.PICTURES.get(key);
+  const file = head ? await c.env.FILES.head(key) : await c.env.FILES.get(key);
   // A row without a file, as after a restore of D1. The page then shows the default.
   if (!file) return next();
   return new Response(head ? null : (file as R2ObjectBody).body, { headers: { ...headers, "Content-Length": String(file.size) } });

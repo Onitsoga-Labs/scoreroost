@@ -53,7 +53,6 @@ async function asked(tool: string, input: object, ...says: string[]) {
 }
 
 beforeAll(async () => {
-  await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('sign_ups_per_day', '20')").run();
   await ann.signIn();
   await bob.signIn();
   [actor, elsewhere] = [await studioOf(env.DB, await idOf(ann)), await studioOf(env.DB, await idOf(bob))];

@@ -363,7 +363,7 @@ it("writes no row of the parts for an app without them, and still refuses a line
     for (const line of ['{"made_up":{"player":"ann"}}', '{"player":5}']) expect(() => restorePart(store, [line], NOW)).toThrow("The copy has a line that does not fit.");
   }));
 
-/* The setup of the new parts. Most have no schema here yet, so each save goes to the plan as a builder's schema would give it. */
+/* The setup of the parts. Most have no schema here yet, so each save goes to the plan as a builder's schema would give it. */
 
 const save = (store: Store, sent: object) => {
   const said = saveSetup(store, { ...setupSchema.parse({}), ...sent } as never, NOW);
@@ -500,3 +500,43 @@ it("brings the settings of now back after a restore, and what the copy has only 
     });
   });
 });
+
+/** The columns that hold the number of a player. In `name_check` it is `number`, where `team` is 0. */
+const WHO = ["player", "other", "about", "a", "b", "against_of"];
+
+it("leaves nothing of a deleted player in any table that has a column with the number of one", () =>
+  inside("every table", (store) => {
+    people(store);
+    // A share of a team is recounted on its board, and only a board for the last hours has rows in `recent`.
+    expect(save(store, { boards: [board.parse({ key: "w", title: "w", mode: "best", period: "last_24_hours" })] })).toMatchObject({ saved: true });
+    const tables = store.all<{ name: string }>("SELECT name FROM pragma_table_list WHERE schema = 'main' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'");
+    const held = tables.flatMap(({ name: table }) => {
+      const columns = store.all<{ name: string; type: string; notnull: number; pk: number }>('SELECT name, type, "notnull", pk FROM pragma_table_info(?)', table);
+      const who = columns.map(({ name }) => name).filter((name) => (table === "name_check" ? name === "number" : WHO.includes(name)));
+      return who.length ? [{ table, columns, who }] : [];
+    });
+    expect(held.length).toBeGreaterThan(35);
+    row(store, "cup", cup("cup"));
+    // One row for ann and one for bob, in each such column in turn. Somebody else stands in the other ones.
+    const fixed: Record<string, SqlStorageValue> = { "cup.cup": "cup", "name_check.team": 0, "move_code.kind": "move", "bond.kind": "block", "room.state": "over", "room.payer": "server" };
+    for (const { table, columns, who } of held)
+      for (const [i, me] of who.entries())
+        for (const [n, number] of [ANN, BOB].entries()) {
+          const value = ({ name, type, pk }: (typeof columns)[number]) => {
+            if (name === me) return number;
+            if (who.includes(name)) return 900 + 10 * i + n;
+            const set = fixed[`${table}.${name}`] ?? fixed[`cup.${name}`];
+            if (set !== undefined) return set;
+            if (name.endsWith("_json")) return name === "list_json" ? "[]" : "{}";
+            if (type !== "INTEGER") return `${table}${i}${n}`;
+            return pk ? 10 * i + n + 1 : 1;
+          };
+          row(store, table, Object.fromEntries(columns.filter((one) => one.notnull || one.pk || who.includes(one.name)).map((one) => [one.name, value(one)])));
+        }
+    const left = (number: number) => held.flatMap(({ table, who }) => who.filter((name) => store.all(`SELECT 1 FROM ${table} WHERE ${name} = ?`, number).length).map((name) => `${table}.${name}`));
+    const every = held.flatMap(({ table, who }) => who.map((name) => `${table}.${name}`));
+    expect([left(ANN), left(BOB)]).toEqual([every, every]);
+
+    expect(erase(store, "ann", NOW + 1, LOTS, NOW + 1)).toMatchObject({ deleted: true });
+    expect([left(ANN), left(BOB)]).toEqual([[], every]);
+  }));

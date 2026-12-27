@@ -88,14 +88,14 @@ it("leads from an app and from a person to each studio, also when nobody owns it
   for (const text of ["Go back to a minute", 'type="datetime-local"', "Any minute from the last 30 days"]) expect(page, text).toContain(text);
   expect(html(AppPage, { ...info, status: "deleting" }, "/x", "/:app")).not.toContain("Go back to a minute");
 
-  const person: OpsPersonInfo = { user: "ann", email: "ann@x.test", created: 1, last_seen: null, workspace: "ws-1", frozen: false, apps: 1, agents: 0, list: [], trail: [], studios: [{ id: "ws-1", name: "Own", state: "active", frozen: false, role: "owner" }, { id: "ws-2", name: "Other", state: "closing", frozen: false, role: "viewer" }] };
+  const person: OpsPersonInfo = { user: "ann", email: "ann@x.test", waits: false, created: 1, last_seen: null, workspace: "ws-1", frozen: false, apps: 1, agents: 0, list: [], trail: [], studios: [{ id: "ws-1", name: "Own", state: "active", frozen: false, role: "owner" }, { id: "ws-2", name: "Other", state: "closing", frozen: false, role: "viewer" }] };
   const both = html(Person, person, "/x", "/:user");
   for (const text of ["/ops/studios/ws-1", "/ops/studios/ws-2", "viewer"]) expect(both, text).toContain(text);
 });
 
 it("shows the end of the service with what can be done now, and says UTC", async () => {
   const { Settings } = await Object.values(import.meta.glob<Record<string, () => unknown>>("../src/ops/system.tsx"))[0]!();
-  const settings: OpsSettings = { intake: "on", mcp: "on", sign_ups_per_day: "100", alerts: "on", studio_moves: "on", directory: "off", check_pictures: "off", upload_wording: wordingState("uploads"), ai: true, first_setup: "", quiet_login_months: "24", run_by: "", run_by_contact: "", run_by_notice: "", last_day: "", email: true };
+  const settings: OpsSettings = { intake: "on", mcp: "on", alerts: "on", studio_moves: "on", directory: "off", check_pictures: "off", upload_wording: wordingState("uploads"), ai: true, first_setup: "", quiet_login_months: "24", run_by: "", run_by_contact: "", run_by_notice: "", last_day: "", email: true };
   const alertRules: AlertRules = { kinds: { limits: "now", errors: "now", jobs: "now", apps: "now", people: "now" }, hour: 8, quiet_hours: 6, error_mails: 10 };
   const none: OpsEnding = { last_day: null, over: false, fetch_until: null, may_delete: false, first: "2027-03-31", word: "end the service", mails: { sent: 0, wait: 0, a_day: 200, held: false }, left: { studios: 2, apps: 3 } };
   Object.assign(settings, { months: 24, people: [], more: 0, mail: true, deletes: true }); // One answer serves every read here, also the list of logins that nobody uses.
@@ -105,16 +105,16 @@ it("shows the end of the service with what can be done now, and says UTC", async
   for (const text of ["End of the service", "Set the last day", "goes on"]) expect(calm, text).toContain(text);
   for (const text of ["Call it off", "waiting.", "Left here"]) expect(calm, text).not.toContain(text);
 
-  // With Cloudflare's login its list decides, so a number here would do nothing.
+  // With Cloudflare's login its list decides. Else people are added, and nobody can register.
   const theirs = html(Settings!, { ...settings, ...none, cloudflare: { team: "acme.cloudflareaccess.com" } });
   expect(theirs).toContain("its policy decides who may");
-  for (const text of ["New people a day", "Close sign-up"]) expect([calm.includes(text), theirs.includes(text)], text).toEqual([true, false]);
+  for (const text of ["Nobody can register", "/ops/developers"]) expect([calm.includes(text), theirs.includes(text)], text).toEqual([true, false]);
   const wrong = html(Settings!, { ...settings, ...none, cloudflare: { team: null } });
   for (const text of ["bun run setup login", "bun run code"]) expect([theirs.includes(text), wrong.includes(text)], text).toEqual([false, true]);
-  for (const text of ["by Cloudflare&#x27;s list", "gets an account here"]) expect([theirs.includes(text), wrong.includes(text)], text).toEqual([true, false]);
+  for (const text of ["by Cloudflare&#x27;s list", "has a login here"]) expect([theirs.includes(text), wrong.includes(text)], text).toEqual([true, false]);
 
   const set = page({ last_day: "2027-04-10", fetch_until: "2027-05-10", mails: { sent: 1, wait: 4, a_day: 200, held: true } });
-  for (const text of ["2027-04-10", "midnight UTC", "2027-05-10", "1 sent, 4 waiting.", "Move to a later day", "Call it off", "No mail goes out while", "closed, because the service ends"]) expect(set, text).toContain(text);
+  for (const text of ["2027-04-10", "midnight UTC", "2027-05-10", "1 sent, 4 waiting.", "Move to a later day", "Call it off", "No mail goes out while", "nobody new, because the service ends"]) expect(set, text).toContain(text);
 
   const over = page({ last_day: "2027-04-10", fetch_until: "2027-05-10", over: true });
   for (const text of ["2 studios", "3 apps", "You can delete them after 2027-05-10."]) expect(over, text).toContain(text);

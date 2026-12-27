@@ -435,8 +435,8 @@ function wrongTemplate(one: TemplateInput, after: Whole): Refused | null {
   const name = names && used.find((name) => !names.includes(name));
   if (name) return { refused: "unknown_name", name: `{${name}}` };
   if (!names && used.length > MOST_NAMES) return bad("messages.templates.text", `Use ${MOST_NAMES} names at most.`);
-  const last = { room: "result", tournament: "ended" }[one.on as string];
-  if (last && used.includes("place") && one.of !== last) return bad("messages.templates.text", `Only a text with \`"of": "${last}"\` has \`{place}\`.`);
+  const placed = { room: ["result", "stand_in"], tournament: ["ended"] }[one.on as string];
+  if (placed && used.includes("place") && !placed.includes(one.of ?? "")) return bad("messages.templates.text", `Only a text with ${placed.map((of) => `\`"of": "${of}"\``).join(" or ")} has \`{place}\`.`);
   if (one.of === null || typeof list !== "string") return null;
   const wrong = (message: string) => bad("messages.templates.of", message);
   if (list === "boards") {
@@ -481,7 +481,7 @@ function templateInWords({ on, of, top, hours_before, ends_hours, to, every_hour
     of == null ? "" : `Only for \`${of}\`.`,
     on === "period.closed" ? `The first ${top ?? USUAL.top} places hear of it. That can write ${top ?? USUAL.top} rows each time a period closes.` : "",
     TRIGGER[on].own === "hours_before" ? `It is news for everybody, ${hours_before ?? USUAL.hours_before} hours before.` : "",
-    needsOwn(on, of) ? `It reminds whoever still has to move and isn't in the match, ${hours_before ?? USUAL.hours_before} hours before the time for their turn is over. In a turn that is shorter than twice that, it goes out when half of it is left.` : "",
+    on === "room" && of === "turn_ends" ? `It reminds whoever still has to move and isn't in the match, ${hours_before ?? USUAL.hours_before} hours before the time for their turn is over. In a turn that is shorter than twice that, it goes out when half of it is left.` : "",
     on === "come_back" ? `That is ${after_days ?? USUAL.after_days} days after they last played.` : "",
     ends_hours ? `It goes ${ends_hours} hours later.` : "",
     to?.includes("push") ? `It rings on the devices of players who said yes${needsNews(on, of ?? undefined) || (on === "tournament" && of == null) ? " to news" : ""}, once push is on${to.includes("inbox") ? "" : ", and stands in no inbox"}.` : "",

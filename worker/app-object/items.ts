@@ -26,6 +26,17 @@ export type Gave = [kind: "item" | "currency" | "goal", id: number, amount: numb
 
 const PIECE = 500; // Rows of one step of the clean-up.
 
+/** Every slot that an item can be worn in. */
+const slotsOf = ({ slots = [] }: Item) => slots;
+
+/** A board looks up what each line wears, so a loaded setup gets its items by key and by number once. */
+const indexes = new WeakMap<Rules, { keys: Map<string, Item>; ids: Map<number, Item> }>();
+function indexOf(setup: Rules) {
+  let index = indexes.get(setup);
+  if (!index) indexes.set(setup, (index = { keys: new Map(setup.items.map((one) => [one.key, one])), ids: new Map(setup.items.map((one) => [one.id, one])) }));
+  return index;
+}
+
 type Owned = { item: number; amount: number; ends: number | null; earned: number };
 type Held = Owned & { stack: number; most: number };
 const heldBy = (store: Store, player: number) =>
@@ -66,7 +77,7 @@ const isFull = (one: Item, row: Owned) => (one.stack ? row.amount >= (one.most ?
  * Without `past` a unique item is earned: it has no end any more, also when it was there already, and no refund takes it. Call it only inside `store.change`.
  */
 export function giveItem(store: Store, { number: player }: Who, item: number, amount: number, why: string, now: number, { past, ends }: Paid = {}): number {
-  const one = rulesOf(store).items.find(({ id }) => id === item);
+  const one = indexOf(rulesOf(store)).ids.get(item);
   if (!one || one.holds || (amount > 0 && one.off && !past)) return 0;
   let [row] = store.all<Owned>("SELECT item, amount, ends, earned FROM owned WHERE player = ? AND item = ?", player, item);
   if (row && isOver(store, row, now)) {
@@ -114,7 +125,7 @@ export function giveAll(store: Store, who: Who, gives: Gift[], why: string, now:
       return added ? [["currency", one!.id, added]] : [];
     }
     if ("item" in give) {
-      const one = setup.items.find(({ key }) => key === give.item);
+      const one = indexOf(setup).keys.get(give.item);
       if (!one) return [];
       const earns = !one.stack && !one.off && !options.past && cannotGive(store, who, [give], now) === null;
       const added = giveItem(store, who, one.id, give.amount, why, now, options);
@@ -138,7 +149,8 @@ export function cannotGive(store: Store, { number }: Who, gives: Gift[], now: nu
       const one = setup.currencies.find(({ key, off }) => key === give.currency && !off);
       no = !one ? { refused: "unknown_currency" } : balanceOf(store, number, one.id) + (times - 1) * give.amount >= (one.most ?? MOST) ? { refused: "item_full" } : null;
     } else if ("item" in give) {
-      const one = setup.items.find(({ key, off }) => key === give.item && !off);
+      const found = indexOf(setup).keys.get(give.item);
+      const one = found?.off ? undefined : found;
       const [row] = one ? store.all<Owned>("SELECT item, amount, ends, earned FROM owned WHERE player = ? AND item = ?", number, one.id) : [];
       const old = row && !isOver(store, row, now) ? row : undefined;
       const full = one?.stack ? (old?.amount ?? 0) + (times - 1) * give.amount >= (one.most ?? MOST) : times > 1 || (!!one && !!old && isFull(one, old));
@@ -196,10 +208,17 @@ function boughtOnes(setup: Rules) {
 /** Whether somebody can get this currency for money, so that nothing with a prize may ask for it as a fee. */
 export const canBeBought = (setup: Rules, currency: string): boolean => boughtOnes(setup).has(currency);
 
-type Worn = Record<string, string>;
+export type Worn = Record<string, string>;
 /** What still fits: an item that was turned off or lost its slot stays in the row, and nobody sees it. */
-const fitting = ({ items }: Rules, worn_json: string | null): Worn =>
-  Object.fromEntries(Object.entries(JSON.parse(worn_json ?? "{}") as Worn).filter(([slot, key]) => items.some((one) => one.key === key && !one.off && one.slot === slot)));
+function fitting(setup: Rules, worn_json: string | null): Worn {
+  const { keys } = indexOf(setup);
+  return Object.fromEntries(
+    Object.entries(JSON.parse(worn_json ?? "{}") as Worn).filter(([slot, key]) => {
+      const one = keys.get(key);
+      return one && !one.off && slotsOf(one).includes(slot);
+    }),
+  );
+}
 /** What a player wears, for others to see, while the app shows that. A hidden or restricted player shows nothing. */
 export function wornOf(store: Store, { worn_json, hidden, restricted }: { worn_json: string | null; hidden: number; restricted: number }): Worn | undefined {
   if (worn_json === null || hidden || restricted || !partOf(store, "item_use")?.show) return undefined;
@@ -255,7 +274,7 @@ function ownedNow(store: Store, player: number, item: number, now: number) {
   return row && !isOver(store, row, now) ? row : undefined;
 }
 const amountNow = (store: Store, who: Caller, key: string, now: number) => {
-  const [number, one] = [callerNumber(store, who), rulesOf(store).items.find((item) => item.key === key)];
+  const [number, one] = [callerNumber(store, who), indexOf(rulesOf(store)).keys.get(key)];
   return number === undefined || !one ? 0 : (ownedNow(store, number, one.id, now)?.amount ?? 0);
 };
 
@@ -265,8 +284,8 @@ export type ItemChanged = Refusal | { duplicate: true; item: string; amount: num
 export function changeItem(store: Store, id: string, { item: key, amount, to_zero, reason }: { item: string; amount: number; to_zero: boolean; reason: string }, sent: string, budget: Room, now: number): ItemChanged {
   const said = ownerCall(store, { id }, "server", sent, budget, now, (who): Refusal | (() => Exclude<ItemChanged, Refusal | { duplicate: true }>) => {
     const setup = rulesOf(store);
-    const one = setup.items.find((item) => item.key === key && (!item.off || amount < 0));
-    if (!one) return { refused: "unknown_item" };
+    const one = indexOf(setup).keys.get(key);
+    if (!one || (one.off && amount >= 0)) return { refused: "unknown_item" };
     const why = `call:${reason}`;
     if (one.holds) {
       if (amount < 0) return { refused: "not_enough_items" };
@@ -292,8 +311,8 @@ export type Bought = Refusal | { duplicate: true; balance: number } | { duplicat
 export function buyItem(store: Store, who: Caller, { item: key, amount, price }: { item: string; amount: number; price: Price }, sent: string, budget: Room, now: number): Bought {
   const said = ownerCall(store, who, usersOf(store), sent, budget, now, (player): Refusal | (() => Exclude<Bought, Refusal | { duplicate: true }>) => {
     const setup = rulesOf(store);
-    const one = setup.items.find((item) => item.key === key && !item.off);
-    if (!one) return { refused: "unknown_item" };
+    const one = indexOf(setup).keys.get(key);
+    if (!one || one.off) return { refused: "unknown_item" };
     const currency = setup.currencies.find((other) => other.key === one.price?.currency && !other.off);
     if (!one.price || !currency || lacksPart(setup, one) || (one.starts && Date.parse(one.starts) > now) || (one.ends && Date.parse(one.ends) <= now)) return { refused: "not_for_sale" };
     if (one.price.currency !== price.currency || one.price.amount !== price.amount) return { refused: "price_changed", price: { ...one.price } };
@@ -324,7 +343,7 @@ export function buyItem(store: Store, who: Caller, { item: key, amount, price }:
 /** A player uses some up. One that is off can still be used. */
 export function consumeItem(store: Store, who: Caller, { item: key, amount }: { item: string; amount: number }, sent: string, budget: Room, now: number): ItemSaid {
   const said = ownerCall(store, who, usersOf(store), sent, budget, now, (player): Refusal | (() => Exclude<ItemSaid, Refusal | { duplicate: true }>) => {
-    const one = rulesOf(store).items.find((item) => item.key === key);
+    const one = indexOf(rulesOf(store)).keys.get(key);
     if (!one) return { refused: "unknown_item" };
     const old = ownedNow(store, player.number, one.id, now)?.amount ?? 0;
     if (old < amount) return { refused: "not_enough_items" };
@@ -338,47 +357,70 @@ export function consumeItem(store: Store, who: Caller, { item: key, amount }: { 
   return "duplicate" in said && said.duplicate ? { ...said, item: key, amount: amountNow(store, who, key, now) } : (said as ItemSaid);
 }
 
-/** A player puts one item in a slot, or takes off what is there with null. The same again writes nothing. To take it off always works, whatever the app has used and whoever may wear something. */
-export function wearItem(store: Store, who: Caller, slot: string, key: string | null, budget: Room, now: number): Refusal | { worn: Worn } {
+/**
+ * Changes what a player wears to what `next` makes of it. `named`: what gets put on, as slot and item. Without any, something only comes off.
+ * `done`: it is so already, and nothing is written.
+ */
+function dress(store: Store, who: Caller, named: [slot: string, item: string][], next: (old: Worn) => Worn, done: (old: Worn) => boolean, budget: Room, now: number): (Refusal & { slot?: string }) | { worn: Worn } {
   const number = callerNumber(store, who);
   if (number === undefined) return no(store, nobody(who));
-  const { items } = rulesOf(store);
+  const setup = rulesOf(store);
   const [{ worn_json }] = store.all<{ worn_json: string | null }>("SELECT worn_json FROM player WHERE number = ?", number) as [{ worn_json: string | null }];
   const old = JSON.parse(worn_json ?? "{}") as Worn;
-  const put = (worn: Worn) => {
+  const as = () => ({ worn: fitting(setup, worn_json) });
+  const put = () => {
+    const worn = next(old);
     const json = Object.keys(worn).length ? JSON.stringify(worn) : null;
     store.all("UPDATE player SET worn_json = ? WHERE number = ?", json, number);
-    return { worn: fitting(rulesOf(store), json) };
+    return { worn: fitting(setup, json) };
   };
-  if (key === null) {
-    if (!Object.hasOwn(old, slot)) return { worn: fitting(rulesOf(store), worn_json) };
-    const { [slot]: _, ...left } = old;
-    return store.change(now, () => put(left));
-  }
+  if (!named.length) return done(old) ? as() : store.change(now, put);
   if (isRestricted(store, "id" in who ? who.id : holderId(who.holder))) return no(store, { refused: "player_restricted" });
   const may = "id" in who ? null : mayGame(store, usersOf(store), who.holder);
   if (may) return may;
-  const one = items.find((item) => item.key === key && !item.off && item.slot === slot);
-  if (!one || !ownedNow(store, number, one.id, now)) return no(store, { refused: "not_worn_there" });
-  if (Object.hasOwn(old, slot) && old[slot] === key) return { worn: fitting(rulesOf(store), worn_json) };
-  // A slot that no item has any more goes, or the row would grow with every new name.
-  const still = Object.entries(old).filter(([at]) => items.some((item) => item.slot === at));
+  const { keys } = indexOf(setup);
+  const wrong = named.find(([slot, key]) => {
+    const one = keys.get(key);
+    return !one || one.off || !slotsOf(one).includes(slot) || !ownedNow(store, number, one.id, now);
+  });
+  if (wrong) return no(store, { refused: "not_worn_there", slot: wrong[0] });
+  if (done(old)) return as();
   return partCall(store, budget, "items", "id" in who ? "server" : byOf(store, number), now, () => {
     playedToday(store, number);
-    return put({ ...Object.fromEntries(still), [slot]: key });
+    return put();
   });
+}
+
+/** A player puts one item in a slot, or takes off what is there with null. The same again writes nothing. To take it off always works, whatever the app has used and whoever may wear something. */
+export function wearItem(store: Store, who: Caller, slot: string, key: string | null, budget: Room, now: number): Refusal | { worn: Worn } {
+  if (key === null) return dress(store, who, [], ({ [slot]: _, ...left }) => left, (old) => !Object.hasOwn(old, slot), budget, now);
+  // A slot that no item has any more goes, or the row would grow with every new name.
+  const next = (old: Worn) => {
+    const slots = new Set(rulesOf(store).items.flatMap(slotsOf));
+    return { ...Object.fromEntries(Object.entries(old).filter(([at]) => slots.has(at))), [slot]: key };
+  };
+  const said = dress(store, who, [[slot, key]], next, (old) => Object.hasOwn(old, slot) && old[slot] === key, budget, now);
+  // The call for one slot names it in its address.
+  if ("slot" in said) delete said.slot;
+  return said;
+}
+
+/** The whole outfit at once, all of it or nothing: what is not named comes off. `{}` takes everything off, as `null` does for one slot. */
+export function wearOutfit(store: Store, who: Caller, worn: Worn, budget: Room, now: number): (Refusal & { slot?: string }) | { worn: Worn } {
+  const named = Object.entries(worn);
+  return dress(store, who, named, () => worn, (old) => Object.keys(old).length === named.length && named.every(([slot, key]) => Object.hasOwn(old, slot) && old[slot] === key), budget, now);
 }
 
 /** What a player owns now, in the order in which the items were made. With title and icon, because the public list leaves out a secret one. */
 export function itemsOf(store: Store, who: Caller, now: number) {
   const number = callerNumber(store, who);
   if (number === undefined) return no(store, nobody(who));
-  const { items } = rulesOf(store);
+  const { ids } = indexOf(rulesOf(store));
   const [{ worn_json }] = store.all<{ worn_json: string | null }>("SELECT worn_json FROM player WHERE number = ?", number) as [{ worn_json: string | null }];
   const worn = Object.values(fitting(rulesOf(store), worn_json));
   return {
     items: heldBy(store, number).flatMap((row) => {
-      const one = items.find(({ id }) => id === row.item);
+      const one = ids.get(row.item);
       return !one || isOver(store, row, now) ? [] : [{ item: one.key, title: one.title, icon: looksOf(store.origin, "item", looksIn(one)).icon, amount: row.amount, worn: worn.includes(one.key), ends_at: iso(row.ends) }];
     }),
   };
@@ -409,7 +451,7 @@ export function itemList(store: Store, open: boolean) {
         title: one.title,
         ...looksOf(store.origin, "item", looksIn(one)),
         kind: one.kind ?? null,
-        ...(one.holds ? { holds: one.holds } : { stack: !!one.stack, most: one.stack ? (one.most ?? MOST) : 1, slot: one.slot ?? null }),
+        ...(one.holds ? { holds: one.holds } : { stack: !!one.stack, most: one.stack ? (one.most ?? MOST) : 1, slots: slotsOf(one) }),
         price: one.price ?? null,
         starts: one.starts ?? null,
         ends: one.ends ?? null,
@@ -434,7 +476,7 @@ export const ownersOf = (store: Store) =>
 /** Why this setup can't be, as far as items go. */
 function wrongItems(sent: { items?: unknown; products?: unknown }, after: Rules): Refused | null {
   const [items, currencies] = [new Map(after.items.map((one) => [one.key, one])), new Map(after.currencies.map((one) => [one.key, one]))];
-  if (new Set(after.items.flatMap(({ slot }) => slot ?? [])).size > ITEMS.slots) return { refused: "bad_request", issues: [{ field: "items.slot", message: `An app can have ${ITEMS.slots} slots at most.` }] };
+  if (new Set(after.items.flatMap(slotsOf)).size > ITEMS.slots) return { refused: "bad_request", issues: [{ field: "items.slots", message: `An app can have ${ITEMS.slots} slots at most.` }] };
   for (const { key, off, holds = [], price } of after.items) {
     const names = namesIn(holds);
     if ([...names.currencies, ...(price ? [price.currency] : [])].some((name) => !currencies.has(name))) return { refused: "unknown_currency", item: key };
@@ -461,11 +503,13 @@ function wrongItems(sent: { items?: unknown; products?: unknown }, after: Rules)
 const n = (value: number) => value.toLocaleString("en-US");
 /** Gifts in words. */
 export const giftsInWords = (gives: Gift[]) => listed(gives.map((give) => ("goal" in give ? `\`${give.goal}\`` : `${n(give.amount)} \`${keyIn(give)}\``)));
-function itemInWords({ holds, stack, most, slot, price, starts, ends, secret, off }: Item) {
+function itemInWords(one: Item) {
+  const { holds, stack, most, price, starts, ends, secret, off } = one;
+  const slots = slotsOf(one).map((slot) => `\`${slot}\``);
   const sale = [starts ? `from ${starts}` : "", ends ? `until ${ends}` : ""].filter(Boolean).join(" ");
   return [
     holds ? `A bundle. Whoever gets it gets ${giftsInWords(holds)}.` : stack ? `A player can own up to ${n(most ?? MOST)}.` : "A player can own one.",
-    slot ? `It can be worn in the slot \`${slot}\`.` : "",
+    slots.length > 1 ? `It can be worn in the slots ${listed(slots)}, in one or in several at once.` : slots.length ? `It can be worn in the slot ${slots[0]}.` : "",
     price ? `It costs ${n(price.amount)} \`${price.currency}\`${sale && `, and is sold ${sale}`}.` : "It isn't sold.",
     secret ? "The public list doesn't show it." : "",
     off ? "It's off: nobody can get it or wear it. Players keep what they have." : "",
@@ -533,22 +577,22 @@ export const itemsLife: PartLife = {
   },
   copy(store, player) {
     if (!rulesOf(store).items.length) return {};
-    const keys = new Map(rulesOf(store).items.map(({ id, key }) => [id, key]));
-    const items = heldBy(store, player).map(({ item, amount, ends }) => ({ item: keys.get(item), amount, ends_at: iso(ends) }));
+    const { ids } = indexOf(rulesOf(store));
+    const items = heldBy(store, player).map(({ item, amount, ends }) => ({ item: ids.get(item)?.key, amount, ends_at: iso(ends) }));
     const items_log = store
       .all<{ item: number; amount: number; why: string; at: number }>("SELECT item, amount, why, at FROM owned_log WHERE player = ? ORDER BY number", player)
-      .map(({ item, amount, why, at }) => ({ item: keys.get(item), amount, why, at: new Date(at).toISOString() }));
+      .map(({ item, amount, why, at }) => ({ item: ids.get(item)?.key, amount, why, at: new Date(at).toISOString() }));
     const [{ worn_json }] = store.all<{ worn_json: string | null }>("SELECT worn_json FROM player WHERE number = ?", player) as [{ worn_json: string | null }];
     return { ...(items.length && { items }), ...(items_log.length && { items_log }), ...(worn_json !== null && { worn: JSON.parse(worn_json) }) };
   },
   playerLines(store, player) {
     if (!rulesOf(store).items.length) return [];
     const [row] = store.all<{ id: string; worn_json: string | null }>("SELECT external_id AS id, worn_json FROM player WHERE number = ?", player);
-    const keys = new Map(rulesOf(store).items.map(({ id, key }) => [id, key]));
-    const owned = heldBy(store, player).map(({ item, amount, ends, earned }) => ({ item: keys.get(item), amount, ...(ends !== null && { ends_at: iso(ends) }), ...(earned && { earned: true }) }));
+    const { ids } = indexOf(rulesOf(store));
+    const owned = heldBy(store, player).map(({ item, amount, ends, earned }) => ({ item: ids.get(item)?.key, amount, ...(ends !== null && { ends_at: iso(ends) }), ...(earned && { earned: true }) }));
     const log = store
       .all<{ number: number; item: number; amount: number; why: string; at: number }>("SELECT number, item, amount, why, at FROM owned_log WHERE player = ? AND at >= ? ORDER BY number", player, oldestLine(store, store.now()))
-      .map(({ item, at, ...line }) => ({ ...line, item: keys.get(item), at: new Date(at).toISOString() }));
+      .map(({ item, at, ...line }) => ({ ...line, item: ids.get(item)?.key, at: new Date(at).toISOString() }));
     const lines: object[] = owned.length || row?.worn_json ? [{ owned_by: row!.id, owned, ...(row!.worn_json && { worn: JSON.parse(row!.worn_json) }) }] : [];
     for (let at = 0; at < log.length; at += LOG_LINES) lines.push({ owned_log_of: row!.id, lines: log.slice(at, at + LOG_LINES) });
     return lines;
@@ -556,7 +600,7 @@ export const itemsLife: PartLife = {
   shapes: [ownedLine, ownedLog],
   restore(store, line, now) {
     const idOf = (key: string) => {
-      const id = rulesOf(store).items.find((one) => one.key === key)?.id;
+      const id = indexOf(rulesOf(store)).keys.get(key)?.id;
       if (id === undefined) throw new Error("The copy has an item that it does not list.");
       return id;
     };

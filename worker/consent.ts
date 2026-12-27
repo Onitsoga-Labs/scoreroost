@@ -42,7 +42,7 @@ export type Read = {
   experiments?: { key: string; off?: boolean }[];
   game_versions?: object | null;
   creations?: { show?: string } | null;
-  rooms?: { key: string; off?: boolean; matchmaking?: object | null }[];
+  rooms?: { key: string; off?: boolean; matchmaking?: object | null; stand_ins?: object | null }[];
   ladders?: { key: string; off?: boolean }[];
   tournaments?: { key: string; off?: boolean; public?: boolean }[];
   steam_sync?: boolean; // Whether the app is connected with Steam. No setting: worker/app-object/steam.ts.
@@ -501,7 +501,7 @@ export const NEEDS = {
     why: "One cookie keeps them signed in, and nothing else reads it.",
     todo: "Name who runs the copy on the ops desk, with a contact and a notice. The sign-in page and the mails then show it.",
     notice:
-      "[Company, address, email] runs this copy and decides how your data is used. We keep your email address for your account, to sign you in and to send you mails about it and your studios. We ask for no password and no name. We can see your address, and so can the owners and admins of your studios. Somebody whom you invite to a studio sees it too. " +
+      "[Company, address, email] runs this copy and decides how your data is used. We keep your email address for your account, to sign you in and to send you mails about it and your studios. We ask for no password and no name. We can see your address, and so can the owners and admins of your studios. Somebody whom you add to a studio sees it too. " +
       "One cookie keeps you signed in, for up to 7 days. We keep when you signed in, what you changed and what we did to your account, for up to a year. We also keep the month of your last sign-in. [If the copy can send mail: If nobody uses your account for 24 months, we delete it, after a mail at least 30 days before. Some accounts stay, such as that of a studio's owner.] " +
       "Our servers run at Cloudflare, which handles the data for us, also your IP address at each request. We don't store your IP address. Databases and backups are stored in the EU. Requests, logs and email can be handled elsewhere. To limit how many codes one address gets, we keep a hash made from it until the next day at the latest. Cloudflare sends our mails and keeps your address and the subject in a log for 31 days. If a mail bounced or you marked it as spam, it can keep the address longer. [If the preview is on: It also keeps each sent mail for about 7 days.] [If you use Cloudflare's login: Cloudflare gets your address when you sign in and keeps its own log of sign-ins.] " +
       "You can download a copy of your data and delete your account on the account page. After a deletion, lists of changes keep a random ID of your account for up to a year, and a note with that ID stays for 60 days. If we stopped your account, a code made from your address stays for a year after the deletion, so that nobody opens a new account with it. Backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer if a new backup can't be made or a restore hasn't finished. " +
@@ -669,11 +669,11 @@ export const NEEDS = {
     name: "Worn items that others see",
     needs: "notice",
     who: PLAYERS,
-    why: "Other players see on boards and among friends what somebody put on.",
+    why: "Other players see on boards, among friends and in matches what somebody put on.",
     todo: "Say it in your notice, and tell players where others see it.",
     notice: "Other players can see what you wear in the game.",
     docs: "/docs/items#who",
-    calls: ["PUT /v1/public/:key/worn/:slot"],
+    calls: ["PUT /v1/public/:key/worn/:slot", "PUT /v1/public/:key/worn"],
     told: "setup",
     children: "worn items that others see",
     on: ({ item_use }) => on(item_use?.show),
@@ -713,14 +713,27 @@ export const NEEDS = {
     name: "Matches with strangers",
     needs: "ask",
     who: "Every player, before their first match with somebody they don't know.",
-    why: "Players who don't know each other meet, and see the name, look, rating and moves of the others. The same is true when your server puts strangers in one room.",
-    todo: "Show once in the game what the others will see, and connect to the line only after the player pressed. Nobody sees them before that.",
+    why: "Players who don't know each other meet, and see the name, look, rating and moves of the others, and what they wear when the app shows it. The same is true when your server puts strangers in one room.",
+    todo: "Show once in the game what the others will see, and connect to the line or call `rooms/find` only after the player pressed. Nobody sees them before that.",
     notice: "If you look for a match, you meet players you don't know.",
     docs: "/docs/rooms",
-    calls: ["GET /v1/public/:key/matchmaking/:kind/connect", "POST /v1/rooms"],
+    calls: ["GET /v1/public/:key/matchmaking/:kind/connect", "POST /v1/public/:key/rooms/find", "DELETE /v1/public/:key/rooms/find/:kind", "POST /v1/rooms"],
     told: "setup",
     children: "matches with strangers",
     on: ({ rooms = [] }) => rooms.flatMap((one) => (one.matchmaking && !one.off ? [`room ${one.key}`] : [])),
+  },
+  stand_ins: {
+    name: "Teams that others play against",
+    needs: "ask",
+    who: "Every player, before the game leaves their team, deck, base or run behind for others.",
+    why: "Other players play against it while the player is away. They see the player's public name, look and public handle, the card that you send with it, and its rating.",
+    todo: "Ask in the game first, and send `yes: true` only after a yes. Show a switch where they can take it back, and call `DELETE` with it. Put no name and no text of the player into `data` or `card`.",
+    notice: "If you agree, other players can play against your team while you are away. They see your public name, your look and what the game shows of your team. You can take it back at any time. We delete it 30 days after you last saved it. [If you set `keep_days`: name your number.]",
+    docs: "/docs/match-rules#stand-ins",
+    calls: ["PUT /v1/public/:key/stand-ins/:kind", "DELETE /v1/public/:key/stand-ins/:kind", "POST /v1/public/:key/rooms/against"],
+    told: "setup",
+    children: "teams that others play against",
+    on: ({ rooms = [] }) => rooms.flatMap((one) => (one.stand_ins && !one.off ? [`room ${one.key}`] : [])),
   },
   // Tournaments.
   tournaments: {
@@ -828,7 +841,7 @@ export function after(sent: Read, saved: Read): Read {
     goals: items(marked(sent.goals, saved.goals), saved.goals, gone),
     leagues: items(sent.leagues, saved.leagues, gone),
     rules: items(sent.rules, saved.rules, gone),
-    // A file from before there were segments does not turn them off.
+    // A file that names no segments does not turn them off.
     segments: items(sent.segments, saved.segments, sent.segments && gone),
     items: items(sent.items, saved.items), // They stay on, also with `complete`.
     groups: items(sent.groups, saved.groups, sent.groups && gone),
