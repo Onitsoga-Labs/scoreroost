@@ -455,7 +455,7 @@ const looks: Page = {
           </div>
         ))}
       </dl>
-      <p>To use your own picture, open the board or reward in your copy and upload it there. The picture belongs to that app, and its test app can show it too. Rules don't have an icon, because players never see them.</p>
+      <p>To use your own picture, open the board or reward in your copy and upload it there. A coding agent can <a href="/docs/mcp#files">upload one from your computer</a>. The picture belongs to that app, and its test app can show it too. Rules don't have an icon, because players never see them.</p>
 
       <h2 id="drawings">Our drawings</h2>
       <p>
@@ -488,7 +488,6 @@ const looks: Page = {
         cost={["Showing a picture writes nothing to your database.", `An app and its test app can have up to ${MOST_PICTURES} uploaded icons and banners together.`]}
         cannot={[
           "You can't upload SVG files.",
-          "A coding agent can choose a picture, but it can't upload one.",
           "League tiers and XP levels don't have their own icons.",
           "From your other games you only see what's public, and nothing once a game stops naming your app.",
           "Webhooks don't include icons.",
@@ -552,7 +551,7 @@ const profile: Page = {
         cost={[`An app can have up to ${MOST_SCREENSHOTS} screenshots, on top of its icons and banners.`]}
         cannot={[
           "You can't add SVG files or videos.",
-          "You can't upload or reorder screenshots through the API or with an agent.",
+          "You can't upload or reorder screenshots through the API. A coding agent can do both over MCP.",
           `“Made for children” is a setting of the profile. ${childrenInWords()}`,
           <>
             Your copy's nightly backup includes the text but not the image files. A <a href="/docs/your-data">studio export</a> includes both.
@@ -758,7 +757,7 @@ const webhooks: Page = {
         Then press “Send a test” on that page, or <Ref id="test-webhook">send a test through the API</Ref>. Your server gets a signed message of type <code>test</code> without a player in it. The page shows whether it arrived and what your server returned.
       </p>
       <p>
-        The secret is on the same page, behind “Show the secret”. You can also <Ref id="list-webhooks">read it through the API</Ref>. Your agent never sees it.
+        The secret is on the same page, behind “Show the secret”. You can also <Ref id="list-webhooks">read it through the API</Ref>. No MCP tool shows it to your agent.
       </p>
 
       <h2 id="delivery">Retries and new secrets</h2>

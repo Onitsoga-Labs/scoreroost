@@ -800,10 +800,8 @@ export const FEATURES = Object.keys(NEEDS) as Feature[];
 export const lineOf = (name: Feature) => LINES[name];
 /** Whether an agent needs its person's yes before it turns this on. */
 export const asksPerson = (name: Feature) => LINES[name].needs === "ask" || !!LINES[name].person;
-/** What an agent never turns on: a person does it on the page of the app. */
-const BY_A_PERSON: Feature[] = ["push", "news_push"];
 /** The same in words, for what a setup turns on: the docs and the guide say for what `save_setup` refuses once. */
-export const REFUSED_ONCE = FEATURES.filter((name) => LINES[name].told === "setup" && asksPerson(name) && !BY_A_PERSON.includes(name)).map((name) => LINES[name].children!);
+export const REFUSED_ONCE = FEATURES.filter((name) => LINES[name].told === "setup" && asksPerson(name)).map((name) => LINES[name].children!);
 
 /** A setup as it is after a save, as far as this list reads it: what a board leaves out stays, and `complete` turns off what the file does not name. worker/app-object/setup.ts and board.ts do the save itself. */
 export function after(sent: Read, saved: Read): Read {

@@ -15,9 +15,10 @@ import { isOwner } from "./mail";
 import { report } from "./report";
 import { GOES_ON, isEnding, settings } from "./settings";
 
-/** What an agent may do. A person can leave out "write". */
+/** What an agent may do. A person can leave out "write", and gives "manage" only when they pick it. */
 export const READ = "read";
 export const WRITE = "write";
+export const MANAGE = "manage"; // The settings of the studio and its apps, the spending limits, and what reaches players.
 
 /** A keyed hash. A code and an email address are easy to guess from a plain one. */
 export const sealed = (text: string) => createHmac("sha256", env.BETTER_AUTH_SECRET).update(text).digest("base64url");
@@ -178,7 +179,7 @@ export const authOptions = (database: BetterAuthOptions["database"], config: Con
         loginPage: `${config.AUTH_ORIGIN}/signin`,
         consentPage: `${config.AUTH_ORIGIN}/connect`,
         disableJwtPlugin: true, // The tokens are random texts, and D1 has their hash. So a stopped connection ends at once. After a renewal it also has a sealed copy of the new ones, until the next cleanup.
-        scopes: [READ, WRITE, "offline_access"],
+        scopes: [READ, WRITE, MANAGE, "offline_access"],
         grantTypes: ["authorization_code", "refresh_token"],
         accessTokenExpiresIn: 3600,
         refreshTokenExpiresIn: 90 * 24 * 3600,

@@ -58,7 +58,7 @@ export const steam: Page = {
         </li>
       </ol>
       <p>
-        A coding agent can set <code>steam</code> if it works for an owner or an admin. It can't connect the app or look up the number, so tell it which one to use.
+        A coding agent can set <code>steam</code> if it works for an owner or an admin. It can't look up the number, so tell it which one to use. It can connect the app if you let it <a href="/docs/mcp#permissions">manage everything</a>. Your copy tells it to ask you first, but can't check that it did.
       </p>
 
       <h2 id="ask">Ask the player first</h2>

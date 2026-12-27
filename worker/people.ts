@@ -126,7 +126,7 @@ export const inStudio: MiddlewareHandler<Pages> = async (c, next) => {
   // A person can always leave, also a studio that we stopped.
   if (place.frozen && !(c.req.method === "POST" && c.req.path.endsWith("/leave"))) return refuse(c, "studio_frozen");
   c.set("place", place);
-  c.set("actor", { user, workspace: place.id, role: place.role });
+  c.set("actor", { user, workspace: place.id, role: place.role, ...(c.var.via && { via: c.var.via }) });
   await next();
 };
 people.use("/:workspace/*", inStudio);

@@ -221,7 +221,7 @@ export const messages: Page = {
 
       <h2 id="agent">With a coding agent</h2>
       <p>
-        An agent can set up the texts and save news as a draft. It can't publish news or send a message, and it never sees what's in an inbox. A person reads the draft in the app and publishes it.
+        An agent can set up the texts and save news as a draft. New and changed texts stay off until you turn them on, and you publish the news in the app. If you let the agent <a href="/docs/mcp#permissions">manage everything</a>, it can turn texts on and publish or end news itself. Your copy tells it to ask you first, but can't check that it did. It can't write to one player, and it never sees what's in an inbox.
       </p>
       <p>We've only tested messages in our own tests, and never in a published game. Try yours in a <a href="/docs/test-app">test app</a> first.</p>
 

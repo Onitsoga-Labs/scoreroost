@@ -105,7 +105,7 @@ export const purchases: Page = {
           </p>
         </li>
         <li>
-          <p>In your copy, open the Purchases page of your app and paste the JSON file. It's stored encrypted and never shown again. Never put it in your game or in a chat with your coding agent.</p>
+          <p>In your copy, open the Purchases page of your app and paste the JSON file. It's stored encrypted and never shown again. Never put it in your game or in a chat with your coding agent. An agent that you let manage everything can send the file through <a href="/docs/mcp#files">a link that works once</a>, so give it the path and not the text.</p>
         </li>
       </ol>
       <p>

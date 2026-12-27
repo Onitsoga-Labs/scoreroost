@@ -22,7 +22,7 @@ import { read, refuse, under } from "./wire";
 
 /** What our own pages call. The person comes from the session cookie. `actor` is empty until pages.ts or people.ts has checked a studio: a person can be in none. */
 export type Session = { id: string; createdAt: Date };
-export type Pages = { Bindings: Env; Variables: { user: string; email: string; session: Session; actor: Actor; place: Place } };
+export type Pages = { Bindings: Env; Variables: { user: string; email: string; session: Session; actor: Actor; place: Place; via?: string } }; // `via`: an agent that works for the person, in by-agent.ts.
 export const api = new Hono<Pages>();
 
 /** What a person may still do when we stopped them: get a copy of their data, leave a studio, and delete the account (GDPR, articles 15 and 17). And what a player of a studio that they own has a right to: `RIGHTS`, whose gate looks at the role. */

@@ -128,7 +128,7 @@ export const privacy: Page = {
 
       <h2 id="agents">What your agent does</h2>
       <p>
-        An agent that is connected to your copy reads the same list. When it wants to turn on {listed(REFUSED_ONCE, "or")}, the first try is refused, so that it asks you. It can still claim a yes that you never gave, and the <a href="/docs/your-own-copy#changes">change log</a> then says that it claimed one. A script with a secret key is not refused: the response of the setup says in <code>needs</code> what to do.
+        An agent that is connected to your copy reads the same list. When it wants to turn on {listed(REFUSED_ONCE, "or")}, the call is refused until it says that you agreed, and the refusal tells it to ask you. Push also needs a connection that you let manage everything. An agent can still claim a yes that you never gave, and the <a href="/docs/your-own-copy#changes">change log</a> then says that it claimed one. A script with a secret key is not refused: the response of the setup says in <code>needs</code> what to do.
       </p>
     </>
   ),

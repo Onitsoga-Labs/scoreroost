@@ -32,7 +32,7 @@ function setupWords(on: string) {
     });
     return things.length ? [`${did} ${things.join(", ")}.`] : [];
   });
-  return [...said, ...(more ? [`And ${more} more.`] : []), ...(agreed.length ? [`An agent turned this on and said that its person agreed: ${agreed.map((name) => (Object.hasOwn(NEEDS, name) ? lineOf(name as Feature).name : name)).join(", ")}.`] : [])].join(" ");
+  return [...said, ...(more ? [`And ${more} more.`] : []), ...(agreed.length ? [`An agent did this and said that its person agreed: ${agreed.map((name) => (Object.hasOwn(NEEDS, name) ? lineOf(name as Feature).name : name)).join(", ")}.`] : [])].join(" ");
 }
 
 const LEFT = "somebody who left";
@@ -83,6 +83,7 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "outside.add": (on) => `Added the key for ${outside(on)}.`,
   "outside.remove": (on) => `Removed the key for ${outside(on)}.`,
   "webhook.save": () => "Set a webhook.",
+  "webhook.secret": () => "Looked at the secret of a webhook.",
   "webhook.new_secret": () => "Made a new secret for a webhook.",
   "webhook.remove": () => "Removed a webhook.",
   "clock.forward": () => "Moved the clock of the test app.",

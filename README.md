@@ -6,7 +6,7 @@ Your server sends one event for each result, and reads a player's place over HTT
 
 Every feature is in this repo. No key turns a game feature on or off. A license key only takes our name off.
 
-**This is 0.2.1, an early version.** Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, so start with a test game. No push, store purchase or live match has been tried on a real phone or store either. If something stops, please open an issue.
+**This is 0.3.0, an early version.** Its tests run on Cloudflare's local runtime. The deploy button and the setup command have not run against a real Cloudflare account yet, so start with a test game. No push, store purchase or live match has been tried on a real phone or store either. If something stops, please open an issue.
 
 ## Put it into your account
 
@@ -48,6 +48,8 @@ Put the address of your copy in place of `scoreroost.example`:
 claude mcp add --transport http scoreroost https://scoreroost.example/mcp
 claude mcp login scoreroost
 ```
+
+On the page that opens, pick what the agent may do. "Set up and read" is enough for a game. "Manage everything" adds your settings, spending limits, news and push.
 
 Then ask your agent: "Add a leaderboard to my game with ScoreRoost." The page `/docs/mcp` of your copy has Codex, Cursor, VS Code and Gemini CLI.
 

@@ -87,11 +87,11 @@ export class Person {
   }
 
   /** Opens an agent's address, signs in when asked, and answers on our page. */
-  async answer(url: URL, { accept = true, write = true, studio }: { accept?: boolean; write?: boolean; studio?: string } = {}) {
+  async answer(url: URL, { accept = true, write = true, manage = false, studio }: { accept?: boolean; write?: boolean; manage?: boolean; studio?: string } = {}) {
     let to = new URL((await this.open(url)).headers.get("Location")!, SITE);
     if (to.pathname === "/signin") to = (await this.signIn({ query: to.search.slice(1) })).to as URL;
     if (to.pathname !== "/connect") throw new Error(`Not our page: ${to}`);
-    const scope = to.searchParams.get("scope")!.split(" ").filter((name) => write || name !== "write").join(" ");
+    const scope = to.searchParams.get("scope")!.split(" ").filter((name) => (write || name !== "write") && (manage || name !== "manage")).join(" ");
     const res = await this.post("/auth/oauth2/consent", { accept, oauth_query: to.search.slice(1), ...(accept && { scope, studio }) });
     if (!res.ok) throw new Error(`${res.status} ${await res.text()}`);
     return { page: to, back: new URL((await res.json<{ url: string }>()).url) };

@@ -129,7 +129,7 @@ export type StudioAgent = AgentLine & { user: string; email: string; you: boolea
  */
 export type Changes = { lines: ChangeLine[]; apps: { id: string; name: string }[]; next: string | null };
 export type ChangeLine = { id: number; time: number; app: { id: string; name: string | null } | null; by: "person" | "agent" | "key" | "scoreroost"; who: string | null; you: boolean; agent: string | null; what: string; on: string | null };
-type AgentLine = { client: string; name: string | null; write: boolean; since: string; seen: string | null; ends?: number };
+type AgentLine = { client: string; name: string | null; write: boolean; manage: boolean; since: string; seen: string | null; ends?: number };
 /** GET /api/agents: the person's own, in every studio. `studio` is the name of the one that it reaches, or null. DELETE /api/agents/:client stops one, and DELETE /api/agents all of them. */
 export type MyAgents = { agents: (AgentLine & { studio: string | null })[] };
 

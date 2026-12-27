@@ -4,11 +4,12 @@ import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
+import { fileLink } from "./agent-links";
 import { api } from "./api";
 import { appObject } from "./app-object";
 import { AWAY } from "./app-object/store";
 import { runBy } from "./settings";
-import { WRITE, auth, newPeople } from "./auth";
+import { MANAGE, WRITE, auth, newPeople } from "./auth";
 import { card } from "./card";
 import { byCloudflare, loginOf, signInWithCloudflare } from "./cloudflare-login";
 import { setupBody, setupOf, signInWithPassword } from "./setup-password";
@@ -197,7 +198,7 @@ app.get("/auth/cloudflare", async (c) => (byCloudflare(c.env) ? signInWithCloudf
 app.post("/auth/sign-out", small, (c) => (ours(c) ? toAuth(c) : c.json({ error: "forbidden" }, 403)));
 // The answer is a page of ours: sign-in, or the question. A wrong request would go straight to the address that a stranger registered, so a link to us could lead anywhere.
 app.get("/auth/oauth2/authorize", slowly, async (c) => {
-  const answer = await auth.handler(askEachTime(c.env, c.req.raw));
+  const answer = await auth.handler(await askEachTime(c.env, c.req.raw));
   const to = answer.headers.get("Location");
   const { origin } = new URL(c.env.AUTH_ORIGIN);
   return !to || new URL(to, origin).origin === origin ? answer : c.redirect(`${origin}/signin?error=wrong_question`);
@@ -212,7 +213,8 @@ app.post("/auth/oauth2/consent", bodyLimit({ maxSize: 16 * 1024 }), slowly, asyn
   const person = await personOf(c.req.raw);
   if (!person) return c.json({ error: "signed_out" }, 401);
   const answer = z.object({ accept: z.boolean(), oauth_query: z.string(), scope: z.string().optional(), studio: z.string().optional() }).safeParse(await c.req.raw.clone().json().catch(() => null));
-  if (!answer.success) return c.json({ error: "bad_request", message: REASONS.bad_request }, 400);
+  // Without `scope` Better Auth would give all that was asked for. So a yes always says what it is for.
+  if (!answer.success || (answer.data.accept && answer.data.scope === undefined)) return c.json({ error: "bad_request", message: REASONS.bad_request }, 400);
   const question = new URLSearchParams(answer.data.oauth_query);
   const client = question.get("client_id");
   if (!answer.data.accept || !client) return toAuth(c);
@@ -222,7 +224,8 @@ app.post("/auth/oauth2/consent", bodyLimit({ maxSize: 16 * 1024 }), slowly, asyn
   // Better Auth reads the same body, and drops `studio`, which it does not know.
   const response = await letIn(c.env.DB, person.user, client, picked.place.id, () => toAuth(c));
   if (!response.ok) return response;
-  if ((answer.data.scope ?? question.get("scope"))?.split(" ").includes(WRITE)) c.executionCtx.waitUntil(notify(c.env, person.user, "agent"));
+  const given = answer.data.scope!.split(" ");
+  if (given.includes(WRITE)) c.executionCtx.waitUntil(notify(c.env, person.user, given.includes(MANAGE) ? "agent_manage" : "agent"));
   return response;
 });
 // Better Auth also names its call that looks into a token. That one is closed here, so nobody is sent there.
@@ -251,6 +254,9 @@ app.all("/mcp", bodyLimit({ maxSize: SETUP_BYTES }), async (c) => {
   if (c.req.method === "POST" && Array.isArray(await c.req.raw.clone().json().catch(() => null))) return c.json({ jsonrpc: "2.0", error: { code: -32600, message: "Send one call in each request." }, id: null }, 400);
   return mcpHandler.fetch(c.req.raw, { authInfo: { token: "", clientId: connection.via, scopes: [], resource, extra: connection } });
 });
+
+// The links that the tool make_link hands out: worker/agent-links.ts.
+app.all("/mcp/file", fileLink);
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 

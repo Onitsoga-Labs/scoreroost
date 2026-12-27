@@ -2,12 +2,11 @@ import { waitUntil } from "cloudflare:workers";
 import { agentKeyIn } from "./agent-keys";
 import { HOUR } from "./app-object/day";
 import { type Actor, trail } from "./apps";
-import { READ, WRITE } from "./auth";
+import { MANAGE, READ, WRITE } from "./auth";
 import { notify } from "./mail";
 
-/** An agent that a person let in: the person, the one studio that they picked for it, with its name and state, and what the agent may do. `key`: it has an agent key, and did not sign in. */
-export type Connection = Actor & { via: string; studio: string; state: string; state_until: number | null; write: boolean; key: boolean };
-
+/** An agent that a person let in: the person, the one studio that they picked for it, with its name and state, and what the agent may do. `manage`: also the settings, the limits and what reaches players. `key`: it has an agent key, and did not sign in. */
+export type Connection = Actor & { via: string; studio: string; state: string; state_until: number | null; write: boolean; manage: boolean; key: boolean };
 
 /** The form in which Better Auth stores a token. */
 async function hashOfToken(token: string) {
@@ -29,11 +28,11 @@ async function connectionOfKey(db: D1Database, hash: string): Promise<Connection
        WHERE k.hash = ? AND k.ends > ? AND ${OPEN}`,
     )
     .bind(hash, now)
-    .first<Omit<Connection, "write" | "key"> & { write: number }>();
+    .first<Omit<Connection, "write" | "manage" | "key"> & { write: number }>();
   if (!row) return null;
   // Once an hour at most, as for the other keys.
   waitUntil(db.prepare("UPDATE agent_key SET last_used = ? WHERE hash = ? AND ifnull(last_used, 0) < ?").bind(now, hash, now - HOUR).run());
-  return { ...row, write: !!row.write, key: true };
+  return { ...row, write: !!row.write, manage: false, key: true }; // It can work with nobody there to ask.
 }
 
 /**
@@ -59,12 +58,12 @@ export async function connectionOf(env: Env, request: Request): Promise<Connecti
        AND ${OPEN}`,
   )
     .bind(await hashOfToken(token), new Date().toISOString())
-    .first<Omit<Connection, "write" | "key"> & { via: string; scopes: string; allowed: string; resources: string | null }>();
+    .first<Omit<Connection, "write" | "manage" | "key"> & { via: string; scopes: string; allowed: string; resources: string | null }>();
   if (!row) return null;
   const { scopes, allowed, resources, ...who } = row;
   const may = (JSON.parse(scopes) as string[]).filter((scope) => (JSON.parse(allowed) as string[]).includes(scope));
   if (!may.includes(READ) || !(JSON.parse(resources ?? "[]") as string[]).includes(env.MCP_URL)) return null;
-  return { ...who, write: may.includes(WRITE), key: false };
+  return { ...who, write: may.includes(WRITE), manage: may.includes(WRITE) && may.includes(MANAGE), key: false };
 }
 
 /** The answer that makes an agent sign in, or renew its sign-in. */
@@ -81,10 +80,15 @@ export function signInFirst(env: Env, request: Request) {
  * What we change in an agent's request for approval. Without offline_access it would have to ask again after an hour.
  * An older agent does not name the server that it wants to call, and its token would then open nothing.
  * And the person is asked each time: any program on their computer can use another one's name, so an old approval must not answer for it.
+ * Whoever asks to write is also offered "manage" on our page, where the person picks it or not. An agent that registered before it existed gets it added, or its question would be refused.
  */
-export function askEachTime(env: Env, request: Request) {
+export async function askEachTime(env: Env, request: Request) {
   const url = new URL(request.url);
   const scopes = new Set(url.searchParams.get("scope")?.split(" ").filter(Boolean) ?? [READ, WRITE]);
+  if (scopes.has(WRITE)) {
+    scopes.add(MANAGE);
+    await env.DB.prepare("UPDATE oauthClient SET scopes = json_insert(scopes, '$[#]', ?2) WHERE clientId = ?1 AND json_valid(scopes) AND scopes LIKE '%\"write\"%' AND scopes NOT LIKE '%\"manage\"%'").bind(url.searchParams.get("client_id"), MANAGE).run();
+  }
   url.searchParams.set("scope", [...scopes.add("offline_access")].join(" "));
   if (!url.searchParams.has("resource")) url.searchParams.set("resource", env.MCP_URL);
   url.searchParams.set("prompt", url.searchParams.get("prompt")?.split(" ").includes("login") ? "login consent" : "consent");
@@ -176,13 +180,13 @@ export async function disconnect(db: D1Database, user: string, client: string | 
 /* An agent in a list, from an approval `a`. */
 const AGENT = "a.clientId AS client, c.name, a.scopes, a.updatedAt AS since, (SELECT max(createdAt) FROM oauthAccessToken t WHERE t.clientId = a.clientId AND t.userId = a.userId) AS seen";
 type AgentRow = { client: string; name: string | null; scopes: string; since: string; seen: string | null };
-const lineOf = <Row extends AgentRow>({ scopes, ...row }: Row) => ({ ...row, write: (JSON.parse(scopes) as string[]).includes(WRITE) });
+const lineOf = <Row extends AgentRow>({ scopes, ...row }: Row) => ({ ...row, write: (JSON.parse(scopes) as string[]).includes(WRITE), manage: (JSON.parse(scopes) as string[]).includes(MANAGE) });
 
 /* The same from an agent key `k` that works. The last value is the time of now. */
 const KEY = "k.prefix AS client, k.name, k.write, k.created, k.last_used, k.ends";
 const LIVE = "k.ends > ? ORDER BY k.created DESC";
 type KeyRow = { client: string; name: string; write: number; created: number; last_used: number | null; ends: number };
-const lineOfKey = <Row extends KeyRow>({ write, created, last_used, ...row }: Row) => ({ ...row, write: !!write, since: new Date(created).toISOString(), seen: last_used === null ? null : new Date(last_used).toISOString() });
+const lineOfKey = <Row extends KeyRow>({ write, created, last_used, ...row }: Row) => ({ ...row, write: !!write, manage: false, since: new Date(created).toISOString(), seen: last_used === null ? null : new Date(last_used).toISOString() });
 
 /** A person's agents, each with the name of the studio that it reaches, or null when it reaches none. The name is what the agent calls itself, so it proves nothing. */
 export async function connectionsOf(db: D1Database, user: string) {

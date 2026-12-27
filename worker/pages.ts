@@ -163,7 +163,7 @@ pages.use("/:app/*", async (c, next) => {
   if (app.away && !WHILE_AWAY.test(`${c.req.method} ${c.req.path}`)) return refuse(c, "closed_for_now");
   c.set("app", app);
   c.set("place", place);
-  c.set("actor", { user, workspace: place.id, role: place.role });
+  c.set("actor", { user, workspace: place.id, role: place.role, ...(c.var.via && { via: c.var.via }) });
   // The page of the app and its limits open always, or nobody could help. So does what only takes away.
   const stop = PASSES.test(`${c.req.method} ${c.req.path}`) ? null : full(app, { writes: false, stranger: false });
   if (stop) return refuse(c, "over_budget", { product: stop.product, level: stop.level });
@@ -1057,7 +1057,7 @@ pages.post("/:app/webhooks/secret", can("clear"), small, async (c) => {
   const asked = await body(c, oneWebhook);
   if ("no" in asked) return asked.no;
   const found = (await object(c).webhooks()).webhooks.find(({ id }) => id === asked.ok.id);
-  return found ? c.json({ secret: found.secret }) : refuse(c, "no_webhook");
+  return found ? c.json(await noteChange(c.env.DB, c.var.actor, c.var.app, { secret: found.secret }, "webhook.secret")) : refuse(c, "no_webhook");
 });
 
 pages.post("/:app/webhooks/new-secret", can("manage"), live, small, async (c) => {
@@ -1087,7 +1087,7 @@ pages.post("/:app/webhooks/test", can("manage"), live, small, async (c) => {
   return "no" in asked ? asked.no : answer(c, await object(c).testWebhook(asked.ok.id, c.var.app.room));
 });
 
-/* The keys that a game signs its scores with. The list has versions only, and a key is in an answer of its own. No call of /v1 and no tool of an agent has one. */
+/* The keys that a game signs its scores with. The list has versions only, and a key is in an answer of its own. No call of /v1 and no answer of a tool has one. An agent that may manage everything can have one written to a file, over the link of worker/agent-links.ts. */
 
 pages.get("/:app/signing-keys", can("read"), async (c) => c.json({ keys: await object(c).signingKeys() } satisfies SigningKeys));
 

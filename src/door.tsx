@@ -430,7 +430,7 @@ function goesTo(address: string | null) {
   return null;
 }
 
-const CLOSING = "It is closing, so an agent can only read there and stop keys.";
+const CLOSING = "It is closing, so an agent can only read there, and stop or remove things.";
 
 export function Connect() {
   const [query] = useSearchParams();
@@ -438,7 +438,7 @@ export function Connect() {
   const target = goesTo(query.get("redirect_uri"));
   const mayWrite = query.get("scope")?.split(" ").includes("write");
   const about = useData<AgentAsks>(client && target ? `/api/agents/${encodeURIComponent(client)}` : null);
-  const [may, setMay] = useState<"write" | "read">(mayWrite ? "write" : "read");
+  const [may, setMay] = useState<"manage" | "write" | "read">(mayWrite ? "write" : "read");
   const [chosen, setChosen] = useState("");
   const [unpicked, setUnpicked] = useState(false);
   const [answered, setAnswered] = useState<"yes" | "no">();
@@ -450,7 +450,7 @@ export function Connect() {
   const studios = about.data?.studios ?? [];
   const studio = studios.length === 1 ? studios[0]!.id : chosen;
   const answer = useAct(async (accept: boolean) => {
-    const scope = (query.get("scope") ?? "").split(" ").filter((name) => may === "write" || name !== "write").join(" ");
+    const scope = (query.get("scope") ?? "").split(" ").filter((name) => (name !== "write" || may !== "read") && (name !== "manage" || may === "manage")).join(" ");
     try {
       const { url } = await api<{ url: string }>("/auth/oauth2/consent", { method: "POST", body: { accept, oauth_query: location.search.slice(1), ...(accept && { scope, studio }) } });
       if (!goesTo(url)) throw { code: "bad_address", message: "The agent gave an address that we do not open. Nothing was allowed." };
@@ -527,8 +527,9 @@ export function Connect() {
                       value={may}
                       onChange={setMay}
                       options={[
-                        { value: "write", label: "Set up and read", sign: "change", about: "Create apps, boards, rewards and webhooks. Add and stop keys. Make a board public. See results. With a key or a webhook that it sets up, it can also reach player ids and delete players.", disabled: !mayWrite },
                         { value: "read", label: "Only read", sign: "viewer", about: "See apps, boards, rewards, key names and results. It changes nothing, and it gets no player ids and no secret keys." },
+                        { value: "write", label: "Set up and read", sign: "change", about: "Create apps, boards, rewards and webhooks. Add and stop keys. Make a board public. See results. With a key or a webhook that it sets up, it can also reach player ids and delete players.", disabled: !mayWrite },
+                        { value: "manage", label: "Manage everything", sign: "appSettings", about: "All of that, and also: change the settings and the spending limits of the studio and its apps, publish news, turn push on, add your keys at Apple, Google and Steam, and save webhook secrets and gift codes on your computer. We tell it to ask you first when something costs money, reaches players or cannot be taken back. An agent can ignore that, so pick this for one that you trust.", disabled: !mayWrite },
                       ]}
                     />
                     <p className="quiet">It reaches every app of that studio. The AI service behind it receives what it reads. You can stop it at any time under Agents.</p>

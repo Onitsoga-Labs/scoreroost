@@ -237,7 +237,7 @@ export const CANNOT = {
     "It can't tell if a phone showed a push. It knows only that Apple, Google or the browser's maker took it.",
     "A push has no buttons, and no answer comes back from it.",
     "It never rings for a player without a yes. It can't check that your game really asked, so `yes: true` is your word for it.",
-    "Your coding agent can't turn push on or off, change its settings, ring a device or see who has one.",
+    "Your coding agent can't ring a single device or see who has one. It can change push only if you let it manage everything, and it's told to ask you first.",
     "Not for games made for children.",
   ],
   friends: [
@@ -292,7 +292,7 @@ export const CANNOT = {
     "Players in a match can't write to each other here.",
     "It can't tell that two players are one person with two accounts.",
     "It doesn't take a prize back by itself after you correct something. Your server can, but not while the player's data is restricted.",
-    "Your coding agent sees how many tournaments and players there are, and never who plays. It can't sign anybody up, cancel one or set a result.",
+    "Your coding agent sees how many tournaments and players there are, and never who plays. It can't sign anybody up or set a result.",
     "It was never tried on Cloudflare's real network. Our tests run on one computer.",
     "Not for games made for children.",
   ],
@@ -330,7 +330,7 @@ export const CANNOT = {
     "It can't tell you who used which code, only which batch a player used.",
     "It doesn't send codes to anyone. You do that.",
     "It can't stop players from passing a shared code on. `most` and `ends` limit what that costs you.",
-    "Your agent can't make, read or delete codes.",
+    "No tool shows your coding agent a code. If you let it manage everything, it can have new codes written to a file on your computer.",
   ],
   purchases: [
     "Nobody has tried it with a real purchase at Apple or Google yet. Buy each product once as a test before you sell it.",
@@ -454,6 +454,7 @@ More, when the game needs it
 - \`profiles\`: a guest keeps their scores with a passkey, and signs in on a new device.
 - \`fair_play\`: limits that make cheating harder.
 - \`web\`: a board or progress on a web page, an embed and score cards.
+- \`manage\`: settings, spending limits, files such as pictures and keys, what a person must say yes to, and what only a person does.
 - \`simulator\`: try a setup on your last events, or with made-up players.
 - \`setup_file\`: keep the setup as one file in the repo.
 - \`studio\`: one player in several games of the same studio.
@@ -671,7 +672,7 @@ A call that the key does not open gets \`key_only_sends\` or \`key_only_reads\` 
 
 ${either(`A rotation gives a key a new secret under the same name, with the same kind.
 
-1. Call \`get_status\`. Go on only when \`access\` is "read and write", because step 2 already replaces the old key with the new one. Note the name and the prefix of the key. One with \`stops\` was rotated before, and takes no new secret.
+1. Call \`get_status\`. Go on only when \`access\` isn't "read only", because step 2 already replaces the old key with the new one. Note the name and the prefix of the key. One with \`stops\` was rotated before, and takes no new secret.
 2. Make the new key with the script, as in step 2 above. When the old one is in a file, use \`replace\` instead of \`file\`: it changes only that line. For a link to a file in another folder, run the script in the repo that holds the file.
 3. Call \`rotate_key\` right after it, with the name and prefix of the old key, and the prefix and hash of the new one. Until then ScoreRoost does not know the new key, and refuses it. When the call fails, send it again with the same prefix and hash. After \`too_many_old_keys\`, first stop an old one with \`revoke_key\`.
 
@@ -791,14 +792,14 @@ const { results } = await fetch("{api}/v1/events/batch", {
 ${"```"}
 
 - Each event has its own \`key\`, the same one that \`Idempotency-Key\` takes, and counts as one event of the day.
-- When a spending limit is reached in the middle, the rest says \`over_budget\`. Send those again after midnight UTC, with the same keys. \`get_limits\` shows which limit it is. When a tool of yours gets \`over_budget\` with a product that begins with \`d1_\`, the main database of the whole copy has no room for changes. Scores still count. Only a person can change one.
+- When a spending limit is reached in the middle, the rest says \`over_budget\`. Send those again after midnight UTC, with the same keys. \`get_limits\` shows which limit it is. When a tool of yours gets \`over_budget\` with a product that begins with \`d1_\`, the main database of the whole copy has no room for changes. Scores still count. Only the owner of the copy can change that limit, on the desk.
 
 At a peak
 
 - Put results in a queue and send batches. A batch of up to 50 events is one request toward the limit for database requests, where single events are one each. The rows are the same.
 - After 429 or 503, wait as long as \`Retry-After\` says, then send the same events with the same keys. Nothing counts twice.
 - On a board that keeps the best score, a result writes ${ROWS.kept} rows when it isn't a new best, ${ROWS.best} when it is and ${ROWS.first} for a new player. A new best on 3 boards with an action for a streak, points and an achievement writes ${ROWS.three}. {api}/docs/cost.md says what a day allows on each plan.
-- A limit that is reached can be raised. Tell the person which one (\`get_limits\`). On Cloudflare's Free plan they need the paid plan for more.
+- A limit that is reached can be raised. Tell the person which one (\`get_limits\`). ${either("If you may manage everything, `save_studio` and `save_app` change the limits of the studio and the app, after a yes from the person.", "The person changes it in the settings of the app or the studio.")} On Cloudflare's Free plan they need the paid plan for more.
 - An app takes one call at a time, and a busy one returns 503 \`busy\`. If batches aren't enough, an app for each mode helps, but streaks, points, achievements, friends, saves and names don't carry over, and the daily limits stay the same. Ask the person first.
 
 Compare some players, such as friends from a list of your own: \`POST {api}/v1/boards/:board/among\` takes \`{ players: [...] }\`, up to 100 ids, and ranks them among themselves. \`board_place\` is their place on the whole board. If ScoreRoost keeps the friends, see the guide \`friends\`.
@@ -1074,7 +1075,7 @@ ${"```"}json
 { "goals": [{ "key": "first-win", "title": "First win", "description": "Win one round.", "icon": "trophy", "steps": [{ "on": "round_won", "count": 1 }] }] }
 ${"```"}
 
-You cannot upload a picture. The person uploads it in the app, on the form of that board or reward. \`get_setup\` then shows it as \`picture:<id>\`. A picture works only in the app that it was uploaded for, and in its test app.
+For a picture of the person's own, call \`make_link\` with \`for: "icon"\` or \`"banner"\` and run its command with the path of the file. The answer has \`picture:<id>\`, and you write that into the setup. The person can also upload it in the app, on the form of that board or reward. \`get_setup\` then shows it in the same form. A picture works only in the app that it was uploaded for, and in its test app.
 
 ## Our drawings
 
@@ -1250,9 +1251,9 @@ If you write your own check, test it with this example. Its time is fixed, so sk
 
 2. ${either("Call `save_webhook` with the https address and the kinds. Ask the person to confirm the address: the messages name their players.", `Your connection cannot set a webhook. Ask the person to add it under Webhooks on ${KEYS_PAGE}, and tell them the https address and the kinds. The messages name their players.`)}
 
-3. Do not ask for the secret in this chat, and do not print it. The person opens the Keys and webhooks page of the app and presses \`Show the secret\`. They store it as a secret of the server. Their server can also read it with \`GET {api}/v1/webhooks\`.
+3. Do not ask for the secret in this chat, and do not print it. The person opens the Keys and webhooks page of the app and presses \`Show the secret\`. They store it as a secret of the server. Their server can also read it with \`GET {api}/v1/webhooks\`.${either(" If you may manage everything, `make_link` with `webhook_secret` writes it into `.env` on this machine, as SCOREROOST_WEBHOOK_SECRET.", "")}
 
-4. Check the address and the signature check with a test. \`POST {api}/v1/webhooks/<id>/test\` sends one signed message of type \`test\` to that webhook, and the response has its \`number\`. It names no player. \`GET {api}/v1/webhooks\` then says what happened: \`state: "sent"\`, or the \`status\` that the server returned, \`null\` for no response. The person can also press \`Send a test\` on the Keys and webhooks page. Your handler should accept a \`test\` and do nothing else.
+4. Check the address and the signature check with a test. \`use_webhook\` with \`do: "test"\` sends one signed message of type \`test\` to that webhook, and \`last_messages\` in \`get_status\` shows what became of it. A server does the same with \`POST {api}/v1/webhooks/<id>/test\`, and the response has its \`number\`. It names no player. \`GET {api}/v1/webhooks\` then says what happened: \`state: "sent"\`, or the \`status\` that the server returned, \`null\` for no response. The person can also press \`Send a test\` on the Keys and webhooks page. Your handler should accept a \`test\` and do nothing else.
 
 Delivery
 
@@ -1260,7 +1261,7 @@ Delivery
 - After a failure, a webhook gets one message a minute until one arrives, and the others wait. Other webhooks are not held up.
 - A message can come more than once, with the same \`id\`. Do its work once.
 - Messages can arrive in any order.
-- After 3 days without a single success, the webhook is turned off. \`get_status\` shows it. ${either("`save_webhook` with `off: false` turns it back on.", "The person turns it back on, on the Keys and webhooks page of the app.")} \`POST {api}/v1/webhooks/send-again\` with \`{ "number": <id> }\` sends a message again.
+- After 3 days without a single success, the webhook is turned off. \`get_status\` shows it. ${either("`save_webhook` with `off: false` turns it back on.", "The person turns it back on, on the Keys and webhooks page of the app.")} \`use_webhook\` with \`do: "send_again"\`, or \`POST {api}/v1/webhooks/send-again\` with \`{ "number": <id> }\`, sends a message again.
 
 Calls and limits
 
@@ -1282,7 +1283,7 @@ A test app has the setup of its live app, no players, its own keys and a clock t
 1. Call \`create_test_app\` with the live app's id.
 2. ${either("Make a key for the test app and call `add_key` with the test app's id. The guide `key` has the script: name the variable SCOREROOST_TEST_KEY.", `You need an “Everything” key of the test app. If there is none: ${askForKey(KEYS_PAGE, true)}`)}
 3. If the game uses webhooks, ${either("call `save_webhook` for the test app too", "ask the person to add one to the test app too")}. They are not copied.
-4. Send events with the test key. ${SWITCH} Then move the clock:
+4. Send events with the test key. ${SWITCH} Then move the clock, with \`move_clock\` or from a script:
 
 ${"```"}js
 const clock = await fetch("{api}/v1/clock", {
@@ -1425,7 +1426,7 @@ ${"```"}
 - A save replaces all the words. What you leave out becomes empty. Read the profile first, and send back all of it without \`screenshots\`.
 - The texts cannot contain a web address, an email address or a phone number.
 - Base the words on the game, and do not make anything up. Show them to the person before you save.
-- You cannot upload a picture. The person adds up to ${MOST_SCREENSHOTS} screenshots on the Profile page in the app's settings, each with a description. A save of the words leaves them as they are.
+- An app can have ${MOST_SCREENSHOTS} screenshots, each with a description. The person adds them on the Profile page in the app's settings, or \`make_link\` with \`screenshot_wide\` or \`screenshot_tall\` takes a file from this machine. Then name the new \`id\` in \`screenshots\` of \`save_profile\` within an hour, with every one that stays. Without \`screenshots\` and \`remove_screenshots\`, a save leaves them as they are.
 `;
 
 const profiles = `# Let a guest keep everything with a passkey
@@ -1863,7 +1864,7 @@ const slain = counters.find((one) => one.counter === "dragons")?.value ?? 0;
 \`\`\`
 
 - Only events from your server add to it. An action that the game sends itself never moves a counter, because anyone with its public key could fake the total.
-- To start from an old total, set it once with \`POST {api}/v1/counters\` and \`{ "counter": "dragons", "set": 4100000 }\`, using the secret key. Save the rule after that, or whatever it counted before is replaced.
+- To start from an old total, set it once with \`POST {api}/v1/counters\` and \`{ "counter": "dragons", "set": 4100000 }\`, using the secret key.${either(" If you may manage everything, `set_counter` does it too, after a yes from the person.", "")} Save the rule after that, or whatever it counted before is replaced.
 - With \`resets: "day"\` it's today's total, in UTC.
 - Deleting a player leaves the total as it is. To correct it, set it again.
 - \`GET {api}/v1/counters\` with the secret key lists all shared counters, public or not. \`get_stats\` has them as \`totals\`.
@@ -2587,7 +2588,7 @@ Whoever runs the copy can also turn on a check of new logos, icons, banners and 
 - The numbers say how sure the model must be, from ${WORDING.least} to ${WORDING.most}, with up to 2 digits after the point. \`unsure_from\` can't be above \`refuse_from\`. With \`refuse_from\` at 1, your wording refuses almost nothing.
 - A part that you send replaces that whole part, and a field that you leave out of it gets the standard wording. So read the setup first and send every field that should stay. \`null\` brings back the standard wording for a part. A part that you leave out does not change.
 - Only what differs from the standard wording is saved. An update of the copy can improve the rest.
-- Nobody tested another wording. Ask the person to try it in the app's settings before you save it. They type a made-up name or text and see both results. It uses neurons of the app. A picture is tried with \`POST /v1/check\`, after saving.
+- Nobody tested another wording. Try it before you save it: \`try_check\` with a made-up name or text shows both results, and so do the app's settings. It uses neurons of the app. It needs an owner or an admin. A picture is tried with \`POST /v1/check\`, after saving.
 - It counts for what is checked from then on. “Check the names that are here” uses the wording of that moment.
 - A longer wording costs more for each check, and so do letters outside the Latin alphabet.
 - It takes no email address, IP address, secret key or invisible character.
@@ -3241,7 +3242,7 @@ async function sendDid() {
 
 \`signed: true\` on a board needs a signature for each score. The game makes it with a signing key that is built into it. This stops people who change a request before it's sent, and people who only have the public key. It doesn't stop somebody who takes the game apart, because the key is in there. Off by default, and it can change while the board has entries. It works only with \`unchecked\`.
 
-1. The person reads the signing key in the app, under “Keys and webhooks”, and puts it into the build. You can't read it, and you must not ask for it. They can make one before the board needs it. The first save with \`signed: true\` makes one if there is none.
+1. The person reads the signing key in the app, under “Keys and webhooks”, and puts it into the build. No tool shows it to you, and you must not ask for it. ${either("`signing_keys` with `do: \"make\"` makes one before the board needs it. If you may manage everything, `make_link` with `signing_key` writes it into `.env` on this machine, as SCOREROOST_SIGNING_KEY. Never print that file.", "They can make one before the board needs it.")} The first save with \`signed: true\` makes one if there is none.
 2. Release the build that signs first. A board without \`signed\` ignores the signature. Then set \`signed: true\`. Older builds can't send scores to that board any more.
 3. Send \`signature\` with each score, next to \`run\`. An empty \`signature\` or \`proof\` counts as none, such as a text that isn't set in Unity.
 
@@ -3300,7 +3301,7 @@ Check your code with these values before you release it, most of all the C# and 
 ${SIGNED_EXAMPLES.lines.map(({ score, proof, signature }) => `| \`${score}\` | ${proof ? `\`${JSON.stringify(proof)}\`` : "none"} | \`${signature}\` |`).join("\n")}
 
 - Without a signature the whole request gets \`signature_missing\`, and with a wrong one \`signature_wrong\`. Nothing of it counts, and the run code still works, so you can send it again with the same \`Idempotency-Key\`.
-- A new signing key doesn't end the old one. Up to ${SIGNING_KEYS} work at once. The person ends the old one when few players still use the old build. An ended key never works again.
+- A new signing key doesn't end the old one. Up to ${SIGNING_KEYS} work at once. ${either("`signing_keys` with `do: \"end\"`, or the person in the app, ends the old one when few players still use the old build.", "The person ends the old one when few players still use the old build.")} An ended key never works again.
 - A test app has signing keys of its own, and so has a copy in another Cloudflare account.
 - Scores that your server sends, and imports, need no signature.
 
@@ -3638,7 +3639,7 @@ The scores of a signed-in player still come from the game, so they go to boards 
 
 ## Before the code
 
-Each studio uses a Google project and an Apple developer account of its own. An owner or an admin puts the ids in the studio settings, under “Players sign in with”. You cannot do that over this connection, so ask the person.
+Each studio uses a Google project and an Apple developer account of its own. An owner or an admin puts the ids in the studio settings, under “Players sign in with”. ${either("If you may manage everything, `save_studio` with `sign_in` does it for Google and Apple. A list replaces the old one, so read it with `get_studio` first.", "You cannot do that over this connection, so ask the person.")} Never make up an id.
 
 - Google, for the web and for Android: the client ID of type “Web application”. Create it at https://console.developers.google.com/auth/clients and add the origin of a web game there. To try it on your own machine, add both \`http://localhost\` and \`http://localhost\` with your port. An Android game also needs a client of type “Android” in the same project.
 - Google, for iOS: the client ID of type “iOS”. When your game also sets \`GIDServerClientID\`, add that web client ID as well.
@@ -3649,7 +3650,7 @@ Each studio uses a Google project and an Apple developer account of its own. An 
 - Google Play Games: a client ID with its client secret, under “Google Play Games”. In the Play Console, add a credential of type “Game server” to the game. Its OAuth client is a “Web application”.
 - Steam: the App ID with a publisher key, under “Steam”. The section “Steam” below has the steps.
 
-All ids are public. The client secret of Play Games and the publisher key of Steam are the only secrets that ScoreRoost needs, because Google and Steam do not say who the player is without them. A person types them into the settings page. Never ask for one, never read one and never put one in the game or its repo. ScoreRoost stores them encrypted and never shows them again.
+All ids are public. The client secret of Play Games and the publisher key of Steam are the only secrets that ScoreRoost needs, because Google and Steam do not say who the player is without them. A person types them into the settings page.${either(" Or they save it in a file and tell you the path, and `make_link` with `play_games_secret` or `steam_key` sends the file, if you may manage everything.", "")} Never ask for one in the chat, never open its file and never put one in the game or its repo. ScoreRoost stores them encrypted and never shows them again.
 
 Then make a public key, as in the guide \`no_server\`.
 
@@ -3997,7 +3998,7 @@ void AskSteam(string identity) {
 
 ScoreRoost can also send a player's scores to a leaderboard on Steam, and unlock achievements there. It is off by default, and needs all of these:
 
-1. An owner or an admin connects the app with one of the studio's Steam apps, on the page of the app. A test app can't be connected, and neither can an app made for children.
+1. An owner or an admin connects the app with one of the studio's Steam apps, on the page of the app.${either(" If you may manage everything, `save_app` with `steam` does it, after a yes from the person.", "")} A test app can't be connected, and neither can an app made for children.
 2. In Steamworks, the person makes the leaderboard with Writes set to Trusted, so that only the publisher key can write to it, and notes the API names of the achievements. If “Set By” of an achievement names a game server, the game itself can't unlock it any more.
 3. The setup says what goes where. A board has \`steam\`, the id of the leaderboard on Steam. It needs \`period\` \`all\` or \`once\`. A goal has \`steam\`, a list with the API name of the achievement, or one name for each level. The settings of the app list the leaderboards on Steam with their numbers. No tool here does, so ask the person for the number.
 
@@ -4424,7 +4425,7 @@ const privacy = `# What each feature needs from players
 
 For you, the agent: before you turn on a feature, or add code to a game that sends or stores something, find it in the list below. If players must agree first, or \`save_setup\` or a tool says to ask your person, tell your person what it needs and why, and wait for the answer. If it only needs a sentence in the notice or a way to say no, go on, and tell your person at the end. Never say that a feature is legal or illegal: the person decides, or asks a lawyer. Don't add a banner where this guide names no need. Never invent a company, an address or a legal ground for a notice.
 
-\`save_setup\` refuses once with \`ask_the_person\` when it would turn on ${listed(REFUSED_ONCE, "or")}. After your person said yes, send the same call with \`person_agreed\` and the keys from \`needs\`. The change log then says that you claimed a yes. \`check: true\` is never refused, and shows \`needs\` too. \`POST {api}/v1/setup\` with a secret key doesn't refuse: its response only has \`needs\`.
+\`save_setup\` refuses once with \`ask_the_person\` when it would turn on ${listed(REFUSED_ONCE, "or")}. After your person said yes, send the same call with \`person_agreed\` and the keys from \`needs\`. The change log then says that you claimed a yes. Push, and the texts that the app sends by itself, also need a connection that may manage everything: without it, push is always refused, and a new or changed text is saved turned off. With it, such a text and each change of push are refused once too, and \`ask\` says what to ask. \`check: true\` is never refused for a missing yes, and shows \`needs\` too. \`POST {api}/v1/setup\` with a secret key doesn't refuse: its response only has \`needs\`.
 
 ## Only a score board
 
@@ -4571,7 +4572,7 @@ Players get an inbox in the game. In it are messages for one player, news for ev
 }
 \`\`\`
 
-No tool here sends a message, and none shows you one. You can write news as a draft with \`save_news\`. A person reads it and publishes it in the app.
+No tool here writes to one player, and none shows you a message. You can write news as a draft with \`save_news\`, and a person reads it and publishes it in the app. ${either("If you may manage everything, `publish: true` puts it live after a yes from the person, and `delete_news` ends it. A text in `templates` that is new or changed is saved with `off: true`, unless you may manage everything and the person said yes to it.", "A text in `templates` that is new or changed is saved with `off: true`, and a person turns it on.")}
 
 ## Send a message
 
@@ -4711,7 +4712,7 @@ const push = `# Push messages
 
 > ${needLine("news_push")}
 
-A message or news can also ring on a player's phone or in their browser while the game is closed. Push is off until a person turns it on, and nothing rings for a player who didn't say yes.
+A message or news can also ring on a player's phone or in their browser while the game is closed. Push is off until somebody turns it on, and nothing rings for a player who didn't say yes.
 
 | Where | \`channel\` | What the studio needs |
 |---|---|---|
@@ -4723,8 +4724,8 @@ On an iPhone or iPad, a web game can ring only after the player put it on the ho
 
 1. Ask the person what is worth a push. A turn in a match is. Few others are.
 2. Build the question, a switch that turns push off, and the inbox of the guide \`messages\`. Do it before you ask anybody.
-3. The person adds the key at Apple or Google in the studio's settings. No tool here takes such a key, and you should never see it.
-4. The person turns push on in the app, or their server does with \`POST {api}/v1/setup\`. You can't, and you can't change its settings either. A text with \`to\` that you save stays off until a person turns it on.
+3. The person adds the key at Apple or Google in the studio's settings. ${either("If you may manage everything, they can also save it in a file and tell you the path, and `make_link` with `apple_push_key` or `firebase_key` sends the file. For browsers, `save_app` with `browser_push: true` makes the keys.", "Your connection takes no such key.")} Never open the file of a key, and never ask for a key in the chat.
+4. The person turns push on in the app, or their server does with \`POST {api}/v1/setup\`. ${either("You can do it, and change its settings, with `save_setup` only if you may manage everything. The first try is refused, and `ask` says what to ask the person.", "You can't, and you can't change its settings either.")} Without that permission, a text with \`to\` that you save stays off until a person turns it on.
 
 \`\`\`json
 {
@@ -5261,7 +5262,7 @@ const gift_codes = `# Gift codes
 
 A gift code gives a player currencies, items or an achievement. You can hand out one code that many players share, such as \`LAUNCH2027\`, or many codes that work once each, such as for a newsletter or a fair.
 
-You can't make a code and you can't read one: no tool shows them. Write the code for the server, or tell the person to use the Gift codes page of the app.
+No tool shows you a code. ${either("`gift_codes` lists, saves and deletes batches, which say what a code gives.", "`gift_codes` lists the batches, which say what a code gives.")} ${either("If you may manage everything, `make_link` with `gift_codes` makes the codes that work once, and its command writes them into a file on this machine. Never print that file.", "For the codes that work once, tell the person to use the Gift codes page of the app.")} Or write the code for the server.
 
 ## One code for many players
 
@@ -5362,7 +5363,7 @@ The game sells with StoreKit or Play Billing, as it does now. Then your server o
 }
 \`\`\`
 
-3. For Google, the person makes a service account in Google Cloud and invites it in the Play Console, with the rights to see financial data and to manage orders and subscriptions. They add its key file on the Purchases page of the app. No tool takes that key, so never ask for it in the conversation.
+3. For Google, the person makes a service account in Google Cloud and invites it in the Play Console, with the rights to see financial data and to manage orders and subscriptions. They add its key file on the Purchases page of the app. ${either("If you may manage everything, they can also tell you the path of the file, and `make_link` with `google_purchases_key` sends it.", "Your connection doesn't take that key.")} Never open that file, and never ask for the key in the conversation.
 4. For Apple, the person copies the address for refunds from the Purchases page of the app into App Store Connect, as the address for server notifications, version 2. The address of the live app goes under production, and the address of its test app under the sandbox. While \`test\` is on in the live app, its address goes under the sandbox too. The address holds a public key of the app. If that key is revoked, they must put in the new address.
 5. Add the code below, and buy each product once as a test in the test app.
 
@@ -5871,7 +5872,7 @@ async function enterFor(id, player) {
 - When a round ends without a result, more games won decide, then who was there. If both were there, a \`swiss\` match is a draw, and in a bracket the better seed goes on. If no game was played and nobody said they were there, both are out of a bracket. So send \`here\` or a result for each match, also when a game breaks.
 - \`DELETE {api}/v1/tournaments/{id}/players/{player}\` takes a player out, and they can't come back by themself. By score they lose their score and the prize. Taking a score off its board doesn't do that. In a bracket or in \`swiss\` rounds they keep the prize for the place they reached. To stop it, hide the player, or send \`fix\` before the break is over.
 - After a lost webhook, \`GET {api}/v1/tournaments/{id}\` has all matches with your ids.
-- \`DELETE {api}/v1/tournaments/{id}\` cancels one edition, and everybody gets their fee back. No MCP tool does it.
+- \`DELETE {api}/v1/tournaments/{id}\` cancels one edition, and everybody gets their fee back. ${either("The tool `tournaments` with `do: \"cancel\"` does it too, after a yes from the person.", "You can't do it with an agent key: the person cancels it on the Tournaments page of the app.")}
 
 ## What it costs and when it goes
 
@@ -6224,6 +6225,72 @@ What it does not do
 ${bullets(CANNOT.creations)}
 `;
 
+const manage = `# Settings, limits and files
+
+\`access\` in \`get_status\` says what your connection may do: "read only", "read and write", or "read, write and manage". You never have more rights than the person has in the studio. Most of this page needs an owner or an admin.
+
+${either(`The third one is called “Manage everything”. The person picks it on the page where they let you in. When a tool answers \`not_managing\`, ask them to connect you again and to pick it, or to do that step in the app.`, `You have an agent key, and an agent key can never manage everything. Settings, spending limits, push and live news are for the person in the app, or for an agent that signed in.`)}
+
+| For | Tool |
+|---|---|
+| A test of a webhook, sending a message again, removing one | \`use_webhook\` |
+${either(`| Batches of gift codes. One whose codes players can use also needs “Manage everything” | \`gift_codes\` |
+| Tournaments, and cancelling one | \`tournaments\` |`, `| What gift codes give, and how often they were used | \`gift_codes\` with \`list\` |
+| The tournaments, with how many players each has | \`tournaments\` with \`list\` |`)}
+| The clock of a test app | \`move_clock\` |
+| One made-up player on the setup as it is, also in a live app. Nothing is saved | \`play\` |
+| The wording of an AI check, on a made-up text | \`try_check\` |
+| An icon, a banner or a screenshot from this machine | \`make_link\` |
+${either(`| A new secret for a webhook | \`use_webhook\` |
+| The name and the websites of a public key | \`change_public_key\` |
+| The versions of the keys that a game signs with | \`signing_keys\` |
+
+These also need “Manage everything”:
+
+| For | Tool |
+|---|---|
+| The name and logo of the studio, who reads what players write, client IDs for sign-in, and removing a key at Apple, Google or Steam | \`get_studio\`, then \`save_studio\` |
+| The name, logo and banner of an app, its Steam app, and the keys for push in browsers | \`save_app\` |
+| Spending limits | \`get_limits\`, then \`save_studio\` or \`save_app\`. Send only the numbers that change |
+| News that goes live, and ending it | \`save_news\` with \`publish: true\`, and \`delete_news\` |
+| Push, and texts that the app sends by itself | \`save_setup\` with \`messages\` |
+| A number that all players share | \`set_counter\` |
+| A logo, keys of Apple, Google and Steam, a webhook secret, a signing key and new gift codes | \`make_link\` |`, ``)}
+
+## Ask the person first
+
+Some calls are refused once with \`ask_first\`, because they cost money, reach players or can't be taken back. Nothing has changed then.
+
+1. Tell the person what \`ask\` says, with its names and numbers.
+2. Wait for a clear yes in this conversation. An older yes to something else doesn't count.
+3. Send the same call again with \`person_agreed: true\`. After a no, leave it.
+
+Never send \`person_agreed\` by yourself. We can't check it, and the change log shows the person what you changed. \`save_setup\` does the same with \`ask_the_person\`, and there \`person_agreed\` is a list: guide \`privacy\`.
+
+Not every step is refused. Ask by yourself before you stop a key, close a match, set the address of a webhook or replace a logo.
+
+## Send or get a file
+
+A picture, a key or a secret never goes through this chat. \`make_link\` returns a \`command\` for this machine. It works once, for 10 minutes, and opens nothing else.
+
+- **In:** put the path of the file in the place of FILE and run it. \`file\` in the answer says what the file must be, such as the pixels of a picture. A file that is refused doesn't use up the link.
+- **A key:** the person saves it in a file and tells you the path. Never open that file, never print it, and never ask for the key here.
+${either(`- **Out:** run the command as it is. It adds the webhook secret or the signing key to \`.env\`, and writes gift codes into a file of their own. First check that git ignores the file. Never open or print it. After that a server or a build reads it.`, `- **Out:** nothing secret goes out with an agent key. The person reads it in the app.`)}
+
+## What only a person does
+
+No tool does these. Send the person to the page.
+
+- Invite or remove people and change their roles: People, in the studio.
+- Let an agent in, or make an agent key: Agents.
+- Make a copy key, fetch a copy of everything, hand over or delete the studio: Studio settings.
+- Delete an app, or fetch a copy of it: the settings of the app.
+- Everything about one player: Players. What players wrote or built: Feedback, Crashes and Creations. Scores that wait or are marked: the page of the board.
+- Ring a test push on a device: Push.
+- Correct a match or take a player out of a tournament: Tournaments.
+- The limits of the whole copy: the desk, for the owner of the copy.
+`;
+
 const errors = `# What each error means
 
 Every error has a code in \`error\`, and a \`message\` that says what to do. The codes never change.
@@ -6236,7 +6303,7 @@ ${Object.entries(REASONS)
 `;
 
 /** What an agent reads before it works. Every sentence must be true in the code today. */
-export const GUIDE = { start, boards, key, events, streaks, points, goals, looks, rules, leagues, templates, simulator, setup_file, studio, webhooks, test_app, guests, profiles, fair_play, web, app_profile, names, teams, feedback, messages, push, friends, online, invites, groups, player_cards, rooms, tournaments, checks, saves, purchases, no_server, sign_in, player_accounts, segments, config, crashes, experiments, game_versions, stats, items, gift_codes, privacy, creations, errors };
+export const GUIDE = { start, boards, key, events, streaks, points, goals, looks, rules, leagues, templates, simulator, setup_file, studio, webhooks, test_app, guests, profiles, fair_play, web, app_profile, names, teams, feedback, messages, push, friends, online, invites, groups, player_cards, rooms, tournaments, checks, saves, purchases, no_server, sign_in, player_accounts, segments, config, crashes, experiments, game_versions, stats, items, gift_codes, privacy, creations, manage, errors };
 const COPIES = "Every page of the docs is also Markdown, such as {api}/docs.md. The list is in {api}/llms.txt.";
 
 /** Under each sample with a secret key: which kind of key it needs. */

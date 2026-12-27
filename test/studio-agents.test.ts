@@ -95,7 +95,7 @@ it("lets an agent into a studio that closes, only to read and to stop keys, and 
   await run("UPDATE member SET role = 'admin' WHERE workspace = ? AND role = 'owner'", anns);
   const { body } = await agent.use("get_status");
   await run("UPDATE member SET role = 'owner' WHERE workspace = ? AND user = ?", anns, id[ann.email]);
-  expect(body).toMatchObject({ access: "read only", studio: { name: "Annex", closing: "This studio is closing, on 2027-02-03. You can only read here, and stop keys." } });
+  expect(body).toMatchObject({ access: "read only", studio: { name: "Annex", closing: "This studio is closing, on 2027-02-03. You can only read here, and stop or remove things, such as keys and webhooks." } });
   expect(body.next).not.toContain("create_app");
   expect((await agent.use("create_app", { name: "Late" })).body.error).toBe("studio_closing");
   await run("UPDATE workspace SET state = 'active'");
@@ -161,7 +161,7 @@ it("lets an admin see and stop every agent of the studio, and a member only thei
   const path = (who: Person, agent: Agent, studio = anns) => `${studio}/agents/${id[who.email]}/${agent.store.client.client_id}`;
 
   expect((await listed(ann, anns)).map(({ name, email, you }) => [name, email, you]).sort()).toEqual([["Ann's", ann.email, true], ["Bob's", bob.email, false], ["Cat's", cat.email, false]]);
-  expect(await listed(bob, anns)).toEqual([{ client: his.store.client.client_id, name: "Bob's", write: true, since: expect.any(String), seen: expect.any(String), user: id[bob.email], email: bob.email, you: true }]);
+  expect(await listed(bob, anns)).toEqual([{ client: his.store.client.client_id, name: "Bob's", write: true, manage: false, since: expect.any(String), seen: expect.any(String), user: id[bob.email], email: bob.email, you: true }]);
   expect(await listed(bob, bobs)).toEqual([]);
 
   // A member gets the same answer for an agent that is there and for one that is not. The way through another studio finds nothing.

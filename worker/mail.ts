@@ -70,6 +70,7 @@ const NOTICES = {
   webhook: ["A webhook of your app has a new address", `A webhook was added to one of your apps, or it got another address. The messages that go there name players.\n\n${UNDO} sign in the way you always do, open Keys and webhooks in the app and remove it.`],
   copy_key: ["A new copy key for your studio", "The owner of the studio {studio} made a copy key. Whoever has it can fetch everything in the studio, with all its players.\n\nIf the owner meant to do this, there is nothing to do. If not, sign in the way you always do and stop the key in the settings of the studio."],
   agent: ["An agent can now change your apps", `An agent was allowed to set up and change your apps.\n\n${UNDO} sign in the way you always do and stop it under Agents.`],
+  agent_manage: ["An agent can now manage everything", `An agent was allowed to manage everything in one of your studios: its apps, its settings, the spending limits, news and push, and your keys at Apple, Google and Steam. It can never do more than your role there.\n\n${UNDO} sign in the way you always do and stop it under Agents.`],
   agent_key: ["A new agent key for your studio", `An agent key was made for you in the studio {studio}. An agent that has it works there without a sign-in.\n\n${UNDO} sign in the way you always do and stop it under Agents.`],
   agent_ended: ["An agent lost its access", "An agent sent an old sign-in that was used before. Somebody may have copied it, so we ended the access of this agent. It can also happen when an agent goes back to old data.\n\nIf you still use the agent, let it in again. If you do not know what happened, sign in the way you always do and stop it under Agents."],
   joined: ["Somebody joined your studio", `A person accepted an invite to your studio.\n\nIf you did not expect this, sign in the way you always do and remove them under People.`],
@@ -89,7 +90,7 @@ const NOTICES = {
 } as const;
 
 /** What opens a studio to a key, or takes one away. Such a notice goes on when strangers have used up their part of the mails, or a stranger could keep it from arriving. So whatever a stranger can cause has the rank `last`, the codes of worker/code.ts too. */
-const LASTING = new Set<keyof typeof NOTICES>(["key", "key_rotated", "key_revoked", "key_down", "webhook", "copy_key", "agent", "agent_key", "agent_ended", "handed_over", "studio_deleted", "no_owner", "new_email", "deleted"]);
+const LASTING = new Set<keyof typeof NOTICES>(["key", "key_rotated", "key_revoked", "key_down", "webhook", "copy_key", "agent", "agent_manage", "agent_key", "agent_ended", "handed_over", "studio_deleted", "no_owner", "new_email", "deleted"]);
 const NOTICES_AN_HOUR = 5; // For one person. An agent that makes and stops keys in a loop must not use up the mails that sign-in needs.
 
 /** Each of these has a count of its own, so that no other notice uses up its place, and it takes none from the mails about new keys. */

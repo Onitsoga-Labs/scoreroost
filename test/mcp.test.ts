@@ -58,18 +58,22 @@ function runner(keys: Record<string, string>, pk = "") {
   return { run, said };
 }
 
-it("shows twenty-six tools that say what they do, and none that sends, imports, pays or deletes", async () => {
+it("shows forty tools that say what they do, and none that sends a score, imports, pays or deletes a player or an app", async () => {
   const client = await ann.connect();
   const { tools } = await client.listTools();
   expect(client.getInstructions()).toContain("get_status");
   await client.close();
-  expect(tools.map(({ name }) => name).sort()).toEqual(["add_key", "add_public_key", "close_room", "count_segments", "create_app", "create_test_app", "get_limits", "get_profile", "get_setup", "get_stats", "get_status", "guide", "list_events", "list_news", "push_stats", "read_board", "revoke_key", "revoke_public_key", "rooms", "rotate_key", "save_boards", "save_news", "save_profile", "save_setup", "save_webhook", "simulate"]);
+  expect(tools.map(({ name }) => name).sort()).toEqual(["add_key", "add_public_key", "change_public_key", "close_room", "count_segments", "create_app", "create_test_app", "delete_news", "get_limits", "get_profile", "get_setup", "get_stats", "get_status", "get_studio", "gift_codes", "guide", "list_events", "list_news", "make_link", "move_clock", "play", "push_stats", "read_board", "revoke_key", "revoke_public_key", "rooms", "rotate_key", "save_app", "save_boards", "save_news", "save_profile", "save_setup", "save_studio", "save_webhook", "set_counter", "signing_keys", "simulate", "tournaments", "try_check", "use_webhook"]);
   for (const { name, title, description, annotations, inputSchema } of tools) {
     expect(title, name).toBeTruthy();
     expect(description!.length, name).toBeGreaterThan(40);
-    expect(annotations, name).toMatchObject({ readOnlyHint: ["guide", "get_status", "get_limits", "get_profile", "get_setup", "get_stats", "read_board", "list_events", "list_news", "push_stats", "rooms"].includes(name), openWorldHint: false });
+    expect(annotations, name).toMatchObject({ readOnlyHint: ["guide", "get_status", "get_studio", "get_limits", "get_profile", "get_setup", "get_stats", "read_board", "list_events", "list_news", "push_stats", "rooms"].includes(name), openWorldHint: false });
     expect(inputSchema.additionalProperties, name).toBe(false);
   }
+  // An agent reads the whole list when it connects. The form of a setup is by far the longest part, so it stands there once.
+  const long = Object.fromEntries(tools.map((tool) => [tool.name, JSON.stringify(tool).length]));
+  expect(long.save_setup).toBeLessThan(100_000);
+  for (const [name, size] of Object.entries(long)) if (name !== "save_setup") expect(size, name).toBeLessThan(10_000);
   const boards = tools.find(({ name }) => name === "save_boards")!.inputSchema.properties!.boards as { items: { required: string[] } };
   expect(boards.items.required).toEqual(["key", "title", "mode"]); // The rest has defaults, so an agent need not send it.
 });
@@ -608,6 +612,9 @@ it("saves counters, rules and leagues, tries them on real events, and answers co
   expect((await fay.use("simulate", { app, ...played })).body.error).toBe("not_a_test_app");
   const test = (await fay.use("create_test_app", { app })).body.app;
   const simulated = await fay.use("simulate", { app: test, ...played });
+  // A draft in place of what is saved, held to the form of save_setup.
+  expect((await fay.use("simulate", { app: test, ...played, setup: { currencies: [{ key: "gems", title: "Gems" }] } })).isError).toBe(false);
+  expect((await fay.use("simulate", { app: test, ...played, setup: { currencies: [{ key: "gems" }], wrong: 1 } })).body).toMatchObject({ error: "bad_request", issues: expect.arrayContaining([expect.objectContaining({ field: "setup.currencies.0.title" })]) });
   expect(simulated.body).toMatchObject({ players: [{ name: "daily", days: [{ day: 1 }, { day: 2 }, { day: 3 }] }], warnings: [] });
   expect(simulated.text).not.toContain("MARK");
   expect((await fay.use("simulate", { app: test, days: 90, players: [{ name: "a", plays: 100, actions: [{ name: "go", times: 144 }] }] })).body.error).toBe("too_many_events");

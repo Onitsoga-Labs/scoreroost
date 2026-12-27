@@ -45,7 +45,7 @@ export function Agents() {
           </li>
           <li>
             <h2>Say yes on the page that opens</h2>
-            <p className="quiet">You choose there whether it may set up and read, or only read.</p>
+            <p className="quiet">You choose there whether it may only read, set up too, or manage everything.</p>
           </li>
           <li>
             <h2>Say what you want</h2>
@@ -71,10 +71,11 @@ export function Agents() {
         <details>
           <summary>What an agent may do, and what it never gets</summary>
           <div className="stack rules">
-            <p>With “set up and read” it makes and changes apps, boards, rewards, keys and webhooks. With “only read” it looks at them, at the top of a board and at the last events.</p>
-            <p>With an agent key it makes no secret key, no public key and no webhook. It can still stop keys, if it may set up and you are the owner or an admin.</p>
+            <p>With “only read” it looks at apps, boards, rewards, the top of a board and the last events. With “set up and read” it also makes and changes them, with their keys and webhooks.</p>
+            <p>With “manage everything” it also changes the settings of the studio and its apps and the spending limits, publishes news, turns push on, and adds your keys at Apple, Google and Steam. We tell it to ask you before each step that costs money, reaches players or cannot be taken back. It never gets more rights than your role has.</p>
+            <p>To give an agent another permission, connect it again and pick it there. With an agent key it can never manage everything, and it makes no secret key, no public key and no webhook. It can still stop keys, if it may set up and you are the owner or an admin.</p>
             <p>It reaches every app of one studio, and no other studio that you are in. The AI service behind it receives what it reads.</p>
-            <p>It cannot send a result, import, pay, or delete a player, an app or an account. It never gets a player's id, a secret key or a webhook's secret from us.</p>
+            <p>It cannot send a result, import, pay, or delete a player, an app or an account. It invites and removes nobody. Its tools never show it a player's id or a secret. A key of yours goes from your computer straight to this copy, through a link that works once.</p>
           </div>
         </details>
       </Part>
@@ -161,7 +162,7 @@ export function AgentTable<T extends Line>({ agents, third, says, onStop }: { ag
                 {agent.ends ? <p className="quiet small">Agent key <code>{agent.client}</code>, ends <When time={agent.ends} /></p> : agent.name && <p className="quiet small">It calls itself this</p>}
               </div>
             </td>
-            <td data-name="It may">{agent.write ? <State is="warn" icon={SIGN.change}>set up and read</State> : <State is="none" icon={SIGN.viewer}>only read</State>}</td>
+            <td data-name="It may">{agent.manage ? <State is="warn" icon={SIGN.appSettings}>manage everything</State> : agent.write ? <State is="warn" icon={SIGN.change}>set up and read</State> : <State is="none" icon={SIGN.viewer}>only read</State>}</td>
             <td data-name={third}>{says(agent)}</td>
             <td data-name="Since"><When time={agent.since} /></td>
             {/* We write down when a key was used, once a minute at most. Of an agent that signed in we know only when it got its newest token. */}

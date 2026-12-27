@@ -25,9 +25,16 @@ export const HOOK = (key: string) => ({ app: "Tz5rVb2LkQ9sWc3n", url: `https://g
 export const SHORT = "sr_sk_a-made-up-key…";
 
 /* The tools of the MCP server, and what none of them does. */
-export const LOOKS = ["guide", "get_status", "get_limits", "get_setup", "get_profile", "read_board", "get_stats", "list_events", "list_news", "push_stats", "rooms"];
-export const MAKES = ["create_app", "create_test_app", "save_boards", "save_setup", "simulate", "count_segments", "save_profile", "save_webhook", "save_news", "add_key", "rotate_key", "revoke_key", "add_public_key", "revoke_public_key", "close_room"];
-export const NOBODY = ["Send a score", "Delete a player", "Delete an app or a board", "Import old scores", "Upload a picture", "Change a spending limit", "Send a push", "Publish news", "Write to a player", "Approve a player's level", "Cancel a tournament"];
+export const LOOKS = ["guide", "get_status", "get_studio", "get_limits", "get_setup", "get_profile", "read_board", "get_stats", "list_events", "list_news", "push_stats", "rooms"];
+export const MAKES = ["create_app", "create_test_app", "save_boards", "save_setup", "simulate", "count_segments", "save_profile", "save_webhook", "save_news", "add_key", "rotate_key", "revoke_key", "add_public_key", "change_public_key", "revoke_public_key", "signing_keys", "use_webhook", "make_link", "gift_codes", "tournaments", "close_room", "play", "move_clock", "try_check"];
+/** Those that need "Manage everything". */
+export const MANAGES = ["save_studio", "save_app", "set_counter", "delete_news"];
+export const NOBODY = ["Send a score", "Delete a player", "Delete an app or a board", "Import old scores", "Write to one player", "Approve a player's level", "Invite or remove a teammate", "Hand over or delete the studio"];
+
+/** What save_news answers to an agent that may manage everything, before its person said yes. */
+export const NEWS = { title: "Winter event", text: "Two weeks of snow levels." };
+export const ASKED = (ends: string) =>
+  `“${NEWS.title}” goes into the game for all players, from now until ${ends}. It does not ring on devices. You can end it, but nobody can take back what players read, heard or took.`;
 
 /** What read_board answers after the first round. The handle is another one each time. */
 export const READ = { board: "fastest", period: "2026-12-23", players: 1, list: [{ place: 1, score: ROUND, tiebreak: 0, handle: "XXGu6xg4KS-W" }] };

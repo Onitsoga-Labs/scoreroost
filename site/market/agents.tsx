@@ -9,7 +9,7 @@ import * as s from "../../worker/schemas";
 import { T, sample } from "../layout";
 import { pretty } from "../pages";
 import { End, Marked, Opening, Sample, type Show } from "./frame";
-import { type Asked, CHANGES, type Change, HOOK, LOOKS, MAKES, NOBODY, READ, ROUND, SHORT, TRAIL, boardOf, streakOf } from "./talk";
+import { ASKED, type Asked, CHANGES, type Change, HOOK, LOOKS, MAKES, MANAGES, NEWS, NOBODY, READ, ROUND, SHORT, TRAIL, boardOf, streakOf } from "./talk";
 
 const sentences = (text: string) => text.split(/(?<=\.) (?=[A-Z])/);
 /** Every mix of changes to a thing. The script shows the one that was asked for. */
@@ -207,6 +207,10 @@ export const agents: Show = {
             <h3>Create, test and change</h3>
             <Tools of={MAKES} />
           </div>
+          <div>
+            <h3>Only with “Manage everything”</h3>
+            <Tools of={MANAGES} />
+          </div>
         </div>
         <p className="also">
           With <code>save_setup</code>, your agent can also set up player segments and quests that change each day. If you're an owner or an admin, it can set live config and turn on the <a href="/docs/checks">AI checks of names and messages</a>. None of its tools reads a player's messages, inbox, game saves, friends or levels, or a crash report, and none says who played in a match. It sees how many players are in a segment but not who.
@@ -222,6 +226,33 @@ export const agents: Show = {
               <li key={one}>{one}</li>
             ))}
           </ul>
+        </div>
+      </section>
+
+      <section className="part wrap" id="manage">
+        <div className="split">
+          <div>
+            <h2>Manage your games and studio from the chat</h2>
+            <p>
+              Pick “Manage everything” when you connect an agent, and it can also change spending limits, publish news, turn on push and edit the settings of your studio and its games. When it tries to change a limit, publish news or turn on push, your copy refuses until the agent says that you agreed, and tells it what to ask you.
+            </p>
+            <p>
+              Your copy can't tell if you really said yes, so an agent could still claim it. The Changes page shows what it changed, and <a href="/docs/mcp#confirm">the docs list what it has to ask about</a>.
+            </p>
+            <p>
+              Pictures and keys don't go through the chat. A logo, an Apple push key or a batch of new gift codes moves as a file, over a link that works once and ends after 10 minutes.
+            </p>
+          </div>
+          <div>
+            <Sample what="Your agent calls save_news, shortened here">{`{ "message": ${pretty(NEWS)},\n  **"publish": true** }`}</Sample>
+            <figure className="sample refused">
+              <figcaption>Your copy returns</figcaption>
+              <p>
+                <code>ask_first</code>
+              </p>
+              <blockquote>{ASKED("2027-01-10 18:00 UTC")}</blockquote>
+            </figure>
+          </div>
         </div>
       </section>
 
@@ -274,12 +305,12 @@ export const agents: Show = {
         <div className="cases">
           <div>
             <h3>You choose what it can access</h3>
-            <p>When you connect an agent, you pick one studio, which is your team and its games. Then you choose “Only read” or “Set up and read”. It can't do anything your own role doesn't allow.</p>
+            <p>When you connect an agent, you pick one studio, which is your team and its games. Then you choose “Only read”, “Set up and read” or “Manage everything”. It can't do anything your own role doesn't allow.</p>
           </div>
           <div>
             <h3>Cut it off at any time</h3>
             <p>
-              Access is checked on every call, so once you stop an agent, its next call is refused. An agent without a browser, such as a nightly job, gets a key that lasts {AGENT_KEY_DAYS.slice(0, -1).join(", ")} or {AGENT_KEY_DAYS.at(-1)} days. It can't use that key to create more keys or webhooks.
+              Access is checked on every call, so once you stop an agent, its next call is refused. An agent without a browser, such as a nightly job, gets a key that lasts {AGENT_KEY_DAYS.slice(0, -1).join(", ")} or {AGENT_KEY_DAYS.at(-1)} days. With that key it can't create more keys or webhooks, and it can't manage everything.
             </p>
           </div>
         </div>

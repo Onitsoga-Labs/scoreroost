@@ -606,7 +606,10 @@ describe("an agent and the security mails", () => {
     const page = new URL((await res.json<{ url: string }>()).url, SITE);
     expect([res.status, page.pathname]).toEqual([200, "/connect"]);
     mails = [];
-    const consent = await ann.post("/auth/oauth2/consent", { accept: true, oauth_query: page.search.slice(1), scope: page.searchParams.get("scope") });
+    const asked = page.searchParams.get("scope")!.split(" ");
+    const yes = (scope?: string) => ann.post("/auth/oauth2/consent", { accept: true, oauth_query: page.search.slice(1), scope });
+    expect((await yes()).status).toBe(400); // A yes that doesn't say what for gives nothing.
+    const consent = await yes(asked.filter((name) => name !== "manage").join(" ")); // "Set up and read", as our page sends it.
     const back = new URL((await consent.json<{ url: string }>()).url);
     await connect(agent, { serverUrl: MCP, fetchFn: worker as typeof fetch, authorizationCode: back.searchParams.get("code")!, iss: back.searchParams.get("iss")! });
     expect((await call(agent.store.tokens.access_token)).status).toBe(200);
@@ -618,6 +621,9 @@ describe("an agent and the security mails", () => {
     await new Agent("refused").ask(ann, { accept: false });
     await settle();
     expect(mails).toEqual([]);
+    // One that may manage everything is another mail.
+    await new Agent("manager").ask(ann, { manage: true });
+    await vi.waitFor(() => expect(mails.map((mail) => mail.subject)).toEqual(["An agent can now manage everything"]));
   });
 
   it("tells about a key and a deleted account, and says nothing when it cannot send", async () => {

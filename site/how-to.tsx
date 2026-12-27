@@ -59,7 +59,7 @@ const agent: Page = {
 
       <h2 id="connect">Connect your agent</h2>
       <Connect />
-      <p>Your browser opens. Sign in to your copy, pick the studio your game belongs to and choose “Set up and read”. With “Only read” the agent can't create anything.</p>
+      <p>Your browser opens. Sign in to your copy, pick the studio your game belongs to and choose “Set up and read”. With “Only read” the agent can't create anything. <a href="/docs/mcp#permissions">“Manage everything”</a> adds settings and spending limits, and you don't need it here.</p>
 
       <h2 id="ask">Ask for the leaderboard</h2>
       <Code what="Your agent">{"Add a leaderboard to my game with\nScoreRoost. Show me each board\nbefore you save it."}</Code>
@@ -109,7 +109,7 @@ const agent: Page = {
       <ul className="points">
         <li>No tool sends a score, runs an import, or deletes a player, an app or an account.</li>
         <li>The tools never show it a player's id or name, or a secret key.</li>
-        <li>It can read your spending limits, and it can't change them.</li>
+        <li>With “Set up and read” it can read your spending limits but not change them.</li>
         <li>Whatever it reads also goes to the AI service behind it.</li>
         <li>An agent that runs commands on your machine could open the file with your key. The key script only keeps the key out of the chat.</li>
       </ul>

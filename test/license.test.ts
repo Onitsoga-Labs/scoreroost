@@ -467,7 +467,9 @@ describe("everything else", () => {
     expect(users.sort()).toEqual(["../worker/card.ts", "../worker/embed.ts", "../worker/license.ts", "../worker/link-page.ts", "../worker/ops.ts", "../worker/play-page.ts"]);
     const doors = Object.keys(files).filter((path) => /\/(app-object|calls)\/|\/(app-object|v1|public|jobs|mcp|studio|studio-state|webhooks|backup|copies|watch)\.ts$/.test(path));
     expect(doors.length).toBeGreaterThan(40);
-    for (const door of doors) expect([...reach(door)].filter((path) => /\/license/.test(path)), door).toEqual([]);
+    // The tools of an agent use the calls of our own pages. Two files behind those draw our name for players: the sign-in page and the board in a frame. Nothing else there may know.
+    const drawn = ["../worker/play-page.ts", "../worker/embed.ts"];
+    for (const door of doors) expect([...reach(door, new Set(door === "../worker/mcp.ts" ? drawn : []))].filter((path) => /\/license/.test(path)), door).toEqual([]);
     expect(reach("../worker/embed.ts")).toContain("../worker/license.ts"); // The walk does find it.
     // Nor by the name of its row. The settings read only their own names.
     expect(Object.keys(files).filter((path) => /'license'/.test(files[path]!)).sort()).toEqual(["../worker/license.ts", "../worker/ops.ts"]);

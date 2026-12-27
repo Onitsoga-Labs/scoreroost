@@ -2,10 +2,15 @@ import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import { env, waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import { appObject } from "./app-object";
+import { AWAY } from "./app-object/store";
+import { actionTools, askShots, publishNews, saveShots } from "./agent-actions";
+import { linkTools } from "./agent-links";
+import { settingsTools } from "./agent-settings";
 import { type App, WHOLE_KEY, addKey, appIn, appsOf, createApp, createTestApp, keysOf, opensUp, revokeKey, rotateKey, shut, trail, whyNoApp } from "./apps";
 import { oursInWords } from "./clef-words";
+import type { Answer, Kit, Said } from "./by-agent";
 import type { Connection } from "./connection";
-import { type Right, may, whyNot } from "./gate";
+import { may, whyNot } from "./gate";
 import { D1_FULL, copyFull, full, limitsOfLevel } from "./guard";
 import { googleKeyOf } from "./calls/purchases";
 import { pushOfApp } from "./calls/push";
@@ -23,9 +28,10 @@ import { profileOf, saveProfile } from "./profile";
 import { PUBLIC_KEY, addPublicKey, publicKeysOf, revokePublicKey } from "./public-keys";
 import { REASONS, type Reason } from "./reasons";
 import { report } from "./report";
-import { type Setup as SetupSent, board, boardKey, messageId, newsInput, origins, period, profile, roomId, segment, setup, simulate, statsPart, type TemplateInput, webhook } from "./schemas";
+import { type Setup as SetupSent, board, boardKey, messageId, newsInput, origins, period, profile, roomId, screenshots, segment, setup, simulate, statsPart, type TemplateInput, webhook } from "./schemas";
 import { reachesOut } from "./studio";
 import { SECRET_KINDS } from "./which-key";
+import { issuesOf } from "./wire";
 
 /** The templates of an agent as they are saved: one that is new or changed is off, and one that a person turned off stays off. */
 function lastLook(sent: TemplateInput[], saved?: object) {
@@ -37,21 +43,22 @@ function lastLook(sent: TemplateInput[], saved?: object) {
  * The server for coding agents. Every answer is built from named fields. It never holds a player's id, `look`, `show`, a raw event,
  * a player's name, a secret key, a hash or an email address of a player (the contact in `sign_in` is the developer's own): a player could write orders for the agent there.
  */
-const say = (value: object | string) => ({ content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }] });
-const no = (error: Reason, more: object = {}) => ({ ...say({ error, message: REASONS[error], ...more }), isError: true });
+export const say = (value: object | string): Answer => ({ content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value) }] });
+export const no = (error: Reason, more: object = {}): Answer => ({ ...say({ error, message: REASONS[error], ...more }), isError: true });
+/** What a call of our pages answered. `show` picks what the agent gets: some of those answers name people or players. */
+export const passOn = ({ no, said }: Said, show: (said: any) => object): Answer => (no ? { ...say(said), isError: true } : say(show(said)));
+/** For what costs money, reaches players or cannot be taken back: refused once, so that the agent asks. `what` says what will happen. */
+export const askFirst = (agreed: boolean | undefined, what: string) => (agreed ? null : no("ask_first", { ask: what }));
+export const agreed = z.boolean().optional().describe("Send `true` only after your person said yes in this conversation to what `ask` said.");
 
-const app = z.string().regex(/^[A-Za-z0-9_-]{16}$/, "Use an app id from get_status.").describe("The app's id, from get_status or create_app.");
+export const app = z.string().regex(/^[A-Za-z0-9_-]{16}$/, "Use an app id from get_status.").describe("The app's id, from get_status or create_app.");
 const name = z.string().trim().min(1).max(60);
 const prefix = z.string().regex(/^sr_sk_[A-Za-z0-9_-]{6}$/, "Send only the first 12 characters of the key. If you sent a whole key, never use it: make a new one.");
 const keyHash = z.string().regex(/^[0-9a-f]{64}$/, "Send the SHA-256 hash in hex, 64 characters. If you sent a whole key, never use it: make a new one.");
 
-const INSTRUCTIONS = `ScoreRoost keeps leaderboards, streaks, points, levels, goals, counters, rules and weekly leagues for games and apps. Call \`get_status\` first, then \`guide\`. You set up apps, their rules, keys and webhooks here. The game's own server sends scores and actions over HTTPS with a secret key. A game without a server can send scores to boards marked \`unchecked\` (guide \`no_server\`), and actions for streaks and goals with the same mark. This connection reaches one studio, which \`get_status\` names. For another studio, the person must connect you again and pick it. Some features need a yes from the players, a line in the privacy notice, or a way to refuse. Read the guide \`privacy\` before you turn on a feature, and before you add code to a game that sends or stores something. If players must say yes first, or a tool says to ask your person, tell your person what it needs and wait for the answer. If it only needs a line in the notice or a way to refuse, go on, and tell your person at the end. Don't add a banner where the guide names no need.`;
+const INSTRUCTIONS = `ScoreRoost keeps leaderboards, streaks, points, levels, goals, counters, rules and weekly leagues for games and apps. Call \`get_status\` first, then \`guide\`. You set up apps, their rules, keys, webhooks, tournaments and gift codes here. If the person let you manage everything, you also change the settings of the studio and its apps, spending limits, live news and push: guide \`manage\`. The game's own server sends scores and actions over HTTPS with a secret key. A game without a server can send scores to boards marked \`unchecked\` (guide \`no_server\`), and actions for streaks and goals with the same mark. This connection reaches one studio, which \`get_status\` names. For another studio, the person must connect you again and pick it. Some features need a yes from the players, a line in the privacy notice, or a way to refuse. When a tool answers \`ask_first\`, nothing has changed: tell your person what \`ask\` says, wait for a clear yes, and only then send the same call with \`person_agreed: true\`. A picture, a key or a secret goes through \`make_link\` as a file. Never open a key file and never print a secret. Read the guide \`privacy\` before you turn on a feature, and before you add code to a game that sends or stores something. If players must say yes first, or a tool says to ask your person, tell your person what it needs and wait for the answer. If it only needs a line in the notice or a way to refuse, go on, and tell your person at the end. Don't add a banner where the guide names no need.`;
 
-/** Tools that need a right and only take away. They go on when the database has no writes left. */
-const TAKES = new Set(["revoke_key", "revoke_public_key"]);
-/** What an agent key cannot call: each of these gives out something that would work on after the key has ended. It may still stop keys. */
-const NOT_WITH_A_KEY = new Set(["add_key", "rotate_key", "add_public_key", "save_webhook"]);
-const KEY_INSTRUCTIONS = " This connection has an agent key. It cannot make a secret key, a public key or a webhook: ask the person to do it on the Keys and webhooks page of the app.";
+const KEY_INSTRUCTIONS = " This connection has an agent key. It cannot make a secret key, a public key or a webhook, and it cannot change the settings of the studio, spending limits, push, live news or gift codes, or cancel a tournament: ask the person to do that in the app.";
 
 const STEAM = " `steam` on a board is the id of a leaderboard on Steam, and on a goal a list of API names of achievements there. Scores of players who agreed then go to Steam, where everybody sees them, so ask the person before you set it. Only an owner or an admin of the studio can.";
 /** For both tools that save a board. Nothing brings back what this deletes. */
@@ -64,12 +71,14 @@ const shortUrl = (url: string) => `${new URL(url).origin}/…`;
 
 function serve(who: Connection) {
   const server = new McpServer({ name: "scoreroost", title: "ScoreRoost", version: "1.0.0" }, { instructions: INSTRUCTIONS + (who.key ? KEY_INSTRUCTIONS : "") });
+  /** What an agent key cannot call: what gives out something that would work on after the key has ended, and what a person has to be asked about. It may still stop keys. */
+  const barred = new Set<string>();
   if (who.key) {
     // The list leaves these tools out. The server's own way to do that would also lose the answer of a call, which says who can.
     const { server: inner } = server;
     const set = inner.setRequestHandler.bind(inner) as (method: string, handler: (...asked: unknown[]) => unknown) => void;
     inner.setRequestHandler = ((method: string, handler: (...asked: unknown[]) => { tools: { name: string }[] }) =>
-      set(method, method === "tools/list" ? (...asked) => ({ tools: handler(...asked).tools.filter(({ name }) => !NOT_WITH_A_KEY.has(name)) }) : handler)) as typeof inner.setRequestHandler;
+      set(method, method === "tools/list" ? (...asked) => ({ tools: handler(...asked).tools.filter(({ name }) => !barred.has(name)) }) : handler)) as typeof inner.setRequestHandler;
   }
 
   // Our tools never change while an agent is there. Else it could hold a request open to wait for that, also after its person stopped it. Not among the options above: the list would then be set up before the lines above can change it.
@@ -77,59 +86,59 @@ function serve(who: Connection) {
 
   const makeKey = (id: string, test: boolean) => who.key ? askForKey(`${env.AUTH_ORIGIN}/app/${id}/keys`, test) : "Read the guide `key`, then make a key and call add_key.";
   const manage = may(who.role, "manage", who.state);
-  const closing = who.state === "closing" && `This studio is closing${who.state_until ? `, on ${new Date(who.state_until).toISOString().slice(0, 10)}` : ""}. You can only read here, and stop keys.`;
+  const closing = who.state === "closing" && `This studio is closing${who.state_until ? `, on ${new Date(who.state_until).toISOString().slice(0, 10)}` : ""}. You can only read here, and stop or remove things, such as keys and webhooks.`;
   const studio = { name: who.studio, role: who.role, ...(closing && { closing }) }; // `role`: of the person.
 
   const request = crypto.randomUUID(); // The Worker takes one call in each request, so this names the call.
   /** The app that the gate found, for our lines in the log: any other id is only what somebody typed. */
   let found: string | undefined;
   /** An answer about an app also says which app of which studio it is about, after what was asked for. */
-  const about = (app: App, said: ReturnType<typeof say>) => {
+  const about = (app: App, said: Answer) => {
     if (said.content.length > 1) return said; // It says already which app it is about: a new test app, and not its live one.
     said.content.push(...say({ studio: who.studio, app: app.id, name: app.name }).content);
     return said;
   };
 
   /** One tool. A failure says nothing about its cause to the agent, and our log gets one line for each call, without what was sent or answered. */
-  function tool<Input extends z.ZodObject>(
-    id: string,
-    { title, does, input, ...kind }: { title: string; does: string; input: Input; needs?: Right; destructive?: true },
-    run: (input: z.output<Input>) => Promise<ReturnType<typeof say>>,
-  ) {
-    const annotations = { title, readOnlyHint: !kind.needs, destructiveHint: !!kind.destructive, idempotentHint: true, openWorldHint: false };
+  const tool: Kit["tool"] = (id, { title, does, input, ...kind }, run) => {
+    if (who.key && (kind.noKey || kind.manage)) barred.add(id);
+    const annotations = { title, readOnlyHint: !kind.needs, destructiveHint: !!kind.destructive, idempotentHint: !kind.again, openWorldHint: false };
     const call = async (given: unknown) => {
-      if (who.key && NOT_WITH_A_KEY.has(id)) return no("not_with_a_key");
-      if (kind.needs && !who.write) return no("read_only");
+      if (barred.has(id)) return no(kind.manage ? "not_managing" : "not_with_a_key");
+      // Three tools do several things, and only look when they `list`.
+      if (kind.needs && !who.write && !(kind.needs === "read" && (given as { do?: string } | undefined)?.do === "list")) return no("read_only");
+      if (kind.manage && !who.manage) return no("not_managing");
       const why = kind.needs && whyNot(who.role, kind.needs, who.state);
       if (why) return no(why);
       if (WHOLE_KEY.test(JSON.stringify(given))) return no("key_in_chat");
       try {
-        const stop = kind.needs && !TAKES.has(id) ? await copyFull(env.DB, D1_FULL) : null;
+        const stop = kind.needs && !kind.takes ? await copyFull(env.DB, D1_FULL) : null;
         if (stop) return no("over_budget", stop);
-        return await run(given as z.output<Input>);
+        return await run(given as Parameters<typeof run>[0]);
       } catch (error) {
+        if ((error as Error).message.endsWith(AWAY)) return no("closed_for_now"); // Nothing was written: worker/app.ts says the same to a game.
         report({ event: "tool_failed", tool: id, name: (error as Error).name, message: (error as Error).message, app: found, request });
-        return no("internal");
+        return no((error as { overloaded?: boolean }).overloaded === true ? "busy" : "internal");
       }
     };
     // A tool that an agent key cannot call takes anything, so that the answer is the reason and not a missing field.
-    server.registerTool(id, { title, description: does, inputSchema: who.key && NOT_WITH_A_KEY.has(id) ? z.looseObject({}) : (input as z.ZodObject), annotations }, async (given) => {
+    server.registerTool(id, { title, description: does, inputSchema: barred.has(id) ? z.looseObject({}) : (input as z.ZodObject), annotations }, async (given) => {
       const said = await call(given);
       const result = "isError" in said ? (JSON.parse(said.content[0]!.text) as { error: string }).error : "ok";
       console.log(JSON.stringify({ event: "tool_call", tool: id, app: found, connection: who.via, result, request }));
       return said;
     });
-  }
+  };
 
   /** The one gate. An app that does not exist and an app of somebody else get the same answer. `takes`: it only stops a key, so it passes a suspended app and a full limit, as on our pages. */
-  async function inApp(id: string, run: (app: App, object: ReturnType<typeof appObject>) => Promise<ReturnType<typeof say>>, takes = false) {
+  const inApp: Kit["inApp"] = async (id, run, takes = false) => {
     const app = await appIn(env.DB, who, id);
     if (!app) return no("no_app");
     found = app.id;
     const closed = takes ? null : shut(app);
     const stop = takes ? null : full(app, { writes: false, stranger: false });
     return about(app, closed ? no(closed) : stop ? no("over_budget", { product: stop.product, level: stop.level }) : await run(app, appObject(env, app)));
-  }
+  };
 
   tool(
     "guide",
@@ -149,7 +158,7 @@ function serve(who: Connection) {
       input: z.strictObject({ app: app.optional() }),
     },
     async ({ app: id }) => {
-      const access = who.write && may(who.role, "boards", who.state) ? "read and write" : "read only";
+      const access = !who.write || !may(who.role, "boards", who.state) ? "read only" : who.manage && manage ? "read, write and manage" : "read and write";
       if (!id) {
         const apps = await appsOf(env.DB, who);
         return say({
@@ -217,7 +226,7 @@ function serve(who: Connection) {
           ...(hooks.webhooks.length > 0 && {
             webhooks: hooks.webhooks.map(({ id, url, events, off, failing_since }) => ({ id, url: shortUrl(url), events, off, failing_since })),
             // No body: it names players.
-            last_messages: hooks.messages.slice(0, 5).map(({ webhook, type, created_at, state, tries, status, next_try_at }) => ({ webhook, type, created_at, state, tries, status, next_try_at })),
+            last_messages: hooks.messages.slice(0, 5).map(({ number, webhook, type, created_at, state, tries, status, next_try_at }) => ({ number, webhook, type, created_at, state, tries, status, next_try_at })),
           }),
           keys: live.map(({ name, prefix, kind, created, last_used, revoked }) => ({ name, prefix, kind, created: when(created), last_used: when(last_used), ...(revoked && { stops: when(revoked) }) })),
           public_keys: publicKeys.filter(({ revoked }) => revoked === null).map(({ key, name, origins, created }) => ({ key, name, origins, created: when(created) })),
@@ -231,7 +240,7 @@ function serve(who: Connection) {
           ...(Object.keys(unusual).length > 0 && { unusual_scores: unusual }), // The same: a number for each board. The person sees who it is on the page of the board.
           ...(Object.keys(waiting).length > 0 && { waiting_scores: waiting }), // The same. A proof is a text of a stranger.
           ...(items_owned > 0 && { items_owned }), // Of all players together, a stack once, and 10,000 at most. Never who owns what.
-          ...(gift_codes.batches > 0 && { gift_codes }), // Numbers only. No tool makes or shows a code.
+          ...(gift_codes.batches > 0 && { gift_codes }), // Numbers only. No tool shows a code.
           // The same. A title, a code and a maker are for a person only.
           ...("creations" in has && { creations: { shown: built.shown, waiting: built.waiting, held: built.held, reported: built.reported, room_percent: built.room_percent } }),
           ...("tournaments" in has && { tournaments: cups }), // The same: how many, and never who is in one.
@@ -251,7 +260,7 @@ function serve(who: Connection) {
     "get_limits",
     {
       title: "Show the spending limits",
-      does: "Shows how much of each Cloudflare product this studio used today and this month, and the limits that the studio set. With `app` it shows the same for one app. You can only read them: an owner or an admin changes them in the settings of the studio or of the app. `limit: null` means that there is no number at this level, so the one above counts. `full` says that calls are refused now, and `level: copy` that the limit is one of the whole copy. This tool does not show how much of that one is used. Object time (`busy`) is in GB-seconds and stored data in bytes.",
+      does: "Shows how much of each Cloudflare product this studio used today and this month, and the limits that the studio set. With `app` it shows the same for one app. `save_studio` and `save_app` change them. `limit: null` means that there is no number at this level, so the one above counts. `full` says that calls are refused now, and `level: copy` that the limit is one of the whole copy. This tool does not show how much of that one is used. Object time (`busy`) is in GB-seconds and stored data in bytes.",
       input: z.strictObject({ app: app.optional() }),
     },
     async ({ app: id }) => {
@@ -325,18 +334,18 @@ function serve(who: Connection) {
         unique_visitors: setup.shape.unique_visitors.describe("On: a web game can count unique visitors, only of those who say yes. `get_stats` already has active players without this. Off by default. It needs `privacy_url`. Only an owner or an admin can turn it on. Guide `privacy`. " + needLine("unique_visitors")),
         sign_in: setup.shape.sign_in.describe("Sign-in with a code by email (`email`), and the sign-in page of this app (`page`, `null` turns it off). What you leave out stays, also inside `page`. Both need `privacy_url`, and the page needs `contact`, which players see. Ask the person for the contact, the notice and every address in `returns`, and never make one up. `get_status` says in `player_sign_in` what is missing. No tool sends a code or shows an address of a player. Only an owner or an admin can change it. Read the guide `player_accounts` first. " + needLine("email_codes") + " " + needLine("sign_in_page")),
         person_agreed: z.array(z.enum(FEATURES as [Feature, ...Feature[]])).max(FEATURES.length).optional().describe("Only after your person said yes in this conversation: the features from `needs` of an `ask_the_person` answer, such as `unique_visitors`. The change log says that you claimed it."),
-        messages: setup.shape.messages.describe("Messages to players in the game. `templates` are texts that the app sends by itself when something happens (`on`). A template that is new or changed here is saved with `off: true`, and you cannot turn one on: a person looks at it first. You cannot turn `push` on or off either, which rings on phones and in browsers, or change its settings: a person does it on the Push page of the app. `null` turns messages off, but not while push is on, and players keep what they have. Only an owner or an admin can change it. " + needLine("inbox")),
+        messages: setup.shape.messages.describe("Messages to players in the game. `templates` are texts that the app sends by itself when something happens (`on`). A template that is new or changed here is saved with `off: true`, because a person looks at it first. `push` rings on phones and in browsers, and a person turns it on or off and changes it on the Push page of the app. A connection that may manage everything can do both: the first try is refused with `ask_the_person`, and `ask` says what to ask. `push: null` deletes the devices of all players for good. `null` turns messages off. While push is on it turns push off too, so it needs the same yes. Players keep the messages that they have. Only an owner or an admin can change it. " + needLine("inbox")),
         languages: setup.shape.languages.describe("The languages that the texts for players are in, such as `[\"en\", \"de\"]`. A player whose language is missing gets the first one. Only an owner or an admin can change it."),
         saves: setup.shape.saves.describe("Game saves: `from: \"server\"` lets only the person's server save a player's progress, and `from: \"game\"` also the game itself. `room_mb` is the room for all saves together. Ask the person before you change it, and read the guide `saves`. `null` turns saves off, and what players saved is deleted 30 days later. No tool shows you a save. Only an owner or an admin can change it. " + needLine("saves")),
         products: setup.shape.products.describe("What each purchase at Apple or Google gives. `apple` and `google` are the product IDs in the stores: ask the person for them, and never make one up. `once` can be bought again. `permanent` and `subscription` give unique items only. Read the guide `purchases` first. Only an owner or an admin can change it."),
-        purchases: setup.shape.purchases.describe("Whether purchases count. `apple` lists the bundle IDs, `google` is the package name, and `from` says who sends a purchase: `server` (safest), `signed_in` or `everyone`. With `test`, a live app takes test purchases too, and they give for real: Apple's reviewers and TestFlight need that. `null` turns it off. Ask the person before you turn it on. No tool takes Google's key or shows a purchase: the person adds the key on the Purchases page of the app. Only an owner or an admin can change it. " + needLine("purchases")),
+        purchases: setup.shape.purchases.describe("Whether purchases count. `apple` lists the bundle IDs, `google` is the package name, and `from` says who sends a purchase: `server` (safest), `signed_in` or `everyone`. With `test`, a live app takes test purchases too, and they give for real: Apple's reviewers and TestFlight need that. `null` turns it off. Ask the person before you turn it on. Never send Google's key here: the person adds it on the Purchases page of the app, or make_link takes the file, if this connection may manage everything. No tool shows a purchase. Only an owner or an admin can change it. " + needLine("purchases")),
         creations: setup.shape.creations.describe("What players build and share, such as levels. `from` says who can publish, `show` when others see a new one, and `contact` is the address of a page where anybody can report one. Ask the person for all three and never make up an address. Nobody checks the content, so a person has to look at what is reported. Read the guide `creations`. `null` turns it off, and what players built is deleted " + CREATIONS_OFF_DAYS + " days later. No tool shows you a title, a code or a maker, and none decides about one. Only an owner or an admin can change it. " + needLine("creations")),
         feedback: setup.shape.feedback.describe("On: players can send the developer short messages from the game. No tool shows you one: the person reads them on the Feedback page of the app. Ask the person before you turn it on, and build the notice and the list that the guide `feedback` describes. Off takes no new messages and deletes none. Only an owner or an admin can turn it on. " + needLine("feedback")),
         friends: setup.shape.friends.describe("Friends, followers and blocks. `codes`: players become friends only by a code that one gives to the other. `open`: they can also send requests and follow players who allow it. `null` turns friends off and deletes every friend, follower, request and block, and going from `open` to `codes` deletes the requests and followers, so ask the person first. Build the Remove and Block buttons that the guide `friends` describes before you turn it on. No tool shows you who is friends with whom. Only an owner or an admin can change it. " + needLine("friends")),
         online: setup.shape.online.describe("On: friends can see who of them is online. It needs `friends`, and it is off for each player until that player turns it on. Off ends what every player chose, so ask the person first. Build the switch for the player, and read the guide `online` before you turn it on. No tool shows you who is online. Only an owner or an admin can change it. " + needLine("online")),
         rooms: setup.shape.rooms.describe("Kinds of live matches for 2 to 16 players over a WebSocket, 10 at most. `off: true` makes no new room, and matches that run go on. They stay when you leave them out, also with `complete`. Ask the person who decides the result (`referee`) and whether strangers may meet (`matchmaking`), and read the guide `rooms` first. Only an owner or an admin can change one. " + needLine("rooms") + " " + needLine("matchmaking")),
         ladders: setup.shape.ladders.describe("Ratings of players from their matches, 5 at most. Each needs a board of its own with `mode: latest`. With `referee: agree` two players can make up a result, so its board gives no prizes. Only an owner or an admin can change one."),
-        tournaments: setup.shape.tournaments.describe("Contests with a sign-up, a start, an end and prizes, 10 at most: `kind` is `score` (a board counts), `knockout` or `swiss` (matches, and the person's server sends each result). One that runs keeps the settings that it opened with. Ask the person for the times, the fee and the prizes. Never use it for real money: a fee can't be in a currency that players can buy. No tool signs a player up, cancels one or sets a result. Only an owner or an admin can change one. Read the guide `tournaments`. " + needLine("tournaments")),
+        tournaments: setup.shape.tournaments.describe("Contests with a sign-up, a start, an end and prizes, 10 at most: `kind` is `score` (a board counts), `knockout` or `swiss` (matches, and the person's server sends each result). One that runs keeps the settings that it opened with. Ask the person for the times, the fee and the prizes. Never use it for real money: a fee can't be in a currency that players can buy. The tool `tournaments` cancels one. No tool signs a player up or sets a result. Only an owner or an admin can change one. Read the guide `tournaments`. " + needLine("tournaments")),
         teams: setup.shape.teams.describe("`{ size }` turns teams on, with the most members of one. `null` turns them off and removes nothing. Read the guide `teams` first."),
         segments: setup.shape.segments.describe("Player segments: named groups of players, each by a condition `when`. A rule or a value of live config can then name one. Only an owner or an admin can change who is in one that live config names. Read the guide `segments` first. " + needLine("segments")),
         config: setup.shape.config.describe(
@@ -364,8 +373,13 @@ function serve(who: Connection) {
       let sent = asked;
       if (sent.replay && !sent.check) return no("bad_request", { message: "`replay` needs `check: true`." });
       return inApp(id, async (app, object) => {
-        // A person has the last look at what is sent to players.
-        if (asked.messages?.templates) sent = { ...asked, messages: { ...asked.messages, templates: lastLook(asked.messages.templates, ((await object.setup()) as { messages?: object }).messages) } };
+        // A person has the last look at what is sent to players: in the app, or by a yes to an agent that may manage everything.
+        let texts: TemplateInput[] = [];
+        if (asked.messages?.templates) {
+          const seen = lastLook(asked.messages.templates, ((await object.setup()) as { messages?: object }).messages);
+          if (who.manage) texts = asked.messages.templates.filter((one, i) => one !== seen[i]);
+          else sent = { ...asked, messages: { ...asked.messages, templates: seen } };
+        }
         const saved = manage && !sent.unique_visitors && !sent.sign_in && !sent.online && !sent.purchases && !sent.crashes && !sent.creations && !sent.rooms && !sent.tournaments && sent.messages !== null && sent.messages?.push === undefined && !appsNamed(sent).length ? null : await object.setup();
         if (saved && !manage && (reachesOut(sent, saved) || opensUp(sent, saved))) return no("not_allowed");
         // Quiet hours, limits and the page that a press opens are for a person too. What is saved already may come again, as in a whole file.
@@ -373,11 +387,17 @@ function serve(who: Connection) {
         const now = (saved as { messages?: { push?: Record<string, unknown> | null } | null } | null)?.messages?.push;
         // Off deletes the devices of all players for good, and `messages: null` turns push off too.
         const ends = !!now && (sent.messages === null || push === null);
-        if (ends || (push && Object.entries(push).some(([name, value]) => JSON.stringify(value) !== JSON.stringify(now?.[name] ?? null)))) return no("not_allowed", { message: "A person turns push on or off and changes its settings, on the Push page of the app. Messages have to be on first, and stay on while push is. Leave `push` out." });
+        const moved = push ? Object.entries(push).filter(([name, value]) => JSON.stringify(value) !== JSON.stringify(now?.[name] ?? null)) : [];
+        if (!who.manage && (ends || moved.length)) return no("not_allowed", { message: "A person turns push on or off and changes its settings, on the Push page of the app. Messages have to be on first, and stay on while push is. Leave `push` out." });
         // Refused once, so that the agent asks: a warning in a description is easy to miss. An agent can still claim a yes that nobody gave, and then the log says so.
-        const ask = saved && !sent.check ? turnsOn(sent, saved).filter(asksPerson) : [];
+        const goesOut = sent.check ? [] : [
+          ...(texts.length ? [`The app sends these texts to players by itself from now on: ${texts.map(({ key, on, title, text, to, off, ...rest }) => `\`${key}\` (on \`${on}\`), ${to?.includes("push") ? (to.includes("inbox") ? "in the inbox and ringing on devices" : "only ringing on devices") : "in the inbox"}: ${JSON.stringify([title, text])}${Object.keys(rest).length ? ` with ${JSON.stringify(rest)}` : ""}`).join("; ")}.`] : []),
+          ...(ends ? [`${sent.messages === null ? "Messages are turned off, and push with them." : "Push is turned off."} Nothing rings any more, and the devices of all players are deleted for good. If you turn it on again, each game has to send them again.`] : []),
+          ...(moved.length ? [`${now ? "The settings of push change" : "Push is turned on, and can ring on the devices of players who say yes"}: ${moved.map(([name, value]) => `\`${name}\` ${JSON.stringify(value)}`).join(", ")}.`] : []),
+        ];
+        const ask = sent.check ? [] : [...new Set<Feature>([...(saved ? turnsOn(sent, saved).filter(asksPerson) : []), ...(texts.length ? ["inbox" as const] : []), ...(ends || moved.length ? ["push" as const] : [])])];
         const unasked = ask.filter((name) => !person_agreed.includes(name));
-        if (unasked.length) return no("ask_the_person", { needs: needsOf(unasked, env.AUTH_ORIGIN) });
+        if (unasked.length) return no("ask_the_person", { needs: needsOf(unasked, env.AUTH_ORIGIN), ...(goesOut.length && { ask: goesOut.join(" ") }) });
         const said = sent.replay ? await object.replay(sent, app.room) : await object.saveSetup(sent, app.room);
         const line = setupLine(said);
         const all = savedAll(sent, await noteChange(env.DB, who, app, said, line && ask.length ? `${line} !${ask.join()}` : line));
@@ -410,13 +430,16 @@ function serve(who: Connection) {
     {
       title: "Try the setup with made-up players",
       does: "Only for a test app, from create_test_app. Plays up to 90 days with made-up kinds of players, on the setup of the test app or on a draft in `setup`, and saves nothing. Use it before you save points, levels or goals, to see who reaches what, and when. The answer has balances, levels, goals and streaks by day, and warnings. Read the guide `simulator`.",
-      input: simulate.extend({ app }),
+      // The form of a setup is in the list once, at save_setup: an agent pays for each word there. A draft is checked by the same form below.
+      input: z.strictObject({ app, ...simulate.shape, setup: z.record(z.string(), z.unknown()).optional().describe("A draft, in the form of save_setup without `app`, `check` and `person_agreed`. Without it, the setup of the test app.") }),
       needs: "boards", // It saves nothing, and it uses the day's budget.
     },
     async ({ app: id, ...sent }) =>
       inApp(id, async (app, object) => {
         if (app.test_of === null) return no("not_a_test_app");
-        const said = await object.simulate(sent, app.room);
+        const draft = simulate.safeParse(sent);
+        if (!draft.success) return no("bad_request", { issues: issuesOf(draft.error) });
+        const said = await object.simulate(draft.data, app.room);
         if ("players" in said) return say(said);
         const { refused, ...rest } = said;
         return no(refused as Reason, rest);
@@ -450,7 +473,7 @@ function serve(who: Connection) {
     "get_profile",
     {
       title: "Read the profile",
-      does: "What an app is, in the same form for every app: its type, name, texts, categories, platforms, languages and more, with its screenshots by their description. `null` means that it has none yet. Read it before `save_profile`.",
+      does: "What an app is, in the same form for every app: its type, name, texts, categories, platforms, languages and more, with the `id`, `shape` and description (`alt`) of its screenshots. `null` means that it has none yet. Read it before `save_profile`.",
       input: z.strictObject({ app }),
     },
     async ({ app: id }) => inApp(id, async (app) => (app.test_of === null ? say({ profile: await profileOf(env.DB, app.id) }) : no("test_app_profile"))),
@@ -460,15 +483,23 @@ function serve(who: Connection) {
     "save_profile",
     {
       title: "Save the profile",
-      does: "Writes all the words of an app's profile. What you leave out becomes empty, so send back what `get_profile` gave, without `screenshots`, with your changes. Take the words from the game's own texts, and show them to the person first. Ask the person if it is made for children, and send `for_children` as true or false. `null` means that nobody answered yet. You cannot upload a screenshot: the person does that in the app. Read the guide `app_profile` first.",
-      input: profile.safeExtend({ app }),
+      does: "Writes all the words of an app's profile. What you leave out becomes empty, so send back what `get_profile` gave, without `screenshots`, with your changes. The screenshots stay as they are, unless you send `screenshots` or `remove_screenshots`. Take the words from the game's own texts, and show them to the person first. Ask the person if it is made for children, and send `for_children` as true or false. `null` means that nobody answered yet. The person uploads a new screenshot in the app, or make_link takes the file from their machine. Read the guide `app_profile` first.",
+      input: profile.safeExtend({
+        app,
+        screenshots: screenshots.shape.screenshots.optional().describe("All screenshots that stay, in their order, each with its description. Name every one that get_profile shows, and a new one by the id of its upload."),
+        remove_screenshots: z.array(screenshots.shape.screenshots.element.shape.id).max(20).optional().describe("Ids of screenshots to delete for good. It is refused once, so that you ask the person."),
+        person_agreed: agreed,
+      }),
       needs: "manage",
       destructive: true, // It replaces what is there.
     },
-    async ({ app: id, ...words }) =>
+    async ({ app: id, screenshots, remove_screenshots, person_agreed, ...words }) =>
       inApp(id, async (app) => {
+        const shots = { screenshots, remove_screenshots };
+        const stop = await askShots(app, shots, person_agreed);
+        if (stop) return stop;
         const said = await saveProfile(env, who, app, words);
-        if (!("refused" in said)) return say({ saved: true, ...said });
+        if (!("refused" in said)) return (await saveShots(who, app, shots)) ?? say({ saved: true, ...said, profile: await profileOf(env.DB, app.id) });
         const { refused, ...rest } = said;
         return no(refused!, rest);
       }),
@@ -481,6 +512,7 @@ function serve(who: Connection) {
       does: "Sets where we send messages about closed periods, streaks at risk, goals, levels, league moves, what a rule tells, that a player sent a message (never its text), that a live match ended or waits for the server's result, and that a player was deleted, so that the developer's server can delete them too. The messages name players, so use only the developer's own server, and ask the person to confirm the address first. " + needLine("webhooks") + " " + needLine("reminders") + " Without `id` it adds the address, or changes the webhook that has the same address. It never answers with the secret: the person reads it on the Keys and webhooks page of the app, or their server reads it with GET /v1/webhooks and the secret key. Read the guide `webhooks` first.",
       input: z.strictObject({ app, id: webhook.shape.id.describe("Of a webhook that exists, from get_status."), url: webhook.shape.url.describe("The https address on the developer's server."), events: webhook.shape.events, off: webhook.shape.off.describe("True sends nothing more. False turns it on again.") }),
       needs: "manage",
+      noKey: true,
       destructive: true, // It can point the messages elsewhere.
     },
     async ({ app: id, ...asked }) =>
@@ -497,7 +529,7 @@ function serve(who: Connection) {
           events,
           off,
           failing_since,
-          secret: `Not shown here. The person reads it on the Keys and webhooks page of the app, or their server reads it with GET ${env.AUTH_ORIGIN}/v1/webhooks and the secret key. Store it as a secret of the server.`,
+          secret: `Not shown here. ${who.manage ? "make_link with `webhook_secret` puts it into a file on this machine. Or the" : "The"} person reads it on the Keys and webhooks page of the app, or their server reads it with GET ${env.AUTH_ORIGIN}/v1/webhooks and the secret key. Store it as a secret of the server.`,
         });
       }),
   );
@@ -509,6 +541,7 @@ function serve(who: Connection) {
       does: "Registers a secret key that was made on the developer's machine. Send its first 12 characters and its hash, never the key. `kind` says what it may do, and cannot change later. Pick the one with the fewest rights that is enough. The guide `key` has the script and the kinds.",
       input: z.strictObject({ app, name: name.describe('Where the key is used, such as "live server".'), prefix, hash: keyHash, kind: z.enum(SECRET_KINDS).default("full").describe("full: every call. send: only what a game server sends while people play. read: only reads, also of player data.") }),
       needs: "manage",
+      noKey: true,
     },
     async ({ app: id, ...key }) =>
       inApp(id, async (app) => {
@@ -527,6 +560,7 @@ function serve(who: Connection) {
       does: "Gives a secret key a new secret under the same name and with the same `kind`, and stops the old one. Make the new key on the developer's machine first, as the guide `key` says. With `overlap: true` the old one works for 24 more hours, so that the server can change over. With `false` it is refused from the next request on: use that for a key that leaked. `name` and `prefix` are those of the old key in get_status.",
       input: z.strictObject({ app, name, prefix, new_prefix: prefix, hash: keyHash, overlap: z.boolean().describe("true: the old key works for 24 more hours. false: it stops now.") }),
       needs: "manage",
+      noKey: true,
       destructive: true,
     },
     async ({ app: id, ...key }) =>
@@ -546,6 +580,7 @@ function serve(who: Connection) {
       does: "Stops a secret key at its next request, for ever. A game that still uses it can no longer send scores. The name and the prefix must both match get_status.",
       input: z.strictObject({ app, name, prefix }),
       needs: "clear",
+      takes: true,
       destructive: true,
     },
     async ({ app: id, ...key }) =>
@@ -571,13 +606,14 @@ function serve(who: Connection) {
         origins: origins.describe("The websites that may use it, such as https://game.example, or http://localhost:5173 for work on a computer. An empty list allows no website, only phone games and servers."),
       }),
       needs: "manage",
+      noKey: true,
     },
     async ({ app: id, ...asked }) =>
       inApp(id, async (app) => {
         const added = await addPublicKey(env.DB, who, app, asked);
         if (typeof added === "string") return no(added);
         const { key, name, origins } = added;
-        return say({ added: true, key, name, origins, next: "Read the guide `web`. Without a player token the key reads boards with `public: true`, all of live config, public counters and the catalog, and the shares of platforms and the number of players online if those are on. It sends scores only to boards with `unchecked`, and actions only for streaks and goals with it: see the guide `no_server`. Before the game counts opens or signs players in, read the guide `privacy`: players may have to say yes first." });
+        return say({ added: true, key, name, origins, next: "Read the guide `web`. Without a player token the key reads boards with `public: true`, all of live config, public counters and the catalog, and the shares of platforms and the number of players online if those are on. It sends scores only to boards with `unchecked`, and actions only for streaks and goals with it: see the guide `no_server`. change_public_key changes its name and its websites. Before the game counts opens or signs players in, read the guide `privacy`: players may have to say yes first." });
       }),
   );
 
@@ -588,6 +624,7 @@ function serve(who: Connection) {
       does: "Stops a public key within seconds, for ever. A page or a game that still uses it can no longer show a board or send scores. Take the whole key from get_status.",
       input: z.strictObject({ app, key: z.string().regex(PUBLIC_KEY, "Send the whole public key, as get_status shows it.") }),
       needs: "clear",
+      takes: true,
       destructive: true,
     },
     async ({ app: id, key }) => inApp(id, async (app) => {
@@ -656,12 +693,12 @@ function serve(who: Connection) {
       }),
   );
 
-  // Messages. No tool sends to a player, shows an inbox or publishes: a person has the last look at what players read.
+  // Messages. No tool sends to one player or shows an inbox. A person has the last look at what players read: they publish it, or say yes to an agent that may manage everything.
   tool(
     "list_news",
     {
       title: "Show the news for players",
-      does: "The news that the developer wrote for all players or for one player segment, the newest first: the texts, `state` (`draft`, `live` or `ended`), when it starts and ends, and how many players took its gift (`taken`). It never says who. No tool shows the messages of one player.",
+      does: "The news that the developer wrote for all players or for one player segment, the newest first: the texts, `state` (`draft`, `live` or `ended`), when it starts and ends, whether it rings (`push`), and how many players took its gift (`taken`). It never says who. No tool shows the messages of one player.",
       input: z.strictObject({ app }),
     },
     async ({ app: id }) => inApp(id, async (_app, object) => say(await object.listNews())),
@@ -670,32 +707,34 @@ function serve(who: Connection) {
   tool(
     "save_news",
     {
-      title: "Save a draft of news",
-      does: "Writes news for the inbox that players have in the game, as a draft that nobody sees. You cannot publish it: the person reads it and publishes it. Without `news` it makes a new draft, and with `news`, an id from list_news, it changes that draft. A draft is replaced whole, so send all of it. News that is live is refused. It needs `messages` in the setup, and a gift needs a currency or an item of the app. Never put a player's id or name in it. Read the guide `messages` first.",
-      input: newsInput.safeExtend({ app, news: messageId.optional().describe("The id of the draft to change.") }),
+      title: "Save or publish news",
+      does: "Writes news for the inbox that players have in the game, as a draft that nobody sees. The person reads it and publishes it in the app. With `publish: true` it goes live, also over news that is live: that needs a connection that may manage everything, and is refused once, so that you ask the person. Without `news` it makes new news, and with `news`, an id from list_news, it changes that one. It is replaced whole, so send all of it. Without `publish`, news that is live is refused. It needs `messages` in the setup, and a gift needs a currency or an item of the app. Never put a player's id or name in it. Read the guide `messages` first.",
+      input: newsInput.safeExtend({ app, news: messageId.optional().describe("The id of the news to change."), publish: z.boolean().default(false), person_agreed: agreed }),
       needs: "boards",
-      destructive: true, // It replaces a draft.
+      destructive: true, // It replaces a draft, or what players see.
+      again: true, // Without an id it makes another one.
     },
-    async ({ app: id, news, ...sent }) =>
+    async ({ app: id, news, publish, person_agreed, ...sent }) =>
       inApp(id, async (app, object) => {
+        if (publish) return publishNews(who, app, object, sent, news, person_agreed);
         const said = await noteChange(env.DB, who, app, await object.saveNews(sent, { id: news, draft: true }, app.room), "news.save");
-        if ("id" in said) return say({ saved: true, draft: said.id, next: "Show the person the texts. They publish it in the app, or their server does with `PUT /v1/news/:news`." });
+        if ("id" in said) return say({ saved: true, draft: said.id, next: `Show the person the texts. They publish it in the app, or their server does with \`PUT /v1/news/:news\`.${who.manage ? " Or send it again with `news` and `publish: true`." : ""}` });
         const { refused, ...rest } = said as { refused: Reason };
-        return no(refused, refused === "news_is_live" ? { message: "This news is live, and you can change drafts only. Ask the person to change it, or save a new draft." } : rest);
+        return no(refused, refused === "news_is_live" ? { message: "This news is live, and without `publish` you can change drafts only. Ask the person to change it, or save a new draft." } : rest);
       }),
   );
-  // Push. No tool rings on a device, or says who has one.
+  // Push. No tool rings on one device, or says who has one.
   tool(
     "push_stats",
     {
       title: "Show how push goes",
-      does: "Whether push is on in the app, which keys it has, and what rang in the last 30 days, by UTC day and kind. `keys`: `channel` is `apns` (Apple), `fcm` (Firebase) or `web` (browsers), `names` has the bundle IDs or the Firebase project, and `wrong` says why Apple or Google refused the key last, or is `null`. `sent` and `failed` count devices. `dropped` counts messages that didn't go out, because of a limit, a no or their end. `opened` is what the game reported. It never says who has a device. You can't turn push on, change its settings, add a key or ring a device: a person does that in the app. Read the guide `push` before you write code for it.",
+      does: "Whether push is on in the app, which keys it has, and what rang in the last 30 days, by UTC day and kind. `keys`: `channel` is `apns` (Apple), `fcm` (Firebase) or `web` (browsers), `names` has the bundle IDs or the Firebase project, and `wrong` says why Apple or Google refused the key last, or is `null`. `sent` and `failed` count devices. `dropped` counts messages that didn't go out, because of a limit, a no or their end. `opened` is what the game reported. It never says who has a device, and no tool rings one device. A person turns push on, changes it and adds the keys in the app. A connection that may manage everything can do it with save_setup, and with make_link for a key, after the person said yes. Read the guide `push` before you write code for it.",
       input: z.strictObject({ app }),
     },
     async ({ app: id }) =>
       inApp(id, async (app) => {
         const has = await pushOfApp(env, app);
-        const next = !has.on ? "Push is off. Ask the person to turn it on, on the Push page of the app. Messages have to be on first. Read the guide `push` first." : !has.keys.length ? "The studio has no key at Apple or Google yet, and push in browsers is off. The person adds one, because no agent gets a key." : undefined;
+        const next = !has.on ? `Push is off. Ask the person to turn it on, on the Push page of the app${who.manage ? ", or whether you may do it with save_setup" : ""}. Messages have to be on first. Read the guide \`push\` first.` : !has.keys.length ? `The studio has no key at Apple or Google yet, and push in browsers is off. The person adds a key in the studio's settings${who.manage ? ", or make_link takes the file from their machine" : ""}. Never ask for a key in the chat.` : undefined;
         return say({ ...has, ...(next && { next }) });
       }),
   );
@@ -739,6 +778,10 @@ function serve(who: Connection) {
   // Health.
   // Creations.
 
+  const kit: Kit = { who, tool, inApp };
+  settingsTools(kit);
+  actionTools(kit);
+  linkTools(kit);
   return server;
 }
 

@@ -275,7 +275,7 @@ export const push: Page = {
         </li>
         <li>
           <p>
-            Open Push in your app and turn it on, or use <Ref id="save-setup">the setup</Ref>. It takes an owner or an admin of the studio. A coding agent can't do this or change these settings.
+            Open Push in your app and turn it on, or use <Ref id="save-setup">the setup</Ref>. It takes an owner or an admin of the studio. A coding agent can do it only if you let it <a href="/docs/mcp#permissions">manage everything</a>. Your copy tells it to ask you first, but can't check that it did.
           </p>
           <Json what="In the body of POST /v1/setup">{setup}</Json>
         </li>

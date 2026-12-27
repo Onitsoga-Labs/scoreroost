@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import type { z } from "zod";
 import { inWords } from "../worker/app-object/board";
 import { MOST_WEBHOOKS } from "../worker/app-object/outbox";
-import { CARD_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, FEEDBACK_DAYS, INBOX_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, SAVES_OFF_DAYS } from "../worker/end-dates";
+import { CARD_DAYS, CREATIONS_OFF_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, FEEDBACK_DAYS, INBOX_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, SAVES_OFF_DAYS } from "../worker/end-dates";
 import { CANNOT, FEEDBACK_NOTICE, OWN_LOGIN, SIGNED_EXAMPLES } from "../worker/guide";
 import { MESSAGE_LIMITS, USUAL } from "../worker/messages";
 import { REASONS, type Reason, statusOf } from "../worker/reasons";
@@ -1776,7 +1776,7 @@ const noServer: Page = {
       <ol className="steps">
         <li>
           <p>
-            In your copy, an owner or an admin opens “Keys and webhooks”, makes a signing key and puts it into the game. The page shows this part once your app has a board with <code>unchecked</code>. No API call returns this key, and a coding agent can't read it.
+            In your copy, an owner or an admin opens “Keys and webhooks”, makes a signing key and puts it into the game. The page shows this part once your app has a board with <code>unchecked</code>. No API call returns this key, and no MCP tool shows it to a coding agent.
           </p>
         </li>
         <li>
@@ -2648,7 +2648,7 @@ const limits: Page = {
       </ul>
       <p>A daily limit starts again at midnight UTC. A monthly limit is spread over the days that are left, so a busy day can use more than an even share but not the whole month.</p>
       <p>A call that is refused still costs one Worker request. Cloudflare's own spending limit is the last wall, and you set it in your Cloudflare account. <a href="/docs/cost">What it can cost</a> says what it stops, and what a copy does on the Free plan.</p>
-      <p>A connected coding agent can read the limits, but only a person can change them.</p>
+      <p>A connected coding agent can read the limits of your studio and its apps. It can change them only if you let it <a href="/docs/mcp#permissions">manage everything</a>. Your copy tells it to ask you first, but can't check that it did. Only the owner of the copy can change the limits of the whole copy.</p>
     </>
   ),
 };
@@ -2698,37 +2698,62 @@ export const AGENTS: { id: string; name: string; steps: [string, string][] }[] =
   },
 ];
 
-/** What each tool is for. The test holds the names against the server. */
-export const TOOLS: Record<string, string> = {
-  guide: "Explains how to set up boards, streaks, points, achievements, rules, leagues and webhooks, and has the templates.",
-  get_status: "Shows your apps, what each has, and the next step.",
-  get_limits: "Shows the spending limits of your studio or an app, and how much is used. It can't change them.",
-  create_app: "Creates an app for a game.",
-  save_boards: "Creates and changes boards.",
-  get_setup: "Shows the full setup of an app.",
-  save_setup: "Creates and changes streaks, in-game currencies, achievements, quests, counters, rules, leagues, player segments and live config. For an owner or an admin, it also turns features for players on and off, such as names, friends, game saves, feedback, purchases and the sign-in page.",
-  count_segments: "Counts how many players are in each player segment. It never says who.",
-  simulate: "Runs the setup of a test app with made-up players. Nothing is saved.",
-  create_test_app: "Creates the test app for an app.",
-  get_profile: "Shows an app's profile: the facts about your game, such as its name and type.",
-  save_profile: "Writes the text of an app's profile.",
-  save_webhook: "Sets the address on your server that gets the webhooks.",
-  add_key: "Registers a secret key that was created on your machine.",
-  rotate_key: "Gives a secret key a new secret under the same name.",
-  revoke_key: "Stops a secret key.",
-  add_public_key: "Creates a public key for a web page or a game.",
-  revoke_public_key: "Stops a public key.",
-  read_board: "Shows the top of a board, with handles.",
-  get_stats: "Shows how many players are new, how many come back, what they do, where they stop, and how often the game was opened.",
-  list_events: "Shows the latest events, with what counted and what was refused.",
-  list_news: "Shows the news you wrote for your players, with its state and how many took the gift.",
-  save_news: "Saves a draft of news for your players. A person publishes it.",
-  // Push.
-  push_stats: "Shows whether push is on, which keys the app has, and how many messages rang. It never says who has a device.",
-  // Rooms.
-  rooms: "Shows how many live matches run, wait or ended, and how ratings are spread. It never says who played.",
-  close_room: "Ends one live match for nobody.",
-};
+/** What each tool is for, by what it's about. The test holds the names against the server. */
+export const TOOL_GROUPS: [group: string, tools: Record<string, string>][] = [
+  ["Look around", {
+    guide: "Explains every part, from boards to push, with code. It also has the templates.",
+    get_status: "Shows your apps, what each has, and the next step.",
+    get_setup: "Shows the full setup of an app.",
+    get_limits: "Shows the spending limits of your studio or an app, and how much is used.",
+    get_stats: "Shows how many players are new, how many come back, what they do, where they stop, and how often the game was opened.",
+    list_events: "Shows the latest events, with what counted and what was refused.",
+    read_board: "Shows the top of a board, with handles.",
+  }],
+  ["Boards, rewards and settings of the game", {
+    create_app: "Creates an app for a game.",
+    save_boards: "Creates and changes boards.",
+    save_setup: "Creates and changes streaks, in-game currencies, achievements, quests, counters, rules, leagues, items, tournaments, player segments and live config. For an owner or an admin, it also turns features for players on and off, such as names, friends, game saves, feedback, purchases and the sign-in page. Push, and texts that your app sends by itself, need “Manage everything”.",
+    count_segments: "Counts how many players are in each player segment. It never says who.",
+    set_counter: "Sets a counter that all players share to a number. Needs “Manage everything”.",
+    get_profile: "Shows an app's profile: the facts about your game, such as its name and type.",
+    save_profile: "Writes the text of an app's profile, puts its screenshots in order and removes them.",
+  }],
+  ["Try it first", {
+    create_test_app: "Creates the test app for an app.",
+    move_clock: "Moves the clock of a test app forward, or resets the test app and deletes its players.",
+    simulate: "Runs the setup of a test app with made-up players. Nothing is saved.",
+    play: "Lets one made-up player do a few steps on the setup of any app. Nothing is saved.",
+    try_check: "Tries the wording of an AI check on a made-up text. It uses the AI model, so it can cost a little.",
+  }],
+  ["Keys, webhooks and files", {
+    add_key: "Registers a secret key that was created on your machine.",
+    rotate_key: "Gives a secret key a new secret under the same name.",
+    revoke_key: "Stops a secret key.",
+    add_public_key: "Creates a public key for a web page or a game.",
+    change_public_key: "Changes the name of a public key, or the websites that may use it.",
+    revoke_public_key: "Stops a public key.",
+    signing_keys: "Lists, creates and ends the keys that a game signs its scores with. It never shows a key.",
+    save_webhook: "Sets the address on your server that gets the webhooks.",
+    use_webhook: "Sends a test, sends a message again, creates a new secret for a webhook, or removes it. It never shows the secret.",
+    make_link: "Creates a link for one file: a picture or a key that goes in, or a secret or gift codes that come out.",
+  }],
+  ["News, gifts and matches", {
+    list_news: "Shows the news you wrote for your players, with its state and how many took the gift.",
+    save_news: "Saves a draft of news for your players. With “Manage everything”, it can also publish it.",
+    delete_news: "Ends news that is live, or deletes a draft. Needs “Manage everything”.",
+    push_stats: "Shows whether push is on, which keys the app has, and how many messages rang. It never says who has a device.",
+    gift_codes: "Lists, saves and deletes batches of gift codes. It never shows a code. To save a batch whose codes players can already use, it needs “Manage everything”.",
+    tournaments: "Lists tournaments with the number of players, or cancels one. It never says who plays.",
+    rooms: "Shows how many live matches run, wait or ended, and how ratings are spread. It never says who played.",
+    close_room: "Ends one live match for nobody.",
+  }],
+  ["Your studio and its apps", {
+    get_studio: "Shows your studio: its name, your role, the client IDs for sign-in, and which keys it has at Apple, Google and Steam. It never shows a key or an email address.",
+    save_studio: "Changes the studio's name, logo, spending limits and client IDs, lets viewers read what players write, and removes keys at Apple, Google and Steam. Needs “Manage everything”.",
+    save_app: "Changes an app's name, logo, banner and spending limits, connects it with Steam, and creates the keys for push in browsers. Needs “Manage everything”.",
+  }],
+];
+export const TOOLS: Record<string, string> = Object.assign({}, ...TOOL_GROUPS.map(([, tools]) => tools));
 
 const mcp: Page = {
   path: "/docs/mcp",
@@ -2736,12 +2761,12 @@ const mcp: Page = {
   title: "MCP server for leaderboards | ScoreRoost docs",
   // The website has no copy to connect to, so it says what an agent can do. The docs of a copy have the lines for each client.
   description: ON_WEBSITE
-    ? "Let Claude Code, Cursor or another coding agent set up leaderboards, streaks and achievements over MCP. Every tool, and what an agent can't do."
+    ? "Let Claude Code, Cursor or another coding agent set up leaderboards, streaks and achievements over MCP. Every tool, and what it has to ask you first."
     : "Connect Claude Code, Codex, Cursor, VS Code or Gemini CLI to your copy's MCP server, then ask for a leaderboard in your game.",
   body: (
     <>
       <h1>{ON_WEBSITE ? "Set up leaderboards over MCP" : "Connect your coding agent over MCP"}</h1>
-      <p>Your coding agent can set up leaderboards, streaks, achievements and in-game currencies for you. Every copy of ScoreRoost has its own MCP server, with tools for apps, boards, rules, keys and webhooks.</p>
+      <p>Your coding agent can set up leaderboards, streaks, achievements and in-game currencies for you. Every copy of ScoreRoost has its own MCP server, with tools for apps, boards, rules, keys, webhooks, news and settings.</p>
       {ON_WEBSITE ? (
         <p>
           You need <a href="/docs/your-own-copy">your own copy</a> first. The page <code>/docs/mcp</code> in your copy then has the commands for Claude Code, Codex, Cursor, VS Code and Gemini CLI, with your address filled in.
@@ -2770,11 +2795,66 @@ const mcp: Page = {
       <h2 id="approve">Approve the connection</h2>
       <p>When you connect an agent, your browser opens. Sign in to your copy, and the page shows the name the agent gives itself and the address you'll be sent back to.</p>
       <p>
-        Pick the studio your game belongs to (a studio is a group of apps), then “Set up and read” or “Only read”. The agent can reach every app in that studio, and no other studio. Whatever it reads also goes to the AI service behind it.
+        Pick the studio your game belongs to (a studio is a group of apps), then what the agent may do. It can reach every app in that studio, and no other studio. Whatever it reads also goes to the AI service behind it.
       </p>
       <p>
         Then ask your agent: “Add a leaderboard to my game with ScoreRoost.”
       </p>
+
+      <h2 id="permissions">Choose what the agent may do</h2>
+      <dl className="fields">
+        <div>
+          <dt>Only read</dt>
+          <dd>It looks at your apps, their setup, the numbers and the top of a board. It changes nothing.</dd>
+        </div>
+        <div>
+          <dt>Set up and read</dt>
+          <dd>It also creates and changes apps, boards, rewards, keys, webhooks, gift codes and tournaments. This is enough to put a leaderboard in your game.</dd>
+        </div>
+        <div>
+          <dt>Manage everything</dt>
+          <dd>It also changes the settings and spending limits of your studio and its apps, publishes news, turns push on and off, and sends your keys at Apple, Google and Steam to your copy.</dd>
+        </div>
+      </dl>
+      <p>
+        Your own role is the limit. An agent of a member can't do what only an owner or an admin can. To change the permission, connect the agent again and pick another one.
+      </p>
+
+      <h2 id="confirm">What the agent has to ask you first</h2>
+      <p>
+        Some calls are refused until the agent says that you agreed. The refusal says what will happen, with the names and numbers, and tells the agent to ask you. After your yes, it sends the same call again with <code>person_agreed</code>. These work that way:
+      </p>
+      <ul className="points">
+        <li>Changing a spending limit or a client ID for sign-in.</li>
+        <li>Letting viewers read what players write to you.</li>
+        <li>Publishing or ending news, deleting a draft, turning push on or off or changing its settings, and turning on a text that your app sends by itself.</li>
+        <li>Turning on a feature that players have to agree to. <a href="/docs/privacy#agents">Privacy by feature</a> lists them.</li>
+        <li>Sending in a key for Apple, Google or Steam, or removing one, and connecting an app with Steam or disconnecting it.</li>
+        <li>Saving a webhook secret or a signing key on your computer, giving a webhook a new secret, removing a webhook and ending a signing key.</li>
+        <li>Saving a batch of gift codes that players can already use, creating codes that work once, and deleting a batch.</li>
+        <li>Cancelling a tournament, setting a counter that all players share, resetting a test app and deleting screenshots.</li>
+      </ul>
+      <p>
+        <b>This makes the agent ask, but it can't prove that you said yes.</b> An agent can claim a yes that you never gave. If that worries you, don't pick “Manage everything”. <a href="#changes">Changes</a> shows what it did.
+      </p>
+      <p>Other calls go through at once, such as stopping a key, closing a live match or replacing a logo. The guide tells the agent to ask you before those too, and many clients can ask you before each tool call.</p>
+
+      <h2 id="files">Send pictures and keys without the chat</h2>
+      <p>
+        A key or a secret should never be in a chat. So <code>make_link</code> gives the agent a command that moves one file between your computer and your copy. The link works once, ends after 10 minutes and opens nothing else.
+      </p>
+      <ul className="points">
+        <li>
+          <b>A picture goes in:</b> an icon, a banner or a screenshot with “Set up and read”, and a logo with “Manage everything”.
+        </li>
+        <li>
+          <b>A key goes in:</b> save the file from Apple, Google or Steam on your computer and tell the agent its path, not what's in it. Needs “Manage everything”.
+        </li>
+        <li>
+          <b>A secret comes out:</b> a webhook secret or a signing key is added to <code>.env</code>, and new gift codes are saved in a file of their own. Make sure that git ignores these files. Needs “Manage everything”.
+        </li>
+      </ul>
+      <p>An agent that runs commands on your computer could still open such a file. The guide tells it not to, but nothing stops it.</p>
 
       <h2 id="without-a-browser">Connect an agent without a browser</h2>
       <p>
@@ -2786,24 +2866,50 @@ const mcp: Page = {
         {MOST_AGENT_KEYS} in each studio.
       </p>
       <p>
-        An agent with a key cannot use <code>add_key</code>, <code>rotate_key</code>, <code>add_public_key</code> or <code>save_webhook</code>, because the keys and webhooks they create would keep working after the agent key expires. Do that yourself in your copy, or with an agent that you approved in the browser.
+        An agent with a key can't create or change keys and webhooks, because those would keep working after the agent key expires. It can still stop a key, and test or remove a webhook. It can look at gift codes and tournaments, but not change a batch or cancel a tournament. It can never manage everything either, because it may run with nobody there to ask. Do these things yourself in your copy, or with an agent that you approved in the browser.
       </p>
       <p>The key stops working when you stop it, leave the studio or become a viewer.</p>
 
       <h2 id="tools">MCP tools</h2>
-      <dl className="fields">
-        {Object.entries(TOOLS).map(([name, about]) => (
-          <div key={name}>
-            <dt>
-              <code>{name}</code>
-            </dt>
-            <dd>{about}</dd>
-          </div>
-        ))}
-      </dl>
-      <p>No tool can send a score, run an import, make a payment, or delete a player, an app or an account.</p>
+      {TOOL_GROUPS.map(([group, tools]) => (
+        <Fragment key={group}>
+          <h3>{group}</h3>
+          <dl className="fields">
+            {Object.entries(tools).map(([name, about]) => (
+              <div key={name}>
+                <dt>
+                  <code>{name}</code>
+                </dt>
+                <dd>{about}</dd>
+              </div>
+            ))}
+          </dl>
+        </Fragment>
+      ))}
+
+      <h2 id="only-you">What only a person does</h2>
+      <p>No tool can send a score, run an import or make a payment. These also stay with you, in your copy:</p>
+      <ul className="points">
+        <li>
+          <b>Who gets in:</b> inviting and removing people, changing roles, approving agents and creating agent keys. An agent shouldn't decide who else has access.
+        </li>
+        <li>
+          <b>Deleting an app, a studio or an account, and handing a studio over.</b> The pages for these can ask you to sign in again.
+        </li>
+        <li>
+          <b>Anything about one player,</b> such as finding, hiding or deleting them, or writing to one.
+        </li>
+        <li>
+          <b>What players write and build:</b> messages, crash reports and creations. A stranger could put instructions for your agent in there, so it only sees how many there are.
+        </li>
+        <li>
+          <b>Copies of all your data,</b> and the keys that fetch them.
+        </li>
+      </ul>
+
+      <h2 id="removes">Settings that delete data</h2>
       <p>
-        <code>save_setup</code> can still remove data with these settings:
+        <code>save_setup</code> can remove data with these settings:
       </p>
       <ul className="points">
         <li>
@@ -2819,7 +2925,16 @@ const mcp: Page = {
           <code>online: false</code> turns online status off for every player who chose it, so they'd have to turn it on again.
         </li>
         <li>
+          <code>push: null</code> in <code>messages</code> deletes the devices of all players, and so does turning messages off while push is on.
+        </li>
+        <li>
           <code>saves: null</code> deletes all game saves {SAVES_OFF_DAYS} days later.
+        </li>
+        <li>
+          <code>creations: null</code> deletes everything that players built {CREATIONS_OFF_DAYS} days later.
+        </li>
+        <li>
+          <code>keep_periods</code> on a board deletes the results of older periods for good.
         </li>
         <li>
           <code>purchases: null</code> stops counting new purchases, even of players who already paid. What was bought stays, and refunds are still taken back.
@@ -2831,7 +2946,7 @@ const mcp: Page = {
           A lower <code>guest_days</code>, <code>quiet_days</code>, <code>feedback_days</code>, <code>ledger_days</code> or <code>log_days</code> deletes older data sooner.
         </li>
       </ul>
-      <p>The tools never show the agent a player id, a player's name, a secret key or a webhook secret. A new secret key is created on your machine, and your copy only gets its first 12 characters and its hash.</p>
+      <p>No tool shows the agent a player id, a player's name, a secret key or a webhook secret. A new secret key is created on your machine, and your copy only gets its first 12 characters and its hash.</p>
 
       <h2 id="changes">See what an agent changed</h2>
       <p>

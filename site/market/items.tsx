@@ -224,7 +224,7 @@ export const items: Show = {
           <div>
             <h2>Set up the shop, the crown pack and the store checks</h2>
             <p>
-              This is the setup behind this page. Send it with <code>POST /v1/setup</code>, fill in the forms of the dashboard, or <a href="/agents">let your coding agent write it over MCP</a>. An agent can't make gift codes, enter your Google key or give an item to a player.
+              This is the setup behind this page. Send it with <code>POST /v1/setup</code>, fill in the forms of the dashboard, or <a href="/agents">let your coding agent write it over MCP</a>. It can set up a batch of gift codes too, but no tool shows it a code, and it can't give an item to a player.
             </p>
             <p>
               Items don't have to be sold. <a href="/achievements">Achievements and quests</a>, leaderboard prizes and rules can give them, just as they give coins. A player can wear one item in each slot, and you name the slots.

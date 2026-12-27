@@ -334,7 +334,7 @@ export const notifications: Show = {
               <code>warn_before</code> is in minutes, so {WARN} means {WARN / 60 === 5 ? "five" : WARN / 60} hours before midnight. If your streaks have freezes, don't write that it ends tonight, because a freeze can still save it. You can write each text in up to {MOST_LANGUAGES} languages.
             </p>
             <p className="small">
-              A <a href="/agents">coding agent</a> can draft templates too, but they stay off until a person turns them on. It can't turn on push.
+              A <a href="/agents">coding agent</a> can draft templates too, and they stay off until you turn them on. If you let it manage everything, it can turn on templates and push itself. Your copy tells it to ask you first, but can't check that it did.
             </p>
           </div>
         </div>

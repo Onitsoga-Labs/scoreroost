@@ -327,7 +327,7 @@ describe("the pages and an agent", () => {
     expect(setup.body).toMatchObject({ item_use: { from: "everyone" }, items: [{ key: "red-hat" }, { key: "potion" }, { key: "starter-pack" }] });
     for (const said of [text, setup.text]) expect(said).not.toMatch(/PAGECODE77|"ann"/);
     // Every tool by its name: none gives an item or makes a code.
-    expect((await agent.client!.listTools()).tools.map(({ name }) => name).filter((name) => /item|gift|code/.test(name))).toEqual([]);
+    expect((await agent.client!.listTools()).tools.map(({ name }) => name).filter((name) => /item|gift|code/.test(name))).toEqual(["gift_codes"]); // Batches only: test/agent-actions.test.ts holds that it shows no code.
     for (const topic of ["items", "gift_codes"]) expect((await agent.use("guide", { topic })).text).toContain("What it does not do");
   });
 });

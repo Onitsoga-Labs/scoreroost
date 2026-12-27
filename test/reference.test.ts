@@ -3869,9 +3869,9 @@ describe("the docs site", () => {
   });
 
   it("names the tools of the MCP server, and no other", () => {
-    const source = import.meta.glob<string>("../worker/mcp.ts", { query: "?raw", import: "default", eager: true })["../worker/mcp.ts"]!;
+    const source = Object.values(import.meta.glob<string>(["../worker/mcp.ts", "../worker/agent-*.ts"], { query: "?raw", import: "default", eager: true })).join("\n");
     // test/mcp.test.ts holds the same names against what the server lists.
-    expect([...source.matchAll(/^\s+tool\(\s+"(\w+)",/gm)].map(([, name]) => name)).toEqual(Object.keys(TOOLS));
+    expect([...source.matchAll(/^\s+tool\(\s+"(\w+)",/gm)].map(([, name]) => name).sort()).toEqual(Object.keys(TOOLS).sort());
   });
 
   it("tells crawlers to stay away, and programs where to look", () => {

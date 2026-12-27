@@ -135,7 +135,7 @@ describe("the words", () => {
     expect(wordsOf({ what: "setup.save", on: "~names -goal:first" })).toBe("Changed player names. Turned off the achievement or quest `first`.");
     expect(wordsOf({ what: "setup.save", on: "+value:a ~value:b -value:c -board:d" })).toBe("Made the value `a`. Changed the value `b`. Turned off the board `d`. Removed the value `c`.");
     // An agent said that its person agreed. A name from a later version stands as it is.
-    expect(wordsOf({ what: "setup.save", on: "~unique_visitors !unique_visitors,later" })).toMatch(/An agent turned this on and said that its person agreed: Unique visitors, later\.$/);
+    expect(wordsOf({ what: "setup.save", on: "~unique_visitors !unique_visitors,later" })).toMatch(/An agent did this and said that its person agreed: Unique visitors, later\.$/);
     expect(["full", "send", "read", null].map((on) => wordsOf({ what: "key.add", on }))).toEqual(["Added a secret key.", "Added a secret key for sending only.", "Added a secret key for reading only.", "Added a secret key."]);
     expect(["add", "show", "end"].map((did) => wordsOf({ what: `signing_key.${did}`, on: "2" }))).toEqual(["Made the signing key 2.", "Looked at the signing key 2.", "Ended the signing key 2."]);
     expect(["result (asked for)", "(asked for)"].map((on) => wordsOf({ what: "tournament.fix", on }))).toEqual(["Asked to correct who won a match of a tournament. Reason: The wrong result was sent.", "Asked to correct who won a match of a tournament."]);

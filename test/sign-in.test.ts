@@ -279,7 +279,7 @@ describe("an agent connects", () => {
     expect(all).not.toContain(agent.store.tokens.access_token);
     expect(all).not.toContain(agent.store.tokens.refresh_token);
     const { agents } = await (await bob.open("/api/agents")).json<{ agents: object[] }>();
-    expect(agents).toEqual([{ client: agent.store.client.client_id, name: "Bob's agent", write: true, since: expect.any(String), seen: expect.any(String), studio: "My studio" }]);
+    expect(agents).toEqual([{ client: agent.store.client.client_id, name: "Bob's agent", write: true, manage: false, since: expect.any(String), seen: expect.any(String), studio: "My studio" }]);
   });
 
   it("asks again each time, also when the agent wants silence", async () => {

@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { createHash, randomBytes } from "node:crypto";
 import { expect, it } from "vitest";
-import { type Change, HOOK, LOOKS, MAKES, NOBODY, READ, ROUND, SHORT, TRAIL, boardOf, streakOf } from "../site/market/talk";
+import { ASKED, type Change, HOOK, LOOKS, MAKES, MANAGES, NEWS, NOBODY, READ, ROUND, SHORT, TRAIL, boardOf, streakOf } from "../site/market/talk";
 import { inWords } from "../worker/app-object/board";
 import { streakInWords } from "../worker/app-object/setup";
 import { changesOf } from "../worker/changes";
@@ -61,6 +61,28 @@ it("names every tool, and none of them does what the page says that none does", 
   const { tools } = await (await agent.connect()).listTools();
   const looks = tools.filter(({ annotations }) => annotations?.readOnlyHint).map(({ name }) => name);
   expect(looks.sort()).toEqual(LOOKS.toSorted());
-  expect(tools.map(({ name }) => name).filter((name) => !looks.includes(name)).sort()).toEqual(MAKES.toSorted());
-  for (const verb of NOBODY.map((one) => one.split(" ")[0]!.toLowerCase())) expect(tools.filter(({ name }) => name.includes(verb))).toEqual([]);
+  expect(tools.map(({ name }) => name).filter((name) => !looks.includes(name)).sort()).toEqual([...MAKES, ...MANAGES].sort());
+  // `delete_news` has a verb of the page, and none of the things that it names.
+  for (const one of NOBODY) {
+    const [verb, ...things] = one.toLowerCase().split(" ").filter((word) => word.length > 2);
+    expect(tools.filter(({ name }) => name.includes(verb!) && things.some((thing) => name.includes(thing))), one).toEqual([]);
+  }
+});
+
+it("asks before news goes live, in the words of the page", async () => {
+  const [agent, person] = [new Agent("Manager"), new Person("news@market.test")];
+  await agent.ask(person, { manage: true });
+  const app = (await agent.use("create_app", { name: "Puzzle" })).body.app as string;
+  expect((await agent.use("save_setup", { app, messages: {}, person_agreed: ["inbox"] })).body.saved).toBe(true);
+  const ends = new Date(Date.now() + 14 * 86_400_000).toISOString();
+  const news = { app, message: NEWS, ends, publish: true };
+  expect((await agent.use("save_news", news)).body).toMatchObject({ error: "ask_first", ask: ASKED(`${ends.slice(0, 16).replace("T", " ")} UTC`) });
+  expect((await agent.use("list_news", { app })).body.news).toEqual([]);
+  expect((await agent.use("save_news", { ...news, person_agreed: true })).body.published).toBe(true);
+
+  // What stands under "Only with “Manage everything”" is refused without it.
+  const other = new Agent("Not a manager");
+  await other.ask(person);
+  const inputs: Record<string, object> = { save_studio: { name: "Mine" }, save_app: { app, name: "Mine" }, set_counter: { app, counter: "all", set: 1 }, delete_news: { app, news: 1 } };
+  for (const tool of MANAGES) expect((await other.use(tool, inputs[tool]!)).body.error, tool).toBe("not_managing");
 });

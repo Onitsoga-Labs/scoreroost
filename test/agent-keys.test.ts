@@ -149,7 +149,9 @@ it("gives out nothing that lives on after it, and may stop keys", async () => {
   const names = async (token: string) => ((await answer(token)).tools as { name: string }[]).map(({ name }) => name);
   const agent = new Agent();
   await agent.ask(bob, { studio: ws });
-  const without = ["add_key", "rotate_key", "add_public_key", "save_webhook"];
+  const barred = ["add_key", "rotate_key", "add_public_key", "save_webhook", "change_public_key", "signing_keys"];
+  const managing = ["save_studio", "save_app", "set_counter", "delete_news"];
+  const without = [...barred, ...managing];
   const every = await names(agent.store.tokens.access_token);
   expect(every).toEqual(expect.arrayContaining(without));
   expect(await names(key)).toEqual(every.filter((name) => !without.includes(name)));
@@ -168,13 +170,14 @@ it("gives out nothing that lives on after it, and may stop keys", async () => {
     add_public_key: { app: app.id, name: "website", origins: [] },
     save_webhook: { app: app.id, url: "https://hooks.example.com/in", events: ["period.closed"] },
   };
-  for (const tool of without) expect(await use(key, tool, inputs[tool]), tool).toEqual({ error: "not_with_a_key", message: REASONS.not_with_a_key });
-  // The reason comes before a missing field.
-  for (const tool of without) expect((await use(key, tool)).error, tool).toBe("not_with_a_key");
+  for (const tool of Object.keys(inputs)) expect(await use(key, tool, inputs[tool]), tool).toEqual({ error: "not_with_a_key", message: REASONS.not_with_a_key });
+  // The reason comes before a missing field. And what needs "Manage everything" says so: an agent key never has that.
+  for (const tool of barred) expect((await use(key, tool)).error, tool).toBe("not_with_a_key");
+  for (const tool of managing) expect((await use(key, tool)).error, tool).toBe("not_managing");
   // No topic of the guide sends it to a tool that it does not have, and the person hears where to make the key.
   for (const topic of Object.keys(GUIDE) as (keyof typeof GUIDE)[]) {
     const text = guide(topic, SITE, true);
-    for (const tool of without) expect(text, topic).not.toContain(tool);
+    for (const tool of without) expect(text, topic).not.toMatch(new RegExp(`(?<![a-z_])${tool}\\b`)); // Not `too_many_signing_keys`, which is an error.
     expect(text + guide(topic, SITE), topic).not.toMatch(/[⟦⟧]/);
   }
   const { text } = (await answer(key, "tools/call", { name: "guide", arguments: { topic: "key" } })).content[0];
@@ -302,7 +305,7 @@ it("shows to its person and to an owner or an admin, and to nobody else", async 
   const hers = await studio(eve, "Hers");
   const key = await agentKey(ws, bob, { write: false });
   const client = key.slice(0, 12);
-  const line = { client, name: "nightly job", write: false, since: expect.any(String), seen: null, ends: expect.any(Number) };
+  const line = { client, name: "nightly job", write: false, manage: false, since: expect.any(String), seen: null, ends: expect.any(Number) };
   expect(await listed(ann, ws)).toEqual([{ ...line, user: bob.id, email: bob.email, you: false }]);
   expect(await listed(bob, ws)).toEqual([{ ...line, user: bob.id, email: bob.email, you: true }]);
   expect([await listed(cat, ws), await listed(eve, hers)]).toEqual([[], []]);
@@ -437,7 +440,7 @@ it("is made in the browser as the person chose it, and shows with its address an
 
 it("shows its end in the list of agents, and says how it stops", async () => {
   const { AgentTable, StopAgent } = await Object.values(import.meta.glob<Record<"AgentTable" | "StopAgent", FunctionComponent<any>>>("../src/agents.tsx"))[0]!();
-  const line = { client: "sr_ak_AAAAAA", name: "nightly job", write: true, since: "2026-12-01T00:00:00.000Z", seen: null, studio: "Acme", ends: Date.UTC(2027, 0, 2) };
+  const line = { client: "sr_ak_AAAAAA", name: "nightly job", write: true, manage: false, since: "2026-12-01T00:00:00.000Z", seen: null, studio: "Acme", ends: Date.UTC(2027, 0, 2) };
   const table = (agents: MyAgents["agents"]) => renderToStaticMarkup(createElement(AgentTable, { agents, third: "Studio", says: () => "Acme", onStop: () => {} }));
   expect(table([line])).toMatch(/Agent key <code>sr_ak_AAAAAA<\/code>, ends /);
   const signedIn = { ...line, ends: undefined };

@@ -338,8 +338,10 @@ export const REASONS = {
   cloudflare_unavailable: "Cloudflare did not respond, so your sign-in could not be checked. Try again in a moment.",
 
   // Agents.
+  not_managing: "This connection can set up apps, but it can't change this. Ask the person to connect you again and to pick “Manage everything” on the page that opens, or to do it in the app. An agent key can't have this permission.",
+  ask_first: "Your person has to agree to this first. `ask` says what it does. Tell them, and wait for their answer. Then send the same call again with `person_agreed: true`.",
   read_only: "This connection can only read. The person can connect you again and allow changes. If you use an agent key, they have to create a new one that can change the setup.",
-  not_with_a_key: "An agent key cannot create a secret key, a public key or a webhook, because those would keep working after the agent key stops. Ask the person to do it on the app's Keys and webhooks page. An agent that signed in can do it too.",
+  not_with_a_key: "An agent key cannot create or change a secret key, a public key, a signing key or a webhook, because those would keep working after the agent key stops. Ask the person to do it on the app's Keys and webhooks page. An agent that signed in can do it too.",
   key_in_chat: "The input has a whole key in it. Never use that key. Stop it if it works, and create a new one. revoke_key stops a secret key. The person can stop a copy key in the studio's settings, and an agent key under Agents. Send only the prefix and the hash.",
   no_app: "This studio has no app with that id. Call get_status for the list. Do not create a new app for a game that has one: ask the person which studio it is in.",
   no_key: "No live key has this name and prefix. Call get_status for the list.",
@@ -599,6 +601,7 @@ const STATUS: Partial<Record<Reason, 400 | 401 | 403 | 404 | 409 | 410 | 413 | 4
   test_app_profile: 409,
   not_for_children: 409,
   ask_the_person: 409,
+  ask_first: 409,
   privacy_link_missing: 409,
   screenshots_changed: 409,
   sign_in_ids_changed: 409,
