@@ -4,6 +4,7 @@ import { DAY, HOUR } from "./app-object/day";
 import type { AlertKind, AlertRules } from "./contract";
 import { giveBack, isFull, takeOne } from "./limit";
 import { canMail, sendAlert } from "./mail";
+import { usualSender } from "./mail-state";
 import { ALERTS } from "./numbers";
 
 /*
@@ -77,10 +78,10 @@ const NOTHING = "waits = NULL, waiting = NULL";
 
 /**
  * Tells the owner of one cause, once in `every` milliseconds, or null for the time that the desk says. How it goes out depends on its kind.
- * When D1 is down the mail still goes, and only this isolate remembers it. `page`: a browser reported it.
+ * When D1 is down the mail still goes if this isolate knows the sender (`usualSender`), and only this isolate remembers it. `page`: a browser reported it.
  */
 export async function alert(kind: AlertKind, cause: string, every: number | null, subject: string, text: string, page = false) {
-  if (!canMail(env)) return; // Nothing is claimed, so the first one after the sender is set goes out.
+  if (!(await usualSender(env))) return; // Nothing is claimed, so the first one after the sender is set goes out.
   const { on, rules } = await alertRules(env.DB).catch(() => ({ on: true, rules: ALERT_RULES }));
   const way = rules.kinds[kind];
   if (!on || way === "desk") return;
@@ -141,7 +142,7 @@ const LINES = 50;
  * A kind that was set back to "now" while something waited is in it too. Not the limits: their next mail at once has what waits, and the hourly job looks for it (worker/limit-mails.ts).
  */
 export async function sendSummary(env: Env, now: number) {
-  if (!canMail(env)) return;
+  if (!(await canMail(env))) return;
   const { on, rules } = await alertRules(env.DB);
   if (!on) return void (await env.DB.prepare(`UPDATE ops_alert SET ${NOTHING} WHERE waits IS NOT NULL`).run());
   const today = new Date(now).setUTCHours(rules.hour, 0, 0, 0);

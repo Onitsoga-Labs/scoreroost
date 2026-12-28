@@ -216,7 +216,7 @@ function PlayerMail({ studio: { name, player_mail: on, player_mail_free: free, p
       )}
       <div>
         {SENDER[from]}
-        <p className="quiet">{from === "own" ? "If players mark codes as spam, your own sign-in mail isn't affected." : from === "shared" ? "If players mark codes as spam, your sign-in mail suffers too. Give players' codes a sender of their own." : "Give the copy a sender for players' codes. Until then no code is sent."} <a href="/docs/your-own-copy#email">Set up codes by email</a></p>
+        <p className="quiet">{from === "own" ? "If players mark codes as spam, your own sign-in mail isn't affected." : from === "shared" ? "If players mark codes as spam, your sign-in mail suffers too. You can give players' codes another address." : "Until it has one, no code is sent."} <Link to="/ops/settings#alerts">Set up email</Link></p>
       </div>
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       {asked && (

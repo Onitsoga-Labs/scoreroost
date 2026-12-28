@@ -300,7 +300,7 @@ describe("asking and the owner's answer", () => {
     expect((await page("/apps/nest-quiz")).status).toBe(404);
     expect((await page("/apps")).text).not.toContain("Nest Quiz");
     // The overview of the desk says that a listing waits.
-    expect((await call<OpsOverview>(owner, "GET", "/ops/overview")).body.needs).toContainEqual({ kind: "listing", text: "1 listing waits for your answer.", to: "/ops/directory", since: expect.any(Number) });
+    expect((await call<OpsOverview>(owner, "GET", "/ops/overview")).body.needs).toContainEqual({ kind: "listing", text: "1 game waits for your answer on the public game list.", to: "/ops/directory", since: expect.any(Number) });
     expect(await queued(anns)).toMatchObject({ now: { name: "Nest Quiz", url: "https://quiz.example.test/play" }, how: "dns", proved: expect.any(Number), state: "waiting", shown: null, reports: {}, name: "Anns" });
   });
 

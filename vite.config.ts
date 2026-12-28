@@ -32,7 +32,7 @@ const deskAlone: Plugin = {
 const isCopy = !!process.env.COPY_SITE;
 
 /** For this machine. Wrangler takes a value of .dev.vars only when wrangler.app.jsonc has its name, and the public copy has none of these there. */
-const LOCAL = { AUTH_ORIGIN: "", MCP_URL: "", MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "codes", ACCESS_TEAM: "", ACCESS_AUD: "", SETUP_PASSWORD: "" };
+const LOCAL = { AUTH_ORIGIN: "", MCP_URL: "", MAIL_FROM: "", SIGN_IN: "codes", ACCESS_TEAM: "", ACCESS_AUD: "", SETUP_PASSWORD: "" };
 
 // `remoteBindings: false`: the AI model has no local form, and `vite dev` must never ask the real one in our account.
 export default defineConfig(async ({ command }) => ({

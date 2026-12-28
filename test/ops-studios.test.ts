@@ -186,7 +186,10 @@ it("writes an exception for one studio, and no number of its own goes over it", 
 
 it("lets one studio send codes to players, writes each change down once, and needs no yes for the owner's own", async () => {
   const { id } = await made();
-  expect(await page(id)).toMatchObject({ player_mail: false, player_mail_free: false, player_mail_from: env.PLAYER_MAIL_FROM ? "own" : "shared" });
+  expect(await page(id)).toMatchObject({ player_mail: false, player_mail_free: false, player_mail_from: "shared" });
+  await run("INSERT INTO ops_setting (name, value) VALUES ('player_mail_from', 'codes@play.example')");
+  expect((await page(id)).player_mail_from).toBe("own");
+  await run("DELETE FROM ops_setting WHERE name = 'player_mail_from'");
   expect(await playerMailOf(env, id)).toBe("no_yes");
   for (const on of [true, true]) expect((await desk(`/studios/${id}/player-mail`, "PUT", { on })).body).toEqual({ on });
   expect([(await page(id)).player_mail, await playerMailOf(env, id)]).toEqual([true, "ready"]);

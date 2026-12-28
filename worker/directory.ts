@@ -401,9 +401,9 @@ const gone = (c: Context) =>
   page(
     c,
     {
-      title: "Not in the directory · ScoreRoost",
+      title: "Not on the list · ScoreRoost",
       description: "There is no app at this address.",
-      top: html`<h1>Not in the directory</h1><p class="lede">There is no app at this address.</p>`,
+      top: html`<h1>Not on the list</h1><p class="lede">There is no app at this address.</p>`,
       main: html`<p><a class="button" href="/apps">See all apps</a></p>`,
     },
     404,
@@ -582,7 +582,7 @@ directory.get("/:slug/board", async (c) => {
 const thanks = (c: Context) =>
   page(c, {
     title: "Thank you · ScoreRoost",
-    description: "Your report about an app in the directory.",
+    description: "Your report about an app on the public game list.",
     top: html`<h1>Thank you for the report</h1>`,
     main: html`<p><a class="button" href="/apps">Back to all apps</a></p>`,
   });
@@ -601,7 +601,7 @@ directory.post("/:slug/report", bodyLimit({ maxSize: 1024, onError: thanks }), a
         .bind(tooLongAgo(), reason, c.req.param("slug"))
         .first<string>("app");
       // One email a day, however many reports come.
-      if (app) c.executionCtx.waitUntil(alert("people", "directory reports", DAY, "an app in the directory was reported", `App: ${app}\nOn the desk: ${c.env.AUTH_ORIGIN}/ops/directory`));
+      if (app) c.executionCtx.waitUntil(alert("people", "directory reports", DAY, "an app on the public game list was reported", `App: ${app}\nOn the desk: ${c.env.AUTH_ORIGIN}/ops/directory`));
     }
   }
   return thanks(c);

@@ -115,7 +115,7 @@ export async function post(env: Env, app: string, { id, url, version, changed, o
 
 /** Mails the owners of the app's workspace. False when nothing could go out. */
 export async function mailOwners(env: Env, app: string, subject: string, text: (name: string) => string, rank?: Rank) {
-  if (!canMail(env)) return false;
+  if (!(await canMail(env))) return false;
   const { results } = await env.DB.prepare(
     `SELECT app.name, u.email FROM app JOIN workspace w ON w.id = app.workspace AND w.frozen IS NULL AND w.state <> 'deleting' JOIN member m ON m.workspace = w.id AND m.role = 'owner' JOIN user u ON u.id = m.user
      WHERE app.id = ? AND app.status <> 'deleting'`,

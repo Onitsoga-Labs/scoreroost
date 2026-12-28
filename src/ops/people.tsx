@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Added, OpsPeople, OpsPerson, OpsPersonInfo } from "../../worker/contract";
 import { api, useCheck, useData } from "../api";
 import { AddPerson } from "../people";
 import { Button, Empty, Field, Id, Loaded, Page, Part, Signed, State, When, Wrong, count, useTell } from "../ui";
-import { AppTable, AuditTable, Risk, Scroll, StudioStatus, num, useSend } from "./kit";
+import { Alone, AppTable, AuditTable, Risk, Scroll, StudioStatus, num, useSend } from "./kit";
 
 const Frozen = ({ is, waits }: { is: boolean; waits: boolean }) => (is ? <State is="bad">frozen</State> : waits ? <State is="wait">not signed in yet</State> : <State is="good">open</State>);
 
@@ -46,26 +46,31 @@ export function People() {
   const want = find.trim();
   const people = useData<OpsPeople>(want ? null : `/api/ops/people${before ? `?before=${encodeURIComponent(before)}` : ""}`);
   const found = useCheck<OpsPeople>("/api/ops/people/find", want && JSON.stringify({ find: want, before: older }));
+  const alone = useContext(Alone);
   return (
     <Page title="Developers" about="People and their studios.">
+      {alone.is && <p className="quiet">Only you have a login here. The desk shows more once you add somebody.</p>}
       <AddPerson
         hint="They sign in with this address and make their own studio. To share one of yours, add them under People in that studio."
         send={async (email) => {
           const added = await api<Added>("/api/ops/people", { method: "POST", body: { email } });
           people.reload();
+          alone.look();
           return added;
         }}
       />
-      <Field
-        label="Find a developer"
-        hint="Part of an email address, or a user id."
-        type="search"
-        value={find}
-        onChange={(text) => (setFind(text), setOlder(undefined))}
-        maxLength={254}
-        autoComplete="off"
-        spellCheck={false}
-      />
+      {(!alone.is || !!find) && (
+        <Field
+          label="Find a developer"
+          hint="Part of an email address, or a user id."
+          type="search"
+          value={find}
+          onChange={(text) => (setFind(text), setOlder(undefined))}
+          maxLength={254}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      )}
       <p className="sr" role="status">{want && found.said && `${found.said.people.length}${found.said.next === null ? "" : " or more"} found`}</p>
       {want ? (
         found.said ? (
@@ -111,6 +116,7 @@ export function Person() {
   const tell = useTell();
   const go = useNavigate();
   const send = useSend();
+  const alone = useContext(Alone);
   const freeze = async () => {
     await api(`${path}/freeze`, { method: "POST", body: { frozen: true } });
     tell("The person is frozen.");
@@ -132,7 +138,7 @@ export function Person() {
             <div className="row">
               {it.frozen ? (
                 <Button icon="check" {...send.button} onClick={() => send.act(`${path}/freeze`, { frozen: false }, () => (tell("The person can work again."), person.reload()))}>Unfreeze</Button>
-              ) : (
+              ) : it.you ? null : (
                 <Risk label="Freeze" sign="stop" title="Freeze this person?" yes="Freeze it" run={freeze}>
                   <p>They and their agents get no further from the next request, and every studio that they own stops for all its people, keys and games. Nothing is removed. When you unfreeze them, these studios open again, but for one that you stopped by itself.</p>
                 </Risk>
@@ -140,31 +146,36 @@ export function Person() {
               <Risk
                 label="Sign out everywhere"
                 sign="leave"
-                title="Sign this person out everywhere?"
-                yes="Sign them out"
+                title={it.you ? "Sign yourself out everywhere?" : "Sign this person out everywhere?"}
+                yes={it.you ? "Sign me out" : "Sign them out"}
                 run={async () => {
                   const { ended } = await api<{ ended: number }>(`${path}/sign-out`, { method: "POST", body: {} });
-                  tell(ended === 1 ? "1 session ended." : `${ended} sessions ended.`);
+                  if (it.you) location.assign("/signin?out"); // This browser is signed out too.
+                  else tell(ended === 1 ? "1 session ended." : `${ended} sessions ended.`);
                 }}
               >
-                <p>Every browser where they are signed in must sign in again.</p>
+                <p>{it.you ? "Every browser where you're signed in must sign in again, this one too." : "Every browser where they are signed in must sign in again."}</p>
               </Risk>
-              <Risk
-                label="Delete person"
-                sign="delete"
-                title="Delete this person?"
-                yes="Delete for good"
-                typed={it.email}
-                run={async () => {
-                  await api(path, { method: "DELETE", body: { email: it.email } });
-                  tell("The person is deleted.");
-                  go("/ops/developers");
-                }}
-              >
-                <p>This removes <b className="long">{it.email}</b>, their agents, their sessions, and each studio of theirs that nobody else can take, with its apps, boards and players. You cannot undo it.</p>
-                <p>A studio with an admin stays 30 days, so that the admin can take it. One that you stopped goes now, and so do all when you froze this person.</p>
-              </Risk>
+              {!it.you && (
+                <Risk
+                  label="Delete person"
+                  sign="delete"
+                  title="Delete this person?"
+                  yes="Delete for good"
+                  typed={it.email}
+                  run={async () => {
+                    await api(path, { method: "DELETE", body: { email: it.email } });
+                    tell("The person is deleted.");
+                    alone.look();
+                    go("/ops/developers");
+                  }}
+                >
+                  <p>This removes <b className="long">{it.email}</b>, their agents, their sessions, and each studio of theirs that nobody else can take, with its apps, boards and players. You cannot undo it.</p>
+                  <p>A studio with an admin stays 30 days, so that the admin can take it. One that you stopped goes now, and so do all when you froze this person.</p>
+                </Risk>
+              )}
             </div>
+            {it.you && <p className="quiet">This is your own login. You run this copy, so nobody can freeze or delete it here. To delete it, go to <Link to="/app/account">your account page</Link>.</p>}
             <Part sign="studio" title="Studios">
               {it.studios.length ? (
                 <Scroll label="Studios of this developer">

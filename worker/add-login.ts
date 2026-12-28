@@ -39,7 +39,7 @@ export async function loginFor(env: Env, by: By, email: string): Promise<{ user:
 /** Tells them that they can sign in. False when no mail went out: then whoever added them says it. Without the name of a studio, because a person can type anything there, and we would mail it to a stranger. */
 export async function tellAdded(env: Env, by: By, email: string, what: "studio" | "copy"): Promise<boolean> {
   return (
-    canMail(env) &&
+    (await canMail(env)) &&
     (await takeOne(`mails to people added by ${by.user}`, MAILS_A_DAY, midnight())) &&
     (await takeOne(addedMails(email), MAILS_TO_ONE, midnight())) &&
     sendMail(env, {

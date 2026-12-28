@@ -143,46 +143,11 @@ export const ownCopyBody = (button: string) => (
         </p>
         <h3>Let other people in</h3>
         <p>
-          A new copy sends no email, so only you can sign in. With <a href="#button-login">Cloudflare's login</a> other people can too, and your copy still needs no email. For the settings below, open <code>wrangler.jsonc</code> in your repo. Under <code>vars</code> there are three settings that are commented out with two slashes. Remove the slashes, fill in your value and commit. Cloudflare then builds your copy again.
+          A new copy sends no email, so only you can sign in. With <a href="#button-login">Cloudflare's login</a> other people can too, and your copy still needs no email. Without it, <a href="#email">set up email</a>, and people get a code to sign in.
         </p>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Setting</th>
-              <th scope="col">What it does</th>
-              <th scope="col">What to do first</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td>
-                <code>MAIL_FROM</code>
-              </td>
-              <td>Your copy sends its emails from this address: sign-in codes, a hello to people you add, and warnings about spending limits.</td>
-              <td>
-                Set up <a href="#email">a domain for Email Sending</a>.
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <code>PLAYER_MAIL_FROM</code>
-              </td>
-              <td>Sign-in codes for players of your games come from this address. Without it they come from the one above.</td>
-              <td>
-                Set up <a href="#email">a domain for Email Sending</a>.
-              </td>
-            </tr>
-            <tr>
-              <td>
-                <code>SIGN_IN</code>
-              </td>
-              <td>
-                Set to <code>codes</code>, people always use sign-in codes. Without this setting, they use <a href="#cloudflare">Cloudflare's login</a> from the next build after you made its application.
-              </td>
-              <td>Nothing.</td>
-            </tr>
-          </tbody>
-        </table>
+        <p>
+          Once Cloudflare's login works, everybody uses it. To go back to codes by email, open <code>wrangler.jsonc</code> in your repo. Remove the two slashes in front of <code>SIGN_IN</code> and commit. Cloudflare then builds your copy again.
+        </p>
         <h3 id="button-domain">Use your own domain</h3>
         <p>
           You can also set the address later. In <code>wrangler.jsonc</code>, change <code>CUSTOM_DOMAIN</code> to your subdomain and commit. The build adds the DNS record and the certificate. Don't open the address before the build is done, because your network can remember for half an hour that it wasn't there. The build stops if the subdomain already has a DNS record or belongs to another Worker.
@@ -350,22 +315,33 @@ export const ownCopyBody = (button: string) => (
     <h2 id="email">Use your own domain and send email</h2>
     <p>Without a domain, your copy gets an address on <code>workers.dev</code>. To use your own domain, it has to be on Cloudflare in the same account.</p>
     <p>
-      Your copy emails you when <a href="/docs/cost#mails">a spending limit is close or reached</a> and when something fails. For that you need a domain on Cloudflare that is set up for Email Sending, whichever way people sign in. On the Free plan, email only reaches addresses that you verified at Cloudflare. Without a domain, your copy can't send email.
+      Your copy emails you when <a href="/docs/cost#mails">a spending limit is close or reached</a> and when something fails. For that it needs a domain on Cloudflare, whichever way people sign in. You set it up on the owner's page, <code>/ops</code>: in the first steps of a new copy, or later under Settings.
+    </p>
+    <ol className="steps">
+      <li>
+        Type the address that your emails come from, such as <code>scores@example.com</code>. It needs no mailbox. Type your own address under it, and send yourself the test email.
+      </li>
+      <li>
+        If you never sent email from this domain with Cloudflare, the page now tells you to turn that on. Press its button, then “Onboard Domain” at Cloudflare. Pick your domain, press “Done” and send the test again. Cloudflare adds the DNS records itself. You do this once for each domain.
+      </li>
+      <li>Type the code from the test email. You can use it to send the warnings to any address you like.</li>
+    </ol>
+    <p>
+      A new sender replaces the old one only after its test email went out. On the same page you can also give the codes for players of your games an address of their own.
     </p>
     <p>
-      A deploy doesn't check the sender. Send yourself the test email in Settings on the owner's page, <code>/ops</code>. If it doesn't go out, the page says why and what to do. The code in it also lets you send the warnings to another address.
+      If your domain has no DMARC record yet, Cloudflare adds a strict one. Other services that send email for the same domain then have to be set up right, or their emails can be refused. To keep them apart, onboard a subdomain such as <code>mail.example.com</code> and send from there.
     </p>
-
     <p>
-      To send codes by email to other people, you need a domain on Cloudflare that is set up for Email Sending, and the paid Workers plan. {button && <>In a copy from the button, you then add the sender to <a href="#button">its settings</a>. </>}{button ? "In a terminal without a" : "Without a"} sender, create each code yourself:
+      On the Free plan, email only reaches addresses that you verified at Cloudflare. To send codes to other people, you need the paid Workers plan. If your copy came from the terminal and has no sender, create each code yourself:
     </p>
     <Code what="Your terminal">{"bun run code you@example.com"}</Code>
-    <p>The code works once, for 10 minutes. It works for the owner, for people who have an account and for people with an open invite.</p>
+    <p>The code works once, for 10 minutes. It works for the owner and for everyone you added.</p>
     <p>
       In the domain's settings at Cloudflare, turn off <a href="https://developers.cloudflare.com/email-service/configuration/domains/#email-preview">Email preview</a>. It's on for new domains and keeps every sent email for about seven days, so anyone with access to that Cloudflare account can read the codes.
     </p>
     <p>
-      To add a domain or a sender later from the terminal, change <code>domain</code> and <code>from</code> in <code>install.json</code>, then run <code>bun run setup</code> again. If you use Cloudflare's login, a new domain needs <code>bun run setup login</code>.
+      To add a domain later from the terminal, change <code>domain</code> in <code>install.json</code>, then run <code>bun run setup</code> again. If you use Cloudflare's login, a new domain needs <code>bun run setup login</code>.
     </p>
 
     <h2 id="alerts">Choose which alerts you get</h2>

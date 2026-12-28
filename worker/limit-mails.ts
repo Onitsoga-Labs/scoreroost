@@ -323,7 +323,7 @@ async function stopsNow(db: D1Database, now: number) {
 
 /** Tells everybody what is news about the limits. `limits`: what passed a step of the warnings, which only the hourly job looks up. */
 export async function tellLimits(env: Env, limits: Near[], now: number) {
-  if (!canMail(env)) return; // Nothing is claimed, so the first mail after the sender is set tells what is full then.
+  if (!(await canMail(env))) return; // Nothing is claimed, so the first mail after the sender is set tells what is full then.
   const { month, set, copy, bare, own, studios } = await stopsNow(env.DB, now);
   const { on, rules } = await alertRules(env.DB);
   if (on && rules.kinds.limits !== "desk")

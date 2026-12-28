@@ -46,6 +46,6 @@ it("asks for the right to the pictures once, and says what visitors see while a 
 
 it("keeps the form while the directory is closed, and has none for a test app or a member", () => {
   const closed = page({ profile, open: false });
-  expect([closed.includes("The directory is not open yet."), closed.includes("Save the profile"), closed.includes("Before you ask")]).toEqual([true, true, false]);
+  expect([closed.includes("The public game list is off in this copy."), closed.includes("Save the profile"), closed.includes("Before you ask")]).toEqual([true, true, false]);
   for (const of of [{ test_of: { id: "x", name: "Nest" } }, { may: { manage: false } }]) expect(page({ profile }, of)).not.toContain("<form");
 });

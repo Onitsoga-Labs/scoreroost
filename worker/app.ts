@@ -22,6 +22,7 @@ import { NEW_AGENTS, midnight, takeOne, visitorOf } from "./limit";
 import { mcpHandler } from "./mcp";
 import { SETUP_BYTES } from "./numbers";
 import { canMail, notify } from "./mail";
+import { sendersOf } from "./mail-state";
 import { pictures } from "./pictures";
 import { links } from "./link-page";
 import { play } from "./play-page";
@@ -115,7 +116,7 @@ app.get("/health", async (c) => {
 // What the sign-in page needs to know before anybody types. Public, so it stands before the gate of /api.
 app.get("/api/door", async (c) => {
   if (await tooFast(c)) return slowDown(c);
-  return c.json({ ready: canMail(c.env) && !byCloudflare(c.env), signed_in: !!(await personOf(c.req.raw)), run_by: await runBy(c.env.DB), cloudflare: loginOf(c.env), setup: await setupOf(c.env) } satisfies Door);
+  return c.json({ ready: !byCloudflare(c.env) && (await canMail(c.env)), signed_in: !!(await personOf(c.req.raw)), run_by: await runBy(c.env.DB), cloudflare: loginOf(c.env), setup: await setupOf(c.env) } satisfies Door);
 });
 app.route("/v1/public", publicReads); // Before the gate for secret keys. It has its own.
 app.route("/v1", v1);
@@ -174,7 +175,7 @@ const asked = async <T>(c: Context<{ Bindings: Env }>, schema: z.ZodType<T>) => 
 const mailed: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => (byCloudflare(c.env) ? refuse(c, "not_found", 404) : next());
 app.get("/auth/puzzle", mailed, async (c) => ((await tooFast(c)) ? slowDown(c) : c.json(nextPuzzle())));
 app.post("/auth/code", mailed, small, async (c) => {
-  if (!canMail(c.env)) return refuse(c, "not_found", 404);
+  if (!(await sendersOf(c.env)).from) return refuse(c, "not_found", 404);
   const body = await asked(c, askBody);
   if ("no" in body) return body.no;
   if (!(await solved(body.ok))) return refuse(c, "bot_check", 403);

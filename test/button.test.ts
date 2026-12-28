@@ -338,10 +338,10 @@ describe("each later build", () => {
 
 describe("the settings of the person", () => {
   it("give the copy a domain of its own, and the address on workers.dev without one", async () => {
-    cloud.settings({ CUSTOM_DOMAIN: " Scores.example.com ", MAIL_FROM: "codes@example.com", PLAYER_MAIL_FROM: "code@play.example" });
+    cloud.settings({ CUSTOM_DOMAIN: " Scores.example.com ", MAIL_FROM: "codes@example.com" });
     cloud.subdomain = undefined;
     expect(await cloud.run()).toBeUndefined();
-    expect(cloud.live).toMatchObject({ workers_dev: false, routes: [{ pattern: "scores.example.com", custom_domain: true }], vars: { AUTH_ORIGIN: "https://scores.example.com", MCP_URL: "https://scores.example.com/mcp", MAIL_FROM: "codes@example.com", PLAYER_MAIL_FROM: "code@play.example" } });
+    expect(cloud.live).toMatchObject({ workers_dev: false, routes: [{ pattern: "scores.example.com", custom_domain: true }], vars: { AUTH_ORIGIN: "https://scores.example.com", MCP_URL: "https://scores.example.com/mcp", MAIL_FROM: "codes@example.com" } });
     expect(cloud.live.vars).not.toHaveProperty("CUSTOM_DOMAIN");
     // The next build finds it with this copy.
     cloud.domains = { "scores.example.com": "scoreroost" };
@@ -497,7 +497,7 @@ it("does nothing outside a build of Cloudflare", async () => {
 it("has its own part in the docs, with every value that a person writes", () => {
   const page = renderToStaticMarkup(ownCopyBody("https://deploy.example.com"));
   const part = page.slice(page.indexOf('id="button"'), page.indexOf('id="people"'));
-  for (const word of ["OPS_ROOT_EMAIL", "SETUP_PASSWORD", "MAIL_FROM", "SIGN_IN", "CUSTOM_DOMAIN", "AUTO_UPDATE", GUARDED.slice(1), "Update ScoreRoost"]) expect(part).toContain(word);
+  for (const word of ["OPS_ROOT_EMAIL", "SETUP_PASSWORD", "SIGN_IN", "CUSTOM_DOMAIN", "AUTO_UPDATE", GUARDED.slice(1), "Update ScoreRoost"]) expect(part).toContain(word);
   expect(updateWorkflow("https://github.com/example/scoreroost")).toContain("name: Update ScoreRoost");
   // What Cloudflare's Free plan has room for: 5 in an account.
   expect(part).toContain(`Your copy uses ${ours.triggers.crons.length}, so other Workers in the account can use ${5 - ours.triggers.crons.length} at most`);

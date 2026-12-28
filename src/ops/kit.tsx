@@ -83,6 +83,9 @@ export function useSend() {
 /** Reads the number of open errors on the menu again (src/ops.tsx). */
 export const CountAgain = createContext<() => void>(() => {});
 
+/** `is`: the owner is the only person with a login here, so a page leaves out what needs other people. `look` reads it again, after a person was added or deleted, or the public game list was switched (src/ops.tsx). */
+export const Alone = createContext<{ is: boolean; look: () => void }>({ is: false, look: () => {} });
+
 /** The two things that a line of the desk can fix, for the overview and the page of errors and jobs. Each button has its own, so only the pressed one shows that it runs. */
 export function useFix(read: () => void) {
   const tell = useTell();

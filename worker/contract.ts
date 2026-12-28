@@ -840,12 +840,12 @@ export type OpsOverview = { needs: Need[]; today: OpsDay; days: OpsDay[]; apps: 
 export type Need = { kind: "error" | "job" | "backup" | "budget" | "size" | "jump" | "listing" | "alerts" | "agents" | "studio"; text: string; to: string; since: number; act?: string };
 export type OpsDay = { day: string; sign_ups: number; apps: number; events: number; players: number; refused: number; rows: number; errors: number; cost: number };
 
-/** GET /people?before= . POST /people { email } → Added: a login without a studio, or 409 has_login. One person: GET /people/:user . POST /people/:user/freeze { frozen } , POST /people/:user/sign-out → { ended }, DELETE /people/:user { email }. */
+/** GET /people?before= . POST /people { email } → Added: a login without a studio, or 409 has_login. One person: GET /people/:user . POST /people/:user/freeze { frozen } , POST /people/:user/sign-out → { ended }, DELETE /people/:user { email }. A freeze or a deletion of the owner's own login is 409 own_login. */
 export type OpsPeople = { people: OpsPerson[]; next: number | null };
 /** `workspace`: the first studio that they own, or empty. `frozen`: we stopped the person, with every studio that they own. `apps` counts all of those. */
 export type OpsPerson = { user: string; email: string; waits: boolean; created: number; last_seen: number | null; workspace: string; frozen: boolean; apps: number; agents: number };
-/** `studios`: every one that they are in, their own first. */
-export type OpsPersonInfo = OpsPerson & { studios: (Pick<OpsStudio, "id" | "name" | "state" | "frozen"> & { role: Role })[]; list: OpsApp[]; trail: AuditLine[] };
+/** `studios`: every one that they are in, their own first. `you`: the login of the copy's owner, who reads it. */
+export type OpsPersonInfo = OpsPerson & { you: boolean; studios: (Pick<OpsStudio, "id" | "name" | "state" | "frozen"> & { role: Role })[]; list: OpsApp[]; trail: AuditLine[] };
 
 /** Why a studio waits for us: worker/waits.ts. */
 export type Waits = "back" | "played" | "alone";
@@ -863,7 +863,7 @@ export type OpsStudioInfo = OpsStudio & {
   gives: { apps: number }; // What it has without the exceptions.
   player_mail: boolean; // The owner of the copy lets this studio send codes to players by email.
   player_mail_free: boolean; // It is a studio of the copy's owner, which needs no yes.
-  player_mail_from: "own" | "shared" | "none"; // Whether PLAYER_MAIL_FROM is set, or the address of all other mail sends these too, or the copy has none.
+  player_mail_from: "own" | "shared" | "none"; // Whether the desk has a sender for them, or the address of all other mail sends these too, or the copy has none.
   own: { apps: number | null; most: Partial<Record<Product, number>> }; // The exceptions. `most`: the highest limits that this studio may use, for a day or a month as the plan counts now.
   plan: Plan; // Of the whole copy. It says whether a number is for a day or for a month.
   wait_days: number; // How long an owner can stop our offer.
@@ -911,9 +911,9 @@ export type MailNow = { state: "no_sender" | "not_tested" | "works" | "fails"; s
 export type MailWhy = { code: string; says: string; next: string; link: { name: string; url: string } };
 /** The next step of "Set up this copy". PATCH /settings { first_setup } saves it, also when a step is skipped. After "done" it never goes back. `login` comes first, in a copy from the deploy button until Cloudflare asks who somebody is. `list` is there only while our mailing list is open (worker/website.ts). */
 export type SetupStep = "login" | "plan" | "mail" | "who" | "list";
-/** GET /mail. `alert_to`: where the alerts go when it is not `owner`, the sign-in address. `alert_to_fails`: why the last alert did not go there, so that the sign-in address got it. `first_setup`: the step to show, or null when there is nothing to set up. `steps`: those of this copy, in their order. DELETE /mail/alert-to is "Use my sign-in address" and answers the same. */
-export type OpsMail = { mail: MailNow; from: string | null; owner: string; alert_to: string | null; alert_to_fails: MailWhy | null; alerts: "on" | "off"; first_setup: SetupStep | null; steps: SetupStep[]; tests_left: number };
-/** POST /mail/test { to? } sends a mail with a code of 6 digits, without `to` to the sign-in address. A mail that did not go out is `sent: false` with `why`. 409 no_mail_sender, 429 too_many_test_mails. POST /mail/confirm { to?, code } answers OpsMail, and the alerts go there. 422 wrong_code, also after 5 tries. */
+/** GET /mail. `from`: who sends the mails. `players_from`: who sends the codes to players, when that is another address. `alert_to`: where the alerts go when it is not `owner`, the sign-in address. `alert_to_fails`: why the last alert did not go there, so that the sign-in address got it. `first_setup`: the step to show, or null when there is nothing to set up. `steps`: those of this copy, in their order. DELETE /mail/alert-to is "Use my sign-in address" and answers the same. */
+export type OpsMail = { mail: MailNow; from: string | null; players_from: string | null; owner: string; alert_to: string | null; alert_to_fails: MailWhy | null; alerts: "on" | "off"; first_setup: SetupStep | null; steps: SetupStep[]; tests_left: number };
+/** POST /mail/test { to?, from?, players_from? } sends a mail with a code of 6 digits, without `to` to the sign-in address. A new sender is saved with it: `from` at once when there is none yet, else only after its mail went out, and `players_from` only after its mail went out, which has no code. DELETE /mail/players-from takes that one away. A mail that did not go out is `sent: false` with `why`. 409 no_mail_sender or same_sender, 429 too_many_test_mails. POST /mail/confirm { to?, code } answers OpsMail, and the alerts go there. 422 wrong_code, also after 5 tries. */
 export type TestMail = { sent: boolean; why: MailWhy | null; now: OpsMail };
 
 /** The kinds of alerts to the owner. `now`: a mail at once. `daily`: in one summary a day. `desk`: no mail. */
@@ -926,8 +926,8 @@ export type AlertRules = { kinds: Record<AlertKind, "now" | "daily" | "desk">; h
  */
 export type OpsAlerts = { rules: AlertRules; defaults: AlertRules; alerts: "on" | "off"; waiting: number };
 
-/** GET and PATCH /settings. `upload_wording`: what the check of uploads asks, as in CheckConfig. The PATCH takes the fields that are not ours, or null for ours. `check_pictures`: an AI model looks at each picture that is uploaded in this copy, and a clear nude or gore one is refused with 422 picture_refused. `ai`: whether this copy has a model. Without one, "on" is 409 no_ai_checks. `run_by`, `run_by_contact` and `run_by_notice`: who runs the copy, an email address or an https page, and the https address of their notice. An empty text takes one away. */
-export type OpsSettings = { intake: "on" | "off"; mcp: "on" | "off"; alerts: "on" | "off"; studio_moves: "on" | "off"; directory: "on" | "off"; check_pictures: "on" | "off"; upload_wording: WordingState<"uploads">; ai: boolean; quiet_login_months: string; run_by: string; run_by_contact: string; run_by_notice: string; first_setup: "" | SetupStep | "done"; last_day: string; email: boolean; cloudflare?: CloudflareLogin }; // `email`: whether we can send one. `cloudflare`: its login decides who joins.
+/** GET and PATCH /settings. `upload_wording`: what the check of uploads asks, as in CheckConfig. The PATCH takes the fields that are not ours, or null for ours. `check_pictures`: an AI model looks at each picture that is uploaded in this copy, and a clear nude or gore one is refused with 422 picture_refused. `ai`: whether this copy has a model. Without one, "on" is 409 no_ai_checks. `alone`: no login exists but the owner's. `run_by`, `run_by_contact` and `run_by_notice`: who runs the copy, an email address or an https page, and the https address of their notice. An empty text takes one away. */
+export type OpsSettings = { intake: "on" | "off"; mcp: "on" | "off"; alerts: "on" | "off"; studio_moves: "on" | "off"; directory: "on" | "off"; check_pictures: "on" | "off"; upload_wording: WordingState<"uploads">; ai: boolean; quiet_login_months: string; run_by: string; run_by_contact: string; run_by_notice: string; first_setup: "" | SetupStep | "done"; last_day: string; email: boolean; cloudflare?: CloudflareLogin; alone: boolean }; // `email`: whether we can send one. `cloudflare`: its login decides who joins.
 
 /**
  * GET /quiet: the logins that nobody used for `months` months, or will not have in 30 days. `months` is null when the setting `quiet_login_months` is "off", and then the list goes by 24.

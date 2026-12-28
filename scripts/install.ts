@@ -79,8 +79,7 @@ const audience = z.string().regex(/^[0-9a-f]{64}$/);
 const known = z.object({
   account: z.string().regex(/^[0-9a-f]{32}$/).optional(),
   domain: domainName.or(z.literal("")).optional(), // Empty: there is none.
-  from: address.or(z.literal("")).optional(), // Who sends the emails. Empty: this copy sends none.
-  player_from: address.or(z.literal("")).optional(), // Who sends codes to players of the games, for whoever writes one here. Empty: the one above.
+  from: address.or(z.literal("")).optional(), // The first sender of the emails, for the codes to sign in. The desk can save another. Empty: this copy sends none until then.
   name: copyName.optional(),
   address: z.url({ protocol: /^https$/ }).optional(), // On workers.dev, once a deploy has said it.
   unready: z.literal(true).optional(), // The deploy that knows this address is still to come. Until then nobody can sign in.
@@ -114,7 +113,7 @@ export function merged(jsonc: string, install: Install) {
     ...(domain && { routes: [{ pattern: domain, custom_domain: true }] }),
     d1_databases: name ? [{ ...ours.d1_databases[0], database_name: `${name}-db`, database_id: install.made[`database ${name}-db`] || undefined }] : [],
     r2_buckets: name ? ours.r2_buckets.map((bucket: { binding: string }) => ({ ...bucket, bucket_name: `${name}-${bucket.binding.toLowerCase()}` })) : [],
-    vars: { AUTH_ORIGIN: site, MCP_URL: `${site}/mcp`, MAIL_FROM: install.from ?? "", PLAYER_MAIL_FROM: install.player_from ?? "", SIGN_IN: guarded ? "cloudflare" : "codes", ACCESS_TEAM: (guarded && install.team) || "", ACCESS_AUD: guarded ? aud : "" },
+    vars: { AUTH_ORIGIN: site, MCP_URL: `${site}/mcp`, MAIL_FROM: install.from ?? "", SIGN_IN: guarded ? "cloudflare" : "codes", ACCESS_TEAM: (guarded && install.team) || "", ACCESS_AUD: guarded ? aud : "" },
   };
 }
 
@@ -342,7 +341,7 @@ class Copy {
   /** Who sends the mails, once for each copy. Without a terminal nobody can answer, and a copy works without email, so then it goes on and the next setup asks. An update asks nothing. */
   async askSender() {
     const asked = this.install.from === undefined;
-    if (asked && (!this.hands.terminal || this.how === "update")) return this.hands.say("This copy has no sender address yet, so it sends no email. Run `bun run setup` in a terminal to add one.");
+    if (asked && (!this.hands.terminal || this.how === "update")) return this.hands.say("This setup has no sender address. If the owner of the copy did not set one on their page, under Settings, this copy sends no email.");
     if (asked) {
       this.hands.say(`Email is for warnings about spending limits and errors, for people you add${this.install.sign_in === "codes" ? ", and for sign-in codes" : ""}. It needs a domain in this Cloudflare account that is set up for Email Sending.`);
       this.hands.say("On the Free plan, mail reaches only addresses that you verified at Cloudflare. Without a domain no email is possible: then look at the owner's page from time to time.");
@@ -358,7 +357,7 @@ class Copy {
       enabled === "true"
         ? `${domain} is set up for Email Sending.`
         : enabled === "false"
-          ? `${domain} is not set up for Email Sending yet, so no email goes out. Open https://dash.cloudflare.com/${this.install.account}/email-service/sending and choose Onboard Domain.`
+          ? `${domain} is not set up for Email Sending yet, so no email from ${from} goes out. Open https://dash.cloudflare.com/${this.install.account}/email-service/sending and choose Onboard Domain.`
           : `Email from ${domain} is not tested: Wrangler did not say whether the domain is set up for Email Sending.`,
     );
   }

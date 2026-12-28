@@ -7,7 +7,6 @@ interface __BaseEnv_Env {
   AUTH_ORIGIN: string;
   MCP_URL: string;
   MAIL_FROM: string;
-  PLAYER_MAIL_FROM: string;
   SIGN_IN: string;
   ACCESS_TEAM: string;
   ACCESS_AUD: string;

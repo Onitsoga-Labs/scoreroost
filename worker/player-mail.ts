@@ -8,6 +8,7 @@ import { type MailPlace, playerMails, takeMail } from "./guard";
 import { lettersOf } from "./letters";
 import { giveBack, takeAll, takeOne } from "./limit";
 import { isOwner, plainName, sendMail } from "./mail";
+import { sendersOf } from "./mail-state";
 import { report } from "./report";
 import { publicKeysOf, signedInId } from "./public-keys";
 import type { SignInNow } from "./schemas";
@@ -19,8 +20,11 @@ import { MAIL_SAYS } from "./sign-in-words";
  * The counts are not those of worker/code.ts, so a flood of players never stops a developer from signing in, and the other way round.
  */
 
-/** Who sends them: a sender of their own, so that a press on "spam" harms no code for a developer. Empty: the one of the copy. */
-const senderOf = (env: Env) => env.PLAYER_MAIL_FROM || env.MAIL_FROM;
+/** Who sends them: a sender of their own, so that a press on "spam" harms no code for a developer. Without it, the one of the copy. */
+const senderOf = async (env: Env) => {
+  const { from, players } = await sendersOf(env);
+  return players || from;
+};
 
 export const playerMailRow = (db: D1Database, workspace: string) =>
   db
@@ -31,7 +35,7 @@ export const playerMailRow = (db: D1Database, workspace: string) =>
  * Whether the apps of this studio can send codes to players. Whoever may join a copy could send phishing from its real domain, so a studio of somebody else needs the yes of the copy's owner, on the desk.
  */
 export async function playerMailOf(env: Env, workspace: string): Promise<"ready" | "no_sender" | "no_yes"> {
-  if (!senderOf(env)) return "no_sender";
+  if (!(await senderOf(env))) return "no_sender";
   const row = await playerMailRow(env.DB, workspace);
   return row && (row.player_mail || isOwner(row.owner ?? "", env)) ? "ready" : "no_yes";
 }
@@ -84,6 +88,7 @@ const KEPT_FROM = DAY;
 /** Runs after the answer has left, so whatever it finds out about the address stays here. `places`: as they were read for the answer. */
 export async function sendPlayerCode(env: Env, app: App, object: ReturnType<typeof appObject>, key: string, email: string, forDelete: boolean, { open, kept }: { open: MailPlace[]; kept: MailPlace[] }) {
   try {
+    const sender = await senderOf(env); // First, because it can fail, and then nothing is counted.
     const anybody = await takeAll(open); // Before a look at the address.
     const id = signedInId(app.workspace, "live", "email", email);
     const { since, words, page } = await object.forMail(id);
@@ -99,7 +104,7 @@ export async function sendPlayerCode(env: Env, app: App, object: ReturnType<type
     if (!(await takeMail(env.DB, "usual", Date.now(), app.workspace))) return void (await back());
     const code = lettersOf(10);
     await object.setMailCode(id, code, forDelete, true);
-    if (await sendMail(env, { to: email, placed: true, ...mailWith(env, app.name, key, code, forDelete, words, page) })) return;
+    if (await sendMail(env, { to: email, placed: true, ...mailWith(env, sender, app.name, key, code, forDelete, words, page) })) return;
     await Promise.all([back(), object.setMailCode(id, code, forDelete, false)]);
   } catch (error) {
     report({ event: "player_code_not_sent", app: app.id, name: (error as Error).name });
@@ -107,7 +112,7 @@ export async function sendPlayerCode(env: Env, app: App, object: ReturnType<type
 }
 
 /** The whole mail. `page`: whether the sign-in page at this public key is on, where the player can type the code too. The one that deletes is always on. The name of the app, who sends it, the code and the warning always stand there. The code is not in the subject: mail services keep subjects in their logs. */
-export function mailWith(env: Pick<Env, "AUTH_ORIGIN" | "PLAYER_MAIL_FROM" | "MAIL_FROM">, app: string, key: string, code: string, forDelete: boolean, { subject, hello, end }: NonNullable<SignInNow["mail"]>, page = false) {
+export function mailWith(env: Pick<Env, "AUTH_ORIGIN">, sender: string, app: string, key: string, code: string, forDelete: boolean, { subject, hello, end }: NonNullable<SignInNow["mail"]>, page = false) {
   const bare = [...plainName(app).slice(1, -1)].slice(0, 60).join("").trim() || "A game";
   const name = `"${bare}"`;
   const usual = (word: keyof typeof MAIL_SAYS) => MAIL_SAYS[word].replace("{game}", () => name);
@@ -115,7 +120,7 @@ export function mailWith(env: Pick<Env, "AUTH_ORIGIN" | "PLAYER_MAIL_FROM" | "MA
     ? [`This code deletes your account in ${name}.`, "If you did not ask for it, do nothing. Your account stays."]
     : [hello ?? usual("hello"), end ?? usual("end")];
   return {
-    from: { email: senderOf(env as Env), name: bare },
+    from: { email: sender, name: bare },
     subject: forDelete ? `Delete your account in ${name}` : (subject ?? usual("subject")),
     text: `${first}\n\n${code.slice(0, 5)}-${code.slice(5)}\n\nIt works once, for one hour. Type it only in ${name}${forDelete || page ? ` or on its page:\n${env.AUTH_ORIGIN}/play/${key}${forDelete ? "/delete" : ""}` : "."}\nNever tell this code to anyone.\n\n${last}\n\n--\nSent by ${env.AUTH_ORIGIN} for this game, ${name}.\n`,
   };

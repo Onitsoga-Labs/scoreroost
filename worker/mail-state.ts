@@ -1,12 +1,36 @@
 import { createHash } from "node:crypto";
 import type { MailNow, MailWhy } from "./contract";
 
+/* Who sends the mails of this copy. */
+
+type Senders = { from: string; players: string };
+let last: string | undefined; // The usual sender, for an alert that says that the database does not answer.
+/**
+ * What the desk saved: `mail_from` for all mail, and `player_mail_from` for the codes that players get, or empty when those share the first one.
+ * A copy that signs people in with codes needs a sender before anybody can open the desk, so a setup from the terminal gives it a first one in MAIL_FROM. What the desk saves comes before it.
+ * It throws when D1 does not answer: a guess could send a code from the wrong address, or let a new sender take the place of one that works.
+ */
+export async function sendersOf(env: Pick<Env, "DB" | "MAIL_FROM">): Promise<Senders> {
+  const { from, players } = (await env.DB.prepare("SELECT (SELECT value FROM ops_setting WHERE name = 'mail_from') AS \"from\", (SELECT value FROM ops_setting WHERE name = 'player_mail_from') AS players").first<{ from: string | null; players: string | null }>())!;
+  last = from ?? env.MAIL_FROM ?? "";
+  return { from: last, players: players ?? "" };
+}
+/** The usual sender, and the last known one while D1 does not answer. An isolate that never read one has only MAIL_FROM: a copy from the button then sends no alert about its database. */
+export const usualSender = (env: Env) => sendersOf(env).then(({ from }) => from, () => last ?? env.MAIL_FROM ?? "");
+/** The line in the audit has no address. With another sender, the last failure of an alert says nothing any more. */
+export const saveSender = (env: Env, name: "mail_from" | "player_mail_from", address: string) =>
+  env.DB.batch([
+    env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES (?1, ?2) ON CONFLICT DO UPDATE SET value = excluded.value WHERE value <> excluded.value").bind(name, address),
+    env.DB.prepare("INSERT INTO ops_audit (what, target, detail, time) SELECT 'setting.' || ?1, NULL, ?1 || ' changed', ?2 WHERE changes() > 0").bind(name, Date.now()),
+    env.DB.prepare("UPDATE ops_setting SET value = json_remove(value, '$.failed') WHERE name = 'alert_to' AND ?1 = 'mail_from'").bind(name),
+  ]);
+
 /*
  * Whether email works in this copy. It comes from real sends only: a deploy does not check the sender, and neither do we.
  * One row of ops_setting, `mail_state`, which a send changes only when it learned something new. It holds no address.
  */
 
-/** Of the sender, as it was. A new MAIL_FROM is not tested, whatever the old one did. */
+/** Of the sender, as it was. A new one is not tested, whatever the old one did. */
 const markOf = (address: string) => createHash("sha256").update(address.trim().toLowerCase()).digest("base64url").slice(0, 22);
 
 /** `own`: the address of the owner is what failed. A mail to somebody else then says nothing about it. `plan`: since when Cloudflare refuses codes to other people because of the plan. */
@@ -18,14 +42,19 @@ const SENDING = page("Email Sending", "email-service/sending");
 const ADDRESSES = page("Destination addresses", "email-service/routing");
 const LOGS = page("Workers & Pages", "workers-and-pages");
 
-const DOMAIN = { says: "The domain of the sender is not set up for Email Sending in this Cloudflare account.", next: "Open Email Sending, choose Onboard Domain and pick the domain. Then send the test again.", link: SENDING };
+/** `domain`: of the sender. Only a person can turn it on: no key of this copy may do that. */
+const notOn = (domain: string) => ({
+  says: `Cloudflare doesn't send mail for ${domain} yet. You turn that on once.`,
+  next: `Press the button, then “Onboard Domain” at Cloudflare. Pick ${domain} and press “Done”. Cloudflare adds the DNS records itself. Then come back and send the test mail again. If ${domain} isn't in the list, it isn't in this Cloudflare account, so use an address on a domain that is.`,
+  link: SENDING,
+});
 const VERIFY = { says: "On the Free plan your address must be verified at Cloudflare first.", next: "Open Email Routing, then Destination addresses. Add your address and press the link in Cloudflare's mail. Then send the test again. The paid Workers plan needs no verified address.", link: ADDRESSES };
 const TOO_MANY = "Too many mails for now.";
 /** What the owner reads for each code of Cloudflare's `send()`, read in its docs on 2026-12-25: email-service/api/send-emails/workers-api. The codes about attachments, headers and size cannot come from our mails. */
-const CODES: Record<string, Omit<MailWhy, "code">> = {
-  E_SENDER_DOMAIN_NOT_AVAILABLE: DOMAIN,
-  E_SENDER_DOMAIN_NOT_CONFIGURED: DOMAIN,
-  E_EMAIL_SENDING_NOT_READY: { says: "Cloudflare is still setting the domain of the sender up.", next: "Send the test again later. It can take up to a day.", link: SENDING },
+const codes = (domain: string): Record<string, Omit<MailWhy, "code">> => ({
+  E_SENDER_DOMAIN_NOT_AVAILABLE: notOn(domain),
+  E_SENDER_DOMAIN_NOT_CONFIGURED: notOn(domain),
+  E_EMAIL_SENDING_NOT_READY: { says: `Cloudflare is still turning on mail for ${domain}.`, next: "Send the test again in 15 minutes. It can take up to a day.", link: SENDING },
   E_SENDER_NOT_VERIFIED: { says: "This copy may not send from that address.", next: "Look at allowed_sender_addresses under send_email in the settings of the Worker, or choose another sender.", link: SENDING },
   E_RECIPIENT_PLAN_RESTRICTED: VERIFY,
   E_RECIPIENT_NOT_ALLOWED: { ...VERIFY, says: "Cloudflare may send to this address only after it is verified." },
@@ -35,8 +64,9 @@ const CODES: Record<string, Omit<MailWhy, "code">> = {
   E_RATE_LIMIT_EXCEEDED: { says: `${TOO_MANY} Cloudflare slows down many mails at once.`, next: "Send the test again in some minutes.", link: SENDING },
   E_DELIVERY_FAILED: { says: "The mail server of this address did not take the mail.", next: "Check the address, or use another one. Then send the test again.", link: SENDING },
   E_INTERNAL_SERVER_ERROR: { says: "Cloudflare's email did not work at that moment.", next: "Send the test again in some minutes.", link: SENDING },
-};
-export const whyOf = (code: string): MailWhy => ({ code, ...(CODES[code] ?? { says: `Cloudflare did not send the mail. Its code is ${code}.`, next: "Open this Worker at Cloudflare and read its logs under Observability.", link: LOGS }) });
+});
+/** `sender`: the address that the mail came from. */
+export const whyOf = (code: string, sender: string): MailWhy => ({ code, ...(codes(sender.split("@")[1]!)[code] ?? { says: `Cloudflare did not send the mail. Its code is ${code}.`, next: "Open this Worker at Cloudflare and read its logs under Observability.", link: LOGS }) });
 
 /** These fail for every receiver. All others are about one address, or about one moment. */
 const OF_SENDER = new Set(["E_SENDER_DOMAIN_NOT_AVAILABLE", "E_SENDER_DOMAIN_NOT_CONFIGURED", "E_EMAIL_SENDING_NOT_READY", "E_SENDER_NOT_VERIFIED", "E_ACCOUNT_SUSPENDED"]);
@@ -60,38 +90,25 @@ export function learn(old: Saved | null, sender: string, { code, ours }: { code:
 }
 
 const ROW = "SELECT value FROM ops_setting WHERE name = 'mail_state'";
-/** Writes down how a send went, when that is news. It never throws: a mail that went out stays sent. */
-export async function noteSend(env: Env, went: { code: string | null; ours: boolean }) {
+/** Writes down how a send went, when that is news. Not when the desk got another sender while the mail was on its way. It never throws: a mail that went out stays sent. */
+export async function noteSend(env: Env, from: string, went: { code: string | null; ours: boolean }) {
   try {
     const text = await env.DB.prepare(ROW).first<string>("value");
-    const sender = markOf(env.MAIL_FROM);
+    const sender = markOf(from);
     const next = JSON.stringify(learn(savedIn(text, sender), sender, went, Date.now()));
-    if (next !== "null" && next !== text) await env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES ('mail_state', ?) ON CONFLICT DO UPDATE SET value = excluded.value").bind(next).run();
+    if (next === "null" || next === text) return;
+    await env.DB.prepare("INSERT INTO ops_setting (name, value) SELECT 'mail_state', ?1 WHERE ifnull((SELECT value FROM ops_setting WHERE name = 'mail_from'), ?2) = ?3 ON CONFLICT DO UPDATE SET value = excluded.value").bind(next, env.MAIL_FROM ?? "", from).run();
   } catch {}
 }
 
-/** Where the sender is written: in a copy from the deploy button in its repo, and in any other in the file of the setup. */
-const WHERE = (env: Env) =>
-  env.SETUP_PASSWORD
-    ? 'In the repo of your copy, open wrangler.jsonc. Under "vars", remove the two slashes before MAIL_FROM, write the address and commit.'
-    : 'In the folder of your copy, write the address as "from" into install.json and run `bun run setup`.';
-
 /** The state in words, for each page of the desk and for the first setup. */
 export async function mailNow(env: Env): Promise<MailNow> {
-  if (!env.MAIL_FROM)
-    return {
-      state: "no_sender",
-      since: null,
-      code: null,
-      says: "This copy has no sender address, so it cannot send any email.",
-      next: `Email needs a domain in this Cloudflare account that is set up for Email Sending. ${WHERE(env)} On the Free plan, mail reaches only addresses that are verified at Cloudflare. Without a domain no email is possible: look at this page from time to time. Cloudflare has budget alerts of its own for pay-as-you-go accounts.`,
-      link: SENDING,
-      codes: null,
-    };
-  const saved = savedIn(await env.DB.prepare(ROW).first<string>("value"), markOf(env.MAIL_FROM));
+  const { from } = await sendersOf(env);
+  if (!from) return { state: "no_sender", since: null, code: null, says: "This copy has no address to send email from.", next: "Write one here and send yourself a test mail.", link: null, codes: null };
+  const saved = savedIn(await env.DB.prepare(ROW).first<string>("value"), markOf(from));
   const codes = saved?.plan === undefined ? null : "Cloudflare refuses codes to other people. Mail to an address that is not verified at Cloudflare needs the paid Workers plan.";
   if (saved?.state === "works") return { state: "works", since: saved.since, code: null, says: "Email works. A mail went out.", next: null, link: null, codes };
-  if (saved?.state === "fails") return { state: "fails", since: saved.since, ...whyOf(saved.code!), codes };
+  if (saved?.state === "fails") return { state: "fails", since: saved.since, ...whyOf(saved.code!, from), codes };
   return { state: "not_tested", since: null, code: null, says: "Nobody has tested yet whether email from this copy arrives.", next: "Send yourself the test mail.", link: null, codes };
 }
 

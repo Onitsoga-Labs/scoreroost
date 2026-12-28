@@ -32,6 +32,7 @@ const SMALLER = [
   "DELETE /api/apps/:app/steam", // As the key of the studio below: a connection, and no player.
   "DELETE /api/ops/license",
   "DELETE /api/ops/mail/alert-to", // The alerts go to the sign-in address again.
+  "DELETE /api/ops/mail/players-from", // The codes to players come from the usual sender again.
   "DELETE /api/ops/studios/:workspace/offer",
   "DELETE /api/ops/studios/:workspace/pictures/:picture",
   "DELETE /api/people/:workspace/agents/:user/:client",

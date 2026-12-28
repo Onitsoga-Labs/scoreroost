@@ -1,13 +1,14 @@
 import { env } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { DAY, HOUR, dateOf } from "../worker/app-object/day";
+import { testMail } from "../worker/alert-mail";
 import { deletePerson } from "../worker/deletion";
 import type { OpsLimits, OpsMail, OpsOverview, OpsSettings, TestMail } from "../worker/contract";
 import { type Product } from "../worker/guard-words";
 import { judge, reserveNeurons, saveStores, takeMail } from "../worker/guard";
 import { tellLimits, tellStops } from "../worker/limit-mails";
-import { deliver, sendMail } from "../worker/mail";
-import { learn, whyOf } from "../worker/mail-state";
+import { canMail, deliver, notify, sendAlert, sendMail } from "../worker/mail";
+import { ownerMark, learn, sendersOf, whyOf } from "../worker/mail-state";
 import { alert } from "../worker/alerts";
 import { settings } from "../worker/settings";
 import { watch } from "../worker/watch";
@@ -17,7 +18,7 @@ import { turns } from "./wait";
 
 /* The mails about limits, the test mail with its code, and whether email works. The mail service is pretended. */
 
-type Mail = { to: string; subject: string; text: string };
+type Mail = { from: { email: string }; to: string; subject: string; text: string };
 const post = { sent: [] as Mail[], fails: (_: Mail): string | undefined => undefined };
 const owner = new Person("owner@scoreroost.test");
 const ann = new Person("ann@scoreroost.test");
@@ -709,10 +710,104 @@ describe("whether email works", () => {
     Object.assign(env, { MAIL_FROM: "" });
     const none = await state();
     expect(none.state).toBe("no_sender");
-    for (const part of ["install.json", "Without a domain no email is possible", "pay-as-you-go", "On the Free plan, mail reaches only addresses that are verified"]) expect(none.next).toContain(part);
-    Object.assign(env, { SETUP_PASSWORD: "x" });
-    expect((await state()).next).toContain('open wrangler.jsonc. Under "vars", remove the two slashes before MAIL_FROM');
-    delete (env as { SETUP_PASSWORD?: string }).SETUP_PASSWORD;
+    expect(none.link).toBeNull(); // The page takes the address itself.
+    expect((await desk("/mail/test", "POST", {})).body.error).toBe("no_mail_sender");
+  });
+
+  describe("a sender from the desk", () => {
+    const test = async (body: object) => (await desk<TestMail>("/mail/test", "POST", body)).body;
+    const lines = async () => (await env.DB.prepare("SELECT detail FROM ops_audit WHERE what LIKE 'setting.%mail_from' ORDER BY id").all<{ detail: string }>()).results.map(({ detail }) => detail);
+
+    it("is saved with its test mail, and all mail comes from it", async () => {
+      Object.assign(env, { MAIL_FROM: "" });
+      expect(await canMail(env)).toBe(false);
+      expect(await test({ from: "Scores@Studio.example" })).toMatchObject({ sent: true, now: { from: "scores@studio.example", players_from: null, mail: { state: "works" } } });
+      expect(post.sent.at(-1)).toMatchObject({ from: { email: "scores@studio.example" }, to: owner.email });
+      await alert("jobs", "from the desk", DAY, "Seven", "x");
+      expect(post.sent.at(-1)!.from.email).toBe("scores@studio.example");
+      await test({ from: "scores@studio.example" });
+      expect(await lines()).toEqual(["mail_from changed"]);
+    });
+
+    it("stays while nothing worked before, so that the person comes back to it, and never replaces one that works before its own mail went out", async () => {
+      Object.assign(env, { MAIL_FROM: "" });
+      post.fails = ({ from }) => (from.email.endsWith("@new.example") ? "E_SENDER_DOMAIN_NOT_AVAILABLE" : undefined);
+      expect(await test({ from: "a@new.example" })).toMatchObject({ sent: false, why: { says: expect.stringContaining("new.example") }, now: { from: "a@new.example", mail: { state: "fails" } } });
+      expect(await test({ from: "a@old.example" })).toMatchObject({ sent: true, now: { from: "a@old.example" } });
+      expect(await test({ from: "b@new.example" })).toMatchObject({ sent: false, now: { from: "a@old.example", mail: { state: "works" } } });
+      post.fails = () => undefined;
+      expect(await test({ from: "b@new.example" })).toMatchObject({ sent: true, now: { from: "b@new.example", mail: { state: "works" } } });
+    });
+
+    it("replaces no other one before its own mail went out, also when that one fails for a moment or was never tested", async () => {
+      const works = env.MAIL_FROM;
+      const slip = () => test({ from: "a@slip.example" });
+      const fails = (code: string) => (post.fails = ({ from }) => (from.email.endsWith("@slip.example") ? "E_SENDER_DOMAIN_NOT_AVAILABLE" : code));
+      fails("E_RATE_LIMIT_EXCEEDED");
+      expect(await slip()).toMatchObject({ sent: false, now: { from: works, mail: { state: "not_tested" } } });
+      await deliver(env, { to: owner.email, subject: "s", text: "t" });
+      expect(await slip()).toMatchObject({ sent: false, now: { from: works, mail: { state: "fails", code: "E_RATE_LIMIT_EXCEEDED" } } });
+      expect(await lines()).toEqual([]);
+    });
+
+    it("keeps its state when a mail from the old one ends later", async () => {
+      const slow = Promise.withResolvers<void>();
+      const send = env.EMAIL.send;
+      Object.assign(env.EMAIL, { send: async (mail: Mail) => (mail.subject === "slow" && (await slow.promise), send(mail as never)) });
+      const old = deliver(env, { to: owner.email, subject: "slow", text: "t" });
+      await turns(30);
+      await test({ from: "scores@studio.example" });
+      slow.resolve();
+      await old;
+      Object.assign(env.EMAIL, { send });
+      expect((await desk<OpsMail>("/mail")).body).toMatchObject({ from: "scores@studio.example", mail: { state: "works" } });
+    });
+
+    it("is not one of its own for players when it is the usual one", async () => {
+      expect(await desk("/mail/test", "POST", { players_from: env.MAIL_FROM })).toMatchObject({ status: 409, body: { error: "same_sender" } });
+    });
+
+    it("can be another one for the codes to players, which counts after its mail went out and has no code", async () => {
+      post.fails = () => "E_SENDER_DOMAIN_NOT_AVAILABLE";
+      await deliver(env, { to: owner.email, subject: "s", text: "t" });
+      const before = await row("mail_state");
+      expect(await test({ players_from: "codes@play.example" })).toMatchObject({ sent: false, now: { players_from: null } });
+      post.fails = () => undefined;
+      expect(await test({ players_from: "codes@play.example" })).toMatchObject({ sent: true, now: { from: env.MAIL_FROM, players_from: "codes@play.example" } });
+      expect(post.sent.at(-1)!.text).not.toMatch(/\d{6}/);
+      expect(await row("mail_state")).toBe(before); // It says nothing about the other sender.
+      for (let i = 0; i < 2; i++) expect((await desk<OpsMail>("/mail/players-from", "DELETE")).body.players_from).toBeNull();
+      expect(await lines()).toEqual(["player_mail_from changed", "player_mail_from back to the usual sender"]);
+    });
+
+    it("is one whole address, one at a time", async () => {
+      for (const body of [{ from: "scores" }, { from: "" }, { players_from: "a b@c.example" }, { from: "a@b.example", players_from: "a@b.example" }]) expect((await desk("/mail/test", "POST", body)).status).toBe(400);
+    });
+
+    it("is remembered for the alert that the database is down, and guessed for nothing else", async () => {
+      Object.assign(env, { MAIL_FROM: "" });
+      await test({ from: "scores@studio.example" });
+      const down = { ...env, DB: { prepare: () => { throw new Error("down"); } } } as unknown as Env;
+      heard();
+      expect(await sendAlert(down, "Down", "x")).toBe(true);
+      expect(heard()).toMatchObject([{ from: { email: "scores@studio.example" }, to: owner.email }]);
+      await expect(sendersOf(down)).rejects.toThrow("down");
+      await expect(testMail(down, "x", owner.email, { from: "a@slip.example" })).rejects.toThrow("down");
+      expect(heard()).toEqual([]);
+      // Nobody takes it for a copy without a sender either: a notice that is lost is reported.
+      await expect(canMail(down)).rejects.toThrow("down");
+      const said = vi.spyOn(console, "error").mockImplementation(() => {});
+      expect(await notify(down, { email: owner.email }, "key")).toBe(false);
+      expect(JSON.stringify(said.mock.calls)).toContain("notice_failed");
+      said.mockRestore();
+    });
+
+    it("lets go of the last failed alert of the one before", async () => {
+      await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('alert_to', ?)").bind(JSON.stringify({ to: "alerts@example.com", owner: ownerMark(env), failed: "E_SENDER_DOMAIN_NOT_CONFIGURED" })).run();
+      expect((await desk<OpsMail>("/mail")).body.alert_to_fails).not.toBeNull();
+      await test({ from: "scores@studio.example" });
+      expect((await desk<OpsMail>("/mail")).body).toMatchObject({ alert_to: "alerts@example.com", alert_to_fails: null });
+    });
   });
 
   it("fails by the sender or by a mail to the owner, and never by the receiver of another mail", async () => {
@@ -758,12 +853,12 @@ describe("whether email works", () => {
 
   it("has a sentence and a next step for each code, and keeps one that it does not know", async () => {
     for (const code of ["E_SENDER_DOMAIN_NOT_AVAILABLE", "E_SENDER_DOMAIN_NOT_CONFIGURED", "E_EMAIL_SENDING_NOT_READY", "E_SENDER_NOT_VERIFIED", "E_RECIPIENT_PLAN_RESTRICTED", "E_RECIPIENT_NOT_ALLOWED", "E_RECIPIENT_SUPPRESSED", "E_ACCOUNT_SUSPENDED", "E_DAILY_LIMIT_EXCEEDED", "E_RATE_LIMIT_EXCEEDED"]) {
-      const { says, next, link } = whyOf(code);
+      const { says, next, link } = whyOf(code, "a@studio.example");
       expect(says, code).not.toContain(code);
       expect([next.length > 10, link.url.startsWith("https://dash.cloudflare.com/")], code).toEqual([true, true]);
     }
-    expect(whyOf("E_NEW").says).toContain("E_NEW");
-    expect(whyOf("E_NEW").next).toContain("logs");
+    expect(whyOf("E_NEW", "a@b.example").says).toContain("E_NEW");
+    expect(whyOf("E_NEW", "a@b.example").next).toContain("logs");
     post.fails = () => "E_NEW";
     expect((await desk<TestMail>("/mail/test", "POST", {})).body).toMatchObject({ sent: false, why: { code: "E_NEW" }, now: { mail: { state: "fails", code: "E_NEW" } } });
   });
@@ -785,7 +880,7 @@ describe("whether email works", () => {
     expect(await need()).toContain("Nobody has tested yet");
     post.fails = () => "E_SENDER_DOMAIN_NOT_CONFIGURED";
     await desk("/mail/test", "POST", {});
-    expect(await need()).toContain("not set up for Email Sending");
+    expect(await need()).toContain("Cloudflare doesn't send mail for scoreroost.test yet");
     post.fails = () => undefined;
     await desk("/mail/test", "POST", {});
     expect(await need()).toBeUndefined();
@@ -847,7 +942,7 @@ describe("the first setup", () => {
 
 it("answers 404 to whoever is not the owner", async () => {
   await ann.signIn();
-  for (const [method, path] of [["GET", "/mail"], ["POST", "/mail/test"], ["POST", "/mail/confirm"], ["DELETE", "/mail/alert-to"]]) {
+  for (const [method, path] of [["GET", "/mail"], ["POST", "/mail/test"], ["POST", "/mail/confirm"], ["DELETE", "/mail/alert-to"], ["DELETE", "/mail/players-from"]]) {
     const res = await ann.open(`/api/ops${path}`, { method, body: method === "POST" ? "{}" : undefined, headers: { Origin: SITE, "Content-Type": "application/json" } });
     expect(res.status, path).toBe(404);
   }

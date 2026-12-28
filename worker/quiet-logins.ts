@@ -65,7 +65,7 @@ export async function endQuietLogins(env: Env, now: number): Promise<string> {
   const db = env.DB;
   const { quiet_login_months, last_day } = await settings(db);
   // Once the service has a last day, everybody has to be able to come back for their data.
-  if (quiet_login_months === "off" || last_day || !canMail(env)) return said("off");
+  if (quiet_login_months === "off" || last_day || !(await canMail(env))) return said("off");
   const months = Number(quiet_login_months);
   const due = await quiet(env, months, now + WARNING, now);
   let [told, gone] = [0, 0];
@@ -100,6 +100,7 @@ export async function quietNow(env: Env, now: number): Promise<OpsQuiet> {
   const { quiet_login_months: set, last_day } = await settings(env.DB);
   const months = set === "off" ? 24 : Number(set);
   const people = await quiet(env, months, now + WARNING, now);
-  const deletes = set !== "off" && !last_day && canMail(env);
-  return { months: set === "off" ? null : months, mail: canMail(env), deletes, people: people.slice(0, 200).map((one) => ({ user: one.user, email: one.email, month: one.month, warned: one.warned, goes: deletes && one.warned !== null ? goes(one, months, now) : null })), more: Math.max(0, people.length - 200) };
+  const mail = await canMail(env);
+  const deletes = set !== "off" && !last_day && mail;
+  return { months: set === "off" ? null : months, mail, deletes, people: people.slice(0, 200).map((one) => ({ user: one.user, email: one.email, month: one.month, warned: one.warned, goes: deletes && one.warned !== null ? goes(one, months, now) : null })), more: Math.max(0, people.length - 200) };
 }

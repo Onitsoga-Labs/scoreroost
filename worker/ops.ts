@@ -5,7 +5,7 @@ import { appObject } from "./app-object";
 import { DAY, dateOf, minuteOf } from "./app-object/day";
 import { freshSignIn } from "./account";
 import { ALERT_RULES, alertRules, alertShape, saveAlertRules } from "./alerts";
-import { confirmAlerts, opsMail, ownAddress, testMail } from "./alert-mail";
+import { confirmAlerts, opsMail, ownAddress, shareSender, testMail } from "./alert-mail";
 import { type App, APP, US, WORKS, keysOf } from "./apps";
 import type { Session } from "./api";
 import { loginFor, tellAdded } from "./add-login";
@@ -31,7 +31,7 @@ import { type Room, asLimits, copyOf, copyShape, guards, inThe, judge, limitsOfL
 import { FULL, PRODUCTS, type Product } from "./guard-words";
 import { nearLimit } from "./limit-mails";
 import { canMail, isOwner, notify } from "./mail";
-import { mailNow } from "./mail-state";
+import { mailNow, sendersOf } from "./mail-state";
 import { playerMailRow } from "./player-mail";
 import { closeOnline, closeStudios } from "./online";
 import { personOf } from "./member";
@@ -261,7 +261,7 @@ async function needs(env: Env, now: number): Promise<Need[]> {
     ...jobs.filter(({ failed, late }) => failed && !late).map(job),
     ...jobs.filter(({ late }) => late).map(job),
     ...studios.results.map(({ id, name, waits, since }): Need => ({ kind: "studio", text: `The studio ${name} ${WAITS[waits]}`, to: `/ops/studios/${id}`, since })),
-    ...(listings?.waiting ? [{ kind: "listing", text: listings.waiting === 1 ? "1 listing waits for your answer." : `${listings.waiting} listings wait for your answer.`, to: "/ops/directory", since: listings.since! } satisfies Need] : []),
+    ...(listings?.waiting ? [{ kind: "listing", text: listings.waiting === 1 ? "1 game waits for your answer on the public game list." : `${listings.waiting} games wait for your answer on the public game list.`, to: "/ops/directory", since: listings.since! } satisfies Need] : []),
     ...(agentsFull ? [{ kind: "agents", text: "Too many new agents connected today. The next ones wait until midnight UTC.", to: "/ops/settings", since: Date.parse(dateOf(now)) } satisfies Need] : []),
     ...(alerts === "on" && byMail && mail.state !== "works" ? [{ kind: "alerts", text: mail.state === "no_sender" ? "No warning mail can reach you. The copy has no sender address for email." : mail.state === "fails" ? `Warning mails may not reach you. ${mail.says}` : mail.says, to: "/ops/settings", since: mail.since ?? now } satisfies Need] : []),
     ...budgets.filter((one) => !spent(one)).map(budget),
@@ -327,7 +327,7 @@ ops.get("/people/:user", async (c) => {
     // A line about the account itself has the id of the person in the place of a studio.
     auditLines(c.env.DB, { workspaces: [found.user, ...studios.filter(({ role }) => role === "owner").map(({ id }) => id)] }),
   ]);
-  return c.json({ ...found, studios, list: apps.map(({ app }) => app), trail: lines } satisfies OpsPersonInfo);
+  return c.json({ ...found, you: isOwner(found.email), studios, list: apps.map(({ app }) => app), trail: lines } satisfies OpsPersonInfo);
 });
 
 ops.post("/people/:user/freeze", async (c) => {
@@ -337,6 +337,8 @@ ops.post("/people/:user/freeze", async (c) => {
   if (!found) return refuse(c, "no_person");
   const { user, email } = found;
   const { frozen } = asked.ok;
+  // It would stop their own studios and games, and end their agents.
+  if (frozen && isOwner(email)) return refuse(c, "own_login");
   const now = Date.now();
   const bar = barredHash(email);
   // The moment of the freeze stands on the person and on each studio that it stopped, so that lifting it opens those and no other.
@@ -380,6 +382,8 @@ ops.delete("/people/:user", freshSignIn, async (c) => {
   if ("no" in asked) return asked.no;
   const found = await personNamed(c);
   if (!found) return refuse(c, "no_person");
+  // They delete their own account under Account (account.ts).
+  if (isOwner(found.email)) return refuse(c, "own_login");
   if (asked.ok.email.trim().toLowerCase() !== found.email.toLowerCase()) return refuse(c, "confirm_mismatch");
   // Written first: a deletion that stops half way still shows that it was asked for. The line names the id, never the address.
   await audit(c.env.DB, "person.delete", found.user, "account to deleted").run();
@@ -425,7 +429,7 @@ ops.get("/studios/:workspace", async (c) => {
   if (!found) return refuse(c, "studio_gone");
   const { id, frozen, owner_frozen, limits_json, warned, may_end } = found;
   const own = exceptionsOf(limits_json);
-  const [offer, members, apps, pictures, copyKeys, { lines }, copy, mail] = await Promise.all([
+  const [offer, members, apps, pictures, copyKeys, { lines }, copy, mail, senders] = await Promise.all([
     db.prepare("SELECT receiver, maker, created, expires FROM handover WHERE workspace = ? AND expires > ?").bind(id, now).first<{ receiver: string; maker: string | null; created: number; expires: number }>(),
     db
       .prepare("SELECT u.id AS user, u.email, m.role, m.created, EXISTS (SELECT 1 FROM frozen_person WHERE user = u.id) AS frozen FROM member m JOIN user u ON u.id = m.user WHERE m.workspace = ? ORDER BY m.role <> 'owner', m.role <> 'admin', m.created, u.id")
@@ -440,6 +444,7 @@ ops.get("/studios/:workspace", async (c) => {
     auditLines(db, { workspaces: [id] }),
     db.prepare("SELECT value FROM ops_setting WHERE name = 'limits'").first<string>("value"),
     playerMailRow(db, id),
+    sendersOf(c.env),
   ]);
   const { plan } = copyOf(copy);
   return c.json({
@@ -449,7 +454,7 @@ ops.get("/studios/:workspace", async (c) => {
     warned,
     player_mail: !!mail?.player_mail,
     player_mail_free: isOwner(mail?.owner ?? ""),
-    player_mail_from: c.env.PLAYER_MAIL_FROM ? "own" : canMail(c.env) ? "shared" : "none",
+    player_mail_from: senders.players && senders.players !== senders.from ? "own" : senders.from ? "shared" : "none",
     gives: limitsOf({ ...found, limits_json: null }),
     own: { apps: own.apps ?? null, most: Object.fromEntries(Object.entries(mostIn(limits_json)).map(([product, limit]) => [product, inThe(limit, PRODUCTS[product as Product].per[plan])])) },
     plan,
@@ -792,14 +797,18 @@ ops.get("/audit", async (c) => {
 
 /* ---- Settings ---- */
 
-const settingsNow = async (env: Env) => ({ ...(await settings(env.DB)), upload_wording: wordingState("uploads", await uploadWords(env.DB)), email: canMail(env), ai: hasModel(env), cloudflare: loginOf(env) }) as OpsSettings;
+const settingsNow = async (env: Env) => {
+  // Whether no login exists but the owner's, with the owner as `isOwner` in mail.ts reads it. The pages then leave out what needs other people.
+  const other = await env.DB.prepare('SELECT 1 FROM "user" WHERE lower(email) <> ? LIMIT 1').bind(env.OPS_ROOT_EMAIL.trim().toLowerCase()).first();
+  return { ...(await settings(env.DB)), upload_wording: wordingState("uploads", await uploadWords(env.DB)), email: await canMail(env), ai: hasModel(env), cloudflare: loginOf(env), alone: !other } as OpsSettings;
+};
 /* The spending limits of the copy: worker/guard.ts. */
 const limitsNow = async (env: Env): Promise<OpsLimits> => {
   const { own: _, ...said } = await limitsOfLevel(env.DB, null);
   const { fewer, none } = await fewerBackups(env.DB);
   const { results } = await env.DB.prepare("SELECT id AS app, name FROM app WHERE status <> 'deleting' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify([...Object.keys(fewer), ...none])).all<{ app: string; name: string }>();
   const backups = { fewer: results.filter(({ app }) => fewer[app]).map((one) => ({ ...one, since: fewer[one.app]! })), none: results.filter(({ app }) => none.includes(app)) };
-  return { ...said, defaults: copyShape.parse({ plan: said.settings.plan }), mail: canMail(env), backups };
+  return { ...said, defaults: copyShape.parse({ plan: said.settings.plan }), mail: await canMail(env), backups };
 };
 ops.get("/limits", async (c) => c.json(await limitsNow(c.env)));
 ops.put("/limits", async (c) => {
@@ -828,10 +837,11 @@ ops.get("/settings", async (c) => c.json(await settingsNow(c.env)));
 ops.get("/mail", async (c) => c.json(await opsMail(c.env, c.var.user)));
 const inbox = z.email().max(254).toLowerCase();
 ops.post("/mail/test", async (c) => {
-  const asked = read(c, z.strictObject({ to: inbox.optional() }), await json(c));
+  const asked = read(c, z.strictObject({ to: inbox.optional(), from: inbox.optional(), players_from: inbox.optional() }).refine(({ from, players_from }) => !from || !players_from, "Send one new sender at a time."), await json(c));
   if ("no" in asked) return asked.no;
   const user = c.var.user;
-  const went = await testMail(c.env, user, asked.ok.to ?? c.env.OPS_ROOT_EMAIL.trim());
+  const { to = c.env.OPS_ROOT_EMAIL.trim(), ...senders } = asked.ok;
+  const went = await testMail(c.env, user, to, senders);
   if (typeof went === "string") return refuse(c, went);
   // A mail was tried. The line has no address and no code.
   await audit(c.env.DB, "mail.test", null, went.sent ? "sent" : "failed").run();
@@ -843,6 +853,10 @@ ops.post("/mail/confirm", async (c) => {
   const user = c.var.user;
   const why = await confirmAlerts(c.env, user, asked.ok.to ?? c.env.OPS_ROOT_EMAIL.trim(), asked.ok.code);
   return why ? refuse(c, why) : c.json(await opsMail(c.env, user));
+});
+ops.delete("/mail/players-from", async (c) => {
+  await shareSender(c.env);
+  return c.json(await opsMail(c.env, c.var.user));
 });
 ops.delete("/mail/alert-to", async (c) => {
   await ownAddress(c.env);

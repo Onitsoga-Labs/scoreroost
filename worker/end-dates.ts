@@ -189,7 +189,7 @@ export const D1_TABLES: Record<string, End> = {
   workspace: "until its owner deletes it or their account. With an admin in it, it stays for 30 days after the account, and longer when one of them takes it or while it is played",
   app: "until its owner deletes it",
   // The owner's desk.
-  ops_setting: "settings, and the license of this copy with the name of its studio, until the owner replaces or removes it. The address for alerts also goes with the owner's account and with a new owner",
+  ops_setting: "settings, and the license of this copy with the name of its studio, until the owner replaces or removes it. It has the addresses that the copy sends from. The address for alerts also goes with the owner's account and with a new owner",
   ending_mail: "goes with its person, or when the service goes on and everybody was told so", // worker/ending.ts
   ops_error: { column: "last", days: 90 },
   ops_error_hour: { column: "hour", days: 90, iso: true },

@@ -9,8 +9,6 @@
   "vars": {
     "AUTO_UPDATE": "off", // "on": new versions go in by themselves at night. Careful: one could break your copy while nobody watches.
     "CUSTOM_DOMAIN": "none", // Such as scores.example.com, on a domain that is in this Cloudflare account. "none": the address on workers.dev.
-    // "MAIL_FROM": "codes@example.com", // The sender of the sign-in codes, on a domain with Email Sending. Sending to any address also needs the paid Workers plan.
-    // "PLAYER_MAIL_FROM": "code@example.com", // Another sender for the codes that players of your games get. Without this line it is the one above.
     // "SIGN_IN": "codes", // Always our own codes. Without this line, people sign in with Cloudflare from the next build after you made its application, for the path auth/cloudflare.
   }
 }

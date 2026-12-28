@@ -25,7 +25,7 @@ const STATES: Record<ListingState, [is: "good" | "wait" | "bad" | "none", words:
   refused: ["bad", "we said no"],
   down: ["bad", "taken down by us"],
 };
-const NOT_OPEN = "The directory is not open yet.";
+const NOT_OPEN = "The public game list is off in this copy.";
 
 const Stands = ({ listing }: { listing: ListingPage["listing"] }) => {
   const [is, words] = listing ? STATES[listing.state] : (["none", "private"] as const);
@@ -264,7 +264,7 @@ function Where({ data: { open, listing } }: { data: ListingPage }) {
         )}
       </div>
       {listing?.reason && <p>{listing.reason.says} Change the profile or your site, then ask again.</p>}
-      {quiet && <p className="small">An app needs an event in the last 14 days to show in the directory.</p>}
+      {quiet && <p className="small">An app needs an event in the last 14 days to show on the public game list.</p>}
       {listing?.shown && listing.state !== "shown" && <p className="small">Visitors see the profile that we said yes to before, “<span className="long">{listing.shown.name}</span>”.</p>}
       {!!listing?.misses && (
         <p className="small">
@@ -390,7 +390,7 @@ function Remove({ reload }: { reload: () => Promise<void> }) {
       </Button>
       {asked && (
         <Ask sign="delete" title="Remove the public page?" yes="Remove it" busy={remove.busy} problem={remove.problem} onYes={remove.act} onNo={() => (setAsked(false), remove.clear())}>
-          <p>The app is gone from the directory within 5 minutes. The profile stays and is private again. A new page needs our yes again.</p>
+          <p>The app is gone from the public game list within 5 minutes. The profile stays and is private again. A new page needs our yes again.</p>
         </Ask>
       )}
     </div>

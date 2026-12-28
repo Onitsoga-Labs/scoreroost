@@ -429,7 +429,7 @@ it("goes on with a restore when the browser goes away", async () => {
 
 it("changes a setting without a deploy, and intake off refuses writes", async () => {
   await clear("ops_audit", "ops_setting");
-  expect((await desk<OpsSettings>("/settings")).body).toEqual({ intake: "on", mcp: "on", alerts: "on", studio_moves: "on", directory: "off", check_pictures: "off", upload_wording: wordingState("uploads"), ai: true, quiet_login_months: "24", run_by: "", run_by_contact: "", run_by_notice: "", first_setup: "", last_day: "", email: false });
+  expect((await desk<OpsSettings>("/settings")).body).toEqual({ intake: "on", mcp: "on", alerts: "on", studio_moves: "on", directory: "off", check_pictures: "off", upload_wording: wordingState("uploads"), ai: true, quiet_login_months: "24", run_by: "", run_by_contact: "", run_by_notice: "", first_setup: "", last_day: "", email: false, alone: false });
   mail(true);
   expect((await desk("/settings", "PATCH", { sign_ups_per_day: "5" })).status).toBe(400); // There is no sign-up to open.
   expect((await desk<OpsSettings>("/settings", "PATCH", { intake: "off" })).body).toMatchObject({ intake: "off", email: true });

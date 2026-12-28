@@ -38,7 +38,7 @@ export const REFUSALS = {
   site: "The site could not be used. It has to open, and show the app.",
   words: "The words say more than the site does, or read like an advert.",
   pictures: "A picture does not show the app, or cannot stand on a public page.",
-  unsafe: "The site is unsafe, or holds content that this directory does not list.",
+  unsafe: "The site is unsafe, or holds content that the public game list does not show.",
   name: "The profile or the site uses the name or the work of somebody else.",
   early: "The site is not ready for visitors yet.",
 };

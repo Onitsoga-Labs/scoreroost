@@ -81,7 +81,7 @@ export async function deploy(hands: Hands, env: Env) {
 
   /* The address. It comes before the stores, so that a wrong domain leaves nothing behind. */
   // AUTO_UPDATE is for the workflow in the repo, and the Worker never reads it.
-  const { AUTO_UPDATE = "off", CUSTOM_DOMAIN = "", ...vars } = { MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "", ...typed.vars } as Record<string, string>;
+  const { AUTO_UPDATE = "off", CUSTOM_DOMAIN = "", ...vars } = { MAIL_FROM: "", SIGN_IN: "", ...typed.vars } as Record<string, string>;
   const wish = CUSTOM_DOMAIN.trim().toLowerCase();
   const domain = ["", "none"].includes(wish) ? undefined : (domainName.safeParse(wish).data ?? stop(`CUSTOM_DOMAIN in ${SETTINGS} must be a domain and nothing else, such as scores.example.com. Without one, write "none".`));
   /** Nothing answers at a new address before the deploy, and a DNS server that is asked too early remembers that. */

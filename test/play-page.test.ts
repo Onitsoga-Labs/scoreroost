@@ -34,7 +34,7 @@ beforeAll(async () => {
 beforeEach(async () => {
   forgetKeys();
   [mails, logged, asked, offline] = [[], [], [], false];
-  Object.assign(env, { EMAIL: { send: async (mail: Mail) => (mails.push(mail), { messageId: "1" }) }, MAIL_FROM: "sign-in@scoreroost.test", PLAYER_MAIL_FROM: "codes@play.scoreroost.test" });
+  Object.assign(env, { EMAIL: { send: async (mail: Mail) => (mails.push(mail), { messageId: "1" }) }, MAIL_FROM: "sign-in@scoreroost.test" });
   await env.DB.batch(["verification", "spend_day"].map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
     const { kty, n, e } = (await crypto.subtle.exportKey("jwk", pair.publicKey)) as JsonWebKey;

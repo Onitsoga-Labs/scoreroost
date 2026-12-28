@@ -20,7 +20,6 @@ export default defineConfig({
           AUTH_ORIGIN: "https://scoreroost.test",
           MCP_URL: "https://mcp.scoreroost.test/mcp", // Another host, as it will be with the domain.
           MAIL_FROM: "sign-in@scoreroost.test",
-          PLAYER_MAIL_FROM: "codes@play.scoreroost.test",
           SIGN_IN: "codes",
           ACCESS_TEAM: "",
           ACCESS_AUD: "",

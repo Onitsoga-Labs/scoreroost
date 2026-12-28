@@ -1,3 +1,4 @@
+import { useContext } from "react";
 import { Link, useNavigate } from "react-router";
 import type { Need, OpsDay, OpsEnding, OpsOverview } from "../../worker/contract";
 import { useData } from "../api";
@@ -5,7 +6,7 @@ import { Bars } from "../chart";
 import { SIGN } from "../signs";
 import { Button, Figure, Go, Icon, Loaded, Page, Part, Stage, When, count } from "../ui";
 import "./desk.css";
-import { Behind, Scroll, about, num, useFix } from "./kit";
+import { Alone, Behind, Scroll, about, num, useFix } from "./kit";
 import { useMail } from "./mail";
 import { dayLines, normal } from "./normal";
 import { Setup } from "./setup";
@@ -38,6 +39,7 @@ export function Overview() {
   const overview = useData<OpsOverview>("/api/ops/overview?days=30", 60_000);
   const { may_delete, left } = useData<OpsEnding>("/api/ops/ending").data ?? {};
   const go = useNavigate();
+  const alone = useContext(Alone).is;
   return (
     <Page title="Overview">
       {may_delete && !!left?.studios && (
@@ -64,7 +66,7 @@ export function Overview() {
               </Stage>
               <Part title="Today so far" side={<span className="small quiet">in UTC</span>}>
                 <dl className="desk-today">
-                  {TODAY.map(([key, name, to]) => {
+                  {TODAY.filter(([key]) => !(alone && key === "sign_ups")).map(([key, name, to]) => {
                     const usual = normal(before, (day) => day[key]);
                     return (
                       <div key={key}>
@@ -78,7 +80,7 @@ export function Overview() {
                   })}
                 </dl>
                 <p className="quiet">
-                  In all: <Link to="/ops/developers">{count(people)} {people === 1 ? "developer" : "developers"}</Link> and <Link to="/ops/apps">{count(apps)} {apps === 1 ? "app" : "apps"}</Link>.
+                  In all: {!alone && <><Link to="/ops/developers">{count(people)} {people === 1 ? "developer" : "developers"}</Link> and </>}<Link to="/ops/apps">{count(apps)} {apps === 1 ? "app" : "apps"}</Link>.
                 </p>
                 {many_players !== null && (
                   <p className="quiet">
@@ -106,7 +108,7 @@ export function Overview() {
                         <th scope="col" className="n">Events</th>
                         <th scope="col" className="n">Refused</th>
                         <th scope="col" className="n">Errors</th>
-                        <th scope="col" className="n">New people</th>
+                        {!alone && <th scope="col" className="n">New people</th>}
                         <th scope="col" className="n">Cost</th>
                       </tr>
                     </thead>
@@ -118,12 +120,12 @@ export function Overview() {
                             {num("Events", line.day.events)}
                             {num("Refused", line.day.refused)}
                             {num("Errors", line.day.errors)}
-                            {num("New people", line.day.sign_ups)}
+                            {!alone && num("New people", line.day.sign_ups)}
                             <td className="n" data-name="Cost">{about(line.day.cost)}</td>
                           </tr>
                         ) : (
                           <tr key={line.to} className="quiet-days">
-                            <th scope="row" colSpan={6}>
+                            <th scope="row" colSpan={alone ? 5 : 6}>
                               <Link to={`/ops/usage/${line.to}`}>{line.from === line.to ? line.to : `${line.from} to ${line.to}`}</Link>: no traffic
                             </th>
                           </tr>

@@ -15,18 +15,6 @@ const KINDS: [AlertKind, string, string][] = [
   ["people", "People and studios", "Nobody new can join, an app was reported, or a studio waits for you."],
 ];
 const WAYS: { value: Way; label: string }[] = [{ value: "now", label: "At once" }, { value: "daily", label: "Once a day" }, { value: "desk", label: "Desk only" }];
-const ALL_WAYS: { value: Way; label: string; about: string }[] = [
-  { value: "now", label: "Tell me at once", about: "A mail as soon as this copy notices." },
-  { value: "daily", label: "Once a day", about: "One mail with everything new. A day without news sends none." },
-  { value: "desk", label: "Only on the desk", about: "No mail. You see it when you open this desk." },
-];
-/** The one way of all kinds, or nothing when they differ. */
-export const wayOf = ({ kinds }: AlertRules) => (new Set(Object.values(kinds)).size === 1 ? kinds.errors : undefined);
-export const setWay = (way: Way, old?: AlertRules) => api("/api/ops/alerts", { method: "PUT", body: { ...old, kinds: Object.fromEntries(KINDS.map(([kind]) => [kind, way])) } });
-
-/** The first setup asks one thing only. Each kind has its own choice in the settings. */
-export const OneWay = ({ value, onChange }: { value: Way; onChange: (way: Way) => void }) => <Pick label="When something needs you" value={value} onChange={onChange} options={ALL_WAYS} />;
-
 const same = (a: object, b: object) => JSON.stringify(a) === JSON.stringify(b);
 const clock = (hour: number) => `${String(hour).padStart(2, "0")}:00 UTC`;
 

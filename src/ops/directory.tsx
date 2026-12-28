@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { Link } from "react-router";
 import type { OpsDirectory, OpsListing, WholeProfile } from "../../worker/contract";
 import { CATEGORY_WORDS, PLATFORMS, PLAY_MODES, PRICES, REFUSALS, REPORTS, SHOTS, STATUSES, TYPES, languageName } from "../../worker/listing-words";
 import { api, useAct, useData } from "../api";
-import { Ask, Button, Loaded, Logo, Page, Part, Pick, State, When, Wrong, count, useTell } from "../ui";
-import { Risk } from "./kit";
+import { Ask, Button, Loaded, Logo, Page, Part, Pick, Sign, State, When, Wrong, count, useTell } from "../ui";
+import { Alone, Risk } from "./kit";
 
-/* The directory: which profiles wait for a yes, which are public, and the switch for all of it. */
+/* The public game list (`directory` in the code): what it is, the switch for all of it, which profiles wait for a yes, and which have one. */
 
 type Why = keyof typeof REFUSALS;
 const WHY: Record<Why, string> = { site: "The site", words: "The words", pictures: "A picture", unsafe: "Unsafe", name: "Somebody else's name", early: "Too early" };
@@ -14,13 +14,13 @@ const WHY: Record<Why, string> = { site: "The site", words: "The words", picture
 export function Directory() {
   const found = useData<OpsDirectory>("/api/ops/directory", 60_000);
   return (
-    <Page title="Directory">
+    // Its own sign, because the menu leaves the page out while it is off and the owner is alone.
+    <Page title="Public game list" logo={<Sign of="directory" />}>
       <Loaded from={found} height="30rem">
-        {({ on, queue, shown }) => {
-          const whole = <Whole on={on} reload={found.reload} />;
-          return (
-            <>
-              {!queue.length && whole}
+        {({ on, queue, shown }) => (
+          <>
+            <Whole on={on} reload={found.reload} />
+            {(on || queue.length > 0) && (
               <Part sign="clock" title="Waiting for your answer">
                 {queue.length ? (
                   <ul className="holds">
@@ -34,7 +34,9 @@ export function Directory() {
                   <p className="quiet">Nothing waits for you.</p>
                 )}
               </Part>
-              <Part sign="done" title="Said yes to">
+            )}
+            {(on || shown.length > 0) && (
+              <Part sign="done" title="Games you said yes to">
                 {shown.length ? (
                   <ul className="holds">
                     {shown.map((one) => (
@@ -44,54 +46,61 @@ export function Directory() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="quiet">No app has your yes.</p>
+                  <p className="quiet">You haven't said yes to a game yet.</p>
                 )}
               </Part>
-              {!!queue.length && whole}
-            </>
-          );
-        }}
+            )}
+          </>
+        )}
       </Loaded>
     </Page>
   );
 }
 
-/** Opening it makes pages public, so both directions ask first. */
+/** What it is, and the switch. Turning it on makes pages public, so both directions ask first. */
 function Whole({ on, reload }: { on: boolean; reload: () => Promise<void> }) {
   const tell = useTell();
+  const alone = useContext(Alone);
   const [asked, setAsked] = useState(false);
   const change = async (directory: "on" | "off") => {
     await api("/api/ops/settings", { method: "PATCH", body: { directory } });
-    tell(directory === "on" ? "The directory is public." : "The directory is closed.");
+    tell(directory === "on" ? "The public game list is on." : "The public game list is off.");
+    alone.look(); // The menu shows it or leaves it out.
     await reload();
   };
   const open = useAct(async () => {
     await change("on");
     setAsked(false);
   });
+  const address = `${location.host}/apps`;
   return (
-    <Part sign="directory" title="The whole directory" side={on ? <State is="good">public</State> : <State is="none">closed</State>}>
-      <p className="quiet">
-        {on ? (
-          <>
-            Anybody can see <a href="/apps" target="_blank" rel="noopener">/apps</a> and every app that you said yes to.
-          </>
-        ) : (
-          "While it is closed, /apps is not found, and no developer can ask for a public page."
-        )}
+    <Part sign="directory" title="What it is" side={on ? <State is="good">public</State> : <State is="none">off</State>}>
+      <p>
+        A public page at {on ? <a href="/apps" target="_blank" rel="noopener">{address}</a> : <span className="mono long">{address}</span>} lists the games of this copy that you said yes to. Each of them has its own page, with its text, its pictures and, if one is picked, a board.
       </p>
+      <p className="quiet">{on ? "It's on, and anyone can see it. A game shows there after your yes, while it's live and still gets events." : "It's off, so nobody sees anything. Your games work the same without it."}</p>
+      {!on && (
+        <>
+          <h3>How it works</h3>
+          <ol className="steps">
+            <li><p>You turn it on here.</p></li>
+            <li><p>{alone.is ? "In a game's settings, you open the profile, fill it in, show that the game's site is yours and press Ask for a public page." : "A developer opens the profile in a game's settings, fills it in, shows that the game's site is theirs and presses Ask for a public page."} The profile page lists what's still missing.</p></li>
+            <li><p>You say yes or no here.</p></li>
+          </ol>
+        </>
+      )}
       <div>
         {on ? (
-          <Risk label="Close the directory" sign="stop" title="Close the directory?" yes="Close it" run={() => change("off")}>
-            <p>Within 5 minutes, every page under /apps answers “not found”. The listings stay, and show again when you open it.</p>
+          <Risk label="Turn it off" sign="stop" title="Turn off the public game list?" yes="Turn it off" run={() => change("off")}>
+            <p>Within 5 minutes, every page under /apps answers “not found”. The games on the list are kept, and show again when you turn it on.</p>
           </Risk>
         ) : (
-          <Button kind="main" onClick={() => setAsked(true)}>Open the directory</Button>
+          <Button kind="main" onClick={() => setAsked(true)}>Turn it on</Button>
         )}
       </div>
       {asked && (
-        <Ask sign="directory" title="Open the directory?" calm yes="Make it public" busy={open.busy} problem={open.problem} onYes={open.act} onNo={() => (setAsked(false), open.clear())}>
-          <p>It becomes public. Anybody can see /apps and every app that you said yes to, and developers can ask for a page.</p>
+        <Ask sign="directory" title="Turn on the public game list?" calm yes="Make it public" busy={open.busy} problem={open.problem} onYes={open.act} onNo={() => (setAsked(false), open.clear())}>
+          <p>It becomes public. Anyone can see {address} and the games that you said yes to, and {alone.is ? "you can ask for a place on it for your games." : "developers can ask for a place on it."}</p>
         </Ask>
       )}
     </Part>
@@ -202,7 +211,7 @@ function Decide({ one, reload }: { one: OpsListing; reload: () => Promise<void> 
     // A refusal here means that the listing moved on, so it is read again either way.
     try {
       await api(`/api/ops/directory/${encodeURIComponent(one.app)}/${say}`, { method: "POST", body });
-      tell(say === "yes" ? `${one.now.name} is in the directory.` : `You said no to ${one.now.name}.`);
+      tell(`You said ${say} to ${one.now.name}.`);
       setAsked(false);
     } finally {
       await reload();
@@ -238,11 +247,11 @@ function Down({ one, reload }: { one: OpsListing; reload: () => Promise<void> })
       yes="Take it down"
       run={async () => {
         await api(`/api/ops/directory/${encodeURIComponent(one.app)}/down`, { method: "POST", body: {} });
-        tell("It is out of the directory.");
+        tell("It is off the public game list.");
         await reload();
       }}
     >
-      <p>It is gone from the directory within 5 minutes. The developer can ask again, and it shows only after your yes.</p>
+      <p>It is gone from the public game list within 5 minutes. Its developer can ask again, and it shows only after your yes.</p>
     </Risk>
   );
 }

@@ -99,16 +99,16 @@ export const playerAccounts: Page = {
           </p>
         </li>
         <li>
-          <p>Add your domain to that account and turn on Email Sending for it. A <code>workers.dev</code> address can't send email.</p>
-        </li>
-        <li>
-          <p>
-            In the domain's settings, turn off <a href="https://developers.cloudflare.com/email-service/configuration/domains/#email-preview">Email preview</a>. It's on for new domains, and Cloudflare then keeps every sent email for about seven days, with the address and the code.
-          </p>
+          <p>Add your domain to that account. A <code>workers.dev</code> address can't send email.</p>
         </li>
         <li>
           <p>
             Give your copy a sender, as <a href="/docs/your-own-copy#email">the page about your own copy</a> shows. The codes for players can have another sender than the ones for your team, so a player who marks one as spam doesn't harm your team's.
+          </p>
+        </li>
+        <li>
+          <p>
+            In the domain's settings, turn off <a href="https://developers.cloudflare.com/email-service/configuration/domains/#email-preview">Email preview</a>. It's on for new domains, and Cloudflare then keeps every sent email for about seven days, with the address and the code.
           </p>
         </li>
         <li>

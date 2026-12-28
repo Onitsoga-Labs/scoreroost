@@ -408,7 +408,7 @@ export function Settings() {
   );
 }
 
-type Change = Partial<Omit<OpsSettings, "email" | "cloudflare" | "last_day" | "upload_wording">> & { upload_wording?: object | null };
+type Change = Partial<Omit<OpsSettings, "email" | "cloudflare" | "last_day" | "upload_wording" | "alone">> & { upload_wording?: object | null };
 
 /** A switch of the service. Closing something asks first. Opening it again is done at once. */
 function Toggle({ label, on, change, title, yes, children }: { label: string; on: boolean; change: (on: boolean) => Promise<void>; title: string; yes: string; children: ReactNode }) {
@@ -440,6 +440,25 @@ function Switches({ settings, reload }: { settings: OpsSettings; reload: () => P
     await reload();
     if (said) tell(said);
   };
+  /* What matters only once other people have a login here. A last day that is set stays in sight. */
+  const folded = settings.alone && !settings.last_day;
+  const others = (
+    <>
+      <QuietLogins key={`${settings.quiet_login_months} ${!!mail.data?.from}`} now={settings.quiet_login_months} change={change} />
+      <Part sign="studio" title="Studios" side={settings.studio_moves === "on" ? <State is="good">moving</State> : <State is="warn">stopped</State>}>
+        <p className="quiet">When stopped, no studio is warned, opened or deleted by itself.</p>
+        <Toggle
+          label="Move studios each day"
+          on={settings.studio_moves === "on"}
+          change={(on) => change({ studio_moves: on ? "on" : "off" }, on ? "Studios move again." : "Studios stay as they are.")}
+          title="Stop every move of a studio?"
+          yes="Stop them"
+        >
+          <p>Each studio keeps its state until you start this again. Do this before D1 goes back to an older state.</p>
+        </Toggle>
+      </Part>
+    </>
+  );
   return (
     <>
       <RunBy key={`${settings.run_by} ${settings.run_by_contact} ${settings.run_by_notice}`} now={settings} change={change} />
@@ -476,20 +495,9 @@ function Switches({ settings, reload }: { settings: OpsSettings; reload: () => P
           <p className="quiet">Nobody can register. You add people under <Link to="/ops/developers">Developers</Link>. The owner and the admins of a studio can add people to it too, under People.</p>
         )}
       </Part>
+      <GameList on={settings.directory === "on"} />
       <Uploads now={settings} change={change} />
-      <QuietLogins key={settings.quiet_login_months} now={settings.quiet_login_months} change={change} />
-      <Part sign="studio" title="Studios" side={settings.studio_moves === "on" ? <State is="good">moving</State> : <State is="warn">stopped</State>}>
-        <p className="quiet">When stopped, no studio is warned, opened or deleted by itself.</p>
-        <Toggle
-          label="Move studios each day"
-          on={settings.studio_moves === "on"}
-          change={(on) => change({ studio_moves: on ? "on" : "off" }, on ? "Studios move again." : "Studios stay as they are.")}
-          title="Stop every move of a studio?"
-          yes="Stop them"
-        >
-          <p>Each studio keeps its state until you start this again. Do this before D1 goes back to an older state.</p>
-        </Toggle>
-      </Part>
+      {!folded && others}
       <Part id="alerts" sign="email" title="Alerts by email" side={settings.alerts === "off" ? <State is="warn">off</State> : mail.data && <MailState of={mail.data.mail.state} />}>
         <p className="quiet">This copy emails you when something needs you. The desk shows everything, whatever you choose here.</p>
         <Toggle
@@ -510,8 +518,27 @@ function Switches({ settings, reload }: { settings: OpsSettings; reload: () => P
         </Loaded>
         <p className="quiet small">You can also leave out single limits under <Link to="/ops/limits">Spending limits</Link>. Mails about the safety of an account always go out.</p>
       </Part>
-      <Ending />
+      {folded ? <ForOthers>{others}<Ending /></ForOthers> : <Ending />}
     </>
+  );
+}
+
+/** The menu leaves this page out while the owner is alone and it is off, so the way to it stands here. */
+const GameList = ({ on }: { on: boolean }) => (
+  <Part sign="directory" title="Public game list" side={on ? <State is="good">public</State> : <State is="none">off</State>}>
+    <p className="quiet">A public page at <code>/apps</code> that lists the games of this copy that you said yes to.</p>
+    <p className="small"><Link to="/ops/directory">Open the public game list</Link></p>
+  </Part>
+);
+
+/** Closed while the owner is the only one with a login. Nothing in it is drawn or read before it is opened. */
+function ForOthers({ children }: { children: ReactNode }) {
+  const [opened, setOpened] = useState(false);
+  return (
+    <details onToggle={(e) => e.currentTarget.open && setOpened(true)}>
+      <summary>For when other people have a login here</summary>
+      {opened && <div className="stack wide">{children}</div>}
+    </details>
   );
 }
 

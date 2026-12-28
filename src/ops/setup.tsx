@@ -1,10 +1,9 @@
-import { type ReactNode, useRef, useState } from "react";
-import type { AlertRules, OpsAlerts, OpsLimits, OpsMail, OpsSettings, SetupStep } from "../../worker/contract";
+import { type ReactNode, useRef } from "react";
+import type { OpsLimits, OpsMail, OpsSettings, SetupStep } from "../../worker/contract";
 import { type CopyLimits, PRODUCTS, type Plan, usualOf } from "../../worker/guard-words";
 import { api, useAct, useData } from "../api";
 import { FIRST, PER, WORDS, amount, withPlan } from "../limit-words";
 import { Button, Icon, Id, Loaded, Page, UnderHead, Wrong, focusIt, useTell } from "../ui";
-import { OneWay, setWay, wayOf } from "./alerts";
 import { PlanForm } from "./limits";
 import { JoinList } from "./list";
 import { AlertMail } from "./mail";
@@ -17,9 +16,6 @@ const TITLES: Record<SetupStep, string> = { login: "Sign in with Cloudflare", pl
 export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; reload: () => Promise<void> }) {
   const limits = useData<OpsLimits>("/api/ops/limits");
   const settings = useData<OpsSettings>("/api/ops/settings");
-  const alerts = useData<OpsAlerts>("/api/ops/alerts");
-  const [way, pickWay] = useState<AlertRules["kinds"]["errors"]>(); // Nothing is saved until the person picks one.
-  const now = way ?? (alerts.data && wayOf(alerts.data.rules));
   const tell = useTell();
   const first = useRef(step); // The keyboard goes along only after a press here.
   const { steps } = it;
@@ -33,15 +29,10 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
     tell("This copy is set up.");
     document.getElementById("work")?.focus();
   };
-  /** Skipping the test keeps what was picked. */
-  const mailed = async () => {
-    if (way) await setWay(way, alerts.data?.rules);
-    await go();
-  };
   const said: Record<SetupStep, ReactNode> = {
     login: <>Skipped. You can <a href="/docs/your-own-copy#button-login">turn it on later</a>.</>,
     plan: limits.data && `${limits.data.settings.plan === "paid" ? "Workers Paid" : "Workers Free"}. You can change it under Spending limits.`,
-    mail: it.mail.state === "works" ? now === "desk" ? "Email works. Alerts are only on the desk." : `Email works. Alerts go to ${it.alert_to ?? it.owner}.` : now === "desk" ? "Alerts are only on the desk." : "Skipped. It waits under “Needs you” until email works.",
+    mail: it.mail.state === "works" ? `Email works. Alerts go to ${it.alert_to ?? it.owner}.` : "Skipped. It waits under “Needs you” until email works.",
     who: settings.data && (settings.data.run_by ? `${settings.data.run_by}. You can change it in the settings.` : "Skipped. You can name yourself in the settings."),
     list: undefined,
   };
@@ -64,13 +55,8 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
                       <Loaded from={limits} height="26rem">{(data) => <PlanStep data={data} go={go} />}</Loaded>
                     ) : name === "mail" ? (
                       <>
-                        <p className="quiet">This copy emails you when something breaks and when a spending limit is close or reached.</p>
-                        {it.mail.state !== "no_sender" && <OneWay value={now ?? "now"} onChange={pickWay} />}
-                        {now === "desk" && it.mail.state !== "works" && it.mail.state !== "no_sender" ? (
-                          <div><Skip go={mailed} main /></div>
-                        ) : (
-                          <AlertMail it={it} reload={reload} onward={mailed} skip={<Skip go={mailed} />} />
-                        )}
+                        <p className="quiet">This copy emails you when something breaks and when a spending limit is close or reached. Say who the mail comes from and who gets it, and send yourself a test.</p>
+                        <AlertMail it={it} reload={reload} onward={go} skip={<Skip go={go} />} />
                       </>
                     ) : name === "list" ? (
                       <JoinList skip={<Skip go={go} />} onward={<Skip go={go} main />} />

@@ -200,7 +200,7 @@ describe("bun run setup", () => {
     // Twice: the first deploy tells the address.
     expect(world.ran).toEqual([NOT_KNOWN, HOME].flatMap((site) => [`COPY_SITE=${site} bun scripts/site.tsx`, `COPY_SITE=${site} bunx --no-install vite build`]));
     const { config, secrets } = world.workers.get("scoreroost")!;
-    expect(config.vars).toEqual({ AUTH_ORIGIN: HOME, MCP_URL: `${HOME}/mcp`, MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "codes", ACCESS_TEAM: "", ACCESS_AUD: "" });
+    expect(config.vars).toEqual({ AUTH_ORIGIN: HOME, MCP_URL: `${HOME}/mcp`, MAIL_FROM: "", SIGN_IN: "codes", ACCESS_TEAM: "", ACCESS_AUD: "" });
     expect([config.workers_dev, "routes" in config]).toEqual([true, false]);
     expect(secrets).toEqual(world.secrets);
     expect(world.files.get(SENDING)).toBe(""); // Nothing stays in it.
@@ -1008,7 +1008,7 @@ describe("the settings of a copy", () => {
     const { name: _, account_id: __, workers_dev: ___, d1_databases, r2_buckets, vars, ...rest } = copy;
     expect(base).toMatchObject(rest);
     expect(Object.keys(copy).sort()).toEqual([...new Set([...Object.keys(base), "account_id"])].sort()); // The public copy names no account.
-    expect([d1_databases[0].binding, d1_databases[0].migrations_dir, Object.keys(vars)]).toEqual(["DB", "migrations", ["AUTH_ORIGIN", "MCP_URL", "MAIL_FROM", "PLAYER_MAIL_FROM", "SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD"]]);
+    expect([d1_databases[0].binding, d1_databases[0].migrations_dir, Object.keys(vars)]).toEqual(["DB", "migrations", ["AUTH_ORIGIN", "MCP_URL", "MAIL_FROM", "SIGN_IN", "ACCESS_TEAM", "ACCESS_AUD"]]);
     expect(r2_buckets).toEqual(base.r2_buckets.map((bucket: any) => ({ ...bucket, jurisdiction: "eu", bucket_name: `scoreroost-${bucket.binding.toLowerCase()}` })));
   });
 
@@ -1024,18 +1024,6 @@ describe("the settings of a copy", () => {
     expect(await said(texts)).toEqual(texts.map(() => null));
     // It does look: this one is wrong.
     expect(await said([JSON.stringify({ ...JSON.parse(texts[0]!), r2_buckets: [{ binding: "BACKUPS", bucket_name: "-backups" }] })])).toEqual([expect.stringContaining("-backups")]);
-  });
-
-  it("keep another sender for the codes of players through a setup and an update", async () => {
-    await setup(world.hands);
-    world.files.set(INSTALL, JSON.stringify({ ...world.install, from: "sign-in@example.com", player_from: "code@play.example" }));
-    for (const again of [setup, update]) {
-      await again(world.hands);
-      expect(world.workers.get("scoreroost")!.config.vars).toMatchObject({ MAIL_FROM: "sign-in@example.com", PLAYER_MAIL_FROM: "code@play.example" });
-      expect(world.install.player_from).toBe("code@play.example");
-    }
-    world.files.set(INSTALL, JSON.stringify({ ...world.install, player_from: "nobody" }));
-    await expect(setup(world.hands)).rejects.toThrow();
   });
 
   it("have a database only once it is made", () => {
@@ -1100,7 +1088,7 @@ describe("the sender of the emails", () => {
     world.answers["that sends"] = ["alerts@example.com"];
     world.sending["example.com"] = false;
     await setup(world.hands);
-    expect(world.said.join("\n")).toContain(`example.com is not set up for Email Sending yet, so no email goes out. Open https://dash.cloudflare.com/${ONE}/email-service/sending`);
+    expect(world.said.join("\n")).toContain(`example.com is not set up for Email Sending yet, so no email from alerts@example.com goes out. Open https://dash.cloudflare.com/${ONE}/email-service/sending`);
     world.said = [];
     world.sending = {}; // A domain of another account, or a Wrangler that does not know the command.
     await setup(world.hands);
@@ -1121,7 +1109,7 @@ describe("the sender of the emails", () => {
     await update(world.hands);
     expect(world.asked).toEqual([]);
     expect(world.install).not.toHaveProperty("from");
-    expect(world.said.join()).toContain("This copy has no sender address yet");
+    expect(world.said.join()).toContain("This setup has no sender address");
     world.answers["that sends"] = ["alerts@example.com"];
     await setup(world.hands);
     await update(world.hands);

@@ -2,9 +2,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { AlertRules, OpsAlerts, OpsError, OpsErrors, OpsMail } from "../worker/contract";
+import type { AlertRules, OpsAlerts, OpsError, OpsErrors } from "../worker/contract";
 import { COPY } from "../worker/guard-words";
-import { all, mount, one, settle, words } from "./hooks";
+import { mount, one, settle, words } from "./hooks";
 
 /* The pages about alerts and errors on the desk, the number on the menu, and what a page that broke tells. */
 
@@ -22,7 +22,6 @@ const from = async (files: Record<string, () => Promise<unknown>>) => (await Obj
 const { Kinds } = await from(import.meta.glob("../src/ops/alerts.tsx"));
 const { Shares } = await from(import.meta.glob("../src/ops/limits.tsx"));
 const { Errors } = await from(import.meta.glob("../src/ops/system.tsx"));
-const { Setup } = await from(import.meta.glob("../src/ops/setup.tsx"));
 const { OpenErrors } = await from(import.meta.glob("../src/shell.tsx"));
 const { brokenAt } = await from(import.meta.glob("../src/api.ts"));
 
@@ -104,23 +103,6 @@ it("says what an error means, that it came back, and that it is muted", () => {
   expect(page(Array.from({ length: 25 }, (_, i) => error({ cause: `c${i}` })))).toContain("5 more open");
   const high = page([error()], { hours: [{ hour: "2027-01-02T03", times: 40 }], usual: 4, high: true });
   for (const text of ["far more than usual", "01-02 03:00", "has about 4."]) expect(high, text).toContain(text);
-});
-
-it("asks one thing in the first setup, and keeps the pick when the test is skipped", async () => {
-  answers = { "/api/ops/alerts": alerts({ hour: 20 }), "/api/ops/limits": undefined, "/api/ops/settings": undefined };
-  const it = { mail: { state: "not_tested" }, owner: "owner@studio.example", alert_to: null, steps: ["plan", "mail", "who"], tests_left: 10 } as OpsMail;
-  pressed = true;
-  const view = mount(() => Setup({ it, step: "mail", reload: async () => {} }));
-  const go = () => one(view.out, "Skip").props.go();
-  one(view.out, "OneWay").props.onChange("desk");
-  await settle();
-  expect(all(view.out, ({ type }) => type?.name === "AlertMail")).toHaveLength(0); // Nothing to test for somebody who wants no mail.
-  await go();
-  expect(api.mock.calls.map(([path, { body }]) => [path, body])).toEqual([
-    ["/api/ops/alerts", { ...usual, hour: 20, kinds: { limits: "desk", errors: "desk", jobs: "desk", apps: "desk", people: "desk" } }],
-    ["/api/ops/settings", { first_setup: "who" }],
-  ]);
-  view.end();
 });
 
 it("has a number on the menu only while something is open", () => {

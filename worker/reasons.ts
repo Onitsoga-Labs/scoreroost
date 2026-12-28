@@ -267,7 +267,7 @@ export const REASONS = {
   confirm_mismatch: "What you typed does not match. Type it exactly as it is shown.",
   sign_in_again: "Your sign-in is older than 10 minutes. Sign in again, then repeat this.",
 
-  // The profile of an app, and the directory.
+  // The profile of an app, and the public game list.
   no_profile: "This app has no profile. Save its type and its name first.",
   not_for_children: "An app made for children cannot use some features, and `features` names those that are in the way. Turn them off, or leave them off. A tournament that is open or running has to end first, or be cancelled. If the app is not made for children, set `for_children` to false in its profile.",
   ask_the_person: "This turns on something that your person has to agree to first. `needs` says what players need, such as a yes or a sentence in the privacy notice, and why. Tell your person, and wait for their answer. Then send the call again with `person_agreed` and the names of these features.",
@@ -291,7 +291,7 @@ export const REASONS = {
   steam_connected: "This app is connected with another Steam app. Disconnect that one first.",
   sign_in_ids_changed: "Someone else changed these ids after you opened this page, so nothing was saved. Load the page again, then make your change.",
   too_many_screenshots: "An app can have up to 8 screenshots. Remove one first.",
-  directory_closed: "The directory is not open yet.",
+  directory_closed: "The public game list is off in this copy.",
   no_listing: "This app has no public page, and nobody has asked for one.",
   profile_incomplete: "The profile needs more before it can have a public page. `missing` names the fields.",
   pictures_not_confirmed: "First confirm that you have the right to use this app's pictures.",
@@ -305,6 +305,7 @@ export const REASONS = {
 
   // The owner's desk.
   no_person: "There is no person with this id.",
+  own_login: "This is your own login, and you run this copy, so nobody can freeze or delete it on the desk. You can delete it on your account page.",
   no_error: "There is no error with this cause.",
   no_backup: "There is no backup of this app from that day.",
   bad_minute: "The app can't go back to this minute. Choose one from the last 30 days that is at least a minute ago, after the app was created, and not while it was being restored. Nothing changed.",
@@ -326,6 +327,7 @@ export const REASONS = {
   too_many_email_changes: "You asked for 5 new addresses today, and that is the limit. Try again after midnight UTC.",
   fixed_email: "The address of this account cannot change here. The person who runs this copy decides about it.",
   too_many_test_mails: "You sent 10 test mails today, and that is the limit. Try again after midnight UTC.",
+  same_sender: "This is the address that all other mail comes from. Codes to players come from it when they have none of their own.",
   no_mail_sender: "This copy has no sender address, so it cannot send any email.",
   wrong_code: "That code is wrong or no longer works. Use the newest one, or ask for a new one.",
   sign_up_closed: "This address has no login here. Ask whoever runs this copy to add you, and sign in again.",
@@ -579,6 +581,7 @@ const STATUS: Partial<Record<Reason, 400 | 401 | 403 | 404 | 409 | 410 | 413 | 4
   no_member: 404,
   no_offer: 404,
   no_person: 404,
+  own_login: 409,
   no_picture: 404,
   no_backup: 404,
   no_history: 503,
@@ -652,6 +655,7 @@ const STATUS: Partial<Record<Reason, 400 | 401 | 403 | 404 | 409 | 410 | 413 | 4
   too_many_studios: 429,
   too_many_email_changes: 429,
   too_many_test_mails: 429,
+  same_sender: 409,
   no_mail_sender: 409,
   closed_for_now: 503,
   internal: 500,

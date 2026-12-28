@@ -28,7 +28,7 @@ const { SpendingLimits } = await from(import.meta.glob("../src/ops/limits.tsx"))
 const { MailFails } = await from(import.meta.glob("../src/strip.tsx"));
 
 const now = (state: MailNow["state"], more: Partial<MailNow> = {}): MailNow => ({ state, since: 1, code: null, says: `It is ${state}.`, next: "Run `bun run setup`.", link: { name: "Email Sending", url: "https://dash.example.test/" }, codes: null, ...more });
-const mail = (more: Partial<OpsMail> = {}): OpsMail => ({ mail: now("not_tested"), from: "scores@studio.example", owner: "owner@studio.example", alert_to: null, alert_to_fails: null, alerts: "on", first_setup: null, steps: ["plan", "mail", "who"], tests_left: 10, ...more });
+const mail = (more: Partial<OpsMail> = {}): OpsMail => ({ mail: now("not_tested"), from: "scores@studio.example", players_from: null, owner: "owner@studio.example", alert_to: null, alert_to_fails: null, alerts: "on", first_setup: null, steps: ["plan", "mail", "who"], tests_left: 10, ...more });
 const html = (page: unknown, props: object = {}, read: OpsMail = mail()) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(MailContext, { value: { data: read, reload: async () => {} } }, createElement(page as never, props))));
 const form = (it: OpsMail, more: object = {}) => html(AlertMail, { it, reload: async () => {}, ...more });
 const copy = { ...COPY, copy: {} };
@@ -62,10 +62,17 @@ it("opens a new copy with the step that comes next, each with a way past it", ()
 });
 
 it("says what each state of email needs", () => {
-  const none = form(mail({ mail: now("no_sender") }));
-  for (const text of ["It is no_sender.", "<code>bun run setup</code>", "https://dash.example.test/"]) expect(none, text).toContain(text);
-  expect(none).not.toContain("Send a test mail");
-  const free = whyOf("E_RECIPIENT_PLAN_RESTRICTED");
+  // The page takes the sender itself, with an idea from the address of the copy. Cloudflare is named only once a mail did not go out.
+  for (const [hostname, value] of [["scoreroost.studio.example", "scores@studio.example"], ["studio.example", "scores@studio.example"], ["studio.co.example", ""], ["games.studio.co.example", "scores@studio.co.example"], ["scoreroost.me.workers.dev", ""], ["127.0.0.1", ""], ["localhost", ""]]) {
+    vi.stubGlobal("location", { hostname });
+    const none = form(mail({ mail: now("no_sender"), from: null }));
+    for (const text of ["Send from", `value="${value}"`, "Save and send a test mail", "Without a domain at Cloudflare"]) expect(none, `${hostname} ${text}`).toContain(text);
+    for (const text of ["dash.", "wrangler", "bun run", "Mail comes from", "I have a code"]) expect(none, text).not.toContain(text);
+  }
+  vi.unstubAllGlobals();
+  const off = form(mail({ mail: now("fails", whyOf("E_SENDER_DOMAIN_NOT_AVAILABLE", "scores@studio.example")) }));
+  for (const text of ["Cloudflare doesn&#x27;t send mail for studio.example yet", "Pick studio.example", "Open Email Sending"]) expect(off, text).toContain(text);
+  const free = whyOf("E_RECIPIENT_PLAN_RESTRICTED", "scores@studio.example");
   const fails = form(mail({ mail: now("fails", free) }));
   for (const text of [free.says, "Destination addresses", "Send a test mail"]) expect(fails, text).toContain(text);
   expect(form(mail({ tests_left: 0 }))).toContain("after midnight UTC");
@@ -95,7 +102,7 @@ it("takes an address only with its code, and tells an old code from a wrong one"
   const onward = vi.fn(async () => {});
   const it = mail();
   const view = mount(() => AlertMail({ it, reload: async () => {}, onward }));
-  one(view.out, "Field").props.onChange("Team@studio.example");
+  all(view.out, ({ type }) => type?.name === "Field")[1]!.props.onChange("Team@studio.example");
   await settle();
   api.mockResolvedValueOnce({ sent: true, why: null, now: it });
   one(view.out, "form").props.onSubmit({ preventDefault() {} });
@@ -127,11 +134,36 @@ it("takes an address only with its code, and tells an old code from a wrong one"
 it("shows why a test mail did not go out, and asks for no code", async () => {
   pressed = true;
   const view = mount(() => AlertMail({ it: mail(), reload: async () => {} }));
-  api.mockResolvedValueOnce({ sent: false, why: whyOf("E_DELIVERY_FAILED"), now: mail() });
+  api.mockResolvedValueOnce({ sent: false, why: whyOf("E_DELIVERY_FAILED", "scores@studio.example"), now: mail() });
   one(view.out, "form").props.onSubmit({ preventDefault() {} });
   await settle();
   expect(one(view.out, "Why").props.why.code).toBe("E_DELIVERY_FAILED");
   expect(all(view.out, ({ type }) => type?.name === "CodeStep")).toHaveLength(0);
   expect(words(view.out)).toContain("owner@studio.example");
   view.end();
+});
+
+it("saves a new sender with its test mail, and says which one still counts when that fails", async () => {
+  pressed = true;
+  const it = mail({ mail: now("works") });
+  const view = mount(() => AlertMail({ it, reload: async () => {} }));
+  const fields = () => all(view.out, ({ type }) => type?.name === "Field");
+  fields()[0]!.props.onChange(" New@Other.example ");
+  await settle();
+  expect(words(view.out)).toContain("Save and send a test mail");
+  api.mockResolvedValueOnce({ sent: false, why: whyOf("E_SENDER_DOMAIN_NOT_AVAILABLE", "new@other.example"), now: it });
+  one(view.out, "form").props.onSubmit({ preventDefault() {} });
+  await settle();
+  expect(api).toHaveBeenLastCalledWith("/api/ops/mail/test", { method: "POST", body: { to: "owner@studio.example", from: "new@other.example" } });
+  expect(one(view.out, "Why").props.why.next).toContain("Pick other.example");
+  expect(words(one(view.out, "Why").props.children)).toContain("mail still comes from scores@studio.example");
+  view.end();
+});
+
+it("gives the codes to players a sender of their own in the settings only", async () => {
+  expect(form(mail())).toContain("Codes to players from another address");
+  expect(form(mail(), { onward: async () => {} })).not.toContain("Codes to players");
+  expect(form(mail())).not.toContain("Use the usual sender");
+  const own = form(mail({ players_from: "codes@play.example" }));
+  for (const text of ["<details open", "Use the usual sender", "codes@play.example"]) expect(own, text).toContain(text);
 });

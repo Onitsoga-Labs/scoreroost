@@ -128,7 +128,7 @@ export async function watch(env: Env, now: number): Promise<string> {
   await env.DB.prepare("DELETE FROM ops_setting WHERE name = 'alert_to' AND value ->> 'owner' <> ?").bind(ownerMark(env)).run();
   // A failure here must not hold back the alerts below.
   await tellLimits(env, limits, now).catch((error: Error) => report({ event: "limit_mail_failed", name: error.name, message: error.message }));
-  if (canMail(env) && new Date(now).getUTCHours() === TELL_HOUR) await tellReported(env, now);
+  if (new Date(now).getUTCHours() === TELL_HOUR && (await canMail(env))) await tellReported(env, now);
   const late = jobs.filter((job) => job.late);
   if (errors.high) await alert("errors", `rise ${day}`, DAY, "far more errors than usual", `Errors in the last full hour: ${errors.last}\nUsual in an hour: ${errors.usual.toFixed(1)}\nA new version, a fault at Cloudflare or a flood of calls can be the reason.\n${desk("/errors")}`);
   for (const { job, last } of late) {

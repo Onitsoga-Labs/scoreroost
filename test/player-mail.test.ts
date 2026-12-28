@@ -40,7 +40,8 @@ beforeEach(async () => {
     mails.push(mail);
     return { messageId: "1" };
   };
-  Object.assign(env, { EMAIL: { send }, MAIL_FROM: "sign-in@scoreroost.test", PLAYER_MAIL_FROM: "codes@play.scoreroost.test" });
+  Object.assign(env, { EMAIL: { send }, MAIL_FROM: "sign-in@scoreroost.test" });
+  await env.DB.prepare("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('player_mail_from', 'codes@play.scoreroost.test')").run();
   await env.DB.batch(["verification", "spend_day"].map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
   vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("No address is asked."));
   for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...said) => void logged.push(said.map(String).join(" ")));
@@ -448,7 +449,9 @@ describe("mails", () => {
     await env.DB.prepare('UPDATE "user" SET email = ? WHERE id = ?').bind(env.OPS_ROOT_EMAIL, `owner of ${workspace}`).run().catch(() => undefined);
     const owns = await env.DB.prepare('SELECT 1 FROM "user" WHERE id = ? AND email = ?').bind(`owner of ${workspace}`, env.OPS_ROOT_EMAIL).first();
     if (owns) expect(await playerMailOf(env, workspace)).toBe("ready");
-    Object.assign(env, { MAIL_FROM: "", PLAYER_MAIL_FROM: "" });
+    Object.assign(env, { MAIL_FROM: "" });
+    expect(await playerMailOf(env, workspace)).not.toBe("no_sender");
+    await env.DB.prepare("DELETE FROM ops_setting WHERE name = 'player_mail_from'").run();
     expect(await playerMailOf(env, workspace)).toBe("no_sender");
     Object.assign(env, { MAIL_FROM: "sign-in@scoreroost.test" });
     expect(await playerMailOf(env, workspace)).not.toBe("no_sender");
@@ -460,24 +463,24 @@ describe("mails", () => {
   });
 
   it("have fixed parts, and an app's name cannot put an address or a header in", () => {
-    const from = { AUTH_ORIGIN: SITE, PLAYER_MAIL_FROM: "", MAIL_FROM: "sign-in@scoreroost.test" };
+    const from = [{ AUTH_ORIGIN: SITE }, "codes@play.scoreroost.test"] as const;
     for (const name of ["evil.example/login", "Nest\r\nBcc: ann@people.example", "\u202Eelpmaxe.live", 'A" <x@evil.example>', "https://evil.example", "x".repeat(300)]) {
-      const { subject, text, from: sender } = mailWith(from, name, "sr_pk_x", "ABCDEFGHJK", false, {});
+      const { subject, text, from: sender } = mailWith(...from, name, "sr_pk_x", "ABCDEFGHJK", false, {});
       expect(subject, name).not.toMatch(/[\r\n\u202A-\u202E\u2066-\u2069@]|evil\.example/);
       expect(sender.name, name).not.toMatch(/[\r\n\u202A-\u202E\u2066-\u2069@<>"]|evil\.example/);
       expect(text, name).not.toMatch(/evil\.example|people\.example|[\u202A-\u202E]/);
       expect(sender.name.length).toBeLessThanOrEqual(60);
     }
-    const own = mailWith(from, "Nest", "sr_pk_x", "ABCDEFGHJK", false, { subject: "Come in", hello: "Welcome back.", end: "Good luck." });
+    const own = mailWith(...from, "Nest", "sr_pk_x", "ABCDEFGHJK", false, { subject: "Come in", hello: "Welcome back.", end: "Good luck." });
     expect(own.subject).toBe("Come in");
     for (const part of ["ABCDE-FGHJK", "Never tell this code to anyone.", `Sent by ${SITE} for this game, "Nest".`, "Welcome back.", "Good luck."]) expect(own.text).toContain(part);
     expect(own.text).toContain('Type it only in "Nest".\n');
     // Where the player types it in the browser, the mail names that place.
     // Alone on its line: a dot after it would become a part of the link.
-    for (const [forDelete, path] of [[false, "/play/sr_pk_x"], [true, "/play/sr_pk_x/delete"]] as const) expect(mailWith(from, "Nest", "sr_pk_x", "ABCDEFGHJK", forDelete, {}, true).text).toContain(`Type it only in "Nest" or on its page:\n${SITE}${path}\n`);
-    expect(mailWith(from, "Nest", "sr_pk_x", "ABCDEFGHJK", true, { subject: "Come in", hello: "Welcome back." }).text).toMatch(/^This code deletes your account in "Nest"\./);
-    expect([own.subject, mailWith(from, "Nest", "sr_pk_x", "ABCDEFGHJK", false, {}).subject].join()).not.toContain("ABCDE");
-    expect(mailWith(from, "\u202E", "sr_pk_x", "ABCDEFGHJK", false, {}).from.name).toBe("A game");
+    for (const [forDelete, path] of [[false, "/play/sr_pk_x"], [true, "/play/sr_pk_x/delete"]] as const) expect(mailWith(...from, "Nest", "sr_pk_x", "ABCDEFGHJK", forDelete, {}, true).text).toContain(`Type it only in "Nest" or on its page:\n${SITE}${path}\n`);
+    expect(mailWith(...from, "Nest", "sr_pk_x", "ABCDEFGHJK", true, { subject: "Come in", hello: "Welcome back." }).text).toMatch(/^This code deletes your account in "Nest"\./);
+    expect([own.subject, mailWith(...from, "Nest", "sr_pk_x", "ABCDEFGHJK", false, {}).subject].join()).not.toContain("ABCDE");
+    expect(mailWith(...from, "\u202E", "sr_pk_x", "ABCDEFGHJK", false, {}).from.name).toBe("A game");
   });
 });
 

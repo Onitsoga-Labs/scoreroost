@@ -3,7 +3,7 @@ import type { Me, OpsMail, OpsSettings } from "../worker/contract";
 import { useData } from "./api";
 import { AppList, AppPage } from "./ops/apps";
 import { Directory } from "./ops/directory";
-import { CountAgain } from "./ops/kit";
+import { Alone, CountAgain } from "./ops/kit";
 import { License } from "./ops/license";
 import { SpendingLimits } from "./ops/limits";
 import { MailContext } from "./ops/mail";
@@ -25,7 +25,7 @@ const PAGES = [
   ["/ops/developers", SIGN.players, "Developers"],
   ["/ops/studios", SIGN.studio, "Studios"],
   ["/ops/apps", SIGN.app, "Apps"],
-  ["/ops/directory", SIGN.directory, "Directory"],
+  ["/ops/directory", SIGN.directory, "Public game list"],
   ["/ops/usage", SIGN.cost, "Usage and cost"],
   ["/ops/limits", SIGN.limit, "Spending limits"],
   ["/ops/errors", SIGN.errors, "Errors and jobs"],
@@ -49,23 +49,28 @@ function Shell() {
         </Loaded>
       </main>
     );
+  const { alone, directory } = gate.data;
+  // While it is off and nobody else has a login, its page is reached from Settings only.
+  const pages = alone && directory === "off" ? PAGES.filter(([to]) => to !== "/ops/directory") : PAGES;
   return (
     <Frame
       home="/ops"
-      places={[...PAGES.map(([to, icon, label]) => ({ id: to, label, icon, to, kind: "Owner's desk", group: "Owner's desk" })), { id: "/app", label: "Your apps", icon: "arrow-left", to: "/app", group: "Go to" }]}
+      places={[...pages.map(([to, icon, label]) => ({ id: to, label, icon, to, kind: "Owner's desk", group: "Owner's desk" })), { id: "/app", label: "Your apps", icon: "arrow-left", to: "/app", group: "Go to" }]}
       pages={
         <div>
           <h2>Owner's desk</h2>
-          {PAGES.map(([to, icon, name]) => <To key={to} to={to} icon={icon} end={to === "/ops"}>{name}{to === "/ops/errors" && <OpenErrors n={me.data?.desk?.errors} />}</To>)}
+          {pages.map(([to, icon, name]) => <To key={to} to={to} icon={icon} end={to === "/ops"}>{name}{to === "/ops/errors" && <OpenErrors n={me.data?.desk?.errors} />}</To>)}
         </div>
       }
       last={<To to="/app" icon="arrow-left">Your apps</To>}
     >
       <MailContext value={mail}>
         <CountAgain value={me.reload}>
-          <UnderHead value={<MailFails mail={mail.data?.mail} />}>
-            <Outlet />
-          </UnderHead>
+          <Alone value={{ is: alone, look: gate.reload }}>
+            <UnderHead value={<MailFails mail={mail.data?.mail} />}>
+              <Outlet />
+            </UnderHead>
+          </Alone>
         </CountAgain>
       </MailContext>
     </Frame>

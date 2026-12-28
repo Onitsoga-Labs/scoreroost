@@ -149,7 +149,7 @@ export function PlayerAccounts({ setup, reload }: { setup: Rewards; reload: () =
 
 const MAILS = PRODUCTS.mails;
 const WHY_NO_MAIL = {
-  no_sender: <>This copy has no address that sends codes. Whoever runs it sets one up at Cloudflare. <a href="/docs/player-accounts#email">Set up codes by email</a></>,
+  no_sender: <>This copy has no address that sends codes. Whoever runs it can set one on the owner's desk, in the settings. <a href="/docs/player-accounts#email">Set up codes by email</a></>,
   no_yes: "The owner of this copy hasn't allowed your studio to send codes to players yet. Ask them to turn on “Player mail” for it on their desk.",
 };
 

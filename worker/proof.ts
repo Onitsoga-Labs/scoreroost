@@ -87,7 +87,7 @@ const tellLost = (env: Env, app: string, host: string) =>
     env,
     app,
     "We can no longer see that your site is yours",
-    (name) => `Three weeks in a row we did not find our code at ${host}, so your app ${name} is not shown in the directory now.\n\nPut the TXT record or the file back, check it in the settings of your app, and it waits for our yes again.\n`,
+    (name) => `Three weeks in a row we did not find our code at ${host}, so your app ${name} is not shown on the public game list now.\n\nPut the TXT record or the file back, check it in the settings of your app, and it waits for our yes again.\n`,
     "last",
   );
 

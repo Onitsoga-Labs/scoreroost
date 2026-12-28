@@ -46,7 +46,7 @@ async function load(open: boolean) {
     ...(await from(import.meta.glob("../src/ops/license.tsx"))),
   } as Record<string, any>;
 }
-const mail: OpsMail = { mail: { state: "works", since: 1, code: null, says: "", next: null, link: null, codes: null }, from: "a@studio.example", owner: "owner@studio.example", alert_to: null, alert_to_fails: null, alerts: "on", first_setup: "list", steps: ["plan", "mail", "who", "list"], tests_left: 10 };
+const mail: OpsMail = { mail: { state: "works", since: 1, code: null, says: "", next: null, link: null, codes: null }, from: "a@studio.example", players_from: null, owner: "owner@studio.example", alert_to: null, alert_to_fails: null, alerts: "on", first_setup: "list", steps: ["plan", "mail", "who", "list"], tests_left: 10 };
 const html = (page: unknown, props: object = {}) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(page as never, props)));
 const asked = { email: " Ann@Studio.example ", game: "Owl Run", link: "https://owl.example/", kinds: ["updates", "license"] };
 

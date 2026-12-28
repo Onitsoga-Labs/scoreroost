@@ -12,6 +12,7 @@ import { codesToNew } from "../worker/new-email";
 import { erasePlayer } from "../worker/players";
 import { Agent, MCP, Person, SITE, call, countingLimit } from "./agent";
 import { room } from "./room";
+import { turns } from "./wait";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -246,6 +247,7 @@ describe("deleting an account", () => {
 
     expect((await api(ann.person, "DELETE", "", { email: email.toUpperCase() })).body).toEqual({ deleted: true });
 
+    await turns(100); // The last mails about her account are counted beside the calls.
     const after = await dump();
     const kept: [string, Record<string, unknown>][] = [];
     for (const [table, rows] of Object.entries(after)) {

@@ -61,7 +61,7 @@ export const EVENTS: Record<string, Meaning> = {
   ai_check_failed: { says: "Workers AI did not answer, so something was not checked. New names may be waiting for it.", next: AGAIN },
   picture_left: { says: "The file of a picture that was taken away is still stored. Nobody can see it.", next: AGAIN },
   export_failed: { says: "The file with the data of an app or a studio was not finished.", next: "Whoever asked for it can try again." },
-  directory_wire_failed: { says: "The directory could not show the board of one app.", next: AGAIN },
+  directory_wire_failed: { says: "The public game list could not show the board of one app.", next: AGAIN },
   // Messages.
   // Push.
   push_key_refused: { says: "Apple, Google or a browser maker refused the key that sends push messages, so nothing rings on those devices.", next: "Look at the key in the studio's settings. A key that was deleted at Apple or Google has to be replaced, and so does one that was copied for another team or project." },

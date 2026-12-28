@@ -25,7 +25,7 @@ export const LAST_DAY = "(SELECT value FROM ops_setting WHERE name = 'last_day')
 export const GOES_ON = "NOT EXISTS (SELECT 1 FROM ops_setting WHERE name = 'last_day')";
 export const isEnding = async (db: D1Database) => !(await db.prepare(`SELECT 1 WHERE ${GOES_ON}`).first());
 
-/** Only the names above. The same table holds the license, the limits with what is used of them, the address for alerts and the state of email. No answer of these settings carries one. */
+/** Only the names above. The same table holds the license, the limits with what is used of them, the addresses for mail and the state of email. No answer of these settings carries one. */
 export async function settings(db: D1Database): Promise<Record<Setting, string>> {
   const { results } = await db.prepare("SELECT name, value FROM ops_setting WHERE name IN (SELECT value FROM json_each(?))").bind(JSON.stringify(Object.keys(SETTINGS))).all<{ name: string; value: string }>();
   return { ...SETTINGS, ...Object.fromEntries(results.map(({ name, value }) => [name, value])) };

@@ -1,15 +1,15 @@
 import { env as ours } from "cloudflare:workers";
 import { type Rank, takeMail } from "./guard";
 import { takeOne } from "./limit";
-import { alertTo, noteAlertTo, noteSend } from "./mail-state";
+import { alertTo, noteAlertTo, noteSend, sendersOf, usualSender } from "./mail-state";
 import { report } from "./report";
 import { runBy } from "./settings";
 
 /** The one person who may open the desk. They always get in, also when nobody added them. */
 export const isOwner = (email: string, { OPS_ROOT_EMAIL }: Pick<Env, "OPS_ROOT_EMAIL"> = ours) => !!OPS_ROOT_EMAIL && email.toLowerCase() === OPS_ROOT_EMAIL.trim().toLowerCase();
 
-/** Whether we can send an email at all. Without a sender address everything that needs an email stays off, and that includes sign-in. */
-export const canMail = (env: Env) => !!env.MAIL_FROM;
+/** Whether we can send an email at all. Without a sender address everything that needs an email stays off, and that includes sign-in. It throws when D1 does not answer, so that nothing takes that for "no sender". */
+export const canMail = async (env: Env) => !!(await sendersOf(env)).from;
 
 /** Who runs this copy, at the foot of each mail. A mail goes out without it when D1 does not answer. */
 async function foot(db: D1Database) {
@@ -25,16 +25,18 @@ export const mailPlace = async (env: Env, to: string, rank: Rank) => isOwner(to,
 
 /** Sends one plain email. False when it did not go out, also when the limit for mail leaves none for this `rank`. The caller decides what that means. `from`: a mail to a player, which names its game and not who runs the copy. `placed`: the caller has asked for the place, or has a count that stands for it. */
 export async function sendMail(env: Env, { to, subject, text, rank = "usual", placed = false, from }: { to: string; subject: string; text: string; rank?: Rank; placed?: boolean; from?: { email: string; name: string } }): Promise<boolean> {
-  if (!from && !canMail(env)) return false;
+  const usual = await usualSender(env);
+  if (!from && !usual) return false;
   if (!placed && !(await mailPlace(env, to, rank).catch(() => false))) return false;
-  return (await deliver(env, { to, subject, text, from })) === null;
+  return (await deliver(env, { to, subject, text, from }, undefined, usual)) === null;
 }
 
 /** Gives one mail to Cloudflare, without any count. Null when it was taken, else the code of the failure. What it learns about email in this copy goes to worker/mail-state.ts. `what`: an alert, to where the alerts go, or a test mail, whose failure is an answer on the page and no error of its own. */
-export async function deliver(env: Env, { to, subject, text, from }: { to: string; subject: string; text: string; from?: { email: string; name: string } }, what?: "alert" | "test"): Promise<string | null> {
+export async function deliver(env: Env, { to, subject, text, from }: { to: string; subject: string; text: string; from?: { email: string; name: string } }, what?: "alert" | "test", usual?: string): Promise<string | null> {
   let failed: string | null = null;
+  usual ??= await usualSender(env);
   try {
-    await env.EMAIL.send({ from: from ?? { email: env.MAIL_FROM, name: "ScoreRoost" }, to, subject, text: from ? text : `${text}${await foot(env.DB)}` });
+    await env.EMAIL.send({ from: from ?? { email: usual, name: "ScoreRoost" }, to, subject, text: from ? text : `${text}${await foot(env.DB)}` });
   } catch (error) {
     // The message can quote the address. The code says what went wrong.
     const { name, code } = error as { name?: string; code?: string };
@@ -42,7 +44,7 @@ export async function deliver(env: Env, { to, subject, text, from }: { to: strin
     if (what !== "test") report({ event: "mail_failed", name: failed }, !(what || isOwner(to, env)));
   }
   // Mail to players can have a sender of its own, which says nothing about this one.
-  if (!from || from.email === env.MAIL_FROM) await noteSend(env, { code: failed, ours: what === "alert" || isOwner(to, env) });
+  if (!from || from.email === usual) await noteSend(env, usual, { code: failed, ours: what === "alert" || isOwner(to, env) });
   return failed;
 }
 
@@ -105,8 +107,8 @@ const fill = (text: string, { studio = "", from = 0, until = 0 }: Words) => text
 
 /** Tells a person about a change that matters for their safety. A deleted account has no row, so give its address. An address has no limit an hour. Never throws. Says whether the mail went out. */
 export async function notify(env: Env, user: string | { email: string }, what: keyof typeof NOTICES, words: Words = {}): Promise<boolean> {
-  if (!canMail(env)) return false;
   try {
+    if (!(await canMail(env))) return false;
     if (typeof user === "string" && !(await takeOne(`notice:${OWN_COUNT.has(what) ? `${what}:` : ""}${user}`, NOTICES_AN_HOUR, Date.now() + 3_600_000))) return false;
     const to = typeof user === "string" ? await env.DB.prepare('SELECT email FROM "user" WHERE id = ?').bind(user).first<string>("email") : user.email;
     return !!to && (await sendMail(env, { to, subject: NOTICES[what][0], text: `${fill(NOTICES[what][1], words)}\n`, rank: LASTING.has(what) ? "usual" : "last" }));
