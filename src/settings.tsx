@@ -12,6 +12,7 @@ import { SpendingLimits } from "./limits";
 import { LogoField } from "./logo-field";
 import { BannerField } from "./looks";
 import { PlayerAccounts } from "./player-accounts";
+import { NamesSeen } from "./blocked-names";
 import { PlayerSettings } from "./player-settings";
 import { PrivacyPart } from "./privacy";
 import "./settings.css";
@@ -80,8 +81,8 @@ export function Settings() {
   if (!may.clear)
     return (
       <Page title="Settings">
-        <p className="quiet">An owner or an admin of {workspace.name} can change this app. You can see its limits, its AI checks, its game versions, and what players can do together.</p>
-        <div className="settings">{limits}<ChecksSeen /><SocialSeen /><VersionsSeen /></div>
+        <p className="quiet">An owner or an admin of {workspace.name} can change this app. You can see its limits, its blocked names, its AI checks, its game versions, and what players can do together.</p>
+        <div className="settings">{limits}<NamesSeen /><ChecksSeen /><SocialSeen /><VersionsSeen /></div>
       </Page>
     );
   return (
@@ -118,6 +119,7 @@ export function Settings() {
           </>
         )}
         {!may.manage && limits}
+        {!may.manage && <NamesSeen />}
         {!may.manage && <ChecksSeen />}
         {!may.manage && <SocialSeen />}
         {!may.manage && <VersionsSeen />}

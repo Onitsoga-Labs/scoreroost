@@ -9,7 +9,8 @@ import { MAIL_SAYS, MOST_RETURNS, OWN_WORDS, SIGNED_IN_DAYS, SIGN_IN_ID, mayRetu
 import { api, useAct, useCheck, useData } from "./api";
 import { useApp } from "./app";
 import { useRows } from "./motion";
-import { Turn, linesOf } from "./player-settings";
+import { linesOf } from "./blocked-names";
+import { Turn } from "./player-settings";
 import { Color, HEX, hexIn } from "./share";
 import type { Thing } from "./signs";
 import { Ask, Button, Check, Code, Drawn, Field, Loaded, Num, Part, Pick, Sign, Stage, State, Suggest, Wrong, count, focusIt, moved, takeOut, useTell, useWayTo, wrongNumber } from "./ui";

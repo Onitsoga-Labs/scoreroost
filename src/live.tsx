@@ -3,10 +3,10 @@ import { Link } from "react-router";
 import { DAY, HOUR, MINUTE } from "../worker/app-object/day";
 import type { EventLine } from "../worker/contract";
 import { useApp } from "./app";
-import { Did, codesOf, partsOf, sentByGame } from "./events";
+import { Did, codesOf, nobodyOf, partsOf, sentByGame } from "./events";
 import "./live.css";
 import { still } from "./motion";
-import { Button, Go, Stage, State, When, lastCame, since } from "./ui";
+import { Button, Go, Named, Stage, State, When, lastCame, since } from "./ui";
 
 /*
  * The last events of an app on one wire of time. One egg is one event, and right is now. What was refused hangs under the wire as an outline.
@@ -255,7 +255,7 @@ function paint(canvas: HTMLCanvasElement, scene: RefObject<Scene>) {
 }
 
 /** One event in a line of words. */
-const inWords = (event: EventLine, ahead?: number) => `${event.player ?? "Player not kept"}, ${since(event.received_at, ahead)}: ${partsOf(event).map(({ text }) => text).join(", ")}`;
+const inWords = (event: EventLine, ahead?: number) => `${event.label ?? event.player ?? nobodyOf(event)}, ${since(event.received_at, ahead)}: ${partsOf(event).map(({ text }) => text).join(", ")}`;
 
 type LiveProps = {
   events?: EventLine[]; // Undefined while we do not know them yet.
@@ -287,7 +287,8 @@ export function Live({ events, held, onHold, pick, onPick, waiting, ready, child
   if (on.length > 0 && fit !== span) setSpan(fit);
   const { ms, says, parts, each } = SPANS[events && !events.length ? SPANS.length - 1 : (span ?? fit)]!; // An empty list says that nothing came in 7 days.
 
-  const first = waited ? on.at(-1) : undefined;
+  const sent = on.filter(({ call }) => !call); // Without the calls that only count as events.
+  const first = waited ? sent.at(-1) : undefined;
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<Scene>(null!);
   scene.current = { waiting, on, fell, look, span: ms, first: first?.id, now, held };
@@ -315,8 +316,8 @@ export function Live({ events, held, onHold, pick, onPick, waiting, ready, child
   // What is kept goes along, or the newest one could not be reached.
   const go = (to: number) => (setOver(undefined), onPick(to >= last ? undefined : on[last - to]), setKept((old) => old && on[last - to]));
   const gone = on[0] ? now() - Date.parse(on[0].received_at) : 0;
-  const long = !waiting && app.last_event_at && (events && !events.length ? app.last_event_at : gone > 10 * MINUTE ? [app.last_event_at, on[0]!.received_at].sort()[1] : undefined); // A game that sends by itself is not on the wire.
-  const alone = !!first && on.length === 1;
+  const long = !waiting && app.last_event_at && (events && !events.length ? app.last_event_at : gone > 10 * MINUTE ? [app.last_event_at, sent[0]?.received_at ?? ""].sort()[1] : undefined); // A game that sends by itself is not on the wire.
+  const alone = !!first && sent.length === 1;
   const title = waiting ? (ready ? "Waiting for the first event" : "Your first event lands here") : alone ? (codesOf(first).length ? "Your first event came, and we refused it" : "Your first event is here") : long ? `The last event came ${lastCame(long, ahead)}` : `The last ${says}`;
   return (
     <Stage
@@ -324,7 +325,7 @@ export function Live({ events, held, onHold, pick, onPick, waiting, ready, child
       title={<span role={waited ? "status" : undefined}>{title}</span>}
       side={!waiting && <Button kind="plain" icon={held ? "arrows-clockwise" : "minus-circle"} onClick={() => onHold(!held)}>{held ? "Go on" : "Hold still"}</Button>}
     >
-      <p className="small quiet">One egg is one event. An outline under the wire was refused{long ? `. The wire goes back ${says === "24 hours" ? "24 hours" : `${says === "hour" || says === "minute" ? "one " : ""}${says}`}` : ""}.{!waiting && sentByGame(app.boards) && " The wire has events from your server only. Scores and actions that the game sends itself are not on it."}</p>
+      <p className="small quiet">One egg is one event{sent.length < on.length && ", or another call that counts, such as an import or a new look"}. An outline under the wire was refused{long ? `. The wire goes back ${says === "24 hours" ? "24 hours" : `${says === "hour" || says === "minute" ? "one " : ""}${says}`}` : ""}.{!waiting && sentByGame(app.boards) && " The wire has events from your server only. Scores and actions that the game sends itself are not on it."}</p>
       {children}
       <div className="scene">
         <canvas
@@ -351,7 +352,7 @@ export function Live({ events, held, onHold, pick, onPick, waiting, ready, child
       {look && (
         <div className="one" ref={words} onPointerEnter={() => setKept(look)} onPointerLeave={(e) => e.currentTarget.contains(document.activeElement) || document.activeElement === reader.current || setKept(undefined)} onFocus={() => setKept(look)} onBlur={(e) => e.currentTarget.contains(e.relatedTarget) || e.relatedTarget === reader.current || setKept(undefined)}>
           <div className="who">
-            {look.player === null ? <b>Player not kept</b> : <Link className={`whole mono long ${look.player.length > 20 ? "many" : ""}`} to={`/app/${app.id}/players#${encodeURIComponent(look.player)}`}>{look.player}</Link>}
+            {look.player === null ? <b>{nobodyOf(look).replace(/^./, (letter) => letter.toUpperCase())}</b> : <Link className={`whole long ${look.name ? "" : "mono"} ${(look.name ?? look.player).length > 20 ? "many" : ""}`} to={`/app/${app.id}/players#${encodeURIComponent(look.player)}`}>{look.name ? <Named name={look.name} tag={look.tag} label={look.label!} /> : look.player}</Link>}
             <span className="small quiet"><When time={look.received_at} ahead={ahead} /></span>
           </div>
           <Did event={look} />

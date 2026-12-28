@@ -19,6 +19,7 @@ import { multiplayer } from "./multiplayer";
 import { notifications } from "./notifications";
 import { partyGames } from "./party-games";
 import { playerLevels } from "./player-levels";
+import { progress } from "./progress";
 import { showcase } from "./showcase";
 import { simulator } from "./simulator";
 import { streaks } from "./streaks";
@@ -29,4 +30,4 @@ import { yourCloud } from "./your-cloud";
 import type { Show } from "./frame";
 
 /** Every page of the website besides the home page and the docs. */
-export const SHOWS: Show[] = [leaderboards, streaks, achievements, currencies, leagues, fairPlay, simulator, embeds, agents, everything, tournaments, multiplayer, matchmaking, turnBasedGames, partyGames, items, notifications, invites, playerLevels, liveOps, dailyPuzzles, arcadeGames, learningApps, showcase, why, yourCloud, deploy, playfabAlternative, lootlockerAlternative, nakamaAlternative, colyseusAlternative, trophyAlternative];
+export const SHOWS: Show[] = [leaderboards, streaks, achievements, currencies, leagues, fairPlay, simulator, embeds, agents, everything, tournaments, multiplayer, matchmaking, turnBasedGames, partyGames, items, notifications, invites, playerLevels, liveOps, dailyPuzzles, arcadeGames, learningApps, showcase, why, yourCloud, deploy, progress, playfabAlternative, lootlockerAlternative, nakamaAlternative, colyseusAlternative, trophyAlternative];

@@ -3,6 +3,7 @@ import type { Room } from "../guard";
 import { PROOFS, SIGNING_KEYS } from "../numbers";
 import { type Board, boardFor } from "./board";
 import { DAY, MINUTE, windowOf } from "./day";
+import type { Called } from "./log";
 import { isMade } from "./made";
 import { queue } from "./outbox";
 import { type NameRow, allNumbered, named } from "./player";
@@ -168,16 +169,16 @@ export function readProof(store: Store, id: string, now: number): Refusal | (Ret
 
 /** The yes or the no. The score goes in both, in one change with what it does, so it counts once. It counts with the time and the period in which it was sent. */
 export function answerProof(store: Store, id: string, ok: boolean, budget: Room, now: number): Refusal | Outcome {
-  return oneCall<Refusal | Outcome>(store, budget, now, () => {
+  const what: Called = { call: "proof" };
+  return oneCall<Refusal | Outcome>(store, what, budget, now, () => {
     const found = find(store, id, now);
     if ("refused" in found) return found;
     const { row, board } = found;
+    what.player = row.player;
     store.all("DELETE FROM waiting_score WHERE id = ?", id);
     store.waiting = undefined;
     if (!ok) return { board: board.key, period: row.period, result: "refused" };
-    const said = land(store, row.number, board, entryOf(board.settings, row, row.period, undefined, row.at), now, true);
-    if (said.reason) store.refuse(said.reason);
-    return said;
+    return land(store, row.number, board, entryOf(board.settings, row, row.period, undefined, row.at), now, true);
   });
 }
 

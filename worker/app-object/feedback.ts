@@ -85,7 +85,7 @@ export type FeedbackSaid = Refusal | { duplicate: true } | { duplicate: false; i
 
 /** From the developer's server. A player who is new comes to exist: somebody may write because the game does not start. */
 export function serverFeedback(store: Store, id: string, sent: FeedbackInput, at: number, key: string, budget: Room, now: number): FeedbackSaid {
-  return oneCall(store, budget, now, (): FeedbackSaid => {
+  return oneCall(store, { call: "feedback", player: id }, budget, now, (): FeedbackSaid => {
     const late = wrongTime(at, now);
     if (late) return late;
     const [player] = store.all<Player>(`SELECT number, (${MADE}) AS made, no_feedback, restricted FROM player WHERE external_id = ?`, id);

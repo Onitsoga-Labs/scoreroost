@@ -180,7 +180,7 @@ it("takes the room from a call", () =>
 it("counts a call of a server for a part, and stops it at the share", () =>
   inside("server", (store) => {
     countLook(store, "ann", { avatar: 1 }, NOW, LOTS, NOW);
-    const call = (key: string, budget = LOTS) => playerCall(store, "ann", key, budget, NOW, () => (spend(store, 10), { duplicate: false }), "items");
+    const call = (key: string, budget = LOTS) => playerCall(store, "points", "ann", key, budget, NOW, () => (spend(store, 10), { duplicate: false }), "items");
     expect(call("a")).toEqual({ duplicate: false });
     expect(store.today(NOW).items).toBeGreaterThan(10);
     const { items } = store.today(NOW);

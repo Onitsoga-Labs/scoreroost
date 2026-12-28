@@ -1,0 +1,15 @@
+/* /progress: the live board in a frame, KanbanMCP's logo under it, and how a card moves. */
+.live { margin-block: clamp(2rem, 6vh, 4rem) 0; }
+.live iframe { display: block; width: 100%; height: min(82svh, 60rem); border: 1px solid var(--edge); border-radius: var(--r-3) var(--r-3) 0 0; background: var(--nest); color-scheme: dark; }
+.live figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-5); padding: var(--s-2) var(--s-4); border: 1px solid var(--edge); border-top: 0; border-radius: 0 0 var(--r-3) var(--r-3); background: var(--nest); color: var(--ink-2); font-size: var(--t-2); }
+.live a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.live .alone { margin-left: auto; color: var(--egg); text-underline-offset: 0.2em; }
+.kanbanmcp text { font: 600 32px/1 var(--mono); }
+.turns { border-top: 1px solid var(--line); }
+.turns li { padding-block: var(--s-5); border-bottom: 1px solid var(--line); }
+.turns h3 { font-size: var(--t-5); font-weight: 650; letter-spacing: -0.02em; }
+.turns p { max-width: 48ch; margin-top: var(--s-2); color: var(--ink-2); }
+.ask-us p { max-width: 48ch; font-size: clamp(1.0625rem, 1.25vw, 1.25rem); }
+.ask-us p + p { margin-top: var(--s-5); }
+
+@media (max-width: 40rem) { .live .alone { margin-left: 0; } }

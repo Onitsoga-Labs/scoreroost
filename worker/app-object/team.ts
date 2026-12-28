@@ -4,6 +4,7 @@ import { checkName, formOf, sameName } from "../player-name";
 import type { BoardSettings, NameDecision } from "../schemas";
 import type { Board } from "./board";
 import { HIDDEN } from "./hidden";
+import { type Called, countCall } from "./log";
 import { DECIDED, NO_NAME, type NameRow, allNumbered, allowText, atHome, drawTag, forget, hasName, heldNames, hold, isChecked, isRefused, nameSettings, named, namesOn, refuseText, takenName, waitingOf, whyBad } from "./player";
 import { stored } from "./schema";
 import { type Refusal, overBudget } from "./score";
@@ -39,13 +40,12 @@ export const teamId = (store: Store, team: number) => store.all<{ external_id: s
 
 /* ---- The calls of the developer's server. The same call again changes nothing. ---- */
 
-/** It counts as one event, as a look does. What only takes away has no budget and is not counted. */
-const teamCall = <Said extends object>(store: Store, budget: Room, now: number, run: () => Said | Refusal): Said | Refusal =>
+/** It counts as one event and has a line in the log, as a look does. What only takes away has no budget and is not counted. */
+const teamCall = <Said extends object>(store: Store, what: Called, budget: Room, now: number, run: () => Said | Refusal): Said | Refusal =>
   overBudget(store, budget, now) ??
   (store.change(now, () => {
-    store.use("events");
     const said = teamSize(store) ? run() : { refused: "teams_off" as const };
-    if ("refused" in said) store.refuse(said.refused);
+    countCall(store, what, now, said);
     return said as never;
   }) as Said | Refusal);
 
@@ -73,7 +73,7 @@ const waits = (store: Store, team: number) => {
 
 /** Makes a team, or changes its name. `country`: of the player who chose the name, only for the AI check. A refused name refuses the call. With the AI check on, a new name waits, and the old one stays. */
 export const saveTeam = (store: Store, id: string, sent: string | null | undefined, budget: Room, now: number, country: unknown = null) =>
-  teamCall(store, budget, now, () => {
+  teamCall(store, { call: "team" }, budget, now, () => {
     const old = find(store, id);
     const last = (old && waitingOf(store, 1, old.number)?.name) ?? old?.name ?? null; // The last one that was sent.
     let name = last;
@@ -108,7 +108,7 @@ export const saveTeam = (store: Store, id: string, sent: string | null | undefin
 
 /** Puts a player into a team. Whoever is in another one stays there, so that a late retry can never move somebody. Without a `role`, a new member is no leader, and the role of one who is there stays. */
 export const joinTeam = (store: Store, id: string, playerId: string, role: Role | undefined, budget: Room, now: number) =>
-  teamCall(store, budget, now, () => {
+  teamCall(store, { call: "join_team", player: playerId }, budget, now, () => {
     const team = find(store, id);
     if (!team) return { refused: "no_team" };
     const player = playerIn(store, playerId);

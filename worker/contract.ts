@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { Call } from "./call-words";
 import type { AppPart, OwnWords, Tried, TryPart, Wording, WordingState } from "./clef-words";
 import type { Role } from "./gate";
 import type { CopyLimits, Known, Per, Plan, Product } from "./guard-words";
@@ -175,7 +176,7 @@ export type AppInfo = {
   full?: { product: Product; level: Stop["level"] };
   boards: BoardLine[];
   keys: KeyLine[];
-  today: { events: number; used: number | null; players: number; refused: Record<string, number> };
+  today: { events: number; used: number | null; players: number; refused: Record<string, number>; last_line: number }; // `last_line`: the `id` of the newest EventLine when this was read, and -1 without one. A line with a higher one is not in these numbers yet.
   month_players: number;
   days: DayLine[]; // The last 30, oldest first. A day without an event is left out.
   last_event_at: string | null;
@@ -239,11 +240,12 @@ export type TeamInfo = TeamList["teams"][number] & { no_name?: true; name_report
 export type RefusedName = { name: string; until: string };
 /**
  * GET /api/apps/:app/players?from → PlayerList: everybody, who came last first, also a player without an event. `counts` is on the first page only: `total` stops at 10,000, and `new_today` counts those we first heard of today, also by a name alone, by the app's clock in UTC.
+ * GET /api/apps/:app/players?played=today&from → PlayerList without `counts`: who played today, by the app's clock in UTC. A page can be short or empty while `next` is set. `day` is on the first page only: the day counted `players` of them, and null on a test app, whose clock is not that of the counts. When the last page is read and the list is shorter, the others were deleted or became one with another player since.
  * GET …/segments/:segment/players?from → PlayerList without `counts`: who is in the player segment now, for whoever may `clear`. A page can be short or empty while `next` is set. POST …/segments/:segment/find { player } or { name } → PlayersFound with who of them is in it, also none. 404 unknown_segment.
  * POST …/players/find { name } → PlayersFound: whose name begins so, in any spelling, and first who has exactly this one. 50 at most, also none. With its number, such as Ann#7310, one at most.
  */
 export type PlayerLine = Pick<PlayerInfo, "player" | "handle" | "name" | "tag" | "label" | "first_event_at" | "last_day" | "guest" | "made_by_game" | "signed_in"> & { signs_in_with?: Provider[] };
-export type PlayerList = { counts?: { total: number; new_today: number }; players: PlayerLine[]; next: string | null };
+export type PlayerList = { counts?: { total: number; new_today: number }; day?: { day: string; players: number | null }; players: PlayerLine[]; next: string | null };
 export type PlayersFound = { players: PlayerLine[]; more: boolean };
 
 /** POST /api/apps/:app/players/find { player } → PlayerInfo, or 404 no_player. For the beginning of an id that nobody has as a whole, PlayersFound. The same with /copy gives the whole copy as a file. */
@@ -525,10 +527,22 @@ export type MessageLine = { number: number; webhook: string; type: string; creat
 export type Webhooks = { webhooks: WebhookLine[]; messages: MessageLine[] };
 
 /* GET /api/apps/:app/events/csv → the same events with their scores as a file, for whoever may `clear`: worker/csv.ts. */
-/** GET /api/apps/:app/events → { events }, newest first: the last 100 that every board took, and the last 100 of which something was refused (`refused`, or a score with
- * the result "refused"). The oldest line of each kind says how far back that kind reaches. Further back, the list has lines of the other kind only. */
+/**
+ * GET /api/apps/:app/events → EventList, newest first, 100 at most of each of three kinds: events that every board took, all of which something was refused (`refused`, `name_refused`, or a score with the result "refused"), and calls that are no event (`call`).
+ * The oldest line of each kind says how far back that kind reaches. Further back, the list has lines of the other kinds only.
+ */
+export type EventList = { events: EventLine[]; today: LogDay | null }; // `today`: null on a test app, whose clock is not that of the counts.
+/** What today counted, in UTC, and why the list has less. */
+export type LogDay = { day: string; players: number; events: Listed; refused: ({ reason: string } & Listed)[] };
+/** `n`: what the day counted. `listed`: how many of them have a line, where a line of an import counts as its `n`. `why`: only when lines are missing. */
+export type Listed = { n: number; listed: number; why: NotListed[] };
+/**
+ * `full`: there were more than 100 of a kind today, and the older ones are gone. `game`: the game itself sends scores or actions, and those have no line.
+ * `limit`: a spending limit or a share of the day refused it, and that writes no line. `early`: it was refused before it changed anything, such as a call of the game itself. `match`: a match that players started counts its actions without a line. `restored`: a restore on this day emptied the list. `unsure`: none of these is known.
+ */
+export type NotListed = "full" | "game" | "match" | "limit" | "early" | "restored" | "unsure";
 export type EventLine = {
-  id: number; // Rises with each event.
+  id: number; // Rises with each line.
   received_at: string;
   player: string | null;
   handle: string | null;
@@ -539,6 +553,10 @@ export type EventLine = {
   board: string | null; // The board that made us refuse it.
   scores: { board: string; period: string; result: "counted" | "kept" | "refused"; reason?: string }[];
   actions: { name: string; amount?: number }[];
+  call?: Call; // Not an event, but a call that counts as one: `callDid` and `callWanted` in worker/call-words.ts have its sentence. With `refused`, it did nothing.
+  n?: number; // How many events the call counts as, when it is not 1: the lines of an import.
+  gone?: true; // The player was deleted. Only when it came and what was refused of it are left.
+  name_refused?: string; // A code. The event counted, but the name in it was refused.
 };
 
 /** GET /api/apps/:app/keys → { keys }. POST { name, prefix, hash, kind? } answers { name, prefix, kind }. POST …/keys/revoke { name, prefix } answers { revoked: true }.

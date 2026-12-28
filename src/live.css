@@ -50,7 +50,7 @@
 }
 
 /* The events. */
-.sift { display: grid; grid-template-columns: minmax(0, 26rem) auto; justify-content: start; gap: var(--s-3); align-items: end; }
+.sift { display: grid; grid-template-columns: minmax(0, 26rem) auto auto; justify-content: start; gap: var(--s-3); align-items: end; }
 .feed { display: grid; min-width: 0; scroll-margin-top: var(--s-3); }
 .feed > ul:focus { outline: none; }
 .feed-top { position: sticky; z-index: 3; top: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 3.5rem; border-bottom: 1px solid var(--edge); background: var(--nest); }
@@ -98,7 +98,8 @@
   .refusals li { grid-template-columns: minmax(2rem, auto) minmax(0, 1fr); }
   .refusals li > .row { grid-column: 2; }
   .refusals li > .row:empty { display: none; }
-  .sift { grid-template-columns: minmax(0, 1fr); }
+  .sift { display: flex; flex-wrap: wrap; }
+  .sift > :first-child { flex: 1 0 100%; }
   /* A value of live config: its key and what can be done, then the value, then when it changed. */
   .table.config tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); }
   .table.config td { display: block; padding: 0; }

@@ -1,6 +1,7 @@
 import type { Room } from "../guard";
 import { MOST_JOINS } from "../numbers";
 import { HAS_MORE_THAN_BLOCKS, hasAnything } from "./erase";
+import { countCall } from "./log";
 import { SIGN_IN_SHARES, gameCall, no } from "./made";
 import { type MergeInput, type Merged, decide } from "./merge";
 import { dropLinkCode, newCode, ofLinkCode } from "./move";
@@ -120,9 +121,9 @@ export function serverJoin(store: Store, id: string, proof: Proof, choice: Choic
   return (
     overBudget(store, budget, now) ??
     store.change(now, (): JoinRefusal | ({ player: string; merged: boolean } & Pick<Opened, "sign_ins" | "steam_sync"> & Gone) => {
-      store.use("events");
       const said = join(store, account, proof, choice, spend(store, proof), now, () => null);
-      return "refused" in said ? no(store, said) : { player: id, ...said, ...signInLines(store, account.number), ...chooseSteam(store, account.number, proof, now) };
+      countCall(store, { call: "join_sign_in", player: id }, now, said);
+      return "refused" in said ? said : { player: id, ...said, ...signInLines(store, account.number), ...chooseSteam(store, account.number, proof, now) };
     })
   );
 }

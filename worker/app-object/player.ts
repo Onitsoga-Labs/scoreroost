@@ -121,14 +121,14 @@ const isAwaited = (store: Store, table: Table, key: string, but: number) =>
   store.all("SELECT 1 FROM name_check WHERE state = 'waiting' AND name_key = ? AND team = ? AND number <> ? LIMIT 1", key, Number(table === "team"), but).length > 0;
 
 /** Free names near one that is taken. Fewer than 3 only when nearly nothing near it passes our own check, such as for a name in `allow`. */
-export function suggest(store: Store, table: Table, name: string, { longest, spaces, characters, refuse }: Pick<NameSettings, "longest" | "spaces" | "characters" | "refuse">, but: number) {
+export function suggest(store: Store, table: Table, name: string, { longest, spaces, characters, refuse, unblock }: Pick<NameSettings, "longest" | "spaces" | "characters" | "refuse" | "unblock">, but: number) {
   const found = new Set<string>();
   for (let tries = 0; found.size < 3 && tries < 60; tries++) {
     const size = 2 + Math.floor(tries / 20); // Two digits, and more when those are used up.
     const digits = String(randomInt(10 ** (size - 1), 10 ** size));
     if (CODES.test(digits) || /14|18/.test(digits)) continue;
     const cut = [...name].slice(0, longest - size).join("").replace(/\p{Nd}+$/u, ""); // The digits never join others, which could make a code.
-    const checked = checkName(((cut.match(/\p{Nd}/gu)?.length ?? 0) + size > 5 ? cut.replace(/\p{Nd}/gu, "") : cut).trim() + digits, { longest, spaces, characters });
+    const checked = checkName(((cut.match(/\p{Nd}/gu)?.length ?? 0) + size > 5 ? cut.replace(/\p{Nd}/gu, "") : cut).trim() + digits, { longest, spaces, characters, unblock });
     if ("name" in checked && !ownWord(checked.name, refuse) && !hasName(store, table, sameName(checked.name), but) && !isAwaited(store, table, sameName(checked.name), but)) found.add(checked.name);
   }
   return [...found];
@@ -253,7 +253,8 @@ const looksAgain = (store: Store, name: string, player?: { name_day: string | nu
   isChecked(store, name) && !(player && player.name_looks >= SECOND_LOOKS && player.name_day === dateOf(store.now() - store.offset));
 /** Whether our own list says no to a name that waits, so that only the AI check can let it show. */
 export function isDoubted(store: Store, name: string) {
-  const read = checkName(name, { spaces: true, characters: "marks", allow: nameSettings(store).allow });
+  const { allow, unblock } = nameSettings(store);
+  const read = checkName(name, { spaces: true, characters: "marks", allow, unblock });
   return "why" in read && read.why === "word";
 }
 /** Every name that is not settled goes, because a newer one came. A name that was refused stays refused, and one that is kept for the player stays kept. */

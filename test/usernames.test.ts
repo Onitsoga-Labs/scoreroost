@@ -16,7 +16,7 @@ import { readSetup, saveSetup } from "../worker/app-object/setup";
 import { DAY, type Store } from "../worker/app-object/store";
 import { decideTeamName, deleteTeam, readTeam, saveTeam } from "../worker/app-object/team";
 import { type Actor, createApp, opensUp } from "../worker/apps";
-import { checkName, ownWord, sameName } from "../worker/player-name";
+import { BLOCKED, checkName, ownWord, plainOf, sameName } from "../worker/player-name";
 import { restoreRules } from "../worker/restore-rules";
 import { setup as setupSchema } from "../worker/schemas";
 import { madeStudio, secretFor } from "./agent";
@@ -86,6 +86,10 @@ describe("which names count as the same", () => {
 });
 
 describe("the word list", () => {
+  it("folds a text as it reads a name, for the search of the page", () => {
+    for (const [text, plain] of [["Sh1t", "shit"], ["S_h i-t", "shit"], ["Pédé", "pede"], ["Scheiße", "scheisse"], ["4DM1N", "admin"], ["ＦＵＣＫ!", "fuck"], ["Agent 86", "agent86"], ["_ ", ""]] as const) expect(plainOf(text), text).toBe(plain);
+  });
+
   it("stops joined words and codes, and two of the 191 fine names", () => {
     for (const name of ["AdminBob", "TheModerator", "GameStaff", "KKKBoss", "GameDeveloper", "1488_forever", "x8814", "a١٤٨٨", "SupportTeam"]) expect(checkName(name), name).toMatchObject({ why: "word" });
     // Years of birth, a first name in India, and changed games.
@@ -397,7 +401,7 @@ describe("the settings", () => {
   it("has defaults, keeps what is left out, and keeps them while names are off", () =>
     inside("settings", (store) => {
       saveSetup(store, setupSchema.parse({ teams: { size: 5 } }), NOW);
-      const defaults = { from: "server", number: "shared", longest: 20, spaces: false, characters: "plain", change_days: 7, refuse: [], allow: [] };
+      const defaults = { from: "server", number: "shared", longest: 20, spaces: false, characters: "plain", change_days: 7, refuse: [], allow: [], unblock: [] };
       expect(readSetup(store)).not.toHaveProperty("names");
       names(store);
       expect(readSetup(store).names).toEqual(defaults);
@@ -425,8 +429,8 @@ describe("the settings", () => {
     }));
 
   it("refuses what is no setting", () => {
-    for (const sent of [{ longest: 3 }, { longest: 21 }, { number: "some" }, { from: "nobody" }, { change_days: 366 }, { change_days: -1 }, { characters: "all" }, { characters: null }, { refuse: ["--"] }, { refuse: Array(101).fill("word") }, { allow: ["x".repeat(21)] }, { other: 1 }, "on"]) expect(setupSchema.safeParse({ names: sent }).success, JSON.stringify(sent)).toBe(false);
-    for (const sent of [true, false, null, {}, { change_days: null }, { longest: 4, refuse: Array(100).fill("word") }]) expect(setupSchema.safeParse({ names: sent }).success, JSON.stringify(sent)).toBe(true);
+    for (const sent of [{ longest: 3 }, { longest: 21 }, { number: "some" }, { from: "nobody" }, { change_days: 366 }, { change_days: -1 }, { characters: "all" }, { characters: null }, { refuse: ["--"] }, { refuse: Array(101).fill("word") }, { allow: ["x".repeat(21)] }, { unblock: ["night"] }, { unblock: [""] }, { unblock: ["shit", "1488"] }, { other: 1 }, "on"]) expect(setupSchema.safeParse({ names: sent }).success, JSON.stringify(sent)).toBe(false);
+    for (const sent of [true, false, null, {}, { change_days: null }, { longest: 4, refuse: Array(100).fill("word") }, { unblock: ["Shit", " staff "] }, { unblock: BLOCKED.flatMap(({ words }) => words) }]) expect(setupSchema.safeParse({ names: sent }).success, JSON.stringify(sent)).toBe(true);
   });
 
   it("holds for the next name, and not for one that is there", () =>

@@ -607,7 +607,7 @@ describe("apps", () => {
       await running;
       expect(await state.storage.getAlarm()).toBe(null);
       expect(instance.player("player-one")).toBe(null);
-      expect(instance.status(room(100))).toEqual({ boards: [], today: { events: 0, used: 0, players: 0, refused: {} }, last: null, ended_tests: [], ahead: 0 });
+      expect(instance.status(room(100))).toEqual({ boards: [], today: { events: 0, used: 0, players: 0, refused: {}, last_line: -1 }, last: null, ended_tests: [], ahead: 0 });
     });
     await drop(ann, app.id);
   });
@@ -760,9 +760,18 @@ describe("boards, players, events and keys", () => {
     expect(days.text).toBe(`day,action,times,amount\n${today()},puzzle,1,3\n`);
     expect(["Content-Type", "Content-Disposition", "Cache-Control"].map((name) => days.headers.get(name))).toEqual(["text/csv; charset=utf-8", `attachment; filename="actions-760-days-${today()}.csv"`, "no-store"]);
     for (const bad of ["days=761", "days=0", "days=x", "other=1"]) expect((await api(ann, "GET", `/${other.id}/stats/csv?${bad}`)).body.error, bad).toBe("bad_request");
-    // A deleted player is in neither of the lines that name one.
+    // Each number of today has its lines beside it.
+    const played = `/${other.id}/players?played=today`;
+    expect((await api(ann, "GET", `/${other.id}/events`)).body).toMatchObject({ events: [{ id: 1, refused: "too_old" }, { id: 0, player: "-p1" }], today: { day: today(), players: 1, events: { n: 2, listed: 2, why: [] }, refused: [{ reason: "archived", n: 1, listed: 1 }, { reason: "too_old", n: 1, listed: 1 }] } });
+    expect((await api(ann, "GET", `/${other.id}`)).body.today).toMatchObject({ events: 2, players: 1, last_line: 1 });
+    expect((await api(ann, "GET", played)).body).toMatchObject({ day: { day: today(), players: 1 }, players: [{ player: "-p1" }], next: null });
+    expect((await api(ann, "GET", `/${other.id}/players?played=yesterday`)).body.error).toBe("bad_request");
+    // A deleted player is in no line. What was refused, and that something came, stays.
     await api(ann, "POST", `/${other.id}/players/delete`, { player: "-p1" });
-    expect((await api(ann, "GET", `/${other.id}/events/csv`)).text.trimEnd().split("\n")).toHaveLength(2);
+    const left = (await api(ann, "GET", `/${other.id}/events/csv`)).text;
+    expect(left).not.toMatch(/-p1|puzzle/);
+    expect(left.trimEnd().split("\n").slice(1).map((line) => line.split(",").slice(5, 10).join())).toEqual(["call,delete,,,", "event,,,refused,too_old", "deleted,,,,", "board,shut,,refused,archived"]);
+    expect((await api(ann, "GET", played)).body).toMatchObject({ day: { players: 1 }, players: [], next: null });
     await drop(ann, other.id);
   });
 
@@ -1317,7 +1326,7 @@ describe("templates, what would change, the simulator, one studio and a league g
     await undo();
     // The draft of the API is no part of the page, and no player is left behind.
     expect((await api(cat, "POST", `/${test}/simulate`, { ...run, setup: {} })).status).toBe(400);
-    expect((await api(cat, "GET", `/${test}/events`)).body).toEqual({ events: [] });
+    expect((await api(cat, "GET", `/${test}/events`)).body).toEqual({ events: [], today: null }); // The clock of a test app is not that of the counts.
     await drop(cat, test);
   });
 

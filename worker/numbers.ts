@@ -73,7 +73,7 @@ export const WORDING = { question: 300, meaning: 200, least: 0.2, most: 1, step:
 /** Days between two changes of a name, and how many words of their own a developer can refuse, or allow. */
 export const NAME_WAIT = 365;
 export const NAME_WORDS = 100;
-export const NAME_DEFAULTS: NameSettings = { from: "server", number: "shared", longest: 20, spaces: false, characters: "plain", change_days: 7, refuse: [], allow: [] };
+export const NAME_DEFAULTS: NameSettings = { from: "server", number: "shared", longest: 20, spaces: false, characters: "plain", change_days: 7, refuse: [], allow: [], unblock: [] };
 /** Purchases at Apple and Google: worker/app-object/purchases.ts. `quantity` is of one purchase. A purchase counts for `young_days` and its mark stays for `kept_days`, so none comes back after we forgot it. One that was refunded stays marked for `refund_days`. */
 export const PURCHASES = { products: 50, gives: 10, bundles: 5, quantity: 100, young_days: 90, kept_days: 180, refund_days: 400, moves: 3, move_days: 30, listed: 100, signed: 12_000, token: 2048, notice_kb: 64, sent_kb: 16, sent_an_hour: 20, wrong_a_day: 5, wrong_guests_a_day: 5000, waits_a_day: 50, waits_guests_a_day: 20_000, late_a_day: 500, shown: 50 };
 /** The mails of the copy to its owner: worker/alerts.ts. How long the same error stays quiet, and the mails about errors in an hour. */

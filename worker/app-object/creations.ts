@@ -158,7 +158,7 @@ function isFull(store: Store, { room_mb }: CreationsSetting, more: number, made:
 /** The title as we keep it, and what becomes of a creation with it. A word of our list that is honest somewhere needs a person, and never shows at once. */
 function titled(store: Store, { show }: CreationsSetting, sent: string): Refusal | { title: string; state: "shown" | "waiting"; look: "due" | null } {
   const settings = { ...nameSettings(store), spaces: true };
-  const said = checkName(sent, { longest: CREATIONS.title.most, spaces: true, characters: settings.characters });
+  const said = checkName(sent, { longest: CREATIONS.title.most, spaces: true, characters: settings.characters, unblock: settings.unblock });
   if ("why" in said && !(said.again && show !== "at_once")) return no(store, { refused: "bad_title", ...whyBad(said.why, settings) });
   const title = "name" in said ? said.name : sent.normalize("NFKC").replace(/ +/g, " ").trim();
   if ([...title].length < CREATIONS.title.least) return no(store, { refused: "bad_title", why: "length" });

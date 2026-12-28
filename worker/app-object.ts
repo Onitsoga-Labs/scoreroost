@@ -49,7 +49,7 @@ import { AT_ONCE, SHARES, checkState, checksNames, checksOf, failedOf, firstName
 import { decideName, allRefused, keepName, keepNames, namesOn, putNamesBack, reportName, reportedNames } from "./app-object/player";
 import { countUnusual, listUnusual, markFine } from "./app-object/unusual";
 import { addSigningKey, answerProof, countProofs, endSigningKey, listProofs, proofsOn, readProof, signingKeyOf, signingKeys } from "./app-object/waiting";
-import { copyOf, countPlayers, eventsForFile, lastEvent, lastEvents, newestPlayers, placesOf, findPlayers, removeEntry, segmentPlayers, findInSegment, withPlaces } from "./app-object/person";
+import { copyOf, countPlayers, eventsForFile, lastEvent, lastEvents, newestPlayers, placesOf, findPlayers, removeEntry, segmentPlayers, findInSegment, withPlaces, playersOfToday } from "./app-object/person";
 import { giveGoal, pointsLines, readPlayer, readProgress, readPublicProgress, removeGoal } from "./app-object/progress";
 import { play } from "./app-object/play";
 import { replay } from "./app-object/replay";
@@ -68,6 +68,7 @@ import * as cups from "./app-object/tournament";
 import { socialCounts, socialOf } from "./app-object/social";
 import { type KeptSteam, type SteamTask, connectSteam, disconnectSteam, hasLeft, keepSteam, leaveSteam, planSteam, putSteamBack, removalsDue, sendSteamAgain, settleSteam, steamAppOf, steamDue, steamLeaves, steamNews, steamNow, steamTold, stepSteam, valueOf, wakeSteam } from "./app-object/steam";
 import { type StreakChange, changeStreak } from "./app-object/streak";
+import { countCall, dayOfLog } from "./app-object/log";
 import { AHEAD, type Refusal, countEvent, countLook, overBudget, type SentEvent } from "./app-object/score";
 import { describeRules, dropPicture, endMarksNow, forgetRefills, noticeAt, picturesNamed, picturesSaved, readSetup, rulesOf, saveSetup } from "./app-object/setup";
 import { type SaveOf, clearSaves, deleteSave, fullSaves, listSaves, putSave, readSave, saveToDelete, savesWait, toldFull } from "./app-object/saves";
@@ -1663,7 +1664,7 @@ export class AppObject extends DurableObject<Env> {
     const creations = made.creationsToSee(this.store);
     return {
       boards,
-      today: { ...today, used: percentOf(budget, rows_written) },
+      today: { ...today, used: percentOf(budget, rows_written), last_line: this.store.all<{ number: number }>("SELECT number FROM event_log ORDER BY number DESC LIMIT 1")[0]?.number ?? -1 },
       last,
       ahead: this.store.offset, // How far the clock of a test app is ahead of ours, in milliseconds. 0 for a live app.
       ...(hooks.length > 0 && { hooks: hooks.map(({ off, failing }) => ({ off: off !== null, failing_since: failing === null ? null : new Date(failing).toISOString() })) }),
@@ -1733,7 +1734,7 @@ export class AppObject extends DurableObject<Env> {
     return mine;
   }
 
-  /** For the desk: how busy the app is now. The log keeps 100 events that counted and 100 with a refusal, so from 100 on there may have been more. This is not a request of the app. */
+  /** For the desk: how busy the app is now. The log keeps 100 events that counted, 100 with a refusal and 100 calls that are no event, so from 100 on there may have been more. This is not a request of the app. */
   async pulse() {
     const now = this.store.now();
     const count = (since: number) => this.store.all<{ n: number }>("SELECT count(*) AS n FROM event_log WHERE time > ?", since)[0]!.n;
@@ -1772,6 +1773,11 @@ export class AppObject extends DurableObject<Env> {
     return newestPlayers(this.store, limit, this.store.now(), from);
   }
 
+  playersOfToday(limit: number, from?: number) {
+    this.store.call();
+    return playersOfToday(this.store, limit, this.store.now(), from);
+  }
+
   playerCounts() {
     this.store.call();
     return countPlayers(this.store, this.store.now());
@@ -1785,7 +1791,9 @@ export class AppObject extends DurableObject<Env> {
 
   events() {
     this.store.call();
-    return lastEvents(this.store, this.store.now());
+    const now = this.store.now();
+    const events = lastEvents(this.store, now);
+    return { events, today: dayOfLog(this.store, events, now, this.ctx.storage.kv.get<string>("emptied")) };
   }
 
   /** The same with the scores, for a file: worker/csv.ts. */
@@ -1883,7 +1891,7 @@ export class AppObject extends DurableObject<Env> {
         if (!count) return { next: null };
         const over = overBudget(store, budget, store.now());
         if (over) return over;
-        store.change(store.now(), () => store.use("events"));
+        store.change(store.now(), () => countCall(store, { call: "segments" }, store.now()));
       }
       const said = countOn(store, count, store.now());
       this.#counting = "next" in said && said.next ? Date.now() : 0;
@@ -2156,7 +2164,10 @@ export class AppObject extends DurableObject<Env> {
       const said = restorePart(this.store, lines, this.store.now());
       if (!run) return said;
       if (!lines.includes('{"sweep":true}')) kv.put("restore", { run, at: Date.now() });
-      else for (const [key] of [...kv.list({ prefix: "restore" })]) kv.delete(key);
+      else {
+        for (const [key] of [...kv.list({ prefix: "restore" })]) kv.delete(key);
+        kv.put("emptied", dateOf(this.store.now())); // The counts of the day came back, and its lines in the log did not.
+      }
       return said;
     });
   }
@@ -2231,8 +2242,9 @@ export class AppObject extends DurableObject<Env> {
       return (
         overBudget(store, budget, store.now()) ??
         store.change(store.now(), () => {
-          store.use("events");
-          return sendAgain(store, number);
+          const said = sendAgain(store, number);
+          countCall(store, { call: "webhook_again" }, store.now(), said);
+          return said;
         })
       );
     });
@@ -2246,7 +2258,7 @@ export class AppObject extends DurableObject<Env> {
         overBudget(store, budget, store.now()) ??
         store.change(store.now(), () => {
           const said = queueTest(store, id, store.now());
-          if ("queued" in said) store.use("events");
+          if ("queued" in said) countCall(store, { call: "webhook_test" }, store.now());
           return said;
         })
       );

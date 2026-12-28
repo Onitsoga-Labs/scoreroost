@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { describe, expect, it, vi } from "vitest";
 import { guide } from "../worker/guide";
-import { LIST, WEBSITE } from "../worker/website";
+import { BOARD, LIST, WEBSITE } from "../worker/website";
 import { Agent, Person, SITE, worker } from "./agent";
 
 /*
@@ -134,7 +134,7 @@ describe("our code", () => {
     expect(reads).toEqual([]);
   });
 
-  it("counts visits with one script of ours that decides if Pirsch's may load, and no page names anything of another host", async () => {
+  it("counts visits with one script of ours that decides if Pirsch's may load, and no page names anything of another host but the one with our board", async () => {
     expect(lines.filter(({ line }) => /api\.pirsch\.io/i.test(line)).map(({ file }) => file)).toEqual(["worker/website.ts"]);
     vi.stubEnv("WEBSITE", "1");
     vi.resetModules();
@@ -145,7 +145,7 @@ describe("our code", () => {
     expect(pages.length).toBeGreaterThan(40);
     for (const [path, html] of pages) {
       // What a browser loads by itself. A link that a person follows is none of it.
-      for (const [, from] of html.matchAll(/<(?:script|img|iframe|source|video|audio|embed)\b[^>]*? src="([^"]*)"/g)) expect(from, path).toMatch(/^\/(?!\/)/);
+      for (const [, from] of html.matchAll(/<(?:script|img|iframe|source|video|audio|embed)\b[^>]*? src="([^"]*)"/g)) if (path !== "progress.html" || from!.replaceAll("&amp;", "&") !== BOARD.frame) expect(from, path).toMatch(/^\/(?!\/)/);
       for (const [tag] of html.matchAll(/<link\b[^>]*>/g)) if (!/rel="canonical"/.test(tag)) expect(tag, path).toMatch(/ href="\/(?!\/)/);
       for (const [, inline] of html.matchAll(/<script(?![^>]* src=)([^>]*)>/g)) expect(inline, path).toBe(' type="application/ld+json"');
       expect(html, path).not.toMatch(/pirsch\.io\/pa|http-equiv/i);

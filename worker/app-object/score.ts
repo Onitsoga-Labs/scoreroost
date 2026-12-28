@@ -16,6 +16,7 @@ import { isOfLadder } from "./rooms";
 import { unfair } from "./run";
 import { setChoice } from "./segment";
 import { tooMany } from "./custom";
+import { REFUSED, TAKEN, type Called as Line, countCall, writeLine } from "./log";
 import { type Action, applyActions, applyFromGame } from "./progress";
 import { stepOf, stored } from "./schema";
 import { rulesOf } from "./setup";
@@ -52,8 +53,6 @@ export type Answer = Refusal | { duplicate: true } | ({ duplicate: false; name?:
 /** One row of the entry table. Both numbers are in the stored form, where more is better. */
 export type Entry = { period: string; segment: string | null; score: number; tiebreak: number; version: number | null; show_json: string | null; occurred: number };
 
-/** Of each circle of the log: see `log`. */
-export const LOG_SLOTS = 100;
 /** How far ahead of ours a customer's clock may be. */
 export const AHEAD = 5 * 60_000;
 /**
@@ -78,21 +77,20 @@ export function brake(store: Store, now: number, reason: Reason, refused: string
 type Called = Refusal | { duplicate: boolean } | Outcome;
 /** Every new part that a server can use. */
 type ServerPart = Exclude<NewPart, "crashes">;
-/** A change by one call of the developer's server. It counts as one event, also when it is refused. One that was counted before counts nothing. With `part` it stops at the share of that part too, or at `of` percent of it, and its rows are in that count. */
-export function oneCall<Said extends Called>(store: Store, budget: Room, now: number, decide: () => Said, part?: ServerPart, of?: number): Said | Refusal {
+/** A change by one call of the developer's server. It counts as one event, also when it is refused, and has a line in the log. `what` says which call it is, and the change can still name the player. One that was counted before counts nothing. With `part` it stops at the share of that part too, or at `of` percent of it, and its rows are in that count. */
+export function oneCall<Said extends Called>(store: Store, what: Line, budget: Room, now: number, decide: () => Said, part?: ServerPart, of?: number): Said | Refusal {
   const run = (): Called => {
     const answer = decide();
     if ("duplicate" in answer && answer.duplicate) return answer;
-    if ("refused" in answer) store.refuse(answer.refused);
-    store.use("events");
+    countCall(store, what, now, answer);
     return answer;
   };
   return overBudget(store, budget, now) ?? (part ? overShare(store, budget, part, "server", now, of) : null) ?? (store.change(now, run, part) as Said);
 }
 
 /** The same for a change of one player, who must be there. The key is kept with the keys of events, so the same call counts once. A refused one keeps no key. */
-export function playerCall<Said extends Called>(store: Store, id: string, key: string, budget: Room, now: number, change: (player: number) => Said, part?: ServerPart) {
-  return oneCall<Said | Refusal | { duplicate: true }>(store, budget, now, () => {
+export function playerCall<Said extends Called>(store: Store, call: Line["call"], id: string, key: string, budget: Room, now: number, change: (player: number) => Said, part?: ServerPart) {
+  return oneCall<Said | Refusal | { duplicate: true }>(store, { call, player: id }, budget, now, () => {
     const player = numberOf(store, id);
     if (player === undefined) return { refused: "no_player" };
     // Before the other checks: a spend that is sent again must not hear that the player has too little.
@@ -148,23 +146,22 @@ export function countLook(store: Store, id: string, look: Small | undefined, at:
   return (
     (takes === undefined ? overBudget(store, budget, now) : null) ??
     store.change(now, (): Refusal | { ok: true; name?: NameSaid } => {
-      store.use("events");
-      const refuse = (answer: Refusal) => {
-        store.refuse(answer.refused);
+      const said = (answer: Refusal | { ok: true; name?: NameSaid }) => {
+        countCall(store, { call: "look", player: id }, now, answer);
         return answer;
       };
       const late = wrongTime(at, now);
-      if (late) return refuse(late);
+      if (late) return said(late);
       // Before the player is made: a refused call leaves nothing behind.
       const read = name === undefined ? undefined : readName(store, id, name, byPlayer);
       if (read && "reason" in read) {
         const { reason, ...more } = read;
-        return refuse({ refused: reason, ...more });
+        return said({ refused: reason, ...more });
       }
       const player = takes ?? playerFor(store, id, at);
-      if (player === null) return refuse({ refused: whyNone(store, id) });
+      if (player === null) return said({ refused: whyNone(store, id) });
       if (look) setLook(store, player, look, at);
-      return { ok: true, ...(read && { name: setName(store, player, read.name, at, byPlayer, country) }) };
+      return said({ ok: true, ...(read && { name: setName(store, player, read.name, at, byPlayer, country) }) });
     })
   );
 }
@@ -414,26 +411,20 @@ function countsOf({ settings }: Board, entry: Counted | null) {
 }
 
 /**
- * The last events, so that a developer can see what became of each one. They are in two circles: slots 0 to 99 have the events that
- * every board took, and slots 100 to 199 those of which something was refused. So a busy app does not push out the refusal that a developer looks for.
+ * The line of an event, so that a developer can see what became of it. One of which something was refused goes in a circle of its own: log.ts.
  * A refused event is there without its player: that player may be a deleted one, and nothing of them may come back.
  */
-function log(store: Store, { utc_offset: _, name: __, segments: ___, country: ____, ...event }: SentEvent, answer: Exclude<Answer, { duplicate: true }>, now: number) {
-  const from = "refused" in answer || answer.scores.some(({ result }) => result === "refused") ? LOG_SLOTS : 0;
-  const lines = (store.logged ??= store.all<{ slot: number; number: number }>("SELECT slot, number FROM event_log").sort((a, b) => a.number - b.number)); // Sorted here: SQL would read each line twice.
-  const circle = lines.map(({ slot }) => slot).filter((slot) => slot >= from && slot < from + LOG_SLOTS);
-  // The deletion of a player leaves gaps. They fill first, so that the oldest line goes only when the circle is full.
-  const free = circle.length < LOG_SLOTS ? Array.from({ length: LOG_SLOTS }, (_, i) => from + i).find((slot) => !circle.includes(slot)) : undefined;
-  const [slot, number] = [free ?? circle[0]!, (lines.at(-1)?.number ?? -1) + 1];
-  store.all(
-    "INSERT OR REPLACE INTO event_log (slot, number, event_json, result, reason, time) VALUES (?, ?, ?, ?, ?, ?)",
-    slot,
-    number,
-    // Without the run codes: the log has no use for them. And without a name and its country: a removed one must not stay here.
-    JSON.stringify("refused" in answer ? { board: answer.board } : { ...event, scores: event.scores?.map(({ run: _, ...score }) => score) }),
-    "refused" in answer ? "refused" : JSON.stringify(answer.scores.map(({ unusual: _, ...score }) => score)), // The mark is only in the table `unusual`.
-    "refused" in answer ? answer.refused : null,
+export function log(store: Store, { utc_offset: _, name: __, segments: ___, country: ____, ...event }: SentEvent, answer: Exclude<Answer, { duplicate: true }>, now: number) {
+  if ("refused" in answer) return writeLine(store, REFUSED, { board: answer.board }, "refused", answer.refused, now);
+  // The code only. The name itself is written nowhere, and not even one that counted, with its country: a removed one must not stay here.
+  const no = answer.name?.result === "refused" ? answer.name.reason : undefined;
+  writeLine(
+    store,
+    no || answer.scores.some(({ result }) => result === "refused") ? REFUSED : TAKEN,
+    // Without the run codes: the log has no use for them.
+    { ...event, scores: event.scores?.map(({ run: _, ...score }) => score), name_refused: no },
+    JSON.stringify(answer.scores.map(({ unusual: _, ...score }) => score)), // The mark is only in the table `unusual`.
+    null,
     now,
   );
-  store.logged = [...lines.filter((line) => line.slot !== slot), { slot, number }];
 }

@@ -1,6 +1,7 @@
 import { DAY, MOST, dateOf, iso } from "./day";
 import { createTables } from "./schema";
 import type { Room } from "../guard";
+import { NOTHING_HERE, type Reason } from "../reasons";
 import type { Ranked, Reads } from "./groups";
 import type { PartLife } from "./parts";
 import type { Rules } from "./setup";
@@ -188,7 +189,7 @@ export class Store {
   /** The counts behind the places: `counter` in view.ts. */
   readonly steps = new Steps();
 
-  /** The slots of `event_log` with their numbers, the oldest first: `log` in score.ts. Whoever deletes from that table takes this away. */
+  /** The slots of `event_log` with their numbers, the oldest first: `writeLine` in log.ts. Whoever deletes from that table takes this away. */
   logged?: { slot: number; number: number }[];
 
   /** How many rooms are open, and the running editions that take scores of a board: rooms.ts and tournament.ts. Undefined until they are read. */
@@ -360,7 +361,9 @@ export class Store {
     return this.#storage.sql.databaseSize;
   }
 
+  /** Counts a refusal. An answer of "there is nothing here" is none. */
   refuse(reason: string) {
+    if (NOTHING_HERE.has(reason as Reason)) return;
     this.#used.refused[reason] = (this.#used.refused[reason] ?? 0) + 1;
   }
 

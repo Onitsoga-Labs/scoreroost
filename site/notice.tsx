@@ -136,6 +136,7 @@ export const notice: Show = {
           of={[
             ["Cloudflare", "It hosts this website, and delivers the email from a form and the emails that answer a sign-up. So it handles your IP address and every request. It also does the check for bots in the forms. For making that check better, Cloudflare is responsible itself. The number of messages and the mailing list are stored in the EU. Cloudflare can handle requests, the check for bots, short caches, logs and email outside the EU."],
             ["Pirsch (Emvi Software GmbH, Germany)", <>It counts the visits for us and gets what <a href="#visits">the part about visits</a> says. Pirsch says that its servers are at Hetzner Online GmbH in Germany.</>],
+            ["KanbanMCP", <>We make it too. The page <a href="/progress">What we're building</a> shows our board in a frame from kanbanmcp.com. When you open that page, your browser loads the board from there, so KanbanMCP gets your IP address and the name of our website. The board sets no cookie and stores nothing in your browser when it opens. No other page of this website loads it.</>],
             ["The host of our inbox", <><Known fact="inbox" />. It handles messages from the forms and your replies to our emails.</>],
           ]}
         />
@@ -191,7 +192,7 @@ export const notice: Show = {
         <p>
           You can complain to a data protection authority, where you live or in our country, <Known fact="country" />. Whether a form goes through is decided automatically, for example by <a href="#bots">the check for bots</a>. Nothing else about you is.
         </p>
-        <p className="changed">Last changed on 26 December 2026.</p>
+        <p className="changed">Last changed on 28 December 2026.</p>
       </Part>
     </>
   ),

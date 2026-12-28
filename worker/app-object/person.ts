@@ -1,5 +1,5 @@
 import { boardFor, listBoards } from "./board";
-import type { PlayerInfo, PlayerLine, PlayerList, PlayersFound } from "../contract";
+import type { PlayerInfo, PlayerLine, PlayerList, PlayersFound, EventLine } from "../contract";
 import { formOf, sameName } from "../player-name";
 import { MOST_PLAYERS } from "../numbers";
 import type { Provider } from "../schemas";
@@ -13,7 +13,7 @@ import { lives } from "./parts";
 import { passkeyAsksOf, passkeysOf } from "./passkey";
 import { periodOf } from "./period";
 import { type NameRow, allNumbered, atHome, nameChecks, nameCountry, named } from "./player";
-import { newestMembers, segmentsOf } from "./segment";
+import { newestMembers, segmentsOf, walkBack } from "./segment";
 import { rulesOf, timesOf } from "./setup";
 import { rowsOf } from "./sign-ins";
 import { warningsOf } from "./timer";
@@ -157,7 +157,15 @@ export function findPlayers(store: Store, by: "name" | "player", text: string): 
 /** The players in a segment, in the lines of the list of all players. */
 export function segmentPlayers(store: Store, key: string, limit: number, now: number, from?: number): Refusal | PlayerList {
   const said = newestMembers(store, key, limit, now, from);
-  if ("refused" in said) return said;
+  return "refused" in said ? said : pageOf(store, said);
+}
+/** Who played today, by the app's clock, who came last first. `day` is on the first page only: the day has counted some who are not in the list, because they were deleted or became one with another player since. */
+export function playersOfToday(store: Store, limit: number, now: number, from?: number): PlayerList {
+  const day = dateOf(now);
+  const said = walkBack(store, limit, from, (players) => players.filter(({ last_day }) => last_day === day));
+  return { ...(from === undefined && { day: { day, players: store.told(now).players } }), ...pageOf(store, said) };
+}
+function pageOf(store: Store, said: { numbers: number[]; next: number | null }): PlayerList {
   const rows = store.all<LineRow>(`SELECT ${LINE} FROM player WHERE number IN (SELECT value FROM json_each(?)) ORDER BY number DESC`, JSON.stringify(said.numbers));
   return { players: linesOf(store, rows), next: said.next === null ? null : String(said.next) };
 }
@@ -288,7 +296,7 @@ export function removeEntry(store: Store, id: string, key: string, period: strin
 }
 
 /** The last events, newest first, with what became of each. A line past its end date is not shown, even before the cleanup takes it. */
-export function lastEvents(store: Store, now: number) {
+export function lastEvents(store: Store, now: number): EventLine[] {
   const rows = store.all<{ number: number; time: number; event_json: string; result: string; reason: string | null } & (NameRow | { [Key in keyof NameRow]: null })>(
     `SELECT event_log.number, time, event_json, result, reason, handle, name, name_tag, name_late FROM event_log LEFT JOIN player ON external_id = json_extract(event_json, '$.player')
      WHERE time >= ? ORDER BY event_log.number DESC`,
@@ -297,7 +305,7 @@ export function lastEvents(store: Store, now: number) {
   const all = allNumbered(store, rows);
   return rows.map((row) => {
     const { number, time, event_json, result, reason, handle } = row;
-    const event = JSON.parse(event_json) as { player?: string; board?: string; actions?: { name: string; amount?: number }[] };
+    const event = JSON.parse(event_json) as { player?: string; board?: string; actions?: { name: string; amount?: number }[] } & Pick<EventLine, "call" | "n" | "gone" | "name_refused">;
     return {
       id: number,
       received_at: iso(time),
@@ -306,8 +314,12 @@ export function lastEvents(store: Store, now: number) {
       ...(row.handle !== null && row.name !== null && named(row, all)),
       refused: reason,
       board: event.board ?? null, // The one that made us refuse the event.
-      scores: reason ? [] : (JSON.parse(result) as Outcome[]),
+      scores: reason ? [] : (JSON.parse(result) as EventLine["scores"]), // None that waits: only a game sends one of those, and that has no line.
       actions: (event.actions ?? []).map(({ name, amount }) => ({ name, amount })),
+      call: event.call,
+      n: event.n,
+      gone: event.gone,
+      name_refused: event.name_refused,
     };
   });
 }
@@ -319,20 +331,24 @@ export function eventsForFile(store: Store, now: number) {
     .all<{ number: number; time: number; event_json: string; result: string; reason: string | null }>("SELECT number, time, event_json, result, reason FROM event_log WHERE time >= ? ORDER BY number DESC", now - days * DAY)
     .map(({ number, time, event_json, result, reason }) => {
       const received = iso(time)!;
-      if (reason !== null) return { number, received, refused: { reason, board: (JSON.parse(event_json) as { board?: string }).board } };
-      const { player, key, at, segment, scores = [], actions = [] } = JSON.parse(event_json) as SentEvent;
+      const line = JSON.parse(event_json) as SentEvent & Pick<EventLine, "call" | "n" | "gone" | "name_refused"> & { board?: string };
+      const { player, key, at, segment, scores = [], actions = [], call, n, name_refused } = line;
+      if (reason !== null) return { number, received, call, refused: { reason, board: line.board } };
       const said = JSON.parse(result) as Outcome[]; // In the order of the scores.
+      if (call) return { number, received, call, player, n: n ?? 1 };
+      if (line.gone) return { number, received, name_refused, gone: said };
       return {
         number,
         received,
+        name_refused,
         event: { player, key, occurred: iso(at)!, segment, actions, scores: scores.map(({ score, tiebreak }, i) => ({ ...said[i]!, score, tiebreak })) },
       };
     });
 }
 
-/** When the last event came. The log forgets it after 7 days or sooner and never has what a game sends by itself. Where that was later, we still know the day, which goes by the real clock. */
+/** When the last event came, also one of a player who is gone. A call that is no event is none here: a look alone does not mean that the game plays. The log forgets it after 7 days or sooner and never has what a game sends by itself. Where that was later, we still know the day, which goes by the real clock. */
 export function lastEvent(store: Store, now: number) {
-  const [last] = store.all<{ time: number }>("SELECT time FROM event_log WHERE time >= ? ORDER BY number DESC LIMIT 1", now - timesOf(store).log_days * DAY);
+  const [last] = store.all<{ time: number }>("SELECT time FROM event_log WHERE time >= ? AND event_json ->> '$.call' IS NULL ORDER BY number DESC LIMIT 1", now - timesOf(store).log_days * DAY);
   const [{ day }] = store.all<{ day: string | null }>("SELECT max(day) AS day FROM usage_day WHERE players > 0") as [{ day: string | null }];
   return last && (!day || dateOf(last.time - store.offset) >= day) ? iso(last.time) : day && iso(Date.parse(day));
 }

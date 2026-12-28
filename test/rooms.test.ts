@@ -259,6 +259,10 @@ describe("the end of a match", () => {
       const said = await Promise.all([object.answerRoom(room, WIN.result, LOTS), object.answerRoom(room, WIN.result, LOTS)]);
       expect(said.map((one) => (one as { duplicate: boolean }).duplicate).sort()).toEqual([false, true]);
       expect([agreed, done(), store.all("SELECT amount FROM balance WHERE amount > 0")]).toEqual([[["loose"], 0], ["loose", "real"], [{ amount: 5 }]]);
+      // What the server says is an event of each player, beside its two calls. What games agreed on is none, and has no line.
+      const { events, today } = object.events();
+      expect(events.map(({ player, call, actions }) => [player, call ?? actions.map(({ name }) => name).join()]).sort()).toEqual([[null, "room"], [null, "room_result"], ["ann", "match,win"], ["bob", "match"]]);
+      expect(today.events).toMatchObject({ n: 4, listed: 4 });
     });
   });
 

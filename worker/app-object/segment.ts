@@ -187,20 +187,24 @@ export function segmentPage(store: Store, key: string, after: number, now: numbe
 }
 
 const STEP = 500;
-/** The members for our page, who came last first, by their numbers. It ends with `limit` of them, or after `most` players were looked at: then `next` is set, and a page can be short or empty. */
-export function newestMembers(store: Store, key: string, limit: number, now: number, from = Number.MAX_SAFE_INTEGER, most = PIECE): Refusal | { numbers: number[]; next: number | null } {
-  const setup = rulesOf(store);
-  const segment = setup.segments.find((one) => one.key === key);
-  if (!segment) return { refused: "unknown_segment" };
+/** Some of the players, who came last first, by their numbers: those that `pick` keeps of each piece, which is the oldest first. It ends with `limit` of them, or after `most` players were looked at: then `next` is set, and a page can be short or empty. */
+export function walkBack(store: Store, limit: number, from: number | undefined, pick: (players: Player[]) => { number: number }[], most = PIECE): { numbers: number[]; next: number | null } {
   const numbers: number[] = [];
-  let next: number | null = segment.off ? null : from;
+  let next: number | null = from ?? Number.MAX_SAFE_INTEGER;
   for (let looked = 0; next !== null && looked < most && numbers.length < limit; looked += STEP) {
-    const players = store.all<Player>(`SELECT ${PLAYER} FROM player WHERE number < ? ORDER BY number DESC LIMIT ?`, next, STEP).reverse();
+    const players: Player[] = store.all<Player>(`SELECT ${PLAYER} FROM player WHERE number < ? ORDER BY number DESC LIMIT ?`, next, STEP).reverse();
     next = players.length === STEP ? players[0]!.number : null;
-    numbers.push(...membersOf(store, setup, [segment], players, now)[0]!.map(({ number }) => number).reverse());
+    numbers.push(...pick(players).map(({ number }) => number).reverse());
   }
   if (numbers.length > limit) next = numbers[limit - 1]!;
   return { numbers: numbers.slice(0, limit), next };
+}
+/** The members for our page. */
+export function newestMembers(store: Store, key: string, limit: number, now: number, from?: number, most = PIECE): Refusal | { numbers: number[]; next: number | null } {
+  const setup = rulesOf(store);
+  const segment = setup.segments.find((one) => one.key === key);
+  if (!segment) return { refused: "unknown_segment" };
+  return segment.off ? { numbers: [], next: null } : walkBack(store, limit, from, (players) => membersOf(store, setup, [segment], players, now)[0]!, most);
 }
 
 /* ---- A player's no ---- */

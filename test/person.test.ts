@@ -128,7 +128,7 @@ it("empties every table that names a player, and each one says whether it counts
     }
   }));
 
-it("deletes and copies a player's lines in both circles of the log, and keeps no player with a refused event", () =>
+it("copies a player's lines of the log, leaves them without the player after a deletion, and keeps no player with a refused event", () =>
   inside("circles", (store) => {
     addBoards(store);
     for (const player of ["goes", "stays"]) {
@@ -141,7 +141,7 @@ it("deletes and copies a player's lines in both circles of the log, and keeps no
     expect(copyOf(store, "goes")!.events.map(({ event }) => event.key)).toEqual(["goes-5", "goes-half"]);
     erase(store, "goes", NOW + 1, LOTS, NOW + 1);
     expect(everything(store)).not.toContain("goes");
-    expect(log()).toEqual([[1, "stays"], [101, null], [102, "stays"], [103, null]]);
+    expect(log()).toEqual([[0, null], [1, "stays"], [100, null], [101, null], [102, "stays"], [103, null], [200, null]]); // The last one is the deletion.
   }));
 
 it("does not let a late event, look or import bring a player back, and leaves no trace of it", () =>
@@ -322,7 +322,7 @@ it("removes each kind of data on its end date, and not a day before", () =>
       play(store, "p", 1, { key: `d${days}`, now: NOW + days * DAY }); // One player goes on playing.
       while (clean(store, NOW + days * DAY)); // Until there is nothing more to remove.
     };
-    const had = { event_log: 2, event_key: 2, deleted: 1 }; // In the order in which they go.
+    const had = { event_log: 3, event_key: 2, deleted: 1 }; // In the order in which they go.
     for (const [table, rows] of Object.entries(had)) {
       const { days, column } = APP_TABLES[table] as { days: number; column: string };
       const old = () => store.all(`SELECT 1 FROM ${table} WHERE ${column} <= ?`, NOW).length;

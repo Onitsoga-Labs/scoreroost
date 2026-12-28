@@ -169,7 +169,7 @@ export type Points = Refusal | { duplicate: true } | { duplicate: false; currenc
  */
 export function addPoints(store: Store, id: string, sent: PointsInput, key: string, budget: Room, now: number, from: "call" | "app" = "call"): Points {
   const { currency: name, amount, to_zero, reason } = sent;
-  return playerCall(store, id, key, budget, now, (number): Points => {
+  return playerCall(store, amount < 0 ? "spend" : "points", id, key, budget, now, (number): Points => {
     const currency = rulesOf(store).currencies.find((one) => one.key === name && !one.off);
     if (!currency) return { refused: "unknown_currency" };
     // With `to_zero`, `award` takes what is there.

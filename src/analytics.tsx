@@ -68,6 +68,7 @@ const Tally = ({ name, now, children }: { name: string; now: number | null; chil
 );
 
 function Tallies({ data: { active, span, before, new_from, opens_from, visitors_month, days: list }, days }: { data: Stats; days: Span }) {
+  const { app } = useApp();
   const then = `in the ${days} days before`;
   const from = (day: string | null) => day !== null && day > list[0]!.day && <span className="quiet small">Counted from {short(day)}</span>;
   return (
@@ -83,7 +84,7 @@ function Tallies({ data: { active, span, before, new_from, opens_from, visitors_
         <Tally name={`Opens in ${days} days`} now={span.opens}>{from(opens_from) || <Against now={span.opens} was={before.opens} when={then} />}</Tally>
         {visitors_month !== null && <Tally name="Unique visitors this month" now={visitors_month}><span className="quiet small">Only those who said yes</span></Tally>}
       </dl>
-      <p className="quiet small">A returning player counts once for each day they played.</p>
+      <p className="quiet small">Active means that the player sent an event or played a match on that day. Someone who only signed in, chose a name or was imported isn't counted here, but is on the <Link to={`/app/${app.id}/players`}>Players page</Link>. A returning player counts once for each day they played.</p>
     </Part>
   );
 }
@@ -321,7 +322,7 @@ function ComeBack({ weeks }: { weeks: Stats["weeks"] }) {
               ))}
             </tbody>
           </table>
-          <p className="quiet small">The counts can be an hour old. After that, deleted players and guests who have left are gone from them. Imported players count from their oldest result, so an import can make these counts wrong.</p>
+          <p className="quiet small">This table has only the players who are still here. The counts by day above stay as they were, so after you delete players those are higher. A deletion can take an hour to show here. Imported players count from their oldest result, so an import can make these counts wrong.</p>
         </div>
       ) : (
         <Empty title="No player joined in the last 8 weeks">

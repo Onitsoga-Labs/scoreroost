@@ -633,6 +633,10 @@ describe("what a result is worth", () => {
     await settle();
     expect(last(ann)).toMatchObject({ type: "ended", ratings: [{ seat: 0, rating: 1020 }, { seat: 1, rating: 980 }] });
     expect(await worth(one)).toEqual([1, [5], 2]);
+    // Players start such a match by themselves, so it counts without a line: many of them must not push out what the server sent.
+    const { events, today } = await inApp(one, (_, object) => object.events());
+    expect(events).toEqual([]);
+    expect(today.events).toEqual({ n: expect.any(Number), listed: 0, why: ["match"] });
   });
 
   it("is not trusted when the games agreed, whatever the kind says by then", async () => {

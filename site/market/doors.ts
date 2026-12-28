@@ -65,6 +65,7 @@ export const DOORS: [title: string, doors: Door[]][] = [
       { path: "/why", nav: "Why ScoreRoost", says: "What you'd have to build without it.", sign: "why" },
       { path: "/your-cloud", nav: "Your Cloudflare account", says: "What runs there, and what it stores.", sign: "cloud" },
       { path: "/deploy", nav: "Deploy to Cloudflare", says: "What you need, and what you get.", sign: "deploy" },
+      { path: "/progress", nav: "What we're building", says: "Our own board, live.", sign: "progress" },
     ],
   ],
   [

@@ -617,8 +617,8 @@ describe("the list and the setting", () => {
       const answers = [rowsOf(store, () => yes(store, 1)), rowsOf(store, () => say(store, idOf(store, 2), false))];
       return { first, second, yes: answers[0]!, no: answers[1]! };
     });
-    // A new row is itself and one line of an index. A score that waits writes no entry and no tally, and the yes writes them.
-    expect([plain.map(({ written }) => written), costs.first.written, costs.second.written, costs.yes.written, costs.no.written]).toEqual([[7, 7, 7], 6, 5, 5, 2]);
+    // A new row is itself and one line of an index. A score that waits writes no entry and no tally, and the yes writes them. An answer is a call, with a line in the log of events.
+    expect([plain.map(({ written }) => written), costs.first.written, costs.second.written, costs.yes.written, costs.no.written]).toEqual([[7, 7, 7], 6, 5, 6, 3]);
     expect(Math.max(costs.first.read, costs.second.read, costs.yes.read, costs.no.read)).toBeLessThan(25);
   });
 });

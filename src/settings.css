@@ -77,6 +77,26 @@
 .names-eg { display: grid; gap: var(--s-2); max-width: 34rem; margin-top: var(--s-2); }
 .names-eg .lines li { grid-template-columns: 1.5rem minmax(0, 1fr); padding-block: var(--s-2); }
 
+/* The blocked names: each word with its one button. A default that was taken out stays, struck through. */
+.blocked.stack { display: flex; flex-direction: column; } /* In a grid the line below could not stay at the foot: each row is its own room. */
+.blocked h5 { margin: 0; font-size: var(--t-2); }
+.blocked-words { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.blocked-word { display: inline-flex; align-items: center; max-width: 100%; min-height: 2rem; padding-inline: var(--s-3); border: 1px solid var(--edge); border-radius: var(--r-2); font-size: var(--t-1); }
+.blocked-word > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.blocked-word:has(button) { padding-right: 0; }
+.blocked-word button { display: grid; place-items: center; align-self: stretch; min-width: 2.25rem; padding: 0; border: 0; background: none; color: var(--ink-2); cursor: pointer; }
+.blocked-word button:hover { color: var(--ink); }
+.blocked-word[data-out] { border-style: dashed; color: var(--ink-2); }
+.blocked summary { flex-wrap: wrap; gap: 0 var(--s-2); text-decoration: none; }
+.blocked summary > span:first-child { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
+.blocked summary > .state { margin-left: 0; font-size: var(--t-1); }
+.blocked details[open] { padding-bottom: var(--s-3); }
+.blocked details > p { margin-bottom: var(--s-2); }
+/* It stays at the foot of the window while the list is in view. */
+.blocked-unsaved { position: sticky; bottom: var(--s-3); z-index: 2; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-block: var(--s-3); }
+html:has(.blocked-unsaved) { scroll-padding-bottom: calc(var(--s-8) + var(--s-6)); } /* What has the keyboard does not stop under it. */
+@media (pointer: coarse) { .blocked-word { min-height: var(--tap); } .blocked-word button { min-width: var(--tap); } }
+
 /* The wording of an AI check: closed under its switch, and a field that is not ours has ours under it. */
 .wording[open] { padding-bottom: var(--s-4); }
 .wording > summary { flex-wrap: wrap; gap: 0 var(--s-2); text-decoration: none; }

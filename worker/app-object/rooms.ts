@@ -22,7 +22,7 @@ import type { Ladder, PartLife, RoomKind, Whole } from "./parts";
 import { allNumbered, isRestricted, named, playedToday } from "./player";
 import { ringsAt } from "./push";
 import { metTogether } from "./recent";
-import { type Refusal, countAnswer, decide, oneCall, overBudget } from "./score";
+import { type Refusal, countAnswer, decide, log, oneCall, overBudget } from "./score";
 import { type Refused, type Rules, rulesOf, sentListed } from "./setup";
 import { DAY, type Store, iso, numberOf } from "./store";
 import { setTimer } from "./timer";
@@ -416,7 +416,7 @@ type Named = { key: string; kind: string; players: string[]; data?: object | nul
 /** A room with players whom the server puts together. The developer decides who meets, also when one blocked another. */
 export function serverRoom(store: Store, { key, kind: name, players, data = null, ref = null }: Named, budget: Room, now: number) {
   type Said = { duplicate: boolean; room: string; seats: { seat: number; player: string }[] };
-  return oneCall<Said | Refusal>(store, budget, now, () => {
+  return oneCall<Said | Refusal>(store, { call: "room" }, budget, now, () => {
     // Those names are for matches of tournaments.
     if (key.startsWith(CUP) || ref?.startsWith(CUP)) return { refused: "bad_request" };
     const id = roomIdOf(store, "server", key);
@@ -475,7 +475,7 @@ export function seatFor(store: Store, id: string, player: string): Refusal | { s
 /** How a match ended, as the server decides it. `null`: it counts for nobody. The first answer stands. */
 export function answerRoom(store: Store, id: string, result: RoomResult | null, budget: Room, now: number) {
   type Said = { duplicate: boolean; result: RoomResult | null; ratings?: Change[] };
-  return oneCall<Said | Refusal>(store, budget, now, () => {
+  return oneCall<Said | Refusal>(store, { call: "room_result" }, budget, now, () => {
     const row = liveRow(store, id);
     if (!row) return { refused: "no_room" };
     const was = row.outcome_json ? (JSON.parse(row.outcome_json) as Outcome) : null;
@@ -829,10 +829,12 @@ function settle(store: Store, row: Row, { why, result, gone, disputed }: Verdict
       const names = [played, ...(ending.result!.some((one) => one.seat === seat && one.place === 1) ? [won] : [])].filter((name) => name !== undefined);
       if (!names.length) continue;
       const actions = [...new Set(names)].map((name) => ({ name, amount: names.filter((one) => one === name).length }));
-      const answer = decide(store, { player: id, key: `room ${row.id}`, at: now, actions, ...(!trusted && { by_game: true }) } as Parameters<typeof decide>[1], now);
+      const event = { player: id, key: `room ${row.id}`, at: now, actions, ...(!trusted && { by_game: true }) } as Parameters<typeof decide>[1];
+      const answer = decide(store, event, now);
       if ("duplicate" in answer && answer.duplicate) continue;
       if (trusted) {
         countAnswer(store, answer);
+        if (byServer) log(store, event, answer, now); // Players start the others by themselves, so many matches would push out what the server sent: log.ts.
         if (!("refused" in answer)) for (const { name, amount } of actions) store.did(name, amount);
       }
     }

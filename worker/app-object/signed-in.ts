@@ -1,6 +1,7 @@
 import { HAS_MORE_THAN_BLOCKS, erase, hasAnything } from "./erase";
 import { joinBonds } from "./friends";
 import type { Opened } from "./join";
+import { countCall } from "./log";
 import { type Holder, SIGN_IN_SHARES, gameCall, no, noRoom } from "./made";
 import { setSelfHidden } from "./hidden";
 import { decide, moveName } from "./merge";
@@ -58,8 +59,9 @@ export function signIn(store: Store, { guest, server, ...proof }: SignIn, budget
   return (
     overBudget(store, budget, now) ??
     store.change(now, () => {
-      store.use("events");
-      return run();
+      const said = run();
+      countCall(store, { call: "sign_in", player: said.player }, now);
+      return said;
     })
   );
 }

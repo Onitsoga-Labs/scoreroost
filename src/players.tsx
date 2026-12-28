@@ -1,5 +1,5 @@
 import { type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link, useNavigate, useSearchParams } from "react-router";
 import { DAY } from "../worker/app-object/day";
 import { formatScore, nth } from "../worker/app-object/format";
 import { birdName } from "../worker/bird-name";
@@ -9,7 +9,7 @@ import { MOST_PLAYERS } from "../worker/numbers";
 import { Words, useApp, why } from "./app";
 import { api, download, useAct, useData } from "./api";
 import { useHashId } from "./boards";
-import { Did, FROM_SERVER, MOST_KEPT, codesOf, fixOf, kindsOf, sentByGame } from "./events";
+import { Did, FROM_SERVER, MOST_KEPT, codesOf, fixOf, kindsOf, sentByGame, sinceMidnight, testDay } from "./events";
 import { NamesCheck } from "./checks";
 import { StoppedCreations } from "./creations";
 import { MessagesOf } from "./feedback";
@@ -29,7 +29,7 @@ import { useApps } from "./shell";
 import { usePaged, usePost } from "./shared";
 import { SocialOf } from "./social";
 import { useOtherApps } from "./studio";
-import { Ask, Button, Code, Empty, Field, Go, Icon, Id, Loaded, Named, Page, Part, Signed, Stage, State, Switch, Trouble, When, Wire, Wrong, count, inKb, focusIt, goTo, useTell } from "./ui";
+import { Ask, Button, Code, Empty, Field, Go, Icon, Id, Loaded, Named, Page, Part, Pick, Signed, Stage, State, Switch, Trouble, When, Wire, Wrong, count, inKb, focusIt, goTo, useTell } from "./ui";
 import "./player.css";
 
 /** What the person looks for. Only one of the two fields has a text, so nobody wonders which one counts. */
@@ -60,6 +60,7 @@ export function Players() {
   const { app, at } = useApp();
   const go = useNavigate();
   const { id: asked, refused, refuse } = useHashId();
+  const played = useSearchParams()[0].has("played"); // From the number on the home page: the list is what the person came for.
   const [typed, setTyped] = useState<Typed>({ by: "player", text: asked });
   const [turn, setTurn] = useState(0);
   const [named, setNamed] = useState<PlayersFound & { of: string }>(); // What a search by name found. It stays under a player that was opened from it, so the way back leads to it.
@@ -68,7 +69,7 @@ export function Players() {
   const box = useRef<HTMLDivElement>(null);
   const focus = () => box.current!.querySelector("input")!.focus({ preventScroll: true });
   useEffect(() => setTyped(asked ? { by: "player", text: asked } : named ? { by: "name", text: named.of } : NOTHING), [asked]);
-  useEffect(() => void (asked || also || named || focus()), [asked]);
+  useEffect(() => void (asked || also || named || played || focus()), [asked]);
   const open = (player: string) => {
     if (player === asked) setTurn(turn + 1); // The same address again, so nothing else would start the search.
     else go(`#${encodeURIComponent(player)}`);
@@ -111,10 +112,10 @@ export function Players() {
         </Part>
       ) : (
         <>
-          <Reported />
-          <Refused key={app.reported} /> {/* A name that was refused just above is in it at once. */}
+          {!played && <Reported />}
+          {!played && <Refused key={app.reported} />} {/* A name that was refused just above is in it at once. */}
           <Newest typed={typed.text.trim()} />
-          <Seen typed={typed.text.trim()} />
+          {!played && <Seen typed={typed.text.trim()} />}
           <NamesCheck />
           {app.boards.some(({ teams }) => teams) && <Part sign="team" title="Teams"><p className="quiet">Players of this app can be in a team.</p><div><Go to="teams">See the teams</Go></div></Part>}
           <Part sign="players" title="Player segments"><p className="quiet">Name a group of players by a condition, such as everyone who was away for 14 days. Then count them, or treat them differently.</p><div><Go to="segments">See the segments</Go></div></Part>
@@ -234,31 +235,53 @@ export function Lines({ list, rows }: { list: PlayerLine[]; rows?: Ref<HTMLUList
   );
 }
 
-/** Everybody, who came last first. A player who only signed in or took a name is in no event, and is here. What the person types narrows what is on the screen. */
+/** Everybody, or only who played today, who came last first. A player who only signed in or took a name is in no event, and is among everybody. */
 function Newest({ typed }: { typed: string }) {
-  const { app, at } = useApp();
-  const pages = usePaged((from) => `${at}/players${from ? `?${new URLSearchParams({ from })}` : ""}`, ({ players }: PlayerList) => players, ({ player }) => player);
+  const [query, setQuery] = useSearchParams();
+  const today = query.get("played") === "today";
   return (
-    <Part sign="players" title="Newest players">
-      <Loaded from={pages.first} height="18rem">
-        {(data) => {
-          const all = pages.list(data);
-          if (!all.length) return <p className="quiet">No player yet. The first one shows up here when they sign in, choose a name or get a score.</p>;
-          const wanted = typed.toLowerCase();
-          const list = all.filter(({ player, name, tag, label }) => [player, label, ...(name ? [`${name}#${tag}`] : [])].some((text) => text.toLowerCase().includes(wanted)));
-          return (
-            <>
-              <p className="quiet" role="status">
-                {!list.length ? "Nobody in this part of the list fits. Press Find to search every player."
-                : data.counts && <>{data.counts.total < MOST_PLAYERS ? count(data.counts.total) : `${count(MOST_PLAYERS)} or more`} {data.counts.total === 1 ? "player" : "players"} in this app. {count(data.counts.new_today)} new today{app.ahead ? ", by the app's clock" : ""}.</>}
-              </p>
-              <Lines list={list} rows={pages.rows} />
-              {pages.foot(data)}
-            </>
-          );
-        }}
-      </Loaded>
+    <Part sign="players" title={today ? "Players of today" : "Newest players"} side={<Pick label="Which players" hideLabel value={today ? "today" : "all"} onChange={(next) => setQuery(next === "today" ? { played: "today" } : {}, { replace: true })} options={[{ value: "today", label: "Played today" }, { value: "all", label: "Everyone" }]} />}>
+      <NewestList key={String(today)} typed={typed} today={today} />
     </Part>
+  );
+}
+/** What the person types narrows what is on the screen. */
+export function NewestList({ typed, today }: { typed: string; today: boolean }) {
+  const { app, at } = useApp();
+  const asked = (from?: string) => new URLSearchParams({ ...(today && { played: "today" }), ...(from && { from }) }).toString();
+  const pages = usePaged((from) => `${at}/players${asked(from) && `?${asked(from)}`}`, ({ players }: PlayerList) => players, ({ player }) => player);
+  return (
+    <Loaded from={pages.first} height="18rem">
+      {(data) => {
+        const all = pages.list(data);
+        if (!all.length && !today) return <p className="quiet">No player yet. The first one shows up here when they sign in, choose a name or get a score.</p>;
+        const wanted = typed.toLowerCase();
+        const list = all.filter(({ player, name, tag, label }) => [player, label, ...(name ? [`${name}#${tag}`] : [])].some((text) => text.toLowerCase().includes(wanted)));
+        return (
+          <>
+            {data.day && <PlayedToday {...data.day} here={all.length} more={pages.from(data) !== null} />}
+            <p className="quiet" role="status">
+              {!list.length && all.length ? "Nobody in this part of the list fits. Press Find to search every player."
+              : data.counts && <>{data.counts.total < MOST_PLAYERS ? count(data.counts.total) : `${count(MOST_PLAYERS)} or more`} {data.counts.total === 1 ? "player" : "players"} in this app. {count(data.counts.new_today)} new today{app.ahead ? ", by the app's clock" : ""}.</>}
+            </p>
+            <Lines list={list} rows={pages.rows} />
+            {pages.foot(data)}
+          </>
+        );
+      }}
+    </Loaded>
+  );
+}
+/** The number that the person pressed on the home page, and where the others are. `here`: how many the list has, and `more` when it goes on. `players` is null on a test app. */
+export function PlayedToday({ day, players, here, more }: { day: string; players: number | null; here: number; more: boolean }) {
+  const gone = players === null || more ? 0 : players - here;
+  return (
+    <div className="stack tight">
+      {players === null ? <p className="quiet">{testDay(day)}</p> : <p><b>{count(Math.max(players, here))} {Math.max(players, here) === 1 ? "player" : "players"}</b> played today, {sinceMidnight(day)}.</p>}
+      {gone > 0 && <p className="quiet">{here ? `${count(gone)} of them ${gone === 1 ? "isn't" : "aren't"} in the list` : gone === 1 ? "That player isn't here any more" : "None of them is here any more"}, because {gone === 1 ? "the player was deleted or became" : "they were deleted or became"} one with another player since.</p>}
+      {!here && more && <p className="quiet">Nobody found yet. Press “Show more” to look further back.</p>}
+      {!here && !more && players === null && <p className="quiet">Nobody has played on this day yet.</p>}
+    </div>
   );
 }
 
@@ -771,7 +794,7 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
       {manage && app.status !== "live" && <p className="quiet">This app is {app.status}, so you cannot change rewards or who sees this player now. You can still download a copy, remove an entry and delete the player.</p>}
       {clear && (
         <Part sign="export" title="If the player asks for their data">
-          <p className="quiet">The copy holds all that we keep about this player, also whether you hid them or only keep them. Deleting removes it, and a late result cannot bring them back: we keep a code made from the id for 60 days, only to keep them out.{app.sells && " If the player bought something that can be bought again, a code made from the purchase stays for up to 180 days, or 400 days after any refund, without the player id."} Nightly backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer while a backup or a restore is failing, or while the storage is full. If you use the webhook <code>player.deleted</code>, its message holds the id until 30 days after the last try to send it. Only the backups made while it still waits hold it too.</p>
+          <p className="quiet">The copy holds all that we keep about this player, also whether you hid them or only keep them. Deleting removes it, and a late result cannot bring them back: we keep a code made from the id for 60 days, only to keep them out. In the list of events, an empty line stays for each of their last events, for up to 7 days: when it came, and what was refused.{app.sells && " If the player bought something that can be bought again, a code made from the purchase stays for up to 180 days, or 400 days after any refund, without the player id."} Nightly backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer while a backup or a restore is failing, or while the storage is full. If you use the webhook <code>player.deleted</code>, its message holds the id until 30 days after the last try to send it. Only the backups made while it still waits hold it too.</p>
           <div className="row">
             <Button icon="download-simple" {...copy.button} onClick={copy.act}>Download a copy</Button>
             <Button kind="danger" icon="trash" onClick={() => setGone("player")}>Delete the player</Button>
@@ -947,13 +970,13 @@ function Happened({ player, entries }: { player: string; entries: Entry[] }) {
           const byGame = sentByGame(app.boards);
           const mine = events.filter((event) => event.player === player);
           const refused = kindsOf(mine).refused.length;
-          const taken = mine.length - refused;
+          const taken = kindsOf(mine).taken.length;
           const back = (part: EventLine[]) => part.length > 0 && lasting(Date.now() + (app.ahead ?? 0) - Date.parse(part.at(-1)!.received_at));
           const kinds = kindsOf(events);
           const [far, farRefused] = [back(kinds.taken), back(kinds.refused)];
           const newest = [...entries].sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at)).slice(0, FEW);
           // A refused event is kept without its player: score.ts says why.
-          const nobodys = events.filter(({ player, refused }) => player === null && refused);
+          const nobodys = events.filter(({ player, refused, call }) => player === null && refused && !call);
           const reasons = new Map<string, EventLine[]>();
           for (const event of nobodys) {
             const key = `${event.refused} ${event.board ?? ""}`;
@@ -963,8 +986,8 @@ function Happened({ player, entries }: { player: string; entries: Entry[] }) {
             <>
               {far && <p>{taken ? <><b>{count(taken)}</b> {taken === 1 ? "event" : "events"} of this player went through</> : `No event of this player${byGame ? " from your server" : ""} went through`} in the last {far}.</p>}
               {farRefused && refused > 0 && <p><State is="bad">{refused === 1 ? "One event" : `${refused} events`} had a refused result in the last {farRefused}</State></p>}
-              <p className="quiet small">{events.length ? `We keep the last ${MOST_KEPT} events that went through and the last ${MOST_KEPT} with a refusal, for 7 days at most.` : "The log has no event from your server."}{byGame && ` ${FROM_SERVER}`}</p>
-              {!mine.length && newest.length > 0 && (
+              <p className="quiet small">{events.length ? `We keep the last ${MOST_KEPT} events that went through, the last ${MOST_KEPT} with a refusal and the last ${MOST_KEPT} other calls, such as a new look, for up to 7 days.` : "The log has no event from your server."}{byGame && ` ${FROM_SERVER}`}</p>
+              {!mine.some(({ call }) => !call) && newest.length > 0 && (
                 <div className="stack tight">
                   <p>These results stand. If a later one was sent, it was refused, changed nothing or never arrived.</p>
                   <ul className="lines">

@@ -1,6 +1,7 @@
 import { APP_TABLES, CARD_DAYS, CODES_DAYS, DELETED_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, EMPTY_TEAM_DAYS, FEEDBACK_DAYS, INBOX_DAYS, LATE_DAYS, NEWS_DAYS, ONLY_SAVES_DAYS, REFUSED_NAME_DAYS, TIMES, CREATIONS_OFF_DAYS, SAVES_OFF_DAYS } from "./end-dates";
 import { childrenInWords, forAdults } from "./children";
 import { listed } from "./app-object/format";
+import { BLOCKED_KINDS } from "./player-name";
 import { ABOUT, FEATURES, REFUSED_ONCE, lineOf, needLine, noticeText } from "./consent";
 import { PRODUCTS } from "./guard-words";
 import { REASONS } from "./reasons";
@@ -435,7 +436,7 @@ const ASK_PUBLIC = `Ask the person to make a public key under Public keys on ${K
 const SWITCH = "The samples read `process.env.SCOREROOST_KEY`. To use the test app on this machine, write `(process.env.SCOREROOST_TEST_KEY ?? process.env.SCOREROOST_KEY)` in its place, and never put the test key on the live server.";
 
 /** Which requests `list_events` cannot show. A refused event is there once the app has looked at it: worker/app-object/score.ts. */
-export const NOT_LISTED = "Not listed: the same event sent twice, scores and actions that a game sends itself, a request answered with 400, 401, 403, 410, 413, 429 or 5xx, and an event of a batch with `bad_request` or `over_budget`. Read those responses in the game's server. An event that is too old is listed, as refused with `too_old`, and without its board.";
+export const NOT_LISTED = "Not listed: the same event sent twice, a call about a player or a team that isn't there (404), scores and actions that a game sends itself, a request answered with 400, 401, 403, 410, 413, 429 or 5xx, and an event of a batch with `bad_request` or `over_budget`. Read those responses in the game's server. An event that is too old is listed, as refused with `too_old`, and without its board.";
 
 const start = `# Set up ScoreRoost
 
@@ -780,6 +781,8 @@ ${"```"}
 ${DELETE_AT_SOURCE}
 
 The call only deletes the player in this app. If the player had joined sign-ins, the response has their ids in \`sign_ins\`, once: delete each of them in your other games too. For someone who plays several of your games, see the guide \`studio\`.
+
+The log of recent events keeps an empty line for up to 7 days: when an event came, and which board refused something and why. It has nothing of the player.
 
 \`GET {api}/v1/players/:id\` gives everything that is stored about one player, in case they ask for it.
 
@@ -2308,7 +2311,7 @@ A player who signs in has no name until they choose one. If the guest on the dev
 
 - 1 to 20 characters, with at least one letter and no space. The settings can allow spaces and set a lower maximum.
 - Letters of one script, digits (5 at most) and \`_\`. \`characters\` in the settings can also allow \`-\` and \`'\`, or only the letters A to Z. Japanese and Korean names may use Han characters too.
-- Some words are refused. If one stops a good name, put that name in \`allow\`.
+- No blocked word. The defaults are in groups: ${BLOCKED_KINDS}. No tool lists the words: the person sees them all in the app's settings, under “Blocked names”, once player names are on. If one stops a good name, put that name in \`allow\`, or take the word out with \`unblock\`. Codes of hate groups, such as 1488, are always refused.
 - The newest name counts, by \`occurred_at\`.
 
 ## When two players want the same name
@@ -2336,8 +2339,9 @@ ${"```"}
 - \`from\` is \`server\`, \`signed_in\` or \`everyone\`.
 - \`change_days\` is how long a player waits between two changes of a name that they chose, 0 to 365, or \`null\` for never again.
 - \`refuse\` has your own words, up to 100. It holds for names that players choose in the game or that you send with \`by_player\`, and not for other names from your server.
+- \`unblock\` has the default blocked words that the developer takes out, such as \`["support"]\`. A word in it counts nowhere, however it is written. It takes only words of the default list, and any other word is refused. Send the whole list each time: \`[]\` puts all defaults back.
 - \`allow\` has up to 100 names that the word check lets pass, exactly as you write them.
-- Teams share \`number\`, \`characters\` and \`allow\`. Only your server names a team, and a team's name can always have spaces and 20 characters.
+- Teams share \`number\`, \`characters\`, \`allow\` and \`unblock\`. Only your server names a team, and a team's name can always have spaces and 20 characters.
 
 ## Check names with AI
 
@@ -3450,10 +3454,16 @@ const top = (in_country ?? everywhere)?.[0]; // Such as { platform: "ios", perce
 
 \`everywhere\` and \`in_country\` are the shares of the opens in the last 30 days, in whole percent, the largest first. They are shares of opens and not of players: someone who opens the game ten times counts ten times. So say “62% of plays are on iOS”, and never how many players. A share is \`null\` with fewer than 100 opens, so have a line for that. Platforms under 5% are added to \`other\`. ScoreRoost stores no platform and no country with a player.
 
+## Where a person sees today's numbers
+
+The app's page shows how many events, players and refusals today had, by UTC. Each number opens its list, and the list says why it is shorter when it is: older lines are gone, the game sent them itself, a spending limit stopped them, or the players were deleted. Imports, looks and other calls that count as events are in the list too. A 404 such as \`no_player\` is no refusal and is counted nowhere.
+
+The weeks of players who come back have only players who are still here. The counts of each day stay after a deletion, so they can be higher.
+
 ## Save them as CSV
 
 - On the Analytics page, anyone in the studio can save how often each action was done on each day, for up to ${(APP_TABLES.usage_day as { days: number }).days} days. The columns are \`day\`, \`action\`, \`times\` and \`amount\`. Actions beyond the first 100 names of a day are added up as \`(others)\`.
-- On the Events page, an owner or an admin can save the last events with their scores: up to 100 that counted and 100 with something refused, from the last ${(APP_TABLES.event_log as { days: number }).days} days. That file has your player ids in it. ScoreRoost keeps no longer list of what each player did, but your own server sent every event, so store them there if you need a full history.
+- On the Events page, an owner or an admin can save the last events with their scores: up to 100 that counted, 100 with something refused and 100 other calls that count as events, such as imports, from the last ${(APP_TABLES.event_log as { days: number }).days} days. That file has your player ids in it. ScoreRoost keeps no longer list of what each player did, but your own server sent every event, so store them there if you need a full history.
 
 ## Read them
 

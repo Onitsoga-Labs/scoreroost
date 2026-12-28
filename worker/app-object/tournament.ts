@@ -13,6 +13,7 @@ import { holds, read } from "./custom";
 import { HOUR, MINUTE, MOST, windowOf } from "./day";
 import { type Caller, canBeBought, giftsInWords, giveAll, goalOf, keyIn, namesIn, unpacked } from "./items";
 import { hasTemplate, tell } from "./inbox";
+import { countCall } from "./log";
 import { type Holder, type Pass, callerNumber, endedOf, mayGame, no, partCall, scoreLine } from "./made";
 import { queue } from "./outbox";
 import { oldestLine } from "./progress";
@@ -788,7 +789,7 @@ export function joinCup(store: Store, who: Caller, id: string, budget: Room, now
   if (set.fee && (!currency || currency.off)) return no(store, { refused: "unknown_currency", name: set.fee.currency });
   if (set.fee && currency && balanceOf(store, player, currency.id) < set.fee.amount) return no(store, { refused: "not_enough" });
   return partCall(store, budget, "cups", byGame ? "player" : "server", now, () => {
-    store.use("events");
+    if (!byGame) countCall(store, { call: "tournament", player: external_id }, now); // As with items: only a call of the server is an event.
     const fee = set.fee && currency ? -award(store, { number: player, id: external_id }, currency, -set.fee.amount, whyOf(cup), now).added : 0;
     store.all(
       "INSERT INTO cup_player (cup, player, joined, fee) VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET joined = excluded.joined, joins = abs(joins) + 1, fee = fee + excluded.fee, score = NULL, out = NULL",

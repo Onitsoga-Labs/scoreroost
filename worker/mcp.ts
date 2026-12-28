@@ -2,11 +2,13 @@ import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import { env, waitUntil } from "cloudflare:workers";
 import { z } from "zod";
 import { appObject } from "./app-object";
+import { codesOf } from "./app-object/log";
 import { AWAY } from "./app-object/store";
 import { actionTools, askShots, publishNews, saveShots } from "./agent-actions";
 import { linkTools } from "./agent-links";
 import { settingsTools } from "./agent-settings";
 import { type App, WHOLE_KEY, addKey, appIn, appsOf, createApp, createTestApp, keysOf, opensUp, revokeKey, rotateKey, shut, trail, whyNoApp } from "./apps";
+import { callDid, callWanted } from "./call-words";
 import { oursInWords } from "./clef-words";
 import type { Answer, Kit, Said } from "./by-agent";
 import type { Connection } from "./connection";
@@ -171,7 +173,7 @@ function serve(who: Connection) {
         });
       }
       return inApp(id, async (app, object) => {
-        const [keys, publicKeys, { boards, today, last, feedback, purchases, crashes }, has, hooks, steam, unusual, signing, waiting, { items_owned, gift_codes }, googleKey, social, { experiments }, built, cups, players, test] = await Promise.all([
+        const [keys, publicKeys, { boards, today: { last_line: _, ...today }, last, feedback, purchases, crashes }, has, hooks, steam, unusual, signing, waiting, { items_owned, gift_codes }, googleKey, social, { experiments }, built, cups, players, test] = await Promise.all([
           keysOf(env.DB, app),
           publicKeysOf(env.DB, app),
           object.status(app.room),
@@ -336,7 +338,7 @@ function serve(who: Connection) {
         ledger_days: setup.shape.ledger_days.describe("Days for which the history of points and items and the daily totals of each currency are kept. Balances and what players own stay."),
         log_days: setup.shape.log_days.describe("Days for which the log of the last events is kept. A shorter log also gives `replay` less to count."),
         names: setup.shape.names.describe(
-          `Player names, and names of teams. \`true\` turns them on. An object turns them on with settings, and what it leaves out stays: \`number\` is \`shared\` (players may share a name, and all but the first show a number such as Ann#7310), \`always\` or \`never\` (a taken name is refused), \`longest\`, \`spaces\`, \`characters\` (\`plain\`: letters of any language, digits and \`_\`; \`marks\`: also \`-\` and \`'\`; \`english\`: only A to Z, digits and \`_\`, which shuts out most names of the world), \`from\` (\`server\`: only the developer's server sets names; \`signed_in\` or \`everyone\`: players choose them in the game, and a name in an event changes nothing), \`change_days\` (how long a player waits between two changes, and with 7 more days how long a last name stays reserved), \`allow\` and \`refuse\`. On: a player can have a public nickname, and whoever can read a board or a league of this app sees it, on a public board anybody. We cannot tell a real name from a nickname. \`false\` or \`null\` deletes every stored name. Ask the person before you change any of it. Only an owner or an admin of the studio can change it. ${needLine("names")}`,
+          `Player names, and names of teams. \`true\` turns them on. An object turns them on with settings, and what it leaves out stays: \`number\` is \`shared\` (players may share a name, and all but the first show a number such as Ann#7310), \`always\` or \`never\` (a taken name is refused), \`longest\`, \`spaces\`, \`characters\` (\`plain\`: letters of any language, digits and \`_\`; \`marks\`: also \`-\` and \`'\`; \`english\`: only A to Z, digits and \`_\`, which shuts out most names of the world), \`from\` (\`server\`: only the developer's server sets names; \`signed_in\` or \`everyone\`: players choose them in the game, and a name in an event changes nothing), \`change_days\` (how long a player waits between two changes, and with 7 more days how long a last name stays reserved), \`allow\` (exact names that pass), \`refuse\` (the developer's own blocked words) and \`unblock\` (default blocked words to take out; send the whole list, and \`[]\` puts all back). The app's settings show the default list under “Blocked names”. On: a player can have a public nickname, and whoever can read a board or a league of this app sees it, on a public board anybody. We cannot tell a real name from a nickname. \`false\` or \`null\` deletes every stored name. Ask the person before you change any of it. Only an owner or an admin of the studio can change it. ${needLine("names")}`,
         ),
         checks: setup.shape.checks.describe("AI checks, off by default. `{ names: true }` has an AI model on Cloudflare look at each new name of a player or a team before it is public. It needs `names`, and it is not for a game with its own moderation. Ask the person before you turn it on. Only an owner or an admin can turn it on or off. The person reads what it refused on the Players page, and no tool shows you a name. Guide `names`. " + needLine("name_checks") + " `{ feedback: true }` has the model mark new messages from players that look rude or like spam. " + needLine("feedback_checks") + " `{ calls: true }` lets the developer's server send texts and pictures to `POST /v1/check`. " + needLine("sent_checks") + " `{ country: true }` has the check of names also ask what a name says in the player's country. It works only while `names` is on, and nobody has measured it yet. " + needLine("name_country") + " `{ unseen: true }` lets a new name show when the model can't answer, before it was checked. It works only while `names` is on. Without it the name stays hidden and waits. Ask the person before you turn it on, because a bad name can then be public. Read the guide `checks` first."),
         check_config: setup.shape.check_config.describe("The person's own wording of the AI checks, for `names`, `messages`, `texts` and `pictures`. A part that you send replaces that part whole, so first take what is there from get_setup. A field that you leave out of a part is ours, `null` brings back ours, and a part that you leave out stays. Nobody tested another wording than ours, and a high `refuse_from` nearly turns a check off, so show the person the words and ask before you save. Ask about the text or the picture, never about the person who made it. The page of the app can try a wording first. Only an owner or an admin can change it. The guide `checks` has our wording."),
@@ -688,17 +690,19 @@ function serve(who: Connection) {
     "list_events",
     {
       title: "Show the last events",
-      does: `The last events that the game's server sent, newest first. ${NOT_LISTED} With \`refused: true\`, only those where something was refused, which reach further back on a busy app. Each board says counted, kept (an earlier or better result stands) or refused, with the reason and what to do. An event with only actions has no scores here: the game's server got its streaks, points and goals in the answer.`,
+      does: `The last events that the game's server sent, newest first. A line with \`call\` is no event but counts as one, such as an import or a look: \`did\` says what it was, and \`events\` how many it counts as when that is not 1. \`deleted_player\` is what is left of an event whose player was deleted. ${NOT_LISTED} With \`refused: true\`, only those where something was refused, which reach further back on a busy app. Each board says counted, kept (an earlier or better result stands) or refused, with the reason and what to do. An event with only actions has no scores here: the game's server got its streaks, points and goals in the answer.`,
       input: z.strictObject({ app, limit: z.int().min(1).max(100).default(20), refused: z.boolean().default(false) }),
     },
     async ({ app: id, limit, refused: only }) =>
       inApp(id, async (_app, object) => {
         const why = (reason: string | null | undefined) => (reason ? { reason, message: REASONS[reason as Reason] } : {});
-        const all = (await object.events()).filter(({ refused, scores }) => !only || refused || scores.some(({ result }) => result === "refused"));
-        const events = all.slice(0, limit).map(({ received_at, refused, board, scores }) =>
+        const all = (await object.events()).events.filter((line) => !only || codesOf(line).length);
+        const events = all.slice(0, limit).map(({ received_at, refused, board, scores, call, n, gone, name_refused }) =>
           refused
-            ? { received_at, result: "refused", board, ...why(refused) }
-            : { received_at, scores: scores.map(({ board, period, result, reason }) => ({ board, period: period || null, result, ...why(reason) })) },
+            ? { received_at, result: "refused", ...(call ? { call, wanted: callWanted(call) } : { board }), ...why(refused) }
+            : call
+              ? { received_at, call, did: callDid(call, n), events: n }
+              : { received_at, deleted_player: gone, ...(name_refused && { name: { result: "refused", ...why(name_refused) } }), scores: scores.map(({ board, period, result, reason }) => ({ board, period: period || null, result, ...why(reason) })) },
         );
         return say({ events, next: events.length ? undefined : `No ${only ? "refused event is in our list" : "event in the last 7 days"}. ${NOT_LISTED}` });
       }),

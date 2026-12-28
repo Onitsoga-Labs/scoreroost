@@ -39,7 +39,7 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
       ["codes_of", "The codes of this batch that work once and weren't used yet, as hashes. They don't work in another copy, so make new ones there."],
       ["config", "One value of live config: its key, the value, your note, the values for player segments in `for`, and when it last changed."],
       ["names", "Player names are on."],
-      ["name_settings", "How player names work: who chooses them in `from`, the wait in `change_days`, when a number shows in `number`, the length, spaces, which `characters` a name can have, and your lists of refused and allowed words."],
+      ["name_settings", "How player names work: who chooses them in `from`, the wait in `change_days`, when a number shows in `number`, the length, spaces, which `characters` a name can have, and your lists: words you refuse, names you allow, and default words you took out in `unblock`."],
       ["checks", "The AI checks that are on: `names`, `feedback` for messages, `calls` for what your server sends, `country` if names are also judged by the player's country, and `unseen` if a name can show when the model can't answer."],
       ["check_config", "Your own wording of the AI checks, if you changed it. It has only the fields that differ from the standard wording."],
       ["show_platforms", "Players can see which platforms others play on."],
@@ -183,7 +183,10 @@ export const yourData: Page = {
         Lines with the same <code>event</code> number belong to one event. A <code>kind</code> of <code>event</code> means that the whole event was refused. That line has no player, and <code>name</code> is the board that caused it, if there was one.
       </p>
       <p>
-        This isn't a full history. ScoreRoost keeps the last 100 events that counted and the last 100 with something refused, for {daysOf("event_log")} days. Scores that a game sends without a server aren't in it, so export the board for those. Your own server sent all the other events, so keep them there if you need every one. The file has your player ids in it, so protect it like your own database.
+        A <code>kind</code> of <code>call</code> is another call that counts as an event, such as an import or a new look. <code>name</code> says which one, and <code>amount</code> how many events it counted as. <code>deleted</code> is what is left of an event whose player was deleted, and <code>name</code> as a kind means that the event counted but the name in it was refused.
+      </p>
+      <p>
+        This isn't a full history. ScoreRoost keeps the last 100 events that counted, the last 100 with something refused and the last 100 other calls, for {daysOf("event_log")} days. Scores that a game sends without a server aren't in it, so export the board for those. Your own server sent all the other events, so keep them there if you need every one. The file has your player ids in it, so protect it like your own database.
       </p>
 
       <h2 id="actions-csv">Export daily action counts as CSV</h2>

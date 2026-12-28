@@ -152,7 +152,7 @@ export function redeemCode(store: Store, who: Caller, code: string, closed: Clos
   const shared = shut ? undefined : sharedOf(store, hash);
   const found = shared ?? onceOf(store, hash);
   const batch = works(found, real);
-  return ownerCall<Exclude<Redeemed, { refused: string } | { duplicate: true }>>(store, who, batch?.from ?? "everyone", sent, budget, now, (player) => {
+  return ownerCall<Exclude<Redeemed, { refused: string } | { duplicate: true }>>(store, "gift_code", who, batch?.from ?? "everyone", sent, budget, now, (player) => {
     if (!batch) return shut && !found ? { refused: "gift_code_tries" } : { refused: "wrong_gift_code", ...(guest && { made: true }) };
     if (hasUsed(store, player.number, batch)) return { refused: "gift_code_had" };
     const gives = JSON.parse(batch.gives_json) as Gift[];

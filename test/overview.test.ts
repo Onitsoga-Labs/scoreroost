@@ -76,11 +76,28 @@ describe("what an event did", () => {
 });
 
 it("adds to today only what came after the app was read", () => {
-  const app = { today: { events: 10, used: 0, players: 4, refused: { closed: 1 } }, last_event_at: new Date(NOW).toISOString() } as Pick<AppInfo, "today" | "last_event_at">;
+  const app = { today: { events: 10, used: 0, players: 4, refused: { closed: 1 }, last_line: 1 } } as Pick<AppInfo, "today">;
   const later = event({ id: 2, received_at: new Date(NOW + 1000).toISOString(), refused: "closed", scores: [] });
   expect(todayOf(app, [later, event()])).toEqual({ events: 11, players: 4, refused: { closed: 2 } });
+  // An import is one line and many events, and it can come in the same moment as the last line that the app knew.
+  expect(todayOf(app, [event({ id: 2, call: "import_results", n: 500, scores: [] }), event()])).toMatchObject({ events: 510, refused: { closed: 1 } });
   expect(todayOf(app)).toEqual({ events: 10, players: 4, refused: { closed: 1 } });
   expect(app.today.refused).toEqual({ closed: 1 });
+});
+
+it("makes each number of today a link to its list for today, also of a reason without a line", async () => {
+  const { AppContext, Today } = await load(import.meta.glob<Record<string, any>>("../src/app.tsx"));
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { MemoryRouter } = await import("react-router");
+  const { createElement } = await import("react");
+  const app = { today: { events: 13, players: 2, refused: { over_budget: 2, bad_name: 1 }, last_line: 9 }, month_players: 40, boards: [], may: {} };
+  const events = [event({ id: 9, call: "look", refused: "bad_name", player: null, scores: [] })];
+  const draw = (app: object) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/"] }, createElement(AppContext, { value: { app } }, createElement(Today, { events, day: "2026-12-22", wire: [], onShow: () => {} }))));
+  const html = draw(app);
+  for (const to of ["events?day=today", "players?played=today", "events?day=today&amp;show=refused", "events?day=today&amp;show=refused&amp;why=over_budget", "events?day=today&amp;show=refused&amp;why=bad_name"]) expect(html, to).toContain(`href="/${to}"`);
+  expect(html).toContain("The last one was a call to set a player&#x27;s look or name.");
+  expect(html).toContain("See why");
+  expect(draw({ ...app, today: { events: 0, players: 0, refused: {}, last_line: 9 } })).toContain("No event yet today.");
 });
 
 it("takes the start of a secret key from an address, and never a whole one", () => {

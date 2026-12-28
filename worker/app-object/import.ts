@@ -5,6 +5,7 @@ import { held } from "./counter";
 import { MOST, mondayOf, windowOf } from "./day";
 import { testsBegan } from "./experiment";
 import { levelAt, periodAt } from "./goal";
+import { countCall } from "./log";
 import { outside, periodOf, staysFrom } from "./period";
 import { playerFor, whyNone } from "./player";
 import { restorer } from "./progress";
@@ -25,9 +26,8 @@ export function importEntries(store: Store, batch: ImportBatch, budget: Room, no
     overBudget(store, budget, now) ??
     store.change(now, () => {
       const answer = load(store, batch, now);
-      if ("refused" in answer) store.refuse(answer.refused);
       // A refused batch counts as one, or a developer who corrects a script would use up the day of the live game.
-      store.use("events", "refused" in answer ? 1 : batch.entries.length);
+      countCall(store, { call: "import_results", n: batch.entries.length }, now, answer);
       return answer;
     })
   );
@@ -91,9 +91,8 @@ export function importProgress(store: Store, batch: ImportProgress, budget: Room
     overBudget(store, budget, now) ??
     store.change(now, () => {
       const answer = loadProgress(store, batch, now);
-      if ("refused" in answer) store.refuse(answer.refused);
       // As a batch of entries: a refused one counts as one.
-      store.use("events", "refused" in answer ? 1 : batch.players.length);
+      countCall(store, { call: "import_players", n: batch.players.length }, now, answer);
       return answer;
     })
   );

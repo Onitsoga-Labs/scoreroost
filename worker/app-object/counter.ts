@@ -117,7 +117,7 @@ export type Changed = Refusal | { duplicate: true } | { duplicate: false; counte
  * so the same call counts once. It never makes a player.
  */
 export function setByCall(store: Store, id: string, sent: CounterChange, key: string, budget: Room, now: number): Changed {
-  return playerCall(store, id, key, budget, now, (player): Changed => {
+  return playerCall(store, "counter", id, key, budget, now, (player): Changed => {
     const counter = rulesOf(store).counters.find((one) => one.key === sent.counter && !one.off);
     return counter ? { duplicate: false, counter: counter.key, value: changeCounter(store, player, counter, sent, now).value } : { refused: "unknown_counter" };
   });
@@ -135,7 +135,7 @@ export function totals(store: Store, now: number, open: boolean): (ReturnType<ty
 
 /** The developer sets a counter for everyone, such as to an old total. It counts as one event. */
 export function setTotal(store: Store, { counter: key, set }: z.output<typeof totalSet>, budget: Room, now: number) {
-  const said = oneCall(store, budget, now, (): Refusal | { duplicate: false; counter: string; value: number } => {
+  const said = oneCall(store, { call: "total" }, budget, now, (): Refusal | { duplicate: false; counter: string; value: number } => {
     const counter = rulesOf(store).counters.find((one) => one.key === key && !one.off);
     if (!counter) return { refused: "unknown_counter" };
     if (counter.for !== "everyone") return { refused: "counter_of_a_player" };

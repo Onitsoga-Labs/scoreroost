@@ -317,7 +317,7 @@ export function removeProgress(store: Store, player: number) {
  * It counts as one event, the same key counts once, and it never makes a player.
  */
 export function giveGoal(store: Store, id: string, key: string, level: number, sent: string, budget: Room, now: number) {
-  return playerCall(store, id, sent, budget, now, (number): (Refusal & { goal: string }) | { duplicate: false; goal: string; level: number; given: boolean } => {
+  return playerCall(store, "goal", id, sent, budget, now, (number): (Refusal & { goal: string }) | { duplicate: false; goal: string; level: number; given: boolean } => {
     const setup = rulesOf(store);
     const goal = setup.goals.find((one) => one.key === key && !one.off);
     if (!goal) return { refused: "unknown_goal", goal: key };

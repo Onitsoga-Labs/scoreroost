@@ -7,6 +7,7 @@ import { VERSION, compareVersions } from "./versions";
 import { ICONS } from "./icons";
 import { CATEGORIES, CATEGORY_WORDS, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES, TYPES, UNSEEN as HIDDEN, plain } from "./listing-words";
 import type { Looks } from "./looks";
+import { DEFAULTS_COUNT, isDefault } from "./player-name";
 import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, type CreationReason, CRASHES, DAILY_DRAW, EXPERIMENTS, FIX_REASONS, GAME_VERSIONS, GIFT_CODES, GROUPS, GUEST_DAYS, ITEMS, INVITES, INVITE_LINKS, KEEP_PERIODS, MATCHMAKING, MOST_AHEAD_DAYS, MOST_COMPARED, MOST_SEGMENTS, NAME_LENGTH, NAME_WAIT, NAME_WORDS, PLAYER_CARDS, RECENT, PLAY_DATA, PLAY_STEPS, PURCHASES, ROOMS, RULES, STAND_INS, LADDER, TOURNAMENTS, SAVES_ROOM, SEASON_DAYS, SIMULATED, TEAM_SIZE, UNUSUAL, WORDING, idForm } from "./numbers";
 import { MOST_BEFORE, MOST_NAMES, TRIGGER, TRIGGERS, USUAL, USUAL_PUSH, namesInTexts, ownOf } from "./messages";
 import { PARTS } from "./puzzle";
@@ -578,6 +579,7 @@ export const nameSettings = z.strictObject({
   change_days: z.int().min(0).max(NAME_WAIT).nullable(), // Null: a player who changed the name once cannot do it again.
   refuse: z.array(z.string().trim().min(1).max(60).regex(/[\p{L}\p{Nd}]/u, "Use a letter or a digit.")).max(NAME_WORDS),
   allow: z.array(z.string().trim().min(1).max(NAME_LENGTH.most)).max(NAME_WORDS),
+  unblock: z.array(z.string().trim().toLowerCase().max(60).refine(isDefault, "This word is not one of the default blocked words, so there is nothing to take out.")).max(DEFAULTS_COUNT), // The defaults that the developer took out.
 });
 /** A text of the developer that a model reads. By characters and not by the units of JavaScript, so that every script has the same room. */
 const asked = (most: number) =>
@@ -1201,6 +1203,8 @@ export const memberInput = z.strictObject({ role: z.enum(["leader", "member"]).o
 export const teamsPage = z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(100), from: z.string().regex(/^\d{1,16}$/, "Send the `next` of the page before.").transform(Number).optional() });
 /** The same for the players, a screen at a time. */
 export const playersPage = teamsPage.extend({ limit: z.coerce.number().int().min(1).max(100).default(50) });
+/** `played`: only who played today. */
+export const playersAsked = playersPage.extend({ played: z.literal("today").optional() });
 export const hiddenFrom = z.strictObject({ from: z.enum(["nobody", "public", "everyone"]) });
 /** The same from the developer's server, which can also pass on what the player said about themself. */
 export const hiddenBy = hiddenFrom

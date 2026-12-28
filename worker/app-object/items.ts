@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Call } from "../call-words";
 import type { Room } from "../guard";
 import { type Looks, looksOf } from "../looks";
 import { ITEMS } from "../numbers";
@@ -235,12 +236,13 @@ const nobody = (who: Caller): Refusal => ({ refused: "id" in who ? "no_player" :
 
 /**
  * A call that changes what one player has, counted once by its key. `decide` looks and writes nothing: it says why not, or what to do.
- * So what a game may not do costs no row.
+ * So what a game may not do costs no row. `call`: the word for the log, which has a line only for the server.
  */
-export function ownerCall<Said extends { duplicate: false }>(store: Store, who: Caller, from: Parts["item_use"]["from"], key: string, budget: Room, now: number, decide: (player: Who) => Refusal | (() => Said)): Refusal | { duplicate: true } | Said {
+export function ownerCall<Said extends { duplicate: false }>(store: Store, call: Call, who: Caller, from: Parts["item_use"]["from"], key: string, budget: Room, now: number, decide: (player: Who) => Refusal | (() => Said)): Refusal | { duplicate: true } | Said {
   if ("id" in who)
     return playerCall<Said | Refusal>(
       store,
+      call,
       who.id,
       key,
       budget,
@@ -282,7 +284,7 @@ export type ItemSaid = Refusal | { duplicate: true; item: string; amount: number
 export type ItemChanged = Refusal | { duplicate: true; item: string; amount: number } | { duplicate: false; item: string; amount: number; changed: number; gave?: Gift[] };
 /** The developer's server gives or takes. Of a bundle nobody owns any, so its answer says what came of it. What is off can still be taken. */
 export function changeItem(store: Store, id: string, { item: key, amount, to_zero, reason }: { item: string; amount: number; to_zero: boolean; reason: string }, sent: string, budget: Room, now: number): ItemChanged {
-  const said = ownerCall(store, { id }, "server", sent, budget, now, (who): Refusal | (() => Exclude<ItemChanged, Refusal | { duplicate: true }>) => {
+  const said = ownerCall(store, amount < 0 ? "take_item" : "give_item", { id }, "server", sent, budget, now, (who): Refusal | (() => Exclude<ItemChanged, Refusal | { duplicate: true }>) => {
     const setup = rulesOf(store);
     const one = indexOf(setup).keys.get(key);
     if (!one || (one.off && amount >= 0)) return { refused: "unknown_item" };
@@ -309,7 +311,7 @@ type Price = { currency: string; amount: number };
 export type Bought = Refusal | { duplicate: true; balance: number } | { duplicate: false; gave: Gift[]; balance: number };
 /** A player buys with a currency of the app. They never pay a price that they did not see. */
 export function buyItem(store: Store, who: Caller, { item: key, amount, price }: { item: string; amount: number; price: Price }, sent: string, budget: Room, now: number): Bought {
-  const said = ownerCall(store, who, usersOf(store), sent, budget, now, (player): Refusal | (() => Exclude<Bought, Refusal | { duplicate: true }>) => {
+  const said = ownerCall(store, "buy_item", who, usersOf(store), sent, budget, now, (player): Refusal | (() => Exclude<Bought, Refusal | { duplicate: true }>) => {
     const setup = rulesOf(store);
     const one = indexOf(setup).keys.get(key);
     if (!one || one.off) return { refused: "unknown_item" };
@@ -342,7 +344,7 @@ export function buyItem(store: Store, who: Caller, { item: key, amount, price }:
 
 /** A player uses some up. One that is off can still be used. */
 export function consumeItem(store: Store, who: Caller, { item: key, amount }: { item: string; amount: number }, sent: string, budget: Room, now: number): ItemSaid {
-  const said = ownerCall(store, who, usersOf(store), sent, budget, now, (player): Refusal | (() => Exclude<ItemSaid, Refusal | { duplicate: true }>) => {
+  const said = ownerCall(store, "use_item", who, usersOf(store), sent, budget, now, (player): Refusal | (() => Exclude<ItemSaid, Refusal | { duplicate: true }>) => {
     const one = indexOf(rulesOf(store)).keys.get(key);
     if (!one) return { refused: "unknown_item" };
     const old = ownedNow(store, player.number, one.id, now)?.amount ?? 0;

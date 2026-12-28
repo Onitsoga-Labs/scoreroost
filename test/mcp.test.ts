@@ -120,6 +120,11 @@ it("goes from nothing to a counted score with one agent, and says each next step
   await send("p4", "r6", { scores: "x" });
   const [old, before] = (await ann.use("list_events", { app: app.app })).body.events;
   expect([old, before]).toEqual([{ received_at: expect.any(String), result: "refused", board: null, reason: "too_old", message: REASONS.too_old }, events[0]]);
+  // A look is no event but counts as one, so it has a line, and no line names the player.
+  expect((await v1(key, "PUT", "/players/p1", { look: { avatar: 2 }, occurred_at: new Date().toISOString() })).status).toBe(200);
+  const [look] = (await ann.use("list_events", { app: app.app })).body.events;
+  expect(look).toEqual({ received_at: expect.any(String), call: "look", did: "set a player's look or name" });
+  expect((await ann.use("list_events", { app: app.app, refused: true })).body.events[0]).toEqual(old);
   expect((await ann.use("read_board", { app: app.app, board: "dayli" })).body).toEqual({ error: "unknown_board", message: "This app has no board with this key. It has `daily`.", board: "dayli" });
   const daily1 = (await ann.use("read_board", { app: app.app, board: "daily" })).body;
   expect(daily1).toMatchObject({ players: 1, list: [{ place: 1, score: 7, handle: expect.any(String) }] });
@@ -135,7 +140,7 @@ it("goes from nothing to a counted score with one agent, and says each next step
     boards: [{ key: "daily", locked: true }],
     keys: [{ name: "live server", prefix, kind: "full", last_used: expect.any(String) }],
     players: { total: 2, new_today: 2 },
-    today: { events: 6, players: 2, used: null, refused: { closed: 1, unknown_board: 2, too_old: 1 } },
+    today: { events: 7, players: 2, used: null, refused: { closed: 1, unknown_board: 2, too_old: 1 } },
   });
   expect((await ann.use("save_boards", { app: app.app, boards: [{ ...daily, mode: "best" }] })).body).toMatchObject({ error: "board_in_use", board: "daily", fields: ["mode"] });
 

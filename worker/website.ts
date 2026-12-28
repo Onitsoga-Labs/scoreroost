@@ -6,6 +6,9 @@
 export const WEBSITE = "https://scoreroost.com";
 /** The public repo of our code, such as https://github.com/<owner>/<repo>. Empty as long as there is none. Then the deploy button opens /deploy, which says that the code is not public yet. */
 export const REPO: string = "https://github.com/Onitsoga-Labs/scoreroost";
+/** The public board of our work, on KanbanMCP. Everybody can read it, so nothing private goes on it. `/p/` is the page and refuses a frame, `/embed/` is the same board for one. */
+const ON_BOARD = "A8-I1A1kWK_Lq7ZMLRwKyU97NfY0qIRMiwVB3XUnXjk?layout=rows&empty=hide";
+export const BOARD = { host: "https://kanbanmcp.com", page: `https://kanbanmcp.com/p/${ON_BOARD}`, frame: `https://kanbanmcp.com/embed/${ON_BOARD}` } as const;
 /** Cloudflare's page that makes a copy of that repo and deploys it. The repo has to be public. */
 export const BUTTON = REPO && `https://deploy.workers.cloudflare.com/?url=${REPO}`;
 /** Pirsch counts the visits of the website, with their script (site/visit.ts). `code` names our site there. Every visitor can read it in the page, so it is no secret. */

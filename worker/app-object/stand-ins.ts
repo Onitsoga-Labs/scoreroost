@@ -100,7 +100,7 @@ export function takeBack(store: Store, who: { id: string } | { holder: Holder },
 export function leaveHouse(store: Store, key: string, name: string, { rating = 1000, ...left }: Left & { rating?: number }, budget: Room, now: number): Refusal | Omit<Saved, "until"> {
   const kind = kindWith(store, key);
   if ("refused" in kind) return kind;
-  const said = oneCall<Refusal | ({ duplicate: false } & Saved)>(store, budget, now, () => {
+  const said = oneCall<Refusal | ({ duplicate: false } & Saved)>(store, { call: "stand_in" }, budget, now, () => {
     if (!mine(store, HOUSE, kind, name) && store.all("SELECT 1 FROM stand_in WHERE player = ? AND kind = ?", HOUSE, kind.id).length >= STAND_INS.house) return { refused: "too_many_house" };
     return { duplicate: false, ...write(store, HOUSE, kind, name, left, { rating, ends: null }) };
   }, "rooms");

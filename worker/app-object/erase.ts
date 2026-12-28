@@ -7,6 +7,7 @@ import { removeProgress } from "./progress";
 import { dropSaves } from "./saves";
 import { lives } from "./parts";
 import { marksLeft } from "./purchases";
+import { countCall, emptyLines } from "./log";
 import { rowsOf } from "./sign-ins";
 import { forgetSteam } from "./steam";
 import type { Store } from "./store";
@@ -35,8 +36,12 @@ export function erase(store: Store, id: string, at: number, budget: Room, now: n
     const over = overBudget(store, budget, now);
     if (over) return over;
   }
-  const run = (): (Refusal & { hash: string }) | Erased => {
-    if (counts === "events") store.use("events");
+  const run = () => {
+    const said = decide();
+    if (counts === "events") countCall(store, { call: "delete" }, now, said); // Without the player, who is gone.
+    return said;
+  };
+  const decide = (): (Refusal & { hash: string }) | Erased => {
     listDeleted(store, hash, at, now);
     if (newer) return { refused: "newer_player", hash };
     // Read before the rows go: in another game the same person can be a player under each of these ids.
@@ -101,8 +106,7 @@ export function remove(store: Store, players: { number: number; id: string }[], 
     store.all("DELETE FROM merged WHERE player = ?", number); // Where others went who were merged into them.
     store.all("DELETE FROM passkey_ask WHERE player = ?", number);
     store.all("DELETE FROM event_key WHERE player = ?", number);
-    store.all("DELETE FROM event_log WHERE json_extract(event_json, '$.player') = ?", id);
-    store.logged = undefined;
+    emptyLines(store, id);
     for (const life of lives()) life.remove?.(store, number, store.now()); // While the row of the player is there.
     store.all("DELETE FROM name_check WHERE team = 0 AND number = ?", number);
     store.leave(store.all<{ handle: string }>("DELETE FROM player WHERE number = ? RETURNING handle", number)); // An open connection ends with them.

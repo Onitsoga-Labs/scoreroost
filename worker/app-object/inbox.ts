@@ -377,7 +377,7 @@ export const lookIn = ({ title, text, picture, icon, group, sound }: PlayerMessa
 
 /** A message to up to 100 players at once. It makes no player. */
 export function sendMessages(store: Store, sent: MessageSend, key: string, pictures: string[], budget: Room, now: number): Refused | { duplicate: true } | MessagesSent {
-  return oneCall(store, budget, now, (): Refused | { duplicate: true } | MessagesSent & { duplicate: false } => {
+  return oneCall(store, { call: "messages" }, budget, now, (): Refused | { duplicate: true } | MessagesSent & { duplicate: false } => {
     const said = onceOnly(store, `messages ${key}`, now, (): Refused | MessagesSent => {
       const { message, template: named, values = {}, data = message?.data, awaited, at = now } = sent;
       if (partOf(store, "messages") === null) return { refused: "part_off", part: "messages" };

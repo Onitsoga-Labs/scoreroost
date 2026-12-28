@@ -19,7 +19,8 @@
   <a href="#ideas-to-steal">Ideas to steal</a> ·
   <a href="#put-it-into-your-account">Deploy</a> ·
   <a href="#let-your-coding-agent-set-it-up">Coding agents</a> ·
-  <a href="https://scoreroost.com/docs">Docs</a>
+  <a href="https://scoreroost.com/docs">Docs</a> ·
+  <a href="#built-in-the-open">Live board</a>
 </p>
 
 ## One call moves everything
@@ -368,7 +369,15 @@ node examples/read-board.mjs
 
 ## Fresh out of the egg
 
-**ScoreRoost is young, and this is v1.251.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. No game uses a copy yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
+**ScoreRoost is young, and this is v1.254.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. No game uses a copy yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
+
+## Built in the open
+
+We plan and build ScoreRoost on a public [KanbanMCP](https://kanbanmcp.com) board. People and AI agents work the same cards there, and you can read each one: what's next, what's being checked and what's done.
+
+**[Open the live board →](https://kanbanmcp.com/p/A8-I1A1kWK_Lq7ZMLRwKyU97NfY0qIRMiwVB3XUnXjk?layout=rows&empty=hide)**
+
+KanbanMCP is ours too. If you build with coding agents, try it for your own project.
 
 ## Help out
 

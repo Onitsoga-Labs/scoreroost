@@ -278,7 +278,7 @@ export type Changed = (Refusal & { streak?: string }) | { duplicate: true } | ({
 /** It counts as one event, and the key is kept with the keys of events, so the same call counts once. It never makes a player. */
 export function changeStreak(store: Store, id: string, sent: StreakChange, key: string, budget: Room, now: number): Changed {
   const { streak, freezes, run, utc_offset: offset } = sent;
-  return playerCall(store, id, key, budget, now, (player): Changed => {
+  return playerCall(store, "streak", id, key, budget, now, (player): Changed => {
     const rule = rulesOf(store).streaks.find((one) => one.key === streak && !one.off);
     if (!rule) return { refused: "unknown_streak", streak };
     const standing = () => standingOf(rule, rowOf(store, player, rule.id), now, offset);

@@ -1,12 +1,12 @@
 import { Fragment, Suspense, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useMatch, useParams } from "react-router";
 import { DAY } from "../worker/app-object/day";
-import type { AppInfo, BoardLine, DayLine, EventLine, Rewards } from "../worker/contract";
+import { callWanted } from "../worker/call-words";
+import type { AppInfo, BoardLine, DayLine, EventLine, EventList, Rewards } from "../worker/contract";
 import { REASONS, type Reason } from "../worker/reasons";
 import { useData } from "./api";
 import { Bars } from "./chart";
-import { Change, MOST_KEPT, codesOf, covered, fixOf, kindsOf } from "./events";
-import { OF_EVENTS } from "./find";
+import { Change, codesOf, covered, fixOf, kindsOf } from "./events";
 import { Live } from "./live";
 import { go } from "./motion";
 import { page } from "./page";
@@ -19,7 +19,7 @@ import { Button, Code, Figure, Go, Icon, Loaded, Logo, Page, Part, Pick, Sign, T
 const FirstSteps = page(() => import("./first").then((file) => file.FirstSteps));
 const ClosedPlayers = page(() => import("./players").then((file) => file.ClosedPlayers));
 
-const AppContext = createContext<{ app: AppInfo; at: string; reload: () => Promise<void> }>(null!);
+export const AppContext = createContext<{ app: AppInfo; at: string; reload: () => Promise<void> }>(null!);
 /** The open app. `at` is where its calls start. */
 export const useApp = () => useContext(AppContext);
 
@@ -92,14 +92,14 @@ export function useFirst() {
 }
 
 /**
- * The numbers of today with the events that came after the app was read. The list is read more often than the app, and this adds no read.
+ * The numbers of today with the lines that came after the app was read. A call can count as many events, such as an import. The list is read more often than the app, and this adds no read.
  * Whether a player is new today, only the app knows.
  */
-export function todayOf({ today, last_event_at }: Pick<AppInfo, "today" | "last_event_at">, events: EventLine[] = []) {
-  const since = last_event_at ? events.filter(({ received_at }) => received_at > last_event_at) : [];
+export function todayOf({ today }: Pick<AppInfo, "today">, events: EventLine[] = []) {
+  const since = events.filter(({ id }) => id > today.last_line);
   const refused = { ...today.refused };
   for (const code of since.flatMap(codesOf)) refused[code] = (refused[code] ?? 0) + 1;
-  return { events: today.events + since.length, players: today.players, refused };
+  return { events: since.reduce((sum, { n = 1 }) => sum + n, today.events), players: today.players, refused };
 }
 
 export function Overview() {
@@ -108,12 +108,12 @@ export function Overview() {
   const [held, setHeld] = useState(false);
   const [pick, setPick] = useState<EventLine>();
   const came = !!app.last_event_at;
-  const read = useData<{ events: EventLine[] }>(came ? `${at}/events` : null, held ? undefined : 4000);
+  const read = useData<EventList>(came ? `${at}/events` : null, held ? undefined : 4000);
   const events = read.data?.events;
   const wire = useMemo(() => events && covered(events), [events]);
   const live = app.keys.some(({ works }) => works);
   // Nobody has played yet, and all that came was refused. The way to the first event goes on.
-  const none = !came || (!!events?.length && events.every(({ refused }) => refused) && !app.days.some(({ players }) => players));
+  const none = !came || (!!events?.length && events.every(({ refused, call }) => refused || call) && !app.days.some(({ players }) => players));
   const steps = !first.wait && (none || !live || !(first.board || first.action));
   const stage = useRef<HTMLDivElement>(null);
   const rest = useRef<HTMLDivElement>(null);
@@ -144,7 +144,7 @@ export function Overview() {
       {steps && <Suspense><FirstSteps none={none} board={first.board} action={first.action} /></Suspense>}
       {came && (
         <div ref={rest} className="page">
-          <Today events={events} wire={wire} onShow={show} />
+          <Today events={events} day={read.data?.today?.day} wire={wire} onShow={show} />
           <LastDays days={app.days} />
         </div>
       )}
@@ -229,29 +229,27 @@ function Notes() {
   );
 }
 
-/** One sentence for today, and what was refused with the change that ends it. */
-function Today({ events, wire, onShow }: { events?: EventLine[]; wire?: EventLine[]; onShow: (event: EventLine) => void }) {
+/** The numbers of today, each with a list behind it, and what was refused with the change that ends it. `day`: today in UTC, and nothing on a test app, whose lines go by a clock of its own. */
+export function Today({ events, day, wire, onShow }: { events?: EventLine[]; day?: string; wire?: EventLine[]; onShow: (event: EventLine) => void }) {
   const { app } = useApp();
   const today = todayOf(app, events);
   const refused = Object.entries(today.refused).sort(([, a], [, b]) => b - a);
   const total = refused.reduce((sum, [, n]) => sum + n, 0);
-  const kept = events && kindsOf(events).refused; // Undefined while we do not know them. Then a link stays a link.
-  const full = !!kept && kept.length >= MOST_KEPT;
-  const gone = !!kept && refused.some(([code]) => !kept.some((one) => codesOf(one).includes(code)));
+  const kept = events && kindsOf(events).refused.filter(({ received_at }) => !day || received_at.startsWith(day)); // Undefined while we do not know them.
   return (
     <>
       <div className="today">
         <p>
-          {today.events || total ? (
+          {today.events || today.players || total ? (
             <>
-              <Link to="events"><Figure n={today.events} /> {today.events === 1 ? "event" : "events"}</Link> from <Link to="players"><Figure n={today.players} /> {today.players === 1 ? "player" : "players"}</Link> today
-              {total ? <>, and {kept?.length === 0 ? <b><Figure n={total} /> refused</b> : <Link to="events?show=refused"><Figure n={total} /> refused</Link>}.</> : ". Nothing was refused."}
+              <Link to="events?day=today"><Figure n={today.events} /> {today.events === 1 ? "event" : "events"}</Link> and <Link to="players?played=today"><Figure n={today.players} /> {today.players === 1 ? "player" : "players"}</Link> today.{" "}
+              {total ? <Link to="events?day=today&show=refused"><Figure n={total} /> refused</Link> : "Nothing was refused"}.
             </>
           ) : (
             "No event yet today."
           )}
         </p>
-        <p className="quiet small"><Link to="players">{count(app.month_players)} {app.month_players === 1 ? "player" : "players"}</Link> this month. A day here is a day in UTC{app.test_of ? ", by the real clock and not by the clock of this test app" : ""}.</p>
+        <p className="quiet small"><Link to="players">{count(app.month_players)} {app.month_players === 1 ? "player" : "players"}</Link> this month. A day here is a day in UTC{app.test_of ? ", by the real clock and not by the clock of this test app" : ""}. An import or a new look counts as an event too.</p>
       </div>
       {total > 0 && (
         <Part sign="stop" title="Refused today">
@@ -260,24 +258,24 @@ function Today({ events, wire, onShow }: { events?: EventLine[]; wire?: EventLin
               const event = kept?.find((one) => codesOf(one).includes(code));
               const board = event?.board ?? event?.scores.find(({ reason }) => reason === code)?.board ?? null;
               const fix = fixOf(code, board, app.boards);
-              const list = `events?show=refused&why=${encodeURIComponent(code)}`;
+              const list = `events?day=today&show=refused&why=${encodeURIComponent(code)}`;
               return (
                 <li key={code}>
-                  {kept && !event ? <span className="n"><Figure n={n} /></span> : <Link className="n" to={list} aria-label={`${count(n)} refused with ${code}`}><Figure n={n} /></Link>}
+                  <Link className="n" to={list} aria-label={`${count(n)} refused with ${code}`}><Figure n={n} /></Link>
                   <div className="stack tight">
                     <code>{code}</code>
+                    {event?.call && <p>The last one was a call to {callWanted(event.call)}.</p>}
                     <p className="quiet"><Words>{fix.say ?? why(code)}</Words></p>
                     {fix.line && <Change line={fix.line} />}
                   </div>
                   <div className="row">
                     {fix.go && app.may.boards && <Go to={fix.go.to}>{fix.go.label}</Go>}
-                    {event ? wire?.includes(event) ? <Button aria-label={`Show the last event with ${code}`} onClick={() => onShow(event)}>Show it</Button> : <Go to={list}>See the last</Go> : kept && <span className="quiet small">{full && OF_EVENTS.has(code) ? "Older than the list" : "Not in the list"}</span>}
+                    {event && wire?.includes(event) ? <Button aria-label={`Show the last event with ${code}`} onClick={() => onShow(event)}>Show it</Button> : kept && <Go to={list}>{event ? "See the last" : "See why"}</Go>}
                   </div>
                 </li>
               );
             })}
           </ul>
-          {gone && <p className="quiet small">The list keeps the last {MOST_KEPT} refused events{kept?.length ? <>, and the oldest came <When time={kept.at(-1)!.received_at} ahead={app.ahead} /></> : ""}. A refused import, a refused spend and an event over a spending limit are never in it.</p>}
           <details>
             <summary>Can I send a refused event again?</summary>
             <p className="quiet">Yes, when the whole event was refused. Correct the call and send it with the same key, and it counts once. When only one board refused, the others have counted the event, so the same key counts nothing more.</p>

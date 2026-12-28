@@ -30,7 +30,7 @@ import { ALL_CALLS, FIELDS, APP, ON_WEBSITE, ORIGINAL, SITE } from "../worker/re
 import { needLine } from "../worker/consent";
 import { PLAYED } from "../site/streak";
 import { setup } from "../worker/schemas";
-import { CHECK, LIST, PIRSCH, REPO, WEBSITE } from "../worker/website";
+import { BOARD, CHECK, LIST, PIRSCH, REPO, WEBSITE } from "../worker/website";
 
 /** The menu. Each page stands in one group. */
 const MENU: [title: string, paths: string[]][] = [
@@ -93,7 +93,7 @@ const ICONS = ["favicon.ico", "apple-touch-icon.png", "logo.png"];
 /** What the pages may link to besides each other: files of public/ and of this script, pages of the app (src/main.tsx), and the public repo once there is one. */
 const ELSEWHERE = ["/mark.svg", ...ICONS.map((file) => `/${file}`), "/push-worker.js", "/form.js", "/site.css", "/home.css", "/play.js", "/visit.js", ...shows.flatMap(({ files = [] }) => files.map((file) => `/${file}`)), "/docs/docs.css", "/docs/deploy-to-cloudflare.svg", "/docs.js", "/missing.js", FONT, "/llms.txt", "/openapi.json", "/scoreroost.schema.json", ...(ON_WEBSITE ? [] : ["/signin", "/", `${WEBSITE}/docs/license`]), ...(REPO ? [REPO] : []), ...(CONTACT ? [CONTACT] : [])];
 /** The documents of Google, Apple and Valve, for sign-in inside a game, those of Cloudflare about its bill, the page of its dashboard that turns on R2, our own products on /showcase, what Pirsch says about its count, what Cloudflare says about its check for bots, Firebase's about its functions, and the pages of other products that a comparison takes its facts from. A person follows such a link, and no page loads anything from there. */
-const OUTSIDE = /^<a (?:class="[^"]*" )?href="https:\/\/(developer\.apple\.com|developers\.cloudflare\.com|dash\.cloudflare\.com|developers\.google\.com|support\.google\.com|deploy\.workers\.cloudflare\.com|console\.developers\.google\.com|developer\.android\.com|partner\.steamgames\.com|steamcommunity\.com|lingoladders\.com|dicelinked\.com|docs\.pirsch\.io|pirsch\.io|www\.cloudflare\.com|firebase\.google\.com|developer\.microsoft\.com|docs\.xbox\.com|lootlocker\.com|docs\.lootlocker\.com|trophy\.so|docs\.trophy\.so|heroiclabs\.com|github\.com\/heroiclabs|colyseus\.io|docs\.colyseus\.io)\/[^"]*"$/;
+const OUTSIDE = /^<a (?:class="[^"]*" )?href="https:\/\/(developer\.apple\.com|developers\.cloudflare\.com|dash\.cloudflare\.com|developers\.google\.com|support\.google\.com|deploy\.workers\.cloudflare\.com|console\.developers\.google\.com|developer\.android\.com|partner\.steamgames\.com|steamcommunity\.com|lingoladders\.com|dicelinked\.com|docs\.pirsch\.io|pirsch\.io|www\.cloudflare\.com|firebase\.google\.com|developer\.microsoft\.com|docs\.xbox\.com|lootlocker\.com|docs\.lootlocker\.com|trophy\.so|docs\.trophy\.so|heroiclabs\.com|github\.com\/heroiclabs|colyseus\.io|docs\.colyseus\.io|kanbanmcp\.com)\/[^"]*"$/;
 
 export function check(files: Record<string, string>) {
   const wrong: string[] = [];
@@ -106,7 +106,7 @@ export function check(files: Record<string, string>) {
     if (!description || description.length > 155) wrong.push(`${path} needs a description of 155 characters at most`);
     if (html.replace(/<(pre|code|script)\b.*?<\/\1>/gs, "").includes("`")) wrong.push(`${path} shows a backtick, where a text should go through T`);
     if (ids.get(path)!.size !== html.match(/ id="/g)?.length) wrong.push(`${path} has an id twice`);
-    for (const [, link] of html.replace(/<a (?:class="[^"]*" )?href="[^"]*"/g, (link) => (OUTSIDE.test(link) ? "<a" : link)).matchAll(/(?:href|src)="([^"]*)"/g)) {
+    for (const [, link] of html.replace(/<a (?:class="[^"]*" )?href="[^"]*"/g, (link) => (OUTSIDE.test(link) ? "<a" : link)).replace(`<iframe src="${BOARD.host}/embed/`, "<iframe ").matchAll(/(?:href|src)="([^"]*)"/g)) {
       const [to = "", anchor] = link!.replace(link === `${ORIGINAL}${path}` ? ORIGINAL : SITE, "").split("#");
       const page = to || path;
       const copy = page.endsWith(".md") && page.slice(1) in files;
@@ -178,14 +178,16 @@ export function build(icon = (_name: string) => "<svg></svg>", home = ON_WEBSITE
   return files;
 }
 
-/** The headers of the website: those of public/_headers, where every page may also load Pirsch's script and call the two addresses that it sends to, and a wider policy for each page with a form, which loads Cloudflare's check for bots. Two rules for one page join their values, so `!` takes the first one off. */
+/** The headers of the website: those of public/_headers, where every page may also load Pirsch's script and call the two addresses that it sends to, and a wider policy for each page with a form, which loads Cloudflare's check for bots, or with our board, which is a frame of KanbanMCP. Two rules for one page join their values, so `!` takes the first one off. */
 export function headersOf(shared: string, files: Record<string, string>) {
   const line = /^  Content-Security-Policy: .*$/m.exec(shared)?.[0] ?? "";
   const counted = line.replace("connect-src 'self'", `script-src 'self' ${PIRSCH.host}/pa.js; connect-src 'self' ${PIRSCH.host}/hit ${PIRSCH.host}/event`);
   const wide = counted.replace("script-src 'self'", `script-src 'self' ${CHECK.host}`).replace(/frame-src [^;]*/, `frame-src ${CHECK.host}`);
   if (counted === line || !wide.includes(`frame-src ${CHECK.host}`)) throw new Error("public/_headers has no policy with connect-src and frame-src.");
   const pages = Object.keys(files).filter((path) => path.endsWith(".html") && files[path]!.includes(" data-check="));
-  return `${shared.replace(line, counted)}\n# The pages with a form.\n${pages.map((path) => `/${path.slice(0, -5)}\n  ! Content-Security-Policy\n${wide}\n`).join("")}`;
+  const own = (paths: string[], policy: string) => paths.map((path) => `/${path.slice(0, -5)}\n  ! Content-Security-Policy\n${policy}\n`).join("");
+  const boards = Object.keys(files).filter((path) => path.endsWith(".html") && files[path]!.includes(`<iframe src="${BOARD.host}/`));
+  return `${shared.replace(line, counted)}\n# The pages with a form.\n${own(pages, wide)}\n# The page with our board.\n${own(boards, counted.replace(/frame-src [^;]*/, `frame-src ${BOARD.host}`))}`;
 }
 
 const tokensOf = (app: string) => /^:root \{[\s\S]*?^\}/m.exec(app)?.[0] ?? "";

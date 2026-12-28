@@ -35,15 +35,19 @@ export async function* segmentLines(env: Env, app: App, key: string): AsyncGener
 
 const EVENT_COLUMNS = ["event", "received_at", "occurred_at", "key", "player", "kind", "name", "period", "result", "reason", "score", "tiebreak", "amount", "segment"];
 
-/** The last events, the newest first: a line for each score and each action. `event` is the number that the lines of one event share. A refused event has one line, with the board that refused it, and no player. */
+/** The last events, the newest first: a line for each score and each action. `event` is the number that the lines of one event share. A refused event has one line, with the board that refused it, and no player. A call that is no event has one of the kind `call`, and what is left of a deleted player's event has no player either. */
 export function eventLines(events: Awaited<ReturnType<AppObject["eventsForFile"]>>) {
-  const lines = events.flatMap(({ number, received, refused, event }): Parameters<typeof cell>[0][][] => {
-    if (!event) return [[number, received, "", "", "", "event", refused?.board, "", "refused", refused?.reason, "", "", "", ""]];
+  const lines = events.flatMap(({ number, received, refused, event, call, player: whom, n, gone, name_refused }): Parameters<typeof cell>[0][][] => {
+    if (refused) return [[number, received, "", "", "", call ? "call" : "event", call ?? refused.board, "", "refused", refused.reason, "", "", "", ""]];
+    if (call) return [[number, received, "", "", whom, "call", call, "", "", "", "", "", n, ""]];
+    const name = name_refused ? [[number, received, "", "", event?.player, "name", "", "", "refused", name_refused, "", "", "", ""]] : [];
+    if (!event) return [[number, received, "", "", "", "deleted", "", "", "", "", "", "", "", ""], ...gone!.map(({ board, reason }) => [number, received, "", "", "", "board", board, "", "refused", reason, "", "", "", ""]), ...name];
     const { occurred, key, player, segment, scores, actions } = event;
     const start = [number, received, occurred, key, player];
     return [
       ...scores.map(({ board, period, result, reason, score, tiebreak }) => [...start, "board", board, period, result, reason, score, tiebreak, "", segment]),
       ...actions.map(({ name, amount }) => [...start, "action", name, "", "", "", "", "", amount, segment]),
+      ...name,
     ];
   });
   return text([EVENT_COLUMNS, ...lines]);

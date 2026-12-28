@@ -773,4 +773,13 @@ const STATUS: Partial<Record<Reason, 400 | 401 | 403 | 404 | 409 | 410 | 413 | 4
   creation_needed: 400,
   no_creation_here: 400,
 };
+/**
+ * "There is nothing here": the answer to a question about one player, one team or one thing that is gone by now or never was. It is a 404 and no refusal. Nothing was lost and there is nothing to repair, so it counts nowhere and has no line in the log.
+ * The other 404s stay refusals. `unknown_board`, `unknown_league`, `unknown_segment`, `unknown_item`, `unknown_gift_codes`, `unknown_group`, `unknown_room_kind`, `unknown_ladder` and `unknown_steam_app` are a key in the developer's code that the setup does not have.
+ * `unknown_creation` and `unknown_match` cost a score or a result that was sent. `wrong_...` is a code that somebody typed, and many of them can be somebody who guesses. The rest is said before a call reaches an app, and no app counts it.
+ */
+export const NOTHING_HERE: ReadonlySet<Reason> = new Set<Reason>([
+  "no_player", "no_team", "no_entry", "no_save", "no_feedback", "no_proof", "no_room", "no_crash", "no_play_invite", "no_referral", "no_webhook",
+  "unknown_message", "unknown_news", "unknown_sign_in", "unknown_tournament", "not_in_tournament", "stand_in_gone",
+]);
 export const statusOf = (reason: Reason) => STATUS[reason] ?? 422;

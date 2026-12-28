@@ -23,7 +23,7 @@ vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTe
 vi.mock("../src/picture", () => ({ redraw: async () => ({ fill: new Blob(["x"]), shape: "wide" }) }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
-const PAGES = import.meta.glob<Record<string, any>>("../src/{analytics,api,boards,events,feedback,keys,limits,ops/system,privacy,profile,progress,rewards,rule-form,screenshots,settings,teams,ui,unusual,waiting,webhooks}.{ts,tsx}");
+const PAGES = import.meta.glob<Record<string, any>>("../src/{analytics,api,boards,events,feedback,keys,limits,ops/system,players,privacy,profile,progress,rewards,rule-form,screenshots,settings,teams,ui,unusual,waiting,webhooks}.{ts,tsx}");
 const page = (name: string) => (PAGES[`../src/${name}.tsx`] ?? PAGES[`../src/${name}.ts`])!();
 
 type Call = { url: string; method: string; body: any };
@@ -1109,6 +1109,143 @@ describe("the list of events", () => {
     const event = { id: 1, received_at: new Date().toISOString(), player: "p", refused: null, scores: [], actions: [] };
     expect(await says([event], { last_event_at: event.received_at })).not.toContain(ONLY);
     expect(await says([event], { boards: [{ key: "arcade", unchecked: true }] })).toContain(ONLY);
+  });
+});
+
+describe("the numbers of today", () => {
+  const DAY = new Date().toISOString().slice(0, 10);
+  const line = (id: number, more: object = {}) => ({ id, received_at: `${DAY}T00:00:00.${String(id).padStart(3, "0")}Z`, player: "ann", handle: "h", refused: null, board: null, scores: [{ board: "daily", period: DAY, result: "counted" }], actions: [], ...more });
+  const old = (id: number) => line(id, { received_at: "2026-01-01T10:00:00.000Z" });
+  const day = (events: object, refused: object[] = [], players = 2) => ({ day: DAY, players, events: { listed: 0, why: [], ...events }, refused });
+  /** What the page says below its fields: the count of the day, then the list or the empty state. */
+  const says = async (address: string, answered: { events: object[]; today: object | null }) => {
+    const { Events, DayCount } = await page("events");
+    query = address;
+    app.last_event_at = `${DAY}T00:00:00.000Z`;
+    answer = () => answered;
+    const view = show<any>(() => Events());
+    await settle();
+    const tree = loaded(view.out);
+    const head = all(tree, ({ type }) => type === DayCount).map(({ props }) => words(DayCount(props))).join("");
+    const list = one(tree, "List").props;
+    const shown = list.all.filter(list.wanted).map(({ id }: { id: number }) => id);
+    const empty = all(list.children, ({ type }) => type?.name === "Empty")[0] ?? all(list.children, ({ type }) => type?.name === "NoneFits")[0];
+    return { view, tree, head, shown, empty: `${empty?.props.title ?? "none fits"} ${words(empty)}` };
+  };
+
+  it("has only the lines of today, and says nothing more when none is missing", async () => {
+    const { shown, head } = await says("day=today", { events: [line(3), line(2), old(1)], today: day({ n: 2, listed: 2 }) });
+    expect(shown).toEqual([3, 2]);
+    expect(head).toMatch(/^2 events today, since midnight UTC[^.]*\.$/);
+    expect((await says("", { events: [line(3), old(1)], today: day({ n: 1, listed: 1 }) })).shown).toEqual([3, 1]);
+  });
+
+  it("says how many have no line, and why", async () => {
+    const some = await says("day=today", { events: [line(3)], today: day({ n: 5000, listed: 1, why: ["full", "game"] }) });
+    expect(some.head).toContain("4,999 of them have no line here. We keep the last 100 events that counted");
+    expect(some.head).toContain("Scores and actions that the game sends itself count too, and never get a line.");
+    const none = await says("day=today", { events: [], today: day({ n: 3, why: ["game"] }) });
+    expect(none.head).toContain("They have no line here.");
+    expect(none.empty).toContain("No line for today's events");
+    const quiet = await says("day=today", { events: [old(1)], today: day({ n: 0 }) });
+    expect(quiet.head).toMatch(/^0 events today/);
+    expect(quiet.empty).toContain("No event yet today");
+  });
+
+  it("explains an import, whose one line is many events", async () => {
+    const { head } = await says("day=today", { events: [line(3, { call: "import_results", n: 500, player: null, scores: [] })], today: day({ n: 500, listed: 500 }) });
+    expect(head).toContain("500 events today");
+    expect(head).toContain("An import is one line");
+  });
+
+  it("opens the refused ones of one reason, also when we only have the count", async () => {
+    const refused = [{ reason: "over_budget", n: 5, listed: 0, why: ["limit"] }, { reason: "too_old", n: 1, listed: 1, why: [] }];
+    const events = [line(4, { refused: "too_old", player: null, scores: [] }), line(3)];
+    const both = await says("day=today&show=refused", { events, today: day({ n: 2, listed: 2 }, refused) });
+    expect(both.shown).toEqual([4]);
+    expect(both.head).toContain("6 refused today");
+    expect(both.head).toContain("5 have no line here, only their reason:5over_budgetA spending limit or a share of the day stopped these.");
+    const limit = await says("day=today&show=refused&why=over_budget", { events, today: day({ n: 2, listed: 2 }, refused) });
+    expect(limit.shown).toEqual([]);
+    expect(limit.head).toContain("5 refused today");
+    expect(limit.empty).toContain("No line for these");
+    const nothing = await says("day=today&show=refused", { events: [line(3)], today: day({ n: 1, listed: 1 }) });
+    expect(nothing.head).toContain("Nothing was refused today");
+    expect(nothing.empty).toContain("Nothing was refused today");
+  });
+
+  it("does not claim that a line is missing when one event was refused twice", async () => {
+    const twice = line(3, { scores: ["a", "b"].map((board) => ({ board, period: DAY, result: "refused", reason: "closed" })) });
+    const { head } = await says("day=today&show=refused", { events: [twice], today: day({ n: 1, listed: 1 }, [{ reason: "closed", n: 2, listed: 2, why: [] }]) });
+    expect(head).toContain("2 refused today");
+    expect(head).toContain("each one counts");
+    expect(head).not.toContain("no line");
+  });
+
+  it("compares nothing on a test app, whose clock is not that of the counts", async () => {
+    app.ahead = 3 * 86_400_000;
+    const later = new Date(Date.now() + app.ahead).toISOString();
+    const { shown, head, tree } = await says("day=today", { events: [line(3, { received_at: later }), line(2)], today: null });
+    expect(shown).toEqual([3]);
+    expect(head).toBe("");
+    expect(words(tree)).toContain(`This is ${later.slice(0, 10)}, today by the clock of this test app.`);
+  });
+
+  it("counts the whole day while a player or a board is typed, and doesn't say that nothing was refused", async () => {
+    const events = [line(4, { refused: "closed", board: "speed", player: null, scores: [] })];
+    const { head, shown } = await says("day=today&show=refused&why=speed", { events, today: day({ n: 1, listed: 1 }, [{ reason: "closed", n: 1, listed: 1, why: [] }]) });
+    expect(shown).toEqual([4]);
+    expect(head).toMatch(/^1 refused today, .*Below are the ones that fit “speed”\.$/);
+  });
+
+  it("doesn't claim on a test app that nothing was refused, because a limit writes no line", async () => {
+    for (const query of ["day=today&show=refused", "show=refused"]) {
+      const { tree } = await says(query, { events: [line(3)], today: null });
+      const none = all(one(tree, "List").props.children, ({ type }) => type?.name === "NoLine")[0]!;
+      expect(words(none.type(none.props))).toContain("A spending limit or a share of the day stopped these.");
+    }
+  });
+
+  it("keeps the day in the address when the kind changes, and the other way round", async () => {
+    const { view } = await says("day=today&show=refused&why=closed", { events: [line(3)], today: day({ n: 1, listed: 1 }) });
+    const picks = all(view.out, ({ type }) => type?.name === "Pick");
+    picks.find(({ props }) => props.label === "Which events")!.props.onChange("all");
+    expect(String(setQuery.mock.lastCall![0])).toBe("day=today");
+    picks.find(({ props }) => props.label === "Which days")!.props.onChange("all");
+    expect(String(setQuery.mock.lastCall![0])).toBe("show=refused");
+  });
+
+  it("says what a call did or wanted, and what is left of a deleted player", async () => {
+    const { Did, fits, nobodyOf } = await page("events");
+    const did = (more: object) => {
+      const tree = Did({ event: line(1, more) });
+      return tree.type?.name === "Refused" ? words(tree.type(tree.props)) : words(tree);
+    };
+    expect(did({ call: "import_results", n: 1500, scores: [] })).toBe("imported 1,500 results");
+    expect(did({ call: "spend", refused: "not_enough", player: null, scores: [] })).toContain("refused to take points from a player: not_enough");
+    expect(did({ gone: true, player: null, scores: [] })).toContain("The player was deleted");
+    expect(nobodyOf(line(1, { gone: true }))).toBe("deleted player");
+    expect(nobodyOf(line(1, { call: "delete" }))).toBe("no player named");
+    expect(nobodyOf(line(1, { call: "look", refused: "bad_name" }))).toBe("player not kept");
+    expect(fits(line(1, { call: "import_results", n: 3, player: null, scores: [] }), "imported 3")).toBe(true);
+  });
+
+  it("lists who played today, and says where the others went", async () => {
+    const { NewestList, PlayedToday } = await page("players");
+    answer = () => ({ day: { day: DAY, players: 2 }, players: [], next: null });
+    const view = show<any>(() => NewestList({ typed: "", today: true }));
+    await settle();
+    expect(calls[0]!.url).toBe("/api/apps/a1/players?played=today");
+    const head = one(loaded(view.out), "PlayedToday").props;
+    expect(head).toMatchObject({ players: 2, here: 0, more: false });
+    const said = (more: object) => words(PlayedToday({ ...head, ...more }));
+    expect(said({})).toMatch(/^2 players played today, since midnight UTC.*None of them is here any more, because they were deleted or became one with another player since\.$/);
+    expect(said({ players: 1 })).toContain("That player isn't here any more, because the player was deleted");
+    expect(said({ here: 1 })).toContain("1 of them isn't in the list");
+    expect(said({ here: 2 })).not.toContain("because");
+    expect(said({ here: 1, more: true })).not.toContain("because"); // The rest can be on the next page.
+    expect(said({ players: null })).toContain("by the clock of this test app");
+    expect(said({ players: 0 })).toMatch(/^0 players played today/);
   });
 });
 

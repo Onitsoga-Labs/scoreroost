@@ -229,7 +229,7 @@ const TABLES = `
   ) STRICT, WITHOUT ROWID;
 
   CREATE TABLE event_log (
-    slot INTEGER PRIMARY KEY, -- Two circles: 0 to 99, and 100 to 199 for what was refused. See log() in score.ts.
+    slot INTEGER PRIMARY KEY, -- Three circles: 0 to 99, 100 to 199 for what was refused, and 200 to 299 for calls that are no event. See log.ts.
     number INTEGER NOT NULL, -- Rises with each event. Two events can share a millisecond.
     event_json TEXT NOT NULL,
     result TEXT NOT NULL,

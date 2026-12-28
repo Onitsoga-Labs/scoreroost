@@ -5,7 +5,8 @@ import { SAVES_OFF_DAYS } from "../worker/end-dates";
 import { useApp } from "./app";
 import { api, follow, useAct } from "./api";
 import { type Feature, lineOf } from "../worker/consent";
-import { FRIENDS, MB, NAME_DEFAULTS, NAME_LENGTH, NAME_WAIT, NAME_WORDS, SAVES_ROOM, TEAM_SIZE } from "../worker/numbers";
+import { FRIENDS, MB, NAME_DEFAULTS, NAME_LENGTH, NAME_WAIT, SAVES_ROOM, TEAM_SIZE } from "../worker/numbers";
+import { BlockedNames, linesOf, wrongWords } from "./blocked-names";
 import { wrongNotice } from "./notice";
 import { Need } from "./privacy";
 import { Ask, Button, Check, Field, Meter, Named, Num, Part, Pick, State, Switch, When, Wrong, count, useTell, useWayTo, wrongNumber } from "./ui";
@@ -83,22 +84,12 @@ const EXAMPLE = {
   never: [["Ann"], ["Ann72"], ["Bob"]],
 } as const satisfies Record<Names["number"], (readonly [name: string, tag?: number])[]>;
 
-export const linesOf = (text: string) => [...new Set(text.split("\n").map((line) => line.trim()).filter(Boolean))];
-/** What is wrong with a list of words, one on each line. */
-export const wrongWords = (text: string, longest: number) => {
-  const lines = linesOf(text);
-  const [long, empty] = [lines.find((line) => line.length > longest), lines.find((line) => !/[\p{L}\p{Nd}]/u.test(line))];
-  if (lines.length > NAME_WORDS) return `Use ${NAME_WORDS} lines or fewer. These are ${count(lines.length)}.`;
-  return long ? `“${long.slice(0, 24)}…” is too long. Use ${longest} characters or fewer.` : empty ? `“${empty}” has no letter or digit.` : undefined;
-};
-
 type Often = "any" | "wait" | "never";
-const draftOf = ({ change_days: days, longest, refuse, allow, ...rest }: Names) => ({
+const draftOf = ({ change_days: days, longest, allow, ...rest }: Names) => ({
   ...rest,
   often: (days === null ? "never" : days === 0 ? "any" : "wait") as Often,
   days: String(days || NAME_DEFAULTS.change_days),
   longest: String(longest),
-  refuse: refuse.join("\n"),
   allow: allow.join("\n"),
 });
 
@@ -110,8 +101,8 @@ function NamesForm({ names, checked, reload, live }: Works & { names: Names; che
   const kept = JSON.stringify(names);
   useEffect(() => setDraft(draftOf(names)), [kept]);
   const set = (some: Partial<typeof draft>) => (save.clear(), setDraft((old) => ({ ...old, ...some })));
-  const wrong = { refuse: wrongWords(draft.refuse, 60), allow: wrongWords(draft.allow, NAME_LENGTH.most) };
-  const fits = !wrong.refuse && !wrong.allow && !wrongNumber(draft.longest, NAME_LENGTH.least, NAME_LENGTH.most) && (draft.often !== "wait" || !wrongNumber(draft.days, 1, NAME_WAIT));
+  const wrong = wrongWords(draft.allow, NAME_LENGTH.most);
+  const fits = !wrong && !wrongNumber(draft.longest, NAME_LENGTH.least, NAME_LENGTH.most) && (draft.often !== "wait" || !wrongNumber(draft.days, 1, NAME_WAIT));
   const to: Names = {
     from: draft.from,
     number: draft.number,
@@ -119,12 +110,13 @@ function NamesForm({ names, checked, reload, live }: Works & { names: Names; che
     spaces: draft.spaces,
     characters: draft.characters,
     change_days: draft.often === "never" ? null : draft.often === "any" ? 0 : Number(draft.days),
-    refuse: linesOf(draft.refuse),
+    refuse: draft.refuse,
     allow: linesOf(draft.allow),
+    unblock: draft.unblock,
   };
   const same = (Object.keys(to) as (keyof Names)[]).every((key) => JSON.stringify(to[key]) === JSON.stringify(names[key]));
   const usual = (["from", "number", "longest", "spaces", "characters", "change_days"] as const).every((key) => to[key] === NAME_DEFAULTS[key]);
-  const [more] = useState(names.characters !== NAME_DEFAULTS.characters || names.longest !== NAME_DEFAULTS.longest || names.spaces || names.refuse.length + names.allow.length > 0);
+  const [more] = useState(names.characters !== NAME_DEFAULTS.characters || names.longest !== NAME_DEFAULTS.longest || names.spaces);
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { names: to, check: false } });
     await reload();
@@ -182,6 +174,18 @@ function NamesForm({ names, checked, reload, live }: Works & { names: Names; che
         {draft.often === "any" && <p className="quiet small">Up to 20 times a day.</p>}
         {draft.often === "never" && <p className="quiet small">The first change is still possible. Players can always remove their name, but then get no new one.</p>}
       </div>
+      <BlockedNames
+        own={draft.refuse}
+        out={draft.unblock}
+        onChange={live ? ({ own, out }) => set({ refuse: own, unblock: out }) : undefined}
+        unsaved={!same && (
+          // It goes away with the save, so the keyboard moves to the search before that.
+          <Button type="submit" {...save.button} disabled={!live || !fits} onClick={(e) => e.currentTarget.matches(":focus-visible") && e.currentTarget.form!.querySelector<HTMLElement>("[data-find]")!.focus()}>
+            Save the settings for names
+          </Button>
+        )}
+      />
+      <Field label="Names that may pass anyway" hint="One on each line, for a good name that the defaults stop, such as Penistone. Only this exact name passes, and the word stays blocked in all others." rows={4} value={draft.allow} onChange={(allow) => set({ allow })} wrong={wrong} disabled={!live} />
       <details open={more}>
         <summary>More</summary>
         <div className="stack">
@@ -198,11 +202,9 @@ function NamesForm({ names, checked, reload, live }: Works & { names: Names; che
           />
           <Num label="Longest name, in characters" hint="It counts for new names. The ones that players have stay." least={NAME_LENGTH.least} most={NAME_LENGTH.most} value={draft.longest} onChange={(longest) => set({ longest })} disabled={!live} />
           <div className="field"><Check label="Allow spaces" about="Most full real names have one, so this is off at first." checked={draft.spaces} onChange={(spaces) => set({ spaces })} disabled={!live} /></div>
-          <Field label="Words you refuse" hint="One on each line, such as the name of your studio. It counts for names that players choose. Our own list counts too." rows={4} value={draft.refuse} onChange={(refuse) => set({ refuse })} wrong={wrong.refuse} disabled={!live} />
-          <Field label="Names you allow" hint="One on each line, for a good name that our list stops, such as Penistone." rows={4} value={draft.allow} onChange={(allow) => set({ allow })} wrong={wrong.allow} disabled={!live} />
           <div>
-            <Button kind="plain" icon="arrows-clockwise" disabled={!live || usual} onClick={() => set({ ...draftOf(NAME_DEFAULTS), refuse: draft.refuse, allow: draft.allow })}>Back to the defaults</Button>
-            <p className="quiet small">Your own words stay. Nothing changes until you save.</p>
+            <Button kind="plain" icon="arrows-clockwise" disabled={!live || usual} onClick={() => set({ ...draftOf(NAME_DEFAULTS), refuse: draft.refuse, allow: draft.allow, unblock: draft.unblock })}>Back to the defaults</Button>
+            <p className="quiet small">Your list of blocked names stays. Nothing changes until you save.</p>
           </div>
         </div>
       </details>

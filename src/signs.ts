@@ -104,6 +104,7 @@ export const SIGN = {
   learning: "graduation-cap",
   turn: "dice-five", // A game in turns, such as a board game.
   party: "hands-clapping",
+  progress: "kanban", // What we work on: the public board. Our own drawing.
   // What a person does.
   add: "plus",
   done: "check-circle",

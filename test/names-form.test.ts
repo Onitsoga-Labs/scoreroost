@@ -8,7 +8,7 @@ import { nameSettings } from "../worker/schemas";
 
 vi.mock("../src/shell", () => ({ useMe: () => ({}), useStudio: () => ({}), useApps: () => ({}) }));
 type Form = { linesOf: (text: string) => string[]; wrongWords: (text: string, longest: number) => string | undefined };
-const { linesOf, wrongWords } = (await Object.values(import.meta.glob("../src/player-settings.tsx"))[0]!()) as Form;
+const { linesOf, wrongWords } = (await Object.values(import.meta.glob("../src/blocked-names.tsx"))[0]!()) as Form;
 
 it("goes back to the defaults of the server", () => {
   expect(NAME_DEFAULTS).toEqual(saved({ all: () => [{ names_json: null }] } as unknown as Store));

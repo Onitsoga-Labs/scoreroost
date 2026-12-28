@@ -230,7 +230,7 @@ it("posts from the frame to the origin of its own page only", async () => {
   }
 });
 
-it("lets only the pages with a form load Cloudflare's check, and every other page keeps the shared policy", async () => {
+it("lets only the pages with a form load Cloudflare's check and only /progress show our board, and every other page keeps the shared policy", async () => {
   vi.stubEnv("WEBSITE", "1");
   const { build, headersOf } = await import("../scripts/site");
   const [shared] = Object.values(import.meta.glob<string>("../public/_*", { query: "?raw", import: "default", eager: true }));
@@ -244,10 +244,15 @@ it("lets only the pages with a form load Cloudflare's check, and every other pag
   const all = shared!.replace(strict, counted);
   expect(headers.startsWith(all)).toBe(true);
   const added = headers.slice(all.length);
-  const rules = [...added.matchAll(/^(\/.*)\n {2}! Content-Security-Policy\n {2}Content-Security-Policy: (.*)$/gm)];
+  const every = [...added.matchAll(/^(\/.*)\n {2}! Content-Security-Policy\n {2}Content-Security-Policy: (.*)$/gm)];
+  const [board, rules] = [every.filter(([, path]) => path === "/progress"), every.filter(([, path]) => path !== "/progress")];
+  expect(board.map(([, , policy]) => policy)).toEqual([counted.replace(/frame-src [^;]*/, "frame-src https://kanbanmcp.com")]);
+  // The frame can run its scripts and open a link, and cannot take the reader away or show a box of the browser.
+  expect(Object.keys(files).filter((path) => files[path]!.includes("https://kanbanmcp.com/embed/"))).toEqual(["progress.html"]);
+  expect(files["progress.html"]).toContain('sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"');
   expect(rules.map(([, path]) => path).sort()).toEqual(["/contact", "/docs/license", "/showcase"]);
   for (const [, path, policy] of rules) expect(policy, path).toBe(counted.replace("script-src 'self'", `script-src 'self' ${CHECK.host}`).replace(/frame-src [^;]*/, `frame-src ${CHECK.host}`));
-  expect(added.match(/^\//gm)).toHaveLength(3);
+  expect(added.match(/^\//gm)).toHaveLength(4);
   for (const [path, html] of Object.entries(files)) if (path.endsWith(".html")) expect(html.includes("/form.js"), path).toBe(rules.some(([, page]) => `${page}.html` === `/${path}`));
   expect(() => headersOf("/*\n  Content-Security-Policy: default-src 'self'\n", files)).toThrow("frame-src");
 });

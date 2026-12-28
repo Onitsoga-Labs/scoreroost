@@ -973,7 +973,7 @@ const changeInWords = (days: number | null) =>
   days === null ? "A player can change it once, and then never again." : days === 0 ? "A player can change it at any time." : `The first change is free. After that a player waits ${many(days, "day")} for each change.`;
 export const namesInWords = (settings: NameSettings | null) =>
   settings
-    ? `${WHO_NAMES[settings.from]} Anyone who can see a public board can read it. ${SAME_NAME[settings.number]} A name has up to ${settings.longest} characters and ${settings.spaces ? "can" : "cannot"} have spaces. ${NAME_CHARACTERS[settings.characters]}${settings.from === "server" ? "" : ` ${changeInWords(settings.change_days)}`} Don't use names in games made for children.`
+    ? `${WHO_NAMES[settings.from]} Anyone who can see a public board can read it. ${SAME_NAME[settings.number]} A name has up to ${settings.longest} characters and ${settings.spaces ? "can" : "cannot"} have spaces. ${NAME_CHARACTERS[settings.characters]}${settings.from === "server" ? "" : ` ${changeInWords(settings.change_days)}`}${settings.unblock.length ? ` ${many(new Set(settings.unblock).size, "word")} of the default blocked names ${new Set(settings.unblock).size === 1 ? "is" : "are"} taken out, so names can have ${new Set(settings.unblock).size === 1 ? "it" : "them"}.` : ""} Don't use names in games made for children.`
     : "Players have no names here. Turning names off deletes every stored name. Don't use names in games made for children.";
 const CHECK_WORDS = {
   names: (on: boolean) => on

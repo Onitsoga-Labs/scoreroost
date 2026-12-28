@@ -20,8 +20,8 @@ export const SECRET_REFUSED = "We cleared the field, because it held a whole sec
 
 const PLAYER = idForm(128);
 
-/** The refusals that an event can have, so that the list of events can show them. */
-export const OF_EVENTS = new Set<string>(["unknown_board", "version_missing", "tiebreak_missing", "bad_period", "too_old", "in_the_future", "deleted", "not_open_yet", "closed", "not_recent", "archived", "total_too_large", "out_of_range", "run_missing", "run_used", "too_fast", "not_signed_in", "creation_needed", "no_creation_here", "unknown_creation", "creation_changed", "creations_full"] satisfies Reason[]);
+/** The refusals that an event, a name in one, or another call that counts as an event can have, so that the list of events can show them. */
+export const OF_EVENTS = new Set<string>(["unknown_board", "version_missing", "tiebreak_missing", "bad_period", "too_old", "in_the_future", "deleted", "not_open_yet", "closed", "not_recent", "archived", "total_too_large", "out_of_range", "run_missing", "run_used", "too_fast", "not_signed_in", "creation_needed", "no_creation_here", "unknown_creation", "creation_changed", "creations_full", "names_off", "name_stopped", "bad_name", "player_name_taken", "player_restricted", "not_enough", "unknown_currency", "unknown_counter", "unknown_streak", "unknown_goal", "unknown_level", "goal_for_everyone", "unknown_item", "item_full", "not_enough_items", "not_for_sale", "price_changed", "not_a_guest", "both_have_totals", "both_have_saves", "in_another_team", "team_full", "teams_off", "too_many_teams", "newer_player", "webhook_off"] satisfies Reason[]);
 
 /** The pages of the docs, by the words that people look for. A test holds them against the docs. */
 export const DOCS: [path: string, name: string, also: string][] = [

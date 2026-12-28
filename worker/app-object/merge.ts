@@ -9,6 +9,7 @@ import { joinBonds, joinSwitches } from "./friends";
 import { type Reached, goalReached, levelAt, progressOfPlayer, removeGoals, setProgress, tellGoal } from "./goal";
 import { entriesOf, setHidden, setSelfHidden } from "./hidden";
 import { joinLeagues } from "./league";
+import { moveLines } from "./log";
 import { dropAway, renameInMessages } from "./outbox";
 import { type Joins, joinNoes, lives } from "./parts";
 import { boughtLeft } from "./purchases";
@@ -43,7 +44,7 @@ type Player = { number: number; handle: string; created: number; guest: number; 
 const find = (store: Store, id: string) => store.all<Player>("SELECT number, handle, created, guest, hidden_dev, hidden_self, studio, look_json, look_at, last_day, loaded, name, name_at, name_key, name_tag, name_late, name_changed, name_free, no_name, name_reported, no_feedback, no_segments, restricted FROM player WHERE external_id = ?", id)[0];
 
 export function mergePlayers(store: Store, id: string, sent: MergeInput, key: string, budget: Room, now: number): Merged {
-  return oneCall(store, budget, now, () => decide(store, id, sent, key, now));
+  return oneCall(store, { call: "merge", player: id }, budget, now, () => decide(store, id, sent, key, now));
 }
 
 /** What `merged` keeps of the choice, so that a restore makes the same one again. `fresh` is what a restore cannot see: whether the player was new then. */
@@ -232,6 +233,7 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   store.all("UPDATE run SET player = ? WHERE player = ?", number, guest.number);
   // So that an event that is sent again under the new id does not count twice.
   store.all("UPDATE OR IGNORE event_key SET player = ? WHERE player = ?", number, guest.number);
+  moveLines(store, guestId, id);
   renameInMessages(store, guestId, id);
 
   if (any) moveSignIns(store, guestId, id, now); // Only then: a guest has none.

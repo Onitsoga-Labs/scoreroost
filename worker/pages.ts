@@ -16,7 +16,7 @@ import { hasModel, tryWords } from "./clef";
 import { ownWords, testTry } from "./clef-words";
 import { type App, WHOLE_KEY, addKey, appsFor, changeApp, createApp, createTestApp, keysOf, opensUp, revokeKey, rotateKey, shut, trail, whyNoApp } from "./apps";
 import { halfRestored, pieces } from "./backup";
-import type { AppInfo, AppLimits, AppLine, Apps, CupOfPlayer, CupPage, CupRooms, Cups, CreationCounts, CreationList, CreationOpened, CrashInfo, Crashes, Experiments, FeedbackDone, FeedbackList, Found, GiftCodes, ItemLog, ItemOwners, ItemUse, ItemsPage, KeyUses, LeagueGroup, ListingPage, NameChecks, NewsList, PlaceLine, PlayerAccounts, PlayerCodes, PlayerExperiments, PlayerInfo, PlayerItems, PlayerList, PlayerProgress, PlayerSocial, ProfilePage, PublicKeyLine, PurchasesOfApp, PurchasesOfPlayer, PushPage, RefusedNames, RemovedMade, ReportedNames, Rewards, RoomList, RoomPage, Rooms, PlayersFound, Segments, SigningKeyLine, SigningKeys, SocialCounts, Stats, SteamLeaderboards, SteamSync, TeamInfo, TeamList, TeamTop, Top, Unusual, Waiting, WebhookLine, WordingTried, Webhooks } from "./contract";
+import type { AppInfo, AppLimits, AppLine, Apps, CupOfPlayer, CupPage, CupRooms, Cups, CreationCounts, CreationList, CreationOpened, CrashInfo, Crashes, Experiments, FeedbackDone, FeedbackList, Found, GiftCodes, ItemLog, ItemOwners, ItemUse, ItemsPage, KeyUses, LeagueGroup, ListingPage, NameChecks, NewsList, PlaceLine, PlayerAccounts, PlayerCodes, PlayerExperiments, PlayerInfo, PlayerItems, PlayerList, PlayerProgress, PlayerSocial, ProfilePage, PublicKeyLine, PurchasesOfApp, PurchasesOfPlayer, PushPage, RefusedNames, RemovedMade, ReportedNames, Rewards, RoomList, RoomPage, Rooms, PlayersFound, Segments, SigningKeyLine, SigningKeys, SocialCounts, Stats, SteamLeaderboards, SteamSync, TeamInfo, TeamList, TeamTop, Top, Unusual, Waiting, WebhookLine, WordingTried, Webhooks, EventList } from "./contract";
 import { file, sendLines } from "./copies";
 import { noteChange } from "./changes";
 import { deleteCreation } from "./creations";
@@ -41,7 +41,7 @@ import { playerAccounts } from "./player-mail";
 import { previewOf, previewed } from "./play-page";
 import { madeForChildren, profilePage, saveProfile, saveScreenshots } from "./profile";
 import { PUBLIC_KEY, addPublicKey, changePublicKey, publicKeysOf, revokePublicKey } from "./public-keys";
-import { actionDays, boardKey, boardPart, creationCode, creationDecision, creationQueue, creationStop, cupFix, cupReady, editionId, editionPart, crashId, crashList, crashMark, codeBatch, eventKey, feedbackAnswer, feedbackId, feedbackPart, partsPicked, forward, goalGift, goneSteamApp, hiddenFrom, itemChange, itemLogPart, leagueKey, madeBetween, moreCodes, messageId, messageSend, moveCode, newsInput, decisionOn, nothingSent, onlyNamesOff, origins, period, periodsPart, ofCreation, oneSigningKey, oneWebhook, play, playerId, points, pointsPart, profile, proofId, pushTest, replayChecks, restriction, ruleKey, screenshots, saveBoards, saveSlot, sendAgain, setup, simulate, statsPart, streakChange, takeOff, playersPage, teamsPage, totalSet, webhook, looks, wordingTry, roomAnswer, roomId, roomRecordPart, roomsPart } from "./schemas";
+import { actionDays, boardKey, boardPart, creationCode, creationDecision, creationQueue, creationStop, cupFix, cupReady, editionId, editionPart, crashId, crashList, crashMark, codeBatch, eventKey, feedbackAnswer, feedbackId, feedbackPart, partsPicked, forward, goalGift, goneSteamApp, hiddenFrom, itemChange, itemLogPart, leagueKey, madeBetween, moreCodes, messageId, messageSend, moveCode, newsInput, decisionOn, nothingSent, onlyNamesOff, origins, period, periodsPart, ofCreation, oneSigningKey, oneWebhook, play, playerId, points, pointsPart, profile, proofId, pushTest, replayChecks, restriction, ruleKey, screenshots, saveBoards, saveSlot, sendAgain, setup, simulate, statsPart, streakChange, takeOff, playersAsked, playersPage, teamsPage, totalSet, webhook, looks, wordingTry, roomAnswer, roomId, roomRecordPart, roomsPart } from "./schemas";
 import { settings } from "./settings";
 import { letGoOfSteam, steamAppFor, steamKeyOf, steamWaits } from "./sign-in-ids";
 import { leaderboardsOf } from "./steam";
@@ -428,9 +428,28 @@ const idOrName = z.union([who, z.strictObject({ name: z.string().regex(/^[^@.:/\
 const askedBy = (asked: z.output<typeof idOrName>) => ("name" in asked ? (["name", asked.name] as const) : (["player", asked.player] as const));
 
 pages.get("/:app/players", can("read"), async (c) => {
-  const asked = read(c, playersPage, c.req.query());
-  return "no" in asked ? asked.no : c.json((await object(c).players(asked.ok.limit, asked.ok.from)) satisfies PlayerList);
+  const asked = read(c, playersAsked, c.req.query());
+  if ("no" in asked) return asked.no;
+  const { played, limit, from } = asked.ok;
+  if (!played) return c.json((await object(c).players(limit, from)) satisfies PlayerList);
+  const said = await inPieces<never>(limit, from, (limit, from) => object(c).playersOfToday(limit, from));
+  // The counts go by the real day, and the players of a test app by its own clock.
+  return c.json({ ...said, ...(said.day && c.var.app.test_of !== null && { day: { ...said.day, players: null } }) } satisfies PlayerList);
 });
+
+const PIECES = 20; // shortcut: 100,000 players in one request. In a larger app, players who came long ago take some presses on "Show more" first. Then walk from the oldest too.
+/** One page of a list that the app walks a piece at a time. What the first piece says beside the players stays. */
+async function inPieces<No extends Refusal = never>(limit: number, from: number | undefined, piece: (limit: number, from?: number) => Promise<PlayerList | No>): Promise<PlayerList | No> {
+  const page = await piece(limit, from);
+  if ("refused" in page) return page;
+  for (let read = 1; page.next !== null && page.players.length < limit && read < PIECES; read++) {
+    const more = await piece(limit - page.players.length, Number(page.next));
+    if ("refused" in more) return more;
+    page.players.push(...more.players);
+    page.next = more.next;
+  }
+  return page;
+}
 
 pages.post("/:app/players/find", can("read"), small, async (c) => {
   const asked = await body(c, idOrName);
@@ -1018,21 +1037,13 @@ pages.post("/:app/segments/count", can("boards"), live, small, async (c) => {
   return "no" in asked ? asked.no : answer(c, await countSegments(c.env, c.var.app));
 });
 
-const PIECES = 20; // shortcut: 100,000 players in one request. In a larger app, a segment of people who came long ago takes some presses on "Show more" first. Then walk from the oldest too.
 pages.get("/:app/segments/:segment/players", can("clear"), async (c) => {
   const key = read(c, ruleKey, c.req.param("segment"));
   if ("no" in key) return key.no;
   const asked = read(c, playersPage, c.req.query());
   if ("no" in asked) return asked.no;
-  let { from } = asked.ok;
-  const players: PlayerList["players"] = [];
-  for (let piece = 1; ; piece++) {
-    const said = await object(c).segmentPlayers(key.ok, asked.ok.limit - players.length, from);
-    if ("refused" in said) return refuse(c, said.refused);
-    players.push(...said.players);
-    if (said.next === null || players.length === asked.ok.limit || piece === PIECES) return c.json({ players, next: said.next } satisfies PlayerList);
-    from = Number(said.next);
-  }
+  const said = await inPieces(asked.ok.limit, asked.ok.from, (limit, from) => object(c).segmentPlayers(key.ok, limit, from));
+  return "refused" in said ? refuse(c, said.refused) : c.json(said satisfies PlayerList);
 });
 
 pages.post("/:app/segments/:segment/find", can("clear"), small, async (c) => {
@@ -1174,7 +1185,10 @@ pages.post("/:app/clock/reset", can("manage"), live, small, async (c) => {
   return c.var.app.test_of === null ? refuse(c, "not_a_test_app") : answer(c, await noteChange(c.env.DB, c.var.actor, c.var.app, await object(c).resetClock(c.var.app.room), "clock.reset"));
 });
 
-pages.get("/:app/events", can("read"), async (c) => c.json({ events: await object(c).events() }));
+pages.get("/:app/events", can("read"), async (c) => {
+  const { events, today } = await object(c).events();
+  return c.json({ events, today: c.var.app.test_of === null ? today : null } satisfies EventList);
+});
 
 /** The same events as a file. It gives out player ids, as the file of a board does. */
 pages.get("/:app/events/csv", can("clear"), fresh, async (c) => {

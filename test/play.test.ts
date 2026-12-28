@@ -230,7 +230,7 @@ describe("over the route of the pages", () => {
     for (const id of [live, test]) {
       expect((await ask(ann, "POST", `/${id}/play`, { steps: [go, day, go] })).body).toMatchObject({ progress: { currencies: [{ currency: "coins", balance: 6 }] }, moved: { points: [{ amount: 3 }] } });
       expect(await ask(bob, "POST", `/${id}/play`, { steps: [go] })).toMatchObject({ status: 404, body: { error: "no_app" } });
-      expect((await ask(ann, "GET", `/${id}/events`)).body).toEqual({ events: [] });
+      expect((await ask(ann, "GET", `/${id}/events`)).body).toMatchObject({ events: [] });
       expect((await ask(ann, "GET", `/${id}`)).body).toMatchObject({ month_players: 0, today: { events: 0, players: 0 } });
     }
     expect((await ask(ann, "POST", `/${live}/play`, { steps: Array.from({ length: 61 }, () => go) })).status).toBe(400);

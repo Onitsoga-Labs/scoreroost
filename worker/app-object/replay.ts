@@ -4,7 +4,8 @@ import { tooMany } from "./custom";
 import { DAY } from "./day";
 import { playerFor, seen } from "./player";
 import { type Action, applyActions } from "./progress";
-import { LOG_SLOTS, overBudget } from "./score";
+import { CALLED, LOG_SLOTS } from "./log";
+import { overBudget } from "./score";
 import { forgetRefills, planSetup, saveSetup, timesOf } from "./setup";
 import type { Store } from "./store";
 import type { Room } from "../guard";
@@ -39,13 +40,14 @@ export function fromNothing(store: Store) {
 
 type Logged = { player: string; at: number; actions?: Action[]; time: number };
 
-/** The newest events that counted, on one board at least or with their actions, oldest first, with the moment when each arrived. A refused one has no player and no actions in the log. */
+/** The newest events that counted, on one board at least or with their actions, oldest first, with the moment when each arrived. A refused one has no player and no actions in the log, and neither has one of a player who is gone. A call that is no event did nothing that a rule listens to. */
 const logged = (store: Store, now: number) =>
   store
     .all<{ event_json: string; time: number }>(
-      "SELECT event_json, time FROM event_log WHERE reason IS NULL AND time >= ? ORDER BY number DESC LIMIT ?",
+      "SELECT event_json, time FROM event_log WHERE slot < ? AND reason IS NULL AND event_json ->> '$.gone' IS NULL AND time >= ? ORDER BY number DESC LIMIT ?",
+      CALLED * LOG_SLOTS,
       now - timesOf(store).log_days * DAY, // A line past its end date is not used, even before the cleanup takes it.
-      LOG_SLOTS, // Both circles of the log have events that counted.
+      LOG_SLOTS, // The first two circles of the log have events that counted.
     )
     .reverse()
     .map(({ event_json, time }): Logged => ({ ...(JSON.parse(event_json) as Omit<Logged, "time">), time }));

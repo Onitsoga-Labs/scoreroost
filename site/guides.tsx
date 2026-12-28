@@ -7,6 +7,7 @@ import { CANNOT, FEEDBACK_NOTICE, OWN_LOGIN, SIGNED_EXAMPLES } from "../worker/g
 import { MESSAGE_LIMITS, USUAL } from "../worker/messages";
 import { REASONS, type Reason, statusOf } from "../worker/reasons";
 import { AGENT_KEY_DAYS, MOST_AGENT_KEYS } from "../worker/plan-words";
+import { BLOCKED_KINDS, DEFAULTS_COUNT } from "../worker/player-name";
 import { ALL_CALLS, ALWAYS, EXAMPLE_BOARDS, LIMITS, APP, MCP, ON_WEBSITE, settingsOf } from "../worker/reference";
 import { CONFIG_LIMITS, CREATIONS, CRASHES, EXPERIMENTS, FRIENDS, GIFT_CODES, ITEMS, GROUPS, INVITES, INVITE_LINKS, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, ROOMS, SIGNING_KEYS, TOURNAMENTS, WORDING } from "../worker/numbers";
 import * as s from "../worker/schemas";
@@ -853,6 +854,7 @@ const players: Page = {
       <Json what="Response">{call("delete-player").example.answer}</Json>
       <ul className="points">
         <li>The player is removed from every board of the app, along with their entries and events. Everyone ranked below them moves up.</li>
+        <li>The log of recent events keeps an empty line for up to 7 days: when an event came, and which board refused something and why. It has nothing of the player.</li>
         <li>Their streaks, points, achievement and quest progress, counters, league places, ratings, seats and moves in matches, places in tournaments, items, used gift codes, purchases, messages to you, devices for push, game saves, shared levels, friends and followers, scores that wait for your server, codes and passkeys are deleted too, and their score cards stop working.</li>
         <li>Of a purchase that can be made again, a code without the player's id stays for up to 180 days, so that it can't count twice. After a refund it stays for 400 days. <a href="/docs/privacy">Tell your players</a>.</li>
         <li>
@@ -1552,6 +1554,9 @@ const names: Page = {
           <code>characters</code> says what a name can have. <code>plain</code>, the default, is letters of any language, digits and <code>_</code>. <code>marks</code> also allows <code>-</code> and <code>&#39;</code>, as in O&#39;Brien. <code>english</code> is only A to Z, digits and <code>_</code>, so many players can't write their own name. It holds for the next name too.
         </li>
         <li>
+          <code>unblock</code> has the <a href="#blocked">default blocked words</a> that you take out.
+        </li>
+        <li>
           <code>allow</code> has up to 100 names that the word check lets pass, exactly as you write them.
         </li>
         <li>
@@ -1569,13 +1574,33 @@ const names: Page = {
           Letters of one script, up to 5 digits and <code>_</code>. Your setting <code>characters</code> can change that. Japanese and Korean names may use Han characters too.
         </li>
         <li>
-          Some words are refused. If that stops a good name, put it in <code>allow</code>.
+          No <a href="#blocked">blocked word</a>.
         </li>
       </ul>
       <p>
         If an event has a name that isn't allowed, its scores still count and the player keeps the old name. The response says <code>refused</code> with <Err of="names_off" />, <Err of="name_stopped" />, <Err of="bad_name" /> or <Err of="player_name_taken" />. With <code>bad_name</code>,{" "}
         <code>why</code> is <code>length</code>, <code>characters</code>, <code>digits</code> or <code>word</code>. With <code>characters</code>, you also get your settings <code>characters</code> and <code>spaces</code>, so you can tell the player what a name can have. When you send a name on its own, the whole call fails. If you or the AI check refuse a name, the same player can't have it again for 30 days.
       </p>
+
+      <h2 id="blocked">Change the list of blocked names</h2>
+      <p>
+        ScoreRoost comes with {DEFAULTS_COUNT} blocked words in nine languages, in these groups: {BLOCKED_KINDS}. You see all of them in your app's settings, under “Blocked names”, once player names are on. There you can search the list, take out a word that is fine in your game, put it back, and add words of your own.
+      </p>
+      <Json what="In the body of POST /v1/setup">{{ names: { unblock: ["support"], refuse: ["Night Owl Games"] } }}</Json>
+      <ul className="points">
+        <li>
+          <code>unblock</code> takes only words that are on the default list. A word in it isn't blocked anymore, however a player writes it. The other defaults still count. Send the whole list each time: an empty one puts all defaults back.
+        </li>
+        <li>
+          <code>refuse</code> adds your own words. One with 4 letters or more counts anywhere in a name, and a shorter one only as a whole word.
+        </li>
+        <li>
+          <code>allow</code> is for a single good name, such as Penistone. The word in it stays blocked in every other name.
+        </li>
+        <li>Names of teams and titles of <a href="/docs/creations">creations</a> go by the default list too, without the words you took out.</li>
+        <li>Codes of hate groups, such as 1488, are always blocked.</li>
+        <li>A change counts for new names. Names that players already have stay.</li>
+      </ul>
 
       <h2 id="checks">Check names with AI</h2>
       <p>
@@ -2488,6 +2513,10 @@ const errors: Page = {
       <p>
         In Python, catch <code>OSError</code> and <code>http.client.HTTPException</code>, because <code>URLError</code> alone misses a dropped connection. Catch <code>HTTPError</code> before them: it means that you did get a response, with a status.
       </p>
+      <h2 id="refused-today">See what was refused today</h2>
+      <p>
+        Your app's page in your copy counts today's refusals by error. Press a number to see what was sent, or why only the count is left, and how to fix it. A spending limit's refusals are counted without a line. A 404 such as <Err of="no_player" /> or <Err of="no_team" /> isn't counted, because nothing was lost.
+      </p>
       {ERRORS.map(([title, reasons]) => (
         <section key={title}>
           <h2>{title}</h2>
@@ -2600,7 +2629,7 @@ const LIMIT_LINES: [string, [string, string][]][] = [
       ["Passkeys per player", `${LIMITS.passkeys}`],
       ["Score card page", `Up to ${CARD_DAYS} days`],
       ["Clock of a test app", "Up to 400 days ahead in total"],
-      ["Events page", "The last 100 events that counted and the last 100 with a refusal, for up to 7 days"],
+      ["Events page", "The last 100 events that counted, the last 100 with a refusal and the last 100 other calls, for up to 7 days"],
       ["Inactive player", `Deleted after ${LIMITS.quietMonths} months without an event, import, new look, new name, game save, match, tournament, purchase, item bought, used or worn, published level or message to you, or sooner if you set quiet_days`],
       ["Guest created by a game, with no score, points or other progress", `Deleted after ${EMPTY_MADE_DAYS} days`],
       ["Guest created by a game, with nothing but a game save", `Deleted ${ONLY_SAVES_DAYS} days after the last one`],
