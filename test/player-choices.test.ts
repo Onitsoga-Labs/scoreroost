@@ -12,7 +12,7 @@ import { hidePlayer } from "../worker/app-object/hidden";
 import { guestChoice, guestHides, guestName, setGuestName, startGuest } from "../worker/app-object/made";
 import { mergePlayers } from "../worker/app-object/merge";
 import { copyOf, placesOf } from "../worker/app-object/person";
-import { decideName } from "../worker/app-object/player";
+import { decideName, keepName, keepNames, putNamesBack } from "../worker/app-object/player";
 import { countEvent, countLook } from "../worker/app-object/score";
 import { saveSetup } from "../worker/app-object/setup";
 import { signIn } from "../worker/app-object/signed-in";
@@ -288,6 +288,85 @@ describe("what the developer decides", () => {
       expect(team("Red_Foxes")).toMatchObject({ refused: "bad_name", why: "word" });
       expect(decideTeamName(store, "t", "allow", Date.now(), "Red Foxes")).toEqual({ name: "Red Foxes", stopped: false });
       expect(decideTeamName(store, "none", "refuse", Date.now(), "Red Foxes")).toEqual({ refused: "no_team" });
+    }));
+});
+
+describe("a name that is kept for one player", () => {
+  const keep = (store: Store, id: string, name: string, on = true) => keepName(store, id, name, on, Date.now());
+  const kept = (store: Store, id: string) => (copyOf(store, id) as { only_names?: string[] }).only_names;
+
+  it("goes to nobody else, in no spelling, from the game, the server or a team, whatever the settings say", () =>
+    inside("kept", (store) => {
+      for (const number of ["shared", "always", "never"] as const) {
+        expect(saveSetup(store, setupSchema.parse({ names: { from: "everyone", number }, teams: {} }), Date.now())).toMatchObject({ saved: true });
+        const [one, two] = [newGuest(store), newGuest(store)];
+        const name = { shared: "Quillon", always: "Larkin", never: "Wrenna" }[number];
+        choose(store, one, name);
+        expect(keep(store, one, name)).toEqual({ on: true });
+        expect(kept(store, one)).toEqual([name]);
+        for (const text of [name, name.toUpperCase(), `${name[0]}_${name.slice(1)}`]) {
+          expect(choose(store, two, text), text).toMatchObject({ refused: "player_name_taken", suggestions: [expect.any(String), expect.any(String), expect.any(String)] });
+          expect(server(store, `srv-${number}`, text), text).toMatchObject({ refused: "player_name_taken" });
+          expect(saveTeam(store, `t-${number}`, text, LOTS, Date.now()), text).toMatchObject({ refused: "player_name_taken" });
+        }
+        // The player may write it in another way, and it opens again for everybody.
+        expect(choose(store, one, name.toUpperCase())).toMatchObject({ result: "set" });
+        expect(keep(store, one, name, false)).toEqual({ on: false });
+        expect(kept(store, one)).toBeUndefined();
+        if (number !== "never") expect(choose(store, two, name)).toMatchObject({ result: "set" });
+      }
+      // An event with the name still counts. Only its name is refused.
+      names(store, { from: "server", number: "shared" });
+      server(store, "own", "Finchley"), keep(store, "own", "Finchley");
+      expect(event(store, "other", "Finchley")).toMatchObject({ duplicate: false, name: { result: "refused", reason: "player_name_taken" } });
+    }));
+
+  it("stays after a rename, and leaves the name to who has it already", () =>
+    inside("renamed", (store) => {
+      names(store, { from: "everyone", change_days: 0 });
+      const [one, two] = [newGuest(store), newGuest(store)];
+      choose(store, one, "Quillon"), choose(store, two, "Quillon");
+      expect(keep(store, one, "Quillon")).toEqual({ on: true });
+      expect(placesOf(store, one)).toMatchObject({ only_names: ["Quillon"], shares_name: { players: [{ player: two }], more: false } });
+      expect(copyOf(store, one)).not.toHaveProperty("shares_name");
+      expect(copyOf(store, two)).toMatchObject({ name: "Quillon" });
+      expect(keep(store, two, "Quillon")).toEqual({ refused: "player_name_taken" });
+      choose(store, one, "Larkin");
+      expect(kept(store, one)).toEqual(["Quillon"]);
+      choose(store, two, "Wrenna");
+      expect(choose(store, two, "Quillon").refused).toBe("player_name_taken"); // Also not back to the last name.
+      expect(choose(store, one, "Quillon")).toMatchObject({ result: "set" });
+      expect(keep(store, one, "Larkin")).toEqual({ refused: "name_changed" });
+      // A refused name is kept for nobody, and it ends with the player or with the names.
+      decide(store, one, "refuse", "Quillon");
+      expect(kept(store, one)).toBeUndefined();
+      choose(store, one, "Finchley"), keep(store, one, "Finchley");
+      expect(erase(store, one, Date.now(), LOTS, Date.now())).toMatchObject({ deleted: true });
+      expect(choose(store, two, "Finchley")).toMatchObject({ result: "set" });
+      keep(store, two, "Finchley");
+      names(store, false);
+      expect(store.all("SELECT 1 FROM name_check")).toEqual([]);
+    }));
+
+  it("goes along in a merge and through a restore, also when the player has no name now", () =>
+    inside("moved", (store) => {
+      names(store, { from: "everyone" });
+      const [one, two] = [newGuest(store), newGuest(store)];
+      event(store, "account");
+      choose(store, one, "Quillon"), keep(store, one, "Quillon");
+      expect(mergePlayers(store, "account", { guest: one, add: false }, randomBytes(8).toString("hex"), LOTS, Date.now())).not.toHaveProperty("refused");
+      expect([kept(store, "account"), choose(store, two, "Quillon").refused]).toEqual([["Quillon"], "player_name_taken"]);
+      decide(store, "account", "stop");
+      const pieces = keepNames(store);
+      store.change(Date.now(), () => {
+        store.all("DELETE FROM name_check");
+        for (const piece of pieces) putNamesBack(store, piece, Date.now());
+      });
+      expect([kept(store, "account"), choose(store, two, "Quillon").refused]).toEqual([["Quillon"], "player_name_taken"]);
+      // The nightly clean-up leaves it, however late it is.
+      vi.setSystemTime(Date.now() + 400 * DAY);
+      store.change(Date.now(), () => clean(store, Date.now()));
+      expect(store.all("SELECT name FROM name_check WHERE state = 'only'")).toEqual(store.all("SELECT 1 FROM player WHERE external_id = 'account'").length ? [{ name: "Quillon" }] : []);
     }));
 });
 

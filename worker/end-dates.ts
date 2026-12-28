@@ -110,7 +110,7 @@ export const APP_TABLES: Record<string, End> = {
   team_part: "goes with its player, with its team, or with the entries of an old period",
   team_score: "goes with its team, or with an old period",
   team_goal: "goes with its team",
-  name_check: { column: "ends", days: 0 }, // Names that wait for a check, and names that were refused, REFUSED_NAME_DAYS after that. Sooner with the player or the team, or when names are turned off.
+  name_check: { column: "ends", days: 0 }, // Names that wait for a check, and names that were refused, REFUSED_NAME_DAYS after that. A name that the developer keeps for one player has no end of its own. All sooner with the player or the team, or when names are turned off.
   inbox: "goes with its player, or within 7 days after its own end, which no read shows. A line about another player goes with that one too", // app-object/inbox.ts
   told: "goes with its player",
   news: "NEWS_DAYS after its end", // app-object/inbox.ts

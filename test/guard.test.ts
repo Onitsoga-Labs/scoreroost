@@ -241,6 +241,7 @@ const NEED_ROOM: Calls = {
 /** These need room only for the half that gives. What takes away stands in the next list. */
 const NEED_ROOM_FOR_A_YES: Calls = {
   hide: () => ["p", "nobody", BUDGET],
+  keepName: () => ["p", "Wrenna", true, BUDGET],
   restrict: () => ["kept", false, BUDGET],
   chooseSegments: () => ["p", true, BUDGET],
   likeCreation: ({ theirs }) => [{ id: "new" }, theirs, true, BUDGET],
@@ -355,7 +356,7 @@ describe("every method that writes", () => {
       if (method === "setSwitches" || method === "relate" || method === "setGroups") continue; // The next list has their no.
       if (["likeCreation", "hideCreation", "decideCreation"].includes(method)) continue; // So has it theirs.
       if (method === "setGuestName") continue; // It says no to nothing: to take a name away stands in the next list.
-      const no = method === "hide" ? ["p", "everyone", LOTS] : method === "guestChoice" ? [...args(made).slice(0, 2), false, LOTS] : method === "wearItem" ? [{ id: "p" }, "head", null, LOTS] : method === "wearOutfit" ? [{ id: "p" }, {}, LOTS] : [...args(made).slice(0, 1), method === "restrict", LOTS];
+      const no = method === "hide" ? ["p", "everyone", LOTS] : method === "keepName" ? ["p", "Wrenna", false, LOTS] : method === "guestChoice" ? [...args(made).slice(0, 2), false, LOTS] : method === "wearItem" ? [{ id: "p" }, "head", null, LOTS] : method === "wearOutfit" ? [{ id: "p" }, {}, LOTS] : [...args(made).slice(0, 1), method === "restrict", LOTS];
       expect(await callOf(made, method, no), method).not.toHaveProperty("refused");
     }
     await inside("full", (store) => setRows(store, BUDGET.rows));

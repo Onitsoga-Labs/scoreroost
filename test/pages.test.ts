@@ -145,6 +145,7 @@ const ROUTES: [method: string, path: string, right: Right, body?: object][] = [
   ["GET", "/:app/players/reported", "read"],
   ["GET", "/:app/players/refused", "read"],
   ["POST", "/:app/players/name", "manage", { player: "player-one", decision: "stop" }],
+  ["POST", "/:app/players/keep-name", "manage", { player: "player-one", name: "Kestrel", on: false }],
   ["POST", "/:app/players/remove-made", "clear", { from: "2026-01-01T00:00:00Z", to: "2030-01-01T00:00:00Z", check: false }],
   ["GET", "/:app/feedback", "messages"],
   ["POST", "/:app/feedback/done", "boards", { id: "a".repeat(16), done: true }],
@@ -1512,14 +1513,30 @@ describe("player names, and boards that the game sends to", () => {
     const { handle, name, tag } = await find();
     expect([name, tag >= 1000]).toEqual(["Kestrel", true]);
     // The search takes the name with its number too, in any spelling, and another app's search finds nobody.
-    expect((await api(ann, "POST", `${at}/find`, { player: `KESTREL#${tag}` })).body.player).toBe("p-named");
-    // One player alone with a name is found without the number, and with a second one both come.
-    expect((await api(ann, "POST", `${at}/find`, { player: "kestrel" })).body.player).toBe("p-named");
+    expect((await api(ann, "POST", `${at}/find`, { name: `KESTREL#${tag}` })).body).toMatchObject({ players: [{ player: "p-named" }], more: false });
+    // The first letters are enough, of a name and of an id, and a name is never taken for an id.
+    expect((await api(ann, "POST", `${at}/find`, { name: "kes" })).body).toMatchObject({ players: [{ player: "p-named" }] });
+    expect((await api(ann, "POST", `${at}/find`, { player: "p-" })).body.players.map((one: { player: string }) => one.player)).toEqual(["p-bare", "p-named"]);
+    expect((await api(ann, "POST", `${at}/find`, { player: "Kestrel" })).body.error).toBe("no_player");
+    expect((await api(ann, "POST", `${at}/find`, { name: "nobody" })).body).toEqual({ players: [], more: false });
+    for (const body of [{ name: "a@b.test" }, { name: "Kestrel", player: "p-named" }, {}]) expect((await api(ann, "POST", `${at}/find`, body)).status).toBe(400);
     expect((await v1(app.key, "PUT", "/players/p-quiet", { name: "KESTREL", occurred_at: now() })).status).toBe(200);
-    expect((await api(ann, "POST", `${at}/find`, { player: "kestrel" })).body).toEqual({
-      same_name: [expect.objectContaining({ player: "p-named", label: "Kestrel" }), expect.objectContaining({ player: "p-quiet", label: expect.stringMatching(/^KESTREL#\d+$/) })],
+    const both = (await api(ann, "POST", `${at}/find`, { name: "kestrel" })).body;
+    expect({ ...both, players: both.players.sort((a: { player: string }, b: { player: string }) => (a.player < b.player ? -1 : 1)) }).toEqual({
+      players: [expect.objectContaining({ player: "p-named", label: "Kestrel" }), expect.objectContaining({ player: "p-quiet", label: expect.stringMatching(/^KESTREL#\d+$/) })],
       more: false,
     });
+    // The page of one says who else has the name. Kept for one, nobody new can take it, whatever the settings say.
+    expect((await find()).shares_name).toMatchObject({ players: [{ player: "p-quiet" }], more: false });
+    const keep = (body: object) => api(ann, "POST", `${at}/keep-name`, { player: "p-named", name: "Kestrel", on: true, ...body });
+    expect((await keep({ name: "Other" })).body.error).toBe("name_changed");
+    expect((await keep({ player: "gone" })).body.error).toBe("no_player");
+    expect((await keep({})).body).toEqual({ on: true });
+    expect((await find()).only_names).toEqual(["Kestrel"]);
+    expect((await keep({ player: "p-quiet", name: "KESTREL" })).body.error).toBe("player_name_taken");
+    expect(await (await v1(app.key, "PUT", "/players/p-late", { name: "K_estrel", occurred_at: now() })).json()).toMatchObject({ error: "player_name_taken" });
+    expect((await keep({ on: false })).body).toEqual({ on: false });
+    expect(await find()).not.toHaveProperty("only_names");
     // The list has the one without an event too, and who came last is first.
     const { players, next, ...counts } = (await api(ann, "GET", at)).body;
     expect([players.map((one: { player: string }) => one.player), next, counts]).toEqual([["p-quiet", "p-bare", "p-named"], null, { counts: { total: 3, new_today: 3 } }]);
@@ -1528,7 +1545,7 @@ describe("player names, and boards that the game sends to", () => {
     expect((await api(ann, "GET", `${at}?limit=2&from=${one.next}`)).body).toMatchObject({ players: [{ player: "p-named" }], next: null });
     await api(ann, "POST", `${at}/delete`, { player: "p-quiet" });
     const other = await newApp(ann, "Not named", false);
-    expect((await api(ann, "POST", `/${other.id}/players/find`, { player: `Kestrel#${tag}` })).status).toBe(404);
+    expect((await api(ann, "POST", `/${other.id}/players/find`, { name: `Kestrel#${tag}` })).body.players).toEqual([]);
     const top = (await api(ann, "GET", `/${app.id}/boards/best/top`)).body.list;
     expect(top[0]).toMatchObject({ player: "p-named", name, tag });
     expect(Object.keys(top[1])).not.toEqual(expect.arrayContaining(["name"]));

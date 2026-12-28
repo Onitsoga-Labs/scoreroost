@@ -16,7 +16,7 @@ import { hasModel, tryWords } from "./clef";
 import { ownWords, testTry } from "./clef-words";
 import { type App, WHOLE_KEY, addKey, appsFor, changeApp, createApp, createTestApp, keysOf, opensUp, revokeKey, rotateKey, shut, trail, whyNoApp } from "./apps";
 import { halfRestored, pieces } from "./backup";
-import type { AppInfo, AppLimits, AppLine, Apps, CupOfPlayer, CupPage, CupRooms, Cups, CreationCounts, CreationList, CreationOpened, CrashInfo, Crashes, Experiments, FeedbackDone, FeedbackList, Found, GiftCodes, ItemLog, ItemOwners, ItemUse, ItemsPage, KeyUses, LeagueGroup, ListingPage, NameChecks, NewsList, PlaceLine, PlayerAccounts, PlayerCodes, PlayerExperiments, PlayerInfo, PlayerItems, PlayerList, PlayerProgress, PlayerSocial, ProfilePage, PublicKeyLine, PurchasesOfApp, PurchasesOfPlayer, PushPage, RefusedNames, RemovedMade, ReportedNames, Rewards, RoomList, RoomPage, Rooms, SameName, Segments, SigningKeyLine, SigningKeys, SocialCounts, Stats, SteamLeaderboards, SteamSync, TeamInfo, TeamList, TeamTop, Top, Unusual, Waiting, WebhookLine, WordingTried, Webhooks } from "./contract";
+import type { AppInfo, AppLimits, AppLine, Apps, CupOfPlayer, CupPage, CupRooms, Cups, CreationCounts, CreationList, CreationOpened, CrashInfo, Crashes, Experiments, FeedbackDone, FeedbackList, Found, GiftCodes, ItemLog, ItemOwners, ItemUse, ItemsPage, KeyUses, LeagueGroup, ListingPage, NameChecks, NewsList, PlaceLine, PlayerAccounts, PlayerCodes, PlayerExperiments, PlayerInfo, PlayerItems, PlayerList, PlayerProgress, PlayerSocial, ProfilePage, PublicKeyLine, PurchasesOfApp, PurchasesOfPlayer, PushPage, RefusedNames, RemovedMade, ReportedNames, Rewards, RoomList, RoomPage, Rooms, PlayersFound, Segments, SigningKeyLine, SigningKeys, SocialCounts, Stats, SteamLeaderboards, SteamSync, TeamInfo, TeamList, TeamTop, Top, Unusual, Waiting, WebhookLine, WordingTried, Webhooks } from "./contract";
 import { file, sendLines } from "./copies";
 import { noteChange } from "./changes";
 import { deleteCreation } from "./creations";
@@ -423,8 +423,9 @@ pages.post("/:app/teams/name", can("manage"), live, small, async (c) => {
 
 const who = z.strictObject({ player: playerId });
 
-/** An id, or a public name with or without its number. Both are in the body, as every id is. No name has one of the characters that are left out, so an email address is refused. */
-const whoOrName = z.strictObject({ player: playerId.or(z.string().regex(/^[^@.:/\r\n]{1,40}$/u)) });
+/** An id, or a public name with or without its number, or the beginning of one. Both are in the body, as every id is. No name has one of the characters that are left out, so an email address is refused. */
+const idOrName = z.union([who, z.strictObject({ name: z.string().regex(/^[^@.:/\r\n]{1,40}$/u) })]);
+const askedBy = (asked: z.output<typeof idOrName>) => ("name" in asked ? (["name", asked.name] as const) : (["player", asked.player] as const));
 
 pages.get("/:app/players", can("read"), async (c) => {
   const asked = read(c, playersPage, c.req.query());
@@ -432,18 +433,15 @@ pages.get("/:app/players", can("read"), async (c) => {
 });
 
 pages.post("/:app/players/find", can("read"), small, async (c) => {
-  const asked = await body(c, whoOrName);
+  const asked = await body(c, idOrName);
   if ("no" in asked) return asked.no;
   const app = object(c);
-  // An id, or a name such as Ann or Ann#7310. An id wins.
-  let found = await app.places(asked.ok.player);
+  const found = "player" in asked.ok ? await app.places(asked.ok.player) : null;
   if (!found) {
-    const named = await app.playersNamed(asked.ok.player);
-    const [one, other] = named.same_name;
-    if (other) return c.json(named satisfies SameName);
-    found = one ? await app.places(one.player) : null;
+    const [by, text] = askedBy(asked.ok);
+    const some = await app.findPlayers(by, text);
+    return "player" in asked.ok && !some.players.length ? refuse(c, "no_player") : c.json(some satisfies PlayersFound);
   }
-  if (!found) return refuse(c, "no_player");
   // The messages stand beside what the engine says of the player, for our page only.
   const wrote = readsMessages(c) ? await app.listFeedback({ id: found.player }) : null;
   return c.json({ ...found, ...(wrote && "feedback" in wrote && wrote.feedback.length > 0 && { feedback: wrote.feedback }) } satisfies PlayerInfo);
@@ -597,6 +595,14 @@ pages.post("/:app/players/name", can("manage"), live, small, async (c) => {
   if ("no" in asked) return asked.no;
   await noted(c, "player.name");
   return answer(c, await object(c).decideName(asked.ok.player, asked.ok.decision, c.var.app.room, asked.ok.name));
+});
+
+pages.post("/:app/players/keep-name", can("manage"), live, small, async (c) => {
+  const asked = await body(c, who.extend({ name: z.string().min(1).max(64), on: z.boolean() }));
+  if ("no" in asked) return asked.no;
+  await noted(c, "player.keep_name");
+  const { player, name, on } = asked.ok;
+  return answer(c, await object(c).keepName(player, name, on, c.var.app.room));
 });
 
 /*
@@ -1032,10 +1038,11 @@ pages.get("/:app/segments/:segment/players", can("clear"), async (c) => {
 pages.post("/:app/segments/:segment/find", can("clear"), small, async (c) => {
   const key = read(c, ruleKey, c.req.param("segment"));
   if ("no" in key) return key.no;
-  const asked = await body(c, whoOrName);
+  const asked = await body(c, idOrName);
   if ("no" in asked) return asked.no;
-  const said = await object(c).segmentPlayersNamed(key.ok, asked.ok.player);
-  return "refused" in said ? refuse(c, said.refused) : c.json(said satisfies SameName);
+  const [by, text] = askedBy(asked.ok);
+  const said = await object(c).findInSegment(key.ok, by, text);
+  return "refused" in said ? refuse(c, said.refused) : c.json(said satisfies PlayersFound);
 });
 
 pages.get("/:app/segments/:segment/csv", can("clear"), fresh, async (c) => {

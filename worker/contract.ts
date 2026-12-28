@@ -239,14 +239,14 @@ export type TeamInfo = TeamList["teams"][number] & { no_name?: true; name_report
 export type RefusedName = { name: string; until: string };
 /**
  * GET /api/apps/:app/players?from → PlayerList: everybody, who came last first, also a player without an event. `counts` is on the first page only: `total` stops at 10,000, and `new_today` counts those we first heard of today, also by a name alone, by the app's clock in UTC.
- * GET …/segments/:segment/players?from → PlayerList without `counts`: who is in the player segment now, for whoever may `clear`. A page can be short or empty while `next` is set. POST …/segments/:segment/find { player } → SameName with who of them is in it, also none. 404 unknown_segment.
- * POST …/players/find with a name that several players have → SameName, 50 at most.
+ * GET …/segments/:segment/players?from → PlayerList without `counts`: who is in the player segment now, for whoever may `clear`. A page can be short or empty while `next` is set. POST …/segments/:segment/find { player } or { name } → PlayersFound with who of them is in it, also none. 404 unknown_segment.
+ * POST …/players/find { name } → PlayersFound: whose name begins so, in any spelling, and first who has exactly this one. 50 at most, also none. With its number, such as Ann#7310, one at most.
  */
 export type PlayerLine = Pick<PlayerInfo, "player" | "handle" | "name" | "tag" | "label" | "first_event_at" | "last_day" | "guest" | "made_by_game" | "signed_in"> & { signs_in_with?: Provider[] };
 export type PlayerList = { counts?: { total: number; new_today: number }; players: PlayerLine[]; next: string | null };
-export type SameName = { same_name: PlayerLine[]; more: boolean };
+export type PlayersFound = { players: PlayerLine[]; more: boolean };
 
-/** POST /api/apps/:app/players/find { player } → PlayerInfo, or 404 no_player. `player` is an id, or a public name, such as Ann or Ann#7310. An id wins, and a name that several have gives SameName. The same with /copy gives the whole copy as a file. */
+/** POST /api/apps/:app/players/find { player } → PlayerInfo, or 404 no_player. For the beginning of an id that nobody has as a whole, PlayersFound. The same with /copy gives the whole copy as a file. */
 export type PlayerInfo = {
   player: string;
   handle: string;
@@ -258,6 +258,8 @@ export type PlayerInfo = {
   name_reported?: true; // It is in ReportedNames, and nobody has answered. Only on our page.
   at_home?: true; // As there.
   refused_names?: RefusedName[]; // The newest first. The player cannot take one of them again before its day.
+  only_names?: string[]; // The names that the developer keeps for this player. No other player and no team can take one.
+  shares_name?: PlayersFound; // Who else has the same name now. Only on our page.
   name_chosen_at?: string; // When the player last changed the name themself.
   names_today?: number; // How many names the player set today, of 20.
   can_change_name?: boolean; // Now, by the player or with `by_player`. Only while names are on.
@@ -365,6 +367,8 @@ export type LeagueGroup = NonNullable<PlayerProgress["leagues"]>[number] & { lis
  */
 export type ReportedNames = { of: number; list: { player: string; name: string; tag: number; label: string; at_home?: true }[]; teams?: { team: string; name: string; tag: number; label: string; at_home?: true }[] };
 export type RefusedNames = { list: ({ player?: string; team?: string } & RefusedName)[]; more: boolean };
+/** POST …/players/keep-name { player, name, on } → { on }: nobody else can take this name from then on, whatever the settings say, or everybody can again. To keep one it has to be the player's name now: 409 name_changed. */
+export type NameKept = { on: boolean };
 export type NameDecided = { name: string | null; stopped: boolean };
 export type RemovedMade = { count: number } | { removed: number; more: boolean };
 
@@ -528,6 +532,9 @@ export type EventLine = {
   received_at: string;
   player: string | null;
   handle: string | null;
+  name?: string; // The public name of the player now, as in PlayerInfo.
+  tag?: number;
+  label?: string;
   refused: string | null; // A code. The whole event was refused.
   board: string | null; // The board that made us refuse it.
   scores: { board: string; period: string; result: "counted" | "kept" | "refused"; reason?: string }[];

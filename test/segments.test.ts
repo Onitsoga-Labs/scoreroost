@@ -581,19 +581,20 @@ describe("who may", () => {
     // The page has who is in it now, by name too, and nobody else.
     expect((await page(owner, "POST", `/${app}/setup`, { names: true })).status).toBe(200);
     for (const [player, name] of [["u_2", "Wrenna"], ["poor", "WRENNA"]] as const) expect(await appObject(env, row).look(player, undefined, Date.now(), room(100_000), name)).toMatchObject({ ok: true });
-    const who = async (path: string, player?: string) => (await page(owner, player ? "POST" : "GET", `/${app}/segments/rich/${path}`, player ? { player } : undefined)).body;
+    const who = async (path: string, body?: object) => (await page(owner, body ? "POST" : "GET", `/${app}/segments/rich/${path}`, body)).body;
     expect(await who("players")).toMatchObject({ players: [{ player: "u_2", label: "Wrenna" }, { player: "=u_1" }], next: null });
     expect((await who("players?limit=1")).players).toHaveLength(1);
-    expect(await who("find", "wrenna")).toMatchObject({ same_name: [{ player: "u_2" }], more: false });
+    expect(await who("find", { name: "wren" })).toMatchObject({ players: [{ player: "u_2" }], more: false });
     // Somebody outside the segment whose id is that name doesn't hide the member who has it.
     expect(await appObject(env, row).look("Wrenna", undefined, Date.now(), room(100_000), "Larkin")).toMatchObject({ ok: true });
-    expect(await who("find", "Wrenna")).toMatchObject({ same_name: [{ player: "u_2" }], more: false });
-    for (const nobody of ["poor", "Larkin"]) expect(await who("find", nobody)).toEqual({ same_name: [], more: false });
+    expect(await who("find", { name: "Wrenna" })).toMatchObject({ players: [{ player: "u_2" }], more: false });
+    for (const nobody of [{ player: "poor" }, { player: "Wrenna" }, { name: "Larkin" }]) expect(await who("find", nobody)).toEqual({ players: [], more: false });
+    expect(await who("find", { player: "u_" })).toMatchObject({ players: [{ player: "u_2" }] });
     expect((await page(owner, "POST", `/${app}/segments/rich/find`, { player: "a@b.test" })).status).toBe(400);
     expect((await page(owner, "GET", `/${app}/segments/gone/players`)).body.error).toBe("unknown_segment");
     expect((await page(owner, "POST", `/${app}/segments/gone/find`, { player: "u_2" })).body.error).toBe("unknown_segment");
     await appObject(env, row).chooseSegments("u_2", false, room(100_000));
-    expect([await who("players"), await who("find", "u_2")]).toMatchObject([{ players: [{ player: "=u_1" }] }, { same_name: [] }]);
+    expect([await who("players"), await who("find", { player: "u_2" })]).toMatchObject([{ players: [{ player: "=u_1" }] }, { players: [] }]);
     await appObject(env, row).chooseSegments("u_2", true, room(100_000));
     const file = await page(owner, "GET", `/${app}/segments/rich/csv`);
     expect(file.type).toBe("text/csv; charset=utf-8");

@@ -1518,7 +1518,7 @@ const names: Page = {
 
       <h2 id="same">When two players want the same name</h2>
       <p>
-        Names that look the same count as the same, such as Ann, ANN and A_n_n. The Players page of your app finds a player by name, with or without the number. If several share a name, you get a list of up to 50 to pick from. <code>number</code> in the settings says what happens when a name is taken:
+        Names that look the same count as the same, such as Ann, ANN and A_n_n. The Players page of your app finds players by the first letters of a name, and has a second search for player IDs. <code>number</code> in the settings says what happens when a name is taken:
       </p>
       <ul className="points">
         <li>
@@ -1531,6 +1531,9 @@ const names: Page = {
           <code>never</code>: a name that somebody has is refused with <Err of="player_name_taken" />, and <code>suggestions</code> has 3 names that are free. A name that looks like a made-up one is refused too. If you change to this later, everyone keeps the name they have.
         </li>
       </ul>
+      <p>
+        To protect one name, open the player's page in your app and turn on “Keep the name for this player”. No other player and no team can take it then, in any spelling and whatever <code>number</code> says. Anyone who tries gets <Err of="player_name_taken" />. If somebody has the same name already, the page shows you who, and they keep it until you refuse it.
+      </p>
       <p>
         When a player changes their name, the last one stays reserved for them for 14 days, or for 7 days more than <code>change_days</code> if that is longer. In that time they can have it back, with the same number. With <code>"change_days": null</code>{" "}
         nothing is reserved. A name that you remove isn't reserved either.

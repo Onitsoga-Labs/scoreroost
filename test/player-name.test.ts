@@ -255,13 +255,16 @@ describe("in an event and in a look", () => {
       expect(eventSchema.safeParse({ ...event, name: 7 }).success).toBe(false);
     }));
 
-  it("never has the name in the log of events", () =>
+  it("never has the name in the log of events, whose lines show the name of now", () =>
     inside("names-log", (store) => {
       game(store);
       said(store, "p", "Quillon");
       send(store, "p", 2, { name: "Quillon", scores: [{ board: "none", score: 2 }] });
       expect(lastEvents(store, NOW)).toHaveLength(2);
-      expect(JSON.stringify([lastEvents(store, NOW), store.all("SELECT * FROM event_log")])).not.toContain("Quillon");
+      expect(JSON.stringify(store.all("SELECT * FROM event_log"))).not.toContain("Quillon");
+      expect(lastEvents(store, NOW)).toMatchObject([{}, { name: "Quillon" }]);
+      decideName(store, "p", "stop", NOW);
+      expect(JSON.stringify(lastEvents(store, NOW))).not.toContain("Quillon");
     }));
 });
 

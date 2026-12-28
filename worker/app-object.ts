@@ -46,10 +46,10 @@ import { type NewsHow, endNews, listNews, publicNews, saveNews, setSoon, takeNew
 import { type Connect, closeAll, closePlayers, connect, countOnline, isConnected, isOnline, keyTag, say } from "./app-object/online";
 import { periodOf } from "./app-object/period";
 import { AT_ONCE, SHARES, checkState, checksNames, checksOf, failedOf, firstName, letPass, noPauses, ownWording, pausesAfter, saveFailed, settleLook, startSweep, takeLooks } from "./app-object/name-check";
-import { decideName, allRefused, keepNames, namesOn, putNamesBack, reportName, reportedNames } from "./app-object/player";
+import { decideName, allRefused, keepName, keepNames, namesOn, putNamesBack, reportName, reportedNames } from "./app-object/player";
 import { countUnusual, listUnusual, markFine } from "./app-object/unusual";
 import { addSigningKey, answerProof, countProofs, endSigningKey, listProofs, proofsOn, readProof, signingKeyOf, signingKeys } from "./app-object/waiting";
-import { copyOf, countPlayers, eventsForFile, lastEvent, lastEvents, newestPlayers, placesOf, playersNamed, removeEntry, segmentPlayers, segmentPlayersNamed, withPlaces } from "./app-object/person";
+import { copyOf, countPlayers, eventsForFile, lastEvent, lastEvents, newestPlayers, placesOf, findPlayers, removeEntry, segmentPlayers, findInSegment, withPlaces } from "./app-object/person";
 import { giveGoal, pointsLines, readPlayer, readProgress, readPublicProgress, removeGoal } from "./app-object/progress";
 import { play } from "./app-object/play";
 import { replay } from "./app-object/replay";
@@ -207,6 +207,11 @@ export class AppObject extends DurableObject<Env> {
   /** The developer's answer to one player's name. `name`: the text that they read. */
   async decideName(id: string, decision: NameDecision, budget: Room, name?: string) {
     return this.#give(decision === "keep" || decision === "allow", budget, () => decideName(this.store, id, decision, this.store.now(), name));
+  }
+
+  /** Keeps a name for one player, or lets everybody use it again. */
+  async keepName(id: string, name: string, on: boolean, budget: Room) {
+    return this.#give(on, budget, () => keepName(this.store, id, name, on, this.store.now()));
   }
 
   guestName(who: Holder) {
@@ -1757,9 +1762,9 @@ export class AppObject extends DurableObject<Env> {
   }
 
   /** For the search on our pages: app-object/person.ts. */
-  playersNamed(text: string) {
+  findPlayers(by: "name" | "player", text: string) {
     this.store.call();
-    return playersNamed(this.store, text);
+    return findPlayers(this.store, by, text);
   }
 
   players(limit: number, from?: number) {
@@ -1898,9 +1903,9 @@ export class AppObject extends DurableObject<Env> {
     return segmentPlayers(this.store, key, limit, this.store.now(), from);
   }
 
-  segmentPlayersNamed(key: string, text: string) {
+  findInSegment(key: string, by: "name" | "player", text: string) {
     this.store.call();
-    return segmentPlayersNamed(this.store, key, text, this.store.now());
+    return findInSegment(this.store, key, by, text, this.store.now());
   }
 
   /** A player's yes or no to all of them. */

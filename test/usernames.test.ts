@@ -9,7 +9,7 @@ import { erase } from "../worker/app-object/erase";
 import { exportPart, restorePart } from "../worker/app-object/export";
 import { hidePlayer } from "../worker/app-object/hidden";
 import { mergePlayers } from "../worker/app-object/merge";
-import { copyOf, placesOf, playersNamed } from "../worker/app-object/person";
+import { copyOf, findPlayers, placesOf } from "../worker/app-object/person";
 import { decideName, drawTag, playerFor, readName, setName } from "../worker/app-object/player";
 import { countEvent, countLook } from "../worker/app-object/score";
 import { readSetup, saveSetup } from "../worker/app-object/setup";
@@ -119,10 +119,15 @@ describe("the number", () => {
       expect(shows(store, "a")).toBe("Ann");
       expect(placesOf(store, "b")).toMatchObject({ name: "ANN", tag: row(store, "b").name_tag, label: `ANN#${row(store, "b").name_tag}` });
       // The search of our pages: name and number, in any spelling.
-      const who = (text: string) => playersNamed(store, text).same_name.map(({ player }) => player);
+      const who = (text: string) => findPlayers(store, "name", text).players.map(({ player }) => player);
       expect(who(`ann#${row(store, "b").name_tag}`)).toEqual(["b"]);
       expect(who(" aNN ")).toEqual(["a", "b"]); // Without the number, everybody who has it. The first Ann shows none.
       for (const text of ["bob", "ann#1", "ann#1234567", "bob#1234", "#1234", "", "-"]) expect(who(text), text).toEqual([]);
+      // The beginning is enough, and who has exactly the name comes first.
+      say(store, "z", "Annabel");
+      expect([who("an"), who("anna")]).toEqual([["a", "b", "z"], ["z"]]);
+      expect(who("ann")).toEqual(["a", "b", "z"]);
+      expect(who("nabel")).toEqual([]);
       // As a phone types it, and as a player wrote it in a mail: a name is stored without the joiner and with one kind of apostrophe.
       names(store, { characters: "marks" });
       say(store, "c", "O'Neil");

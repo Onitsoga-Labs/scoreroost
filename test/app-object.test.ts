@@ -165,6 +165,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "move_code (hash) unique",
       "name_check (ends)",
       "name_check (name_key)",
+      "name_check (name_key)",
       "name_check (state, who, due)",
       "news (due)",
       "outbox (due)",
@@ -220,6 +221,17 @@ it("makes the tables once, and keeps what is in them", () =>
     createTables(storage); // A table cannot be made twice, so this would throw if it made them again.
     expect(storage.sql.exec("SELECT player, score FROM entry").toArray()).toEqual([{ player: 1, score: 27 }]);
     expect(storage.sql.exec("SELECT one FROM meta").toArray()).toEqual([{ one: 1 }]);
+  }));
+
+it("gives an app that runs already what came later, and keeps what is in it", () =>
+  inside("older", (app, storage) => {
+    app.store.change(NOW, () => app.store.all(ENTRY, 1, "PT", 27, -212));
+    const all = indexes(storage);
+    storage.sql.exec("DROP INDEX name_check_only");
+    expect(indexes(storage)).not.toEqual(all);
+    createTables(storage);
+    expect(indexes(storage)).toEqual(all);
+    expect(storage.sql.exec("SELECT player, score FROM entry").toArray()).toEqual([{ player: 1, score: 27 }]);
   }));
 
 it("leaves the timers alone that a part looks at itself", () =>

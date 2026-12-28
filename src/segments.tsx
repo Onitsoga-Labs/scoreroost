@@ -1,18 +1,18 @@
 import { type FormEvent, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import type { PlayerList, Rewards, SameName, SavedRewards, SegmentLine, Segments } from "../worker/contract";
+import type { PlayerList, PlayersFound, Rewards, SavedRewards, SegmentLine, Segments } from "../worker/contract";
 import { MOST_SEGMENTS } from "../worker/numbers";
 import { Words, useApp } from "./app";
 import { api, useAct, useCheck, useData } from "./api";
 import { ExportButton } from "./copies";
 import { Rules } from "./boards";
-import { Lines, MADE_UP } from "./players";
+import { Lines, MADE_UP, Seek, type Typed, bodyOf } from "./players";
 import { Need } from "./privacy";
 import { useNames } from "./reward-kit";
 import { Conditions, complete, unwritten } from "./rule-form";
 import { Gone, SaveRow, arrive, usePaged } from "./shared";
 import { type When as Condition, fromCondition, namesOfPlayer, toCondition } from "./setup-form";
-import { Button, Empty, Field, Go, Loaded, Page, Sign, State, When, Wrong, count, useTell } from "./ui";
+import { Button, Empty, Go, Loaded, Page, Sign, State, When, Wrong, count, useTell } from "./ui";
 
 /* Player segments: groups of players by a condition. Everybody in the studio sees how many are in one. Who they are is for whoever may take data out. */
 
@@ -133,12 +133,11 @@ function Members({ one }: { one: Segments["segments"][number] }) {
   const { app, at } = useApp();
   const path = `${at}/segments/${one.segment}`;
   const pages = usePaged((from) => `${path}/players${from ? `?${new URLSearchParams({ from })}` : ""}`, ({ players }: PlayerList) => players, ({ player }) => player);
-  const [text, setText] = useState("");
-  const [said, setSaid] = useState<SameName & { of: string }>();
-  const form = useRef<HTMLFormElement>(null);
-  const find = useAct(async (player: string) => setSaid({ ...(await api<SameName>(`${path}/find`, { method: "POST", body: { player } })), of: player }));
-  const found = said?.of === text.trim() ? said : undefined; // Once the person types on, the answer is about another text.
-  const type = (next: string) => (setText(next), find.clear());
+  const [typed, setTyped] = useState<Typed>({ by: "name", text: "" });
+  const [found, setFound] = useState<PlayersFound>();
+  const box = useRef<HTMLDivElement>(null);
+  const find = useAct(async (wanted: Typed) => setFound(await api<PlayersFound>(`${path}/find`, { method: "POST", body: bodyOf(wanted) })));
+  const type = (next: Typed) => (setTyped(next), setFound(undefined), find.clear()); // Once the person types on, the answer is about another text.
   return (
     <Page
       logo={<Sign of="players" />}
@@ -148,21 +147,18 @@ function Members({ one }: { one: Segments["segments"][number] }) {
     >
       <div className="stack wide">
         <Size of={one} />
-        <form ref={form} className="ask p-seek" onSubmit={(e) => (e.preventDefault(), text.trim() && find.act(text.trim()))}>
-          <Field label="Player id or name" className="mono" value={text} onChange={type} readOnly={find.busy} autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search" />
-          <Button type="submit" icon="magnifying-glass" {...find.button} disabled={!text.trim()}>Find</Button>
-        </form>
+        <Seek ref={box} typed={typed} onType={type} onFind={find.act} doing={find.button} readOnly={find.busy} />
         {find.problem && <Wrong>{find.problem.message}</Wrong>}
         {found ? (
           <div className="stack">
             <p className="quiet" role="status">
-              {found.more ? "More than 50 players of this app have this name, so this list can miss some. Add the number of the name, such as Ann#7310."
-              : !found.same_name.length ? `Nobody in this segment has this id or public name. ${MADE_UP}`
-              : found.same_name.length === 1 ? "This player is in the segment."
-              : `${count(found.same_name.length)} players in this segment have this name.`}
+              {found.more ? "More than 50 players of this app fit, so this list can miss some. Type more letters."
+              : !found.players.length ? (typed.by === "name" ? `Nobody in this segment has a name that starts like this. ${MADE_UP}` : "Nobody in this segment has an ID that starts like this. Capital letters count.")
+              : found.players.length === 1 ? "One player in this segment fits."
+              : `${count(found.players.length)} players in this segment fit.`}
             </p>
-            <Lines list={found.same_name} />
-            <div><Button onClick={() => (type(""), form.current!.querySelector("input")!.focus())}>Show everyone</Button></div>
+            <Lines list={found.players} />
+            <div><Button onClick={() => (type({ by: "name", text: "" }), box.current!.querySelector("input")!.focus())}>Show everyone</Button></div>
           </div>
         ) : (
           <Loaded from={pages.first} height="18rem">

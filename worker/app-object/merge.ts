@@ -248,7 +248,7 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
 /**
  * A guest's name goes to another player. A stop on either side wins. Else the account keeps its name, and takes the guest's when it has none, with its number, its mark and the time of the last change.
  * A name of the guest that waits for the AI check, or that is still to be looked at, goes along when the account has none and none waits.
- * The names that were refused go along: it is the same person. So the account gets no name back that was refused for it. The guest has no name after it.
+ * The names that were refused, and those that the developer keeps for them, go along: it is the same person. So the account gets no name back that was refused for it. The guest has no name after it.
  */
 export function moveName(store: Store, guest: number, player: number) {
   const NAME = ["name", "name_at", "name_key", "name_tag", "name_late", "name_changed", "name_free", "name_reported"] as const;
@@ -258,11 +258,11 @@ export function moveName(store: Store, guest: number, player: number) {
   const empty = to.name === null && !waitingOf(store, 0, player);
   // `held` says that no newer name came. That is not true for the guest's names beside a name of the account, nor for the account's when it takes a name of the guest.
   if (!empty || from.name !== null || waitingOf(store, 0, guest)) store.all("UPDATE name_check SET held = 0 WHERE team = 0 AND number = ? AND state = 'refused' AND held = 1", empty ? player : guest);
-  store.all("UPDATE OR REPLACE name_check SET number = ? WHERE team = 0 AND number = ? AND state = 'refused'", player, guest);
+  store.all("UPDATE OR REPLACE name_check SET number = ? WHERE team = 0 AND number = ? AND state IN ('refused', 'only')", player, guest);
   if (!from.no_name && !to.no_name && empty) {
     // From now on it is the name of somebody who signed in. One that was refused for the account stays refused.
     const [waits] = store.all<{ name: string }>(
-      `UPDATE name_check SET number = ?1, who = min(who, 1) WHERE team = 0 AND number = ?2 AND state <> 'refused'
+      `UPDATE name_check SET number = ?1, who = min(who, 1) WHERE team = 0 AND number = ?2 AND state IN ('waiting', 'shown')
          AND NOT EXISTS (SELECT 1 FROM name_check AS no WHERE no.team = 0 AND no.number = ?1 AND no.state = 'refused' AND no.name_key = name_check.name_key) RETURNING iif(state = 'waiting', name, NULL) AS name`,
       player,
       guest,

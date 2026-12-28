@@ -121,6 +121,7 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "player.end_secrets": asked("sign a player out of the game on every device"),
   "names.check": () => "Checked the names that are here.",
   "player.name": asked("decide about the name of a player"),
+  "player.keep_name": asked("keep a name for one player, or let everybody use it again"),
   "player.feedback": asked("change whether a player can send messages"),
   "team.name": asked("decide about the name of a team"),
   "player.save": asked("delete a game save of a player"),

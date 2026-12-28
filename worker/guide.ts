@@ -2319,6 +2319,8 @@ Names that look the same count as the same: \`Ann\`, \`ANN\` and \`A_n_n\`. \`nu
 - \`always\`: every name shows with its number.
 - \`never\`: a name that somebody has is refused with \`player_name_taken\`, and so is one that looks like a made-up name. If you change to this later, everyone keeps the name they have.
 
+A person can also keep a name for one player, with a switch on that player's page. Then no other player and no team can take it, in any spelling and whatever \`number\` says: \`player_name_taken\`. Who had the same name before keeps it.
+
 A new name gets a new number. A new spelling of the same name keeps it. When a player changes their name, the last one stays reserved for them for 14 days, or for 7 days more than \`change_days\` if that is longer. In that time they can have it back with the same number. With \`change_days: null\` nothing is reserved. A name that is removed is not reserved either.
 
 ## The settings

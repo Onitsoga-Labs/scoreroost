@@ -44,7 +44,7 @@ export const REASONS = {
   picture_sides: "Each side of a picture has to be 32 to 4,096 pixels long, and the whole picture can have up to 16 million pixels.",
   name_stopped: "Names are blocked for this player. You can allow them again on the player's page.",
   bad_name: "This name cannot be used. `why` gives the reason. With `characters`, the response also says which ones the app allows.",
-  player_name_taken: "Somebody else has this name or a very similar one, and this app lets nobody share one. `suggestions` has free names.",
+  player_name_taken: "Somebody else has this name or a very similar one, and this app lets nobody share it. `suggestions` has free names.",
 
   // The same, when the player chooses the name in the game.
   player_names_closed: "Only the developer's server sets names in this app. An owner or an admin can let players choose with `from` in the settings of names.",

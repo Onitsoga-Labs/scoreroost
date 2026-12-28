@@ -651,7 +651,7 @@ const TABLES = `
     month_visitors INTEGER NOT NULL DEFAULT 0 -- Of these, for the first time that month.
   ) STRICT, WITHOUT ROWID;
 
-  -- Names that wait for a check, that show before one, and that were refused. The number is that of a player, or with team = 1 of a team.
+  -- Names that wait for a check, that show before one, that were refused, and with \`only\` those that the developer keeps for one player. The number is that of a player, or with team = 1 of a team.
   CREATE TABLE name_check (
     team INTEGER NOT NULL,
     number INTEGER NOT NULL,
@@ -1129,14 +1129,21 @@ const TABLES = `
   ) STRICT, WITHOUT ROWID;
 `;
 
-/** Makes all tables in one transaction when the object has none yet, and does nothing otherwise. */
+/** What an app that runs already gets too, at its next start. The owner's copy is in use, so nothing here changes a table that is there. */
+const LATER = `
+  CREATE INDEX IF NOT EXISTS name_check_only ON name_check (name_key) WHERE state = 'only';
+`;
+
+/** Makes all tables in one transaction when the object has none yet. */
 export function createTables(storage: DurableObjectStorage) {
   const { sql } = storage;
   storage.transactionSync(() => {
     sql.exec(META);
-    if (sql.exec("SELECT 1 FROM meta").toArray().length) return;
-    sql.exec(TABLES);
-    sql.exec("INSERT INTO meta (one) VALUES (1)");
+    if (!sql.exec("SELECT 1 FROM meta").toArray().length) {
+      sql.exec(TABLES);
+      sql.exec("INSERT INTO meta (one) VALUES (1)");
+    }
+    sql.exec(LATER);
   });
 }
 

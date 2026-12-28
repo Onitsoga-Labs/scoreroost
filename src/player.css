@@ -1,10 +1,11 @@
 /* The page of a player: src/players.tsx and src/progress.tsx. */
 
 /* The search. Alone it is the question of the page. Beside a player it steps back into the line of the title. */
-.p-seek { flex: 0 1 26rem; grid-template-columns: minmax(0, 1fr) auto; }
-.p-seek.large { flex: 1 0 100%; order: 1; grid-template-columns: minmax(0, 40rem) auto; }
-.p-seek.large .input { min-height: 4rem; padding-inline: var(--s-4); font-size: var(--t-5); }
-.p-seek.large .button { min-height: 4rem; padding-inline: var(--s-5); font-size: var(--t-3); }
+.p-seek { flex: 0 1 44rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--s-4) var(--s-5); align-items: start; }
+.p-seek .ask { grid-template-columns: minmax(0, 1fr) auto; }
+.p-seek.large { flex: 1 0 100%; order: 1; }
+.p-seek.large .input { min-height: 3.5rem; padding-inline: var(--s-4); font-size: var(--t-4); }
+.p-seek.large .button { min-height: 3.5rem; padding-inline: var(--s-4); }
 .p-seen { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0 var(--s-5); }
 .p-seen a { display: grid; align-content: center; height: 100%; min-height: 3.75rem; padding: var(--s-2) var(--s-1); border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; transition: background-color var(--touch); }
 .p-seen a:hover { background: var(--raised); }
@@ -16,10 +17,9 @@
 /* Where the player stands now. A long id breaks, because all of it counts. */
 .p-who > header { align-items: start; }
 .p-who h2 { flex: 1 1 14rem; min-width: 0; }
-.p-who h2 .id { align-items: start; gap: var(--s-2); }
-.p-who h2 code { font-size: var(--t-6); font-weight: 600; line-height: 1.15; letter-spacing: -0.02em; white-space: normal; overflow-wrap: anywhere; }
-.p-who h2 button { flex: none; margin: 0.2rem 0 0; }
-.p-named { font-size: var(--t-3); }
+.p-who h2 .called { font-size: var(--t-6); line-height: 1.1; letter-spacing: -0.02em; }
+.p-who h2 .called .mono { font-size: 0.6em; }
+.p-id code { white-space: normal; overflow-wrap: anywhere; }
 .p-stands { display: grid; margin-top: var(--s-2); border-top: 1px solid var(--line); }
 .p-stands > li { display: grid; grid-template-columns: minmax(0, 14rem) minmax(5rem, 9rem) minmax(6rem, 1fr) minmax(0, 12rem) auto; align-items: center; gap: var(--s-2) var(--s-5); min-height: 4.5rem; padding: var(--s-3) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .p-stands a.whole { color: var(--ink); font-weight: 600; text-decoration-color: var(--edge); }
@@ -62,6 +62,5 @@ details > .p-has { margin-top: var(--s-3); }
 @media (max-width: 40rem) {
   .p-seek { flex-basis: 100%; }
   .p-happened > li { grid-template-columns: minmax(0, 1fr); }
-  .ask.p-seek:not(.large) { grid-template-columns: minmax(0, 1fr) auto; }
-  .ask.p-seek:not(.large) > .button { grid-row: 3; margin-top: 0; }
+  .p-seek .ask > .button { grid-row: 3; margin-top: 0; }
 }

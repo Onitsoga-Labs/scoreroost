@@ -91,8 +91,13 @@ const MADE_UP = new RegExp(`^${oneOf(ADJECTIVES)}${oneOf(BIRDS)}[lo2-9]{2}$`);
  */
 export const hasName = (store: Store, table: Table, key: string, but: number) =>
   MADE_UP.test(spelled(key)) ||
+  isOnlyFor(store, table, key, but) ||
   store.all(`SELECT 1 FROM ${table} WHERE name_key = ? AND number <> ? LIMIT 1`, key, but).length > 0 ||
   (table === "player" && store.all("SELECT 1 FROM player WHERE name_was = ? AND number <> ? AND name_was_until > ? LIMIT 1", key, but, store.now()).length > 0);
+
+/** Whether the developer keeps this name for one player, who is not this one. It holds for teams too, whatever the settings say. */
+const isOnlyFor = (store: Store, table: Table, key: string, but: number) =>
+  store.all("SELECT 1 FROM name_check WHERE state = 'only' AND name_key = ? AND number <> ? LIMIT 1", key, table === "player" ? but : 0).length > 0;
 
 /** Codes of hate groups. */
 const CODES = /88|69|1488|8814|1818/;
@@ -219,10 +224,12 @@ export function readName(store: Store, id: string, sent: string | null, chosen =
 /** Why a name cannot be used. With `characters`, also what this app allows, so that a game can say it. */
 export const whyBad = (why: NameWhy, { characters, spaces }: NameSettings) => ({ why, ...(why === "characters" && { characters, spaces }) });
 
-/** Only in the mode `never`: somebody else has this name. Whoever has it already may write it in another way. */
+/** Somebody else has this name, in the mode `never`, or it is kept for one player. Whoever has it already may write it in another way. */
 export function takenName(store: Store, table: Table, name: string, own: { number: number; name_key: string | null } | undefined, settings: NameSettings) {
   const key = sameName(name);
-  if (settings.number !== "never" || own?.name_key === key || !(hasName(store, table, key, own?.number ?? 0) || isAwaited(store, table, key, own?.number ?? 0))) return;
+  if (own?.name_key === key) return;
+  const but = own?.number ?? 0;
+  if (!isOnlyFor(store, table, key, but) && (settings.number !== "never" || !(hasName(store, table, key, but) || isAwaited(store, table, key, but)))) return;
   return { reason: "player_name_taken" as const, suggestions: suggest(store, table, name, settings, own?.number ?? 0) };
 }
 
@@ -249,9 +256,9 @@ export function isDoubted(store: Store, name: string) {
   const read = checkName(name, { spaces: true, characters: "marks", allow: nameSettings(store).allow });
   return "why" in read && read.why === "word";
 }
-/** Every name that is not settled goes, because a newer one came. A name that was refused stays refused. */
+/** Every name that is not settled goes, because a newer one came. A name that was refused stays refused, and one that is kept for the player stays kept. */
 export function forget(store: Store, team: 0 | 1, number: number, only: "waiting" | null = null) {
-  store.all(`DELETE FROM name_check WHERE team = ? AND number = ? AND ${only ? "state = 'waiting'" : "state <> 'refused'"}`, team, number);
+  store.all(`DELETE FROM name_check WHERE team = ? AND number = ? AND ${only ? "state = 'waiting'" : "state IN ('waiting', 'shown')"}`, team, number);
   store.all("UPDATE name_check SET held = 0 WHERE team = ? AND number = ? AND state = 'refused' AND held = 1", team, number);
 }
 /** A name that waits for its check. `ends`: a check that never comes does not keep it for good. `country` is written only while the check asks for it. */
@@ -394,6 +401,7 @@ export function nameChecks(store: Store, player: number) {
   return {
     ...(waiting_name !== null ? { waiting_name } : {}),
     ...refusedOf(store, 0, player),
+    ...onlyNames(store, player),
     ...(row!.name_changed ? { name_chosen_at: iso(row!.name_changed)! } : {}),
     ...(row!.name_day === dateOf(store.now() - store.offset) && row!.name_tries ? { names_today: row!.name_tries } : {}),
     can_change_name: can_change,
@@ -409,6 +417,33 @@ export function takeName(store: Store, id: string, player: number, sent: string 
   if (namesOn(store) && nameSettings(store).from !== "server") return { result: "kept" };
   const read = readName(store, id, sent);
   return "reason" in read ? { result: "refused", ...read } : setName(store, player, read.name, at, false, country);
+}
+
+/* A name that the developer keeps for one player. It is a row of `name_check` without an end, so it goes with the player and with the names of the app, and a restore leaves it. */
+
+const FOR_GOOD = Number.MAX_SAFE_INTEGER;
+function onlyNames(store: Store, player: number) {
+  const names = store.all<{ name: string }>("SELECT name FROM name_check WHERE team = 0 AND number = ? AND state = 'only' ORDER BY name_key", player).map(({ name }) => name);
+  return names.length ? { only_names: names } : {};
+}
+
+/**
+ * Keeps the name that this player has now for them, or lets everybody use it again. Who has the same name already keeps it, until the developer refuses it on their page: nobody loses a name by a switch for somebody else.
+ * A name that waits for its check is not public yet, so it goes: it would show later.
+ */
+export function keepName(store: Store, id: string, name: string, on: boolean, now: number) {
+  return store.change(now, () => {
+    const [player] = store.all<{ number: number; name: string | null; name_key: string | null }>("SELECT number, name, name_key FROM player WHERE external_id = ?", id);
+    if (!player) return { refused: "no_player" as const };
+    if (!on) store.all("DELETE FROM name_check WHERE team = 0 AND number = ? AND state = 'only' AND name_key = ?", player.number, sameName(name));
+    else {
+      if (player.name !== name) return { refused: "name_changed" as const };
+      if (isOnlyFor(store, "player", player.name_key!, player.number)) return { refused: "player_name_taken" as const };
+      store.all("INSERT OR REPLACE INTO name_check (team, number, state, name_key, name, ends) VALUES (0, ?, 'only', ?, ?, ?)", player.number, player.name_key, name, FOR_GOOD);
+      store.all("DELETE FROM name_check WHERE state = 'waiting' AND name_key = ? AND (team = 1 OR number <> ?)", player.name_key, player.number);
+    }
+    return { on };
+  });
 }
 
 /** What each answer to a name writes, on the row of a player or of a team, and when there is something to write. */
@@ -525,7 +560,7 @@ export function keepNames(store: Store): string[][] {
 }
 
 /**
- * Puts one piece back, when the players and the teams are in. Nobody can clash with somebody else: all of it is from one moment. Whom the copy or now stops gets no name and no reservation, and what was refused for them stays refused.
+ * Puts one piece back, when the players and the teams are in. Nobody can clash with somebody else: all of it is from one moment. Whom the copy or now stops gets no name and no way back to the last one. What was refused for them stays refused, and what is kept for them stays kept.
  * The clock of a test app can go back, so no change of a name is later than now. Call it only inside `store.change`.
  */
 export function putNamesBack(store: Store, piece: string[], now: number) {
@@ -537,7 +572,7 @@ export function putNamesBack(store: Store, piece: string[], now: number) {
     const columns = KEPT[table].filter((column) => !one.no_name || !([...HAS_NAME, ...WAS_NAMED] as string[]).includes(column));
     if (columns.length) store.all(`UPDATE ${table} SET ${columns.map((column) => `${column} = ?`)} WHERE number = ?`, ...columns.map((column) => row[column] ?? null), one.number);
     for (const check of checks) {
-      if (one.no_name && check.state !== "refused") continue;
+      if (one.no_name && check.state !== "refused" && check.state !== "only") continue;
       const values = { ...check, number: one.number };
       store.all(`INSERT OR REPLACE INTO name_check (${Object.keys(values)}) VALUES (${Object.keys(values).map(() => "?")})`, ...Object.values(values));
     }
