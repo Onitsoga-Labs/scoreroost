@@ -32,7 +32,7 @@ const READ = [
   "GET /v1/players/:id/groups", "GET /v1/boards/:board/groups/:group", "POST /v1/player-cards",
   "GET /v1/crashes", "GET /v1/crashes/:crash", "GET /v1/experiments",
   "GET /v1/creations", "GET /v1/creations/:code", "GET /v1/players/:id/creations",
-  "GET /v1/rooms", "GET /v1/players/:id/ratings",
+  "GET /v1/rooms", "GET /v1/players/:id/ratings", "GET /v1/rules-module",
   "GET /v1/tournaments", "GET /v1/tournaments/:id",
   "GET /v1/stand-ins/:kind",
 ];
@@ -66,7 +66,7 @@ const FULL = [
   "PUT /v1/stand-ins/:kind/:name", "DELETE /v1/stand-ins/:kind/:name",
   // What leads to a prize, and what takes a player out.
   "PUT /v1/tournaments/:id/players/:player", "DELETE /v1/tournaments/:id/players/:player", "POST /v1/tournaments/:id/matches/:match", "DELETE /v1/tournaments/:id",
-  "GET /v1/webhooks", "POST /v1/webhooks", "DELETE /v1/webhooks/:id", "POST /v1/webhooks/:id/new-secret", "POST /v1/webhooks/send-again", "POST /v1/webhooks/:id/test",
+  "PUT /v1/rules-module", "DELETE /v1/rules-module", "GET /v1/webhooks", "POST /v1/webhooks", "DELETE /v1/webhooks/:id", "POST /v1/webhooks/:id/new-secret", "POST /v1/webhooks/send-again", "POST /v1/webhooks/:id/test",
 ];
 const opened = { full: [...SEND, ...READ, ...BOTH, ...FULL], send: [...SEND, ...BOTH], read: [...READ, ...BOTH] };
 const WHY = { full: "", send: "key_only_sends", read: "key_only_reads" };

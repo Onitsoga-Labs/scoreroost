@@ -12,7 +12,7 @@ import { alert } from "./alerts";
 import { REASONS } from "./reasons";
 import { report } from "./report";
 import { madeForChildren } from "./profile";
-import { MERGED, WEBHOOK, restoreRules } from "./restore-rules";
+import { MERGED, MODULE, WEBHOOK, restoreRules } from "./restore-rules";
 import { playerHash } from "./webhooks";
 
 /**
@@ -27,7 +27,7 @@ const LIST_DAYS = (D1_TABLES.deleted_player as { days: number }).days; // A copy
 const PART = 5 * 1024 * 1024; // R2 takes no smaller part, and all parts but the last must be of one size.
 const ROWS = 5000; // Of D1 in one read, and lines of a copy in one call to an app.
 const JOINS = 200; // Merges that run again in one call to an app.
-const UNFINISHED = ".unfinished"; // A file beside a `before-restore` copy, while the restore that saved it has emptied the app and is not done. It holds the ids of the webhooks that were removed since.
+const UNFINISHED = ".unfinished"; // A file beside a `before-restore` copy, while the restore that saved it has emptied the app and is not done. It holds what was removed since: `idOf`.
 
 const TRIED = "tried/"; // tried/<id of an app>, empty: its copy of the night began and did not end. Outside `apps/`, so that no list of copies has it.
 
@@ -445,7 +445,9 @@ export const halfRestored = async (env: Env, app: Target) => (await markOf(env, 
 /** How the line of the audit begins. The name of the copy comes after it. */
 export const RESTORE_OF = "data of now to the copy of ";
 const GAVE_WAY = "The app went live or another restore of it began. Nothing was changed. Look at the app, then press Restore again.";
-const webhookId = (line: string) => (JSON.parse(line) as { webhook: { id: string } }).webhook.id;
+/** What its developer can remove at any time, also while a restore runs: the webhooks and the module that judges matches. */
+const canGo = (line: string) => line.startsWith(WEBHOOK) || line.startsWith(MODULE);
+const idOf = (line: string) => (line.startsWith(MODULE) ? MODULE : (JSON.parse(line) as { webhook: { id: string } }).webhook.id);
 
 /*
  * A copy of an earlier minute, from Cloudflare's history of the app: 30 days, by the minute. Cloudflare can only put the object itself back. So the app is closed, goes to that minute, is copied, and comes back to now.
@@ -649,16 +651,16 @@ export async function restoreApp(env: Env, app: Target, date: string): Promise<{
   for await (const lines of batches(now.body)) lines.forEach(rules.see);
   known.forEach(rules.knows);
 
-  // What happened since that copy, also between two tries: a deletion counts as an event, and a webhook can be removed at any time.
-  // The app says which webhooks are gone only while it has what `standing` brought. Right after it was emptied it has none, so the mark remembers them.
+  // What happened since that copy, also between two tries: a deletion counts as an event, and a webhook or the module can be removed at any time.
+  // The app says what is gone only while it has what `standing` brought. Right after it was emptied it has none, so the mark remembers them.
   const gone = new Set<string>(JSON.parse((earlier && (await (await env.BACKUPS.get(earlier))?.text())) || "[]"));
   const { lines: present } = await object.exportPart(LAST, true); // Ours, so it writes no use into the app.
-  present.filter((line) => !line.startsWith(WEBHOOK)).forEach(rules.see);
+  present.filter((line) => !canGo(line)).forEach(rules.see);
   if (!earlier || (await object.halfRestored())) {
-    const there = new Set(present.filter((line) => line.startsWith(WEBHOOK)).map(webhookId));
-    for (const id of rules.standing.filter((line) => line.startsWith(WEBHOOK)).map(webhookId)) if (!there.has(id)) gone.add(id);
+    const there = new Set(present.filter(canGo).map(idOf));
+    for (const id of rules.standing.filter(canGo).map(idOf)) if (!there.has(id)) gone.add(id);
   }
-  const standing = rules.standing.filter((line) => !line.startsWith(WEBHOOK) || !gone.has(webhookId(line)));
+  const standing = rules.standing.filter((line) => !canGo(line) || !gone.has(idOf(line)));
   const check = async (lines: string[]) => {
     for (let at = 0; at < lines.length; at += ROWS) await object.checkPart(lines.slice(at, at + ROWS));
   };

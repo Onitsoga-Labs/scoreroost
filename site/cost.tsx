@@ -1,7 +1,7 @@
 import { COPY, FULL, OF_GAMES, ON_BILL, PRODUCTS, type Plan, type Product, dayOf, dollars, usualOf } from "../worker/guard-words";
 import { TIMES } from "../worker/end-dates";
 import { MESSAGE_LIMITS } from "../worker/messages";
-import { CRASHES, CREATIONS, GROUPS, ROOMS, ROWS, RULES, SAVES_ROOM } from "../worker/numbers";
+import { CRASHES, CREATIONS, GROUPS, MODULE, ROOMS, ROWS, RULES, SAVES_ROOM } from "../worker/numbers";
 import * as s from "../worker/schemas";
 import { count, inside } from "./features";
 import type { Page } from "./layout";
@@ -137,6 +137,17 @@ export const cost: Page = {
       <p>
         When <a href="/docs/match-rules">your server judges the moves</a>, your copy sends it one request for each move, one at the start and one when a turn runs out. If one fails, a second request checks that your server is there, and the question is sent again. The time your copy waits for the response counts as running time, so a server that takes a second for each move adds a second each time. It waits up to {RULES.seconds.usual} seconds, or {RULES.seconds.days} in a match over days.
       </p>
+      <p>
+        With <a href="/docs/match-rules#module">a module inside your copy</a>, nothing goes to a server of yours, and Cloudflare bills the module to you. It needs the Workers Paid plan. On 28 December 2026, <a href="https://developers.cloudflare.com/dynamic-workers/pricing/">Cloudflare's price page for Dynamic Workers</a> said:
+      </p>
+      <ul className="points">
+        <li>Each version of a module counts once for each day it runs. 1,000 of these a month are included, then each costs $0.002.</li>
+        <li>Each question to a module is a request, at $0.30 for each million past what your plan includes.</li>
+        <li>The CPU time to load and run it costs $0.02 for each million milliseconds past what your plan includes.</li>
+      </ul>
+      <p>
+        No limit of your copy counts any of this. Each running match also stores its own copy of the module, up to {MODULE.bytes.code / 1_048_576} MB, until it ends. A spending limit stops new matches, and never ends or pauses a match that a module judges, not even one over days. A player who loses the connection can still come back, as long as their player token is valid.
+      </p>
 
       <h2 id="a-day">What a day allows</h2>
       <p>This is what a new copy with one studio takes. Each line is for a day with only that kind of traffic, and the lines for your server count the extra row from a week later.</p>
@@ -255,6 +266,9 @@ export const cost: Page = {
         </li>
         <li>
           <b>Your own server has its own bill.</b> <a href="/docs/webhooks">Webhooks</a> and the questions of <a href="/docs/match-rules">matches that your server judges</a> are requests to it. No limit of your copy counts what they cost there, so set one with your host.
+        </li>
+        <li>
+          <b>A module of yours has its own lines on the bill.</b> No limit of your copy counts what <a href="/docs/cost#matches">a module that judges matches</a> costs, and a match it judges plays on at a limit.
         </li>
         <li>
           <b>Workers Logs has no limit.</b> Your copy writes its errors and a few other lines into Cloudflare's log. On the paid plan, Cloudflare can bill you for what goes past the amount that it includes.

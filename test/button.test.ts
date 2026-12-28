@@ -177,6 +177,17 @@ describe("the first build after the button", () => {
     expect(cloud.said.join("\n")).toContain(`Sign in at ${SITE}/signin with the setup password`);
   });
 
+  it("runs the modules of a developer only when the person's settings say so", async () => {
+    // The settings file of each copy has this line with two slashes in front.
+    const deployedWith = async (start: string) => {
+      cloud.files.set("wrangler.jsonc", `{\n  "name": "scoreroost",\n  ${start}"worker_loaders": [{ "binding": "LOADER" }],\n  "vars": { "AUTO_UPDATE": "off", "CUSTOM_DOMAIN": "none" }\n}`);
+      expect(await cloud.run()).toBeUndefined();
+      return cloud.live.worker_loaders;
+    };
+    expect(await deployedWith("// ")).toBeUndefined();
+    expect(await deployedWith("")).toEqual([{ binding: "LOADER" }]);
+  });
+
   it("names everything after the project, and never uses a store outside the EU", async () => {
     cloud.env.WRANGLER_CI_OVERRIDE_NAME = "my-scores";
     expect(await cloud.run()).toBeUndefined();

@@ -229,6 +229,7 @@ function operation(call: Call) {
     description: call.by.includes("secret") ? `${call.does} Needs ${keyOfCall(call)}.` : call.does,
     security: call.socket ? [] : needsToken(call) ? [{ playerToken: [] }, ...(call.by.includes("guest") ? [{ playerSecret: [] }] : [])] : call.by.includes("player") ? [{}, { playerToken: [] }] : key,
     parameters: parameters(call),
+    ...(call.file && { requestBody: { required: true, content: { "text/javascript": { schema: { type: "string" }, example: call.file } } } }),
     ...(call.body && { requestBody: { required: true, content: { "application/json": { schema: described(call, call.body), example: call.example.body } } } }),
     responses: {
       ...(call.socket ? { 101: { description: `The WebSocket is open. The first message on it: ${JSON.stringify(call.example.answer)}` } } : call.example.answer === null ? { 204: { description: "Done. The response has no body." } } : { 200: { description: "Done.", content: call.lines ? { "application/x-ndjson": { example: `${linesOf(call)}\n` } } : { "application/json": { example: call.example.answer } } } }),

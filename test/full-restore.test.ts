@@ -246,6 +246,7 @@ async function fill({ app, secret, actor }: Everything) {
   vi.setSystemTime(NOW - 2 * DAY);
   await well(object.saveWebhook(HOOK, LOTS));
   await well(object.saveWebhook({ ...HOOK, url: "https://game.example/old" }, LOTS));
+  await well(object.saveModule('export default () => ({ void: "rules_1" });', LOTS));
   for (const [i, id] of ["ann", "bob", "cat"].entries()) await plays(app, id, i + 1);
   vi.setSystemTime(NOW);
   const all = "ann bob cat dan eve fay gus hal ivy joe kim lea moe nan oli pam quin rex vic xia".split(" ");
@@ -424,6 +425,7 @@ async function change({ app, secret, sister }: Everything) {
 
   const [, old] = await inside(app, (store) => store.all<{ id: string }>("SELECT id FROM endpoint ORDER BY url")) as [unknown, { id: string }];
   await object.removeWebhook(old.id);
+  await well(object.saveModule('export default () => ({ void: "rules_2" });', LOTS));
   const { boards } = setupOf(sister.id);
   await good(v1(secret, "POST", "/setup", {
     boards: boards.filter(({ key }) => key === "shut").map((one) => ({ ...one, public: false })),
@@ -496,6 +498,7 @@ const ANSWERS: Record<string, Answer> = {
   grouped: ["the groups that players are in now, but not of who said no to them. No copy says on which day, which counts only for a kind with an end", (_, now, { player }) => now.filter((row) => !player!.find(({ number }) => number === row.player)!.no_groups).map((row) => ({ ...row, day: 0 }))],
   met: away("it fills again when they play"),
   config: TODAY,
+  module: TODAY,
   inbox: ["is that of now. The coins of a gift that was taken since the copy are gone, so it can be taken again", (copy, now) => now.filter(({ player }) => player !== "yan").map((row) => ({ ...row, taken: copy.some(({ player, key, taken }) => player === row.player && key === row.key && taken !== null) ? row.taken : null }))],
   told: TODAY,
   news: TODAY,
@@ -908,7 +911,7 @@ const naming = (store: Store, id: string) => {
 };
 /** Tables of the app itself. A table that has something of a player never stands here. */
 const OF_NOBODY = [
-  "board", "meta", "rule", "mechanic", "extra", "config", "endpoint", "news", "team", "code_batch", "code_once", "experiment", "cup", // What the developer made.
+  "board", "meta", "rule", "mechanic", "extra", "config", "endpoint", "module", "news", "team", "code_batch", "code_once", "experiment", "cup", // What the developer made.
   "tally", "tally_tie", "segment_size", "trial", "flow", "shared", "rare", "team_score", "team_goal", "usage_day", "source_day", "key_day", "open_day", "visitor_day", "pushed", "experiment_day", "crash", "crash_day", "crash_sample", // Counts, and reports without a player.
   "room", "steam_count", "steam_state", "creation_left",
   "deleted", "steam_gone", "sign_in_nonce", // By a hash, by the SteamID of somebody who is gone, and by a number that a sign-in uses once.

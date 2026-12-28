@@ -85,6 +85,8 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "webhook.secret": () => "Looked at the secret of a webhook.",
   "webhook.new_secret": () => "Made a new secret for a webhook.",
   "webhook.remove": () => "Removed a webhook.",
+  "rules_module.save": (on) => `Uploaded the module that judges matches, version ${on}.`,
+  "rules_module.remove": () => "Removed the module that judges matches.",
   "clock.forward": () => "Moved the clock of the test app.",
   "clock.reset": () => "Started the test app again.",
   "feedback.delete": () => "Deleted messages from players.",

@@ -88,6 +88,7 @@ const known = z.object({
   team: team.optional(),
   aud: audience.optional(),
   people: z.array(guest).optional(), // Who comes in besides the owner. Only until the application is made: from then on its policy is the list.
+  modules: z.boolean().optional(), // Whether the module of a developer can judge matches here. The person writes it, because it needs Workers Paid.
   /** What it made, or was about to make when the text is empty. The database has its id here. */
   made: z.record(z.string(), z.string()).default({}),
   /** A mark of each value of secrets.env that a deploy took along, the newest last. A key has 32 characters or more, so nobody finds it from its mark. */
@@ -98,6 +99,9 @@ export type Install = z.infer<typeof known>;
 const siteOf = (install: Install) => (install.domain ? `https://${install.domain}` : install.address);
 /** The first deploy to workers.dev happens before anybody knows the address. Nobody can own this one. */
 export const NOT_KNOWN = "https://not-known-yet.invalid";
+
+/** What runs the module of a developer that judges matches. Without Workers Paid Cloudflare refuses a deploy with it, so it is only there when the person says so. */
+export const MODULES = { worker_loaders: [{ binding: "LOADER" }] };
 
 /** The settings of the copy: ours, with everything that belongs to one account from install.json. Before it has a name they name no Worker, database or bucket, because Wrangler refuses the whole file for one wrong name. */
 export function merged(jsonc: string, install: Install) {
@@ -110,6 +114,7 @@ export function merged(jsonc: string, install: Install) {
     name,
     account_id: install.account,
     workers_dev: !domain,
+    ...(install.modules && MODULES),
     ...(domain && { routes: [{ pattern: domain, custom_domain: true }] }),
     d1_databases: name ? [{ ...ours.d1_databases[0], database_name: `${name}-db`, database_id: install.made[`database ${name}-db`] || undefined }] : [],
     r2_buckets: name ? ours.r2_buckets.map((bucket: { binding: string }) => ({ ...bucket, bucket_name: `${name}-${bucket.binding.toLowerCase()}` })) : [],

@@ -11,6 +11,7 @@ export type Kind = "secret" | "public" | "player" | "guest" | "copy";
  * `right`: a player has a right to it, whatever became of the app: a copy, a deletion, and taking a yes back. It passes a studio or an app that we stopped, the end of the service and a stop of new data.
  * Never a restore, which would lose it. Where the same call can also say yes, its handler asks `noYes`. The limits hold for it as for the others.
  * `any_version`: a version of the game that is too old may still send it, because the player has paid already. For the same reason it still passes when a limit stops strangers.
+ * `comes_back`: a player comes back to a match that runs. It passes when a spending limit is full, or that would decide the match. The app's object refuses it for every other room.
  * `kinds`: which secret keys with fewer rights open it too. A full key opens every call for `secret`. A call that says nothing here is for a full key only.
  * A key that only reads gets no call that makes or gives out a token, a code or a secret, also when that writes nothing: GET /v1/webhooks has the secrets of the webhooks.
  * A key that only sends reads no list, and deletes no player, score or save. For a player whom it can name, it makes a player token and a score card, and an event can change or remove their look and name and answers with their places, streaks and points.
@@ -18,7 +19,7 @@ export type Kind = "secret" | "public" | "player" | "guest" | "copy";
  * `copy` is the copy key of a studio. It fetches the one file and nothing else, and no other key fetches that.
  * `guest` is the secret of a guest that a game without a server made, or of a player who signed in there. With it the game writes to boards, streaks and achievements with `unchecked`, and sends, lists and deletes the player's own messages and saves. It also takes the player's choice about player segments and public lists, sets, reads and removes their own name, and gives the player a copy of their data. It buys, uses, wears and lists the player's items and redeems gift codes, as far as the developer lets a game do that. It reads the player's inbox, and says whether and where push may ring for them. It reads nothing else.
  */
-export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; takes?: true; right?: true; any_version?: true; lists?: true; kinds?: Exclude<SecretKind, "full">[] }> = {
+export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; takes?: true; right?: true; any_version?: true; comes_back?: true; lists?: true; kinds?: Exclude<SecretKind, "full">[] }> = {
   "POST /v1/events": { by: ["secret"], kinds: ["send"], writes: true },
   "POST /v1/events/batch": { by: ["secret"], kinds: ["send"], writes: true },
   "POST /v1/import": { by: ["secret"], writes: true },
@@ -126,6 +127,9 @@ export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; ta
   "POST /v1/webhooks": { by: ["secret"], writes: true, setup: true },
   "DELETE /v1/webhooks/:id": { by: ["secret"], writes: true, takes: true },
   "POST /v1/webhooks/:id/new-secret": { by: ["secret"], writes: true, setup: true },
+  "GET /v1/rules-module": { by: ["secret"], kinds: ["read"] },
+  "PUT /v1/rules-module": { by: ["secret"], writes: true, setup: true },
+  "DELETE /v1/rules-module": { by: ["secret"], writes: true, takes: true },
   "POST /v1/webhooks/send-again": { by: ["secret"], writes: true },
   "POST /v1/webhooks/:id/test": { by: ["secret"], writes: true },
   "POST /v1/clock": { by: ["secret"], writes: true },
@@ -283,7 +287,7 @@ export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; ta
   "POST /v1/public/:key/rooms/find": { by: ["guest"], writes: true },
   "DELETE /v1/public/:key/rooms/find/:kind": { by: ["guest"], writes: true, takes: true },
   // Both open a WebSocket. Without a player token they open nothing.
-  "GET /v1/public/:key/rooms/:room/connect": { by: ["public", "player"] },
+  "GET /v1/public/:key/rooms/:room/connect": { by: ["public", "player"], comes_back: true },
   "GET /v1/public/:key/matchmaking/:kind/connect": { by: ["public", "player"] },
   // Tournaments: calls/tournaments.ts and public.ts. A result leads to a prize, so what writes needs a full key. Who leaves takes their name off a public list, so that passes everywhere.
   "GET /v1/tournaments": { by: ["secret"], kinds: ["read"] },

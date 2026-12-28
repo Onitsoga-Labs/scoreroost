@@ -43,17 +43,17 @@ export function pretty(value: unknown, indent = ""): string {
   return indent.length + line.length <= 72 && !line.includes("\n") ? line : `${open}\n${inner}${parts.join(`,\n${inner}`)}\n${indent}${close}`;
 }
 
-export type Request = { method: string; url: string; headers: string[]; body?: unknown };
+export type Request = { method: string; url: string; headers: string[]; body?: unknown; file?: string };
 /** What the shell puts in place of a time and a day of an example. A result older than 7 days is refused, so a fixed one would stop working. */
 export const TIME_OF_NOW = "$(date -u +%Y-%m-%dT%H:%M:%SZ)";
 const DAY_OF_NOW = "$(date -u +%Y-%m-%d)";
 const TODAY = EXAMPLE_NOW.slice(0, 10);
 /** A request for a terminal. What happened on the day of the examples happens today: an event would be refused, and a deletion would miss who played since. */
-export function terminal({ method, url, headers, body }: Request) {
+export function terminal({ method, url, headers, body, file }: Request) {
   const how = method === "GET" || (method === "POST" && body) ? "" : `-X ${method} `;
   const address = url.replace(/(?<=[?&]occurred_at=)[^&]+/, TIME_OF_NOW);
   const text = body && pretty(body).replace(new RegExp(`(?<="(?:occurred_at|period)": ")${TODAY}(T[^"]*)?`, "g"), (_, time) => `'"${time ? TIME_OF_NOW : DAY_OF_NOW}"'`);
-  return [`curl ${how}"${address}"`, ...headers.map((header) => `-H "${header}"`), ...(text ? [`-d '${text}'`] : [])].join(" \\\n  ");
+  return [`curl ${how}"${address}"`, ...headers.map((header) => `-H "${header}"`), ...(text ? [`-d '${text}'`] : []), ...(file ? [`--data-binary @${file}`] : [])].join(" \\\n  ");
 }
 
 const NOW = new Date(EXAMPLE_NOW);

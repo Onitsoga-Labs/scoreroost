@@ -51,7 +51,7 @@ export const v1 = new Hono<Api>();
 /** The limit that keeps this call out before it reaches the app's object, or null: worker/guard.ts. */
 export function stopped(c: Context, app: App, stranger: boolean) {
   const call = callOf(c)!;
-  const stop = call.takes ? null : full(app, { writes: !!call.writes, stranger: stranger && !call.any_version, reads: READS.has(call) });
+  const stop = call.takes || call.comes_back ? null : full(app, { writes: !!call.writes, stranger: stranger && !call.any_version, reads: READS.has(call) });
   return stop && { product: stop.product, level: stop.level };
 }
 /** Why the app takes no such call now, or null. Both gates ask it. */
@@ -265,7 +265,7 @@ v1.delete("/players/:id/entries", async (c) => {
 
 v1.route("/", shown); // Score cards and receipts.
 v1.route("/", progress); // The setup, and what players have besides boards.
-v1.route("/", time); // Webhooks, and the clock of a test app.
+v1.route("/", time); // Webhooks, the module that judges matches, and the clock of a test app.
 v1.route("/", players); // Guests, moving to a new device, run codes and hiding.
 v1.route("/", serverSignIn); // Google and Apple, for a game with a server.
 v1.route("/", leagues);

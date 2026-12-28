@@ -223,7 +223,7 @@ it("takes every call with a secret key while a studio closes, but no change of t
   };
   const board = { boards: [{ key: "b", title: "B", mode: "best" }] };
   expect(await call("POST", "/boards", board)).toEqual([200, undefined]);
-  const SETUP: [string, string, unknown?][] = [["POST", "/boards", board], ["POST", "/setup", {}], ["POST", "/webhooks", {}], ["POST", "/webhooks/x/new-secret"], ["PUT", "/profile", {}], ["PUT", "/gift-codes/press", {}], ["POST", "/gift-codes/press/codes", {}]];
+  const SETUP: [string, string, unknown?][] = [["POST", "/boards", board], ["POST", "/setup", {}], ["POST", "/webhooks", {}], ["POST", "/webhooks/x/new-secret"], ["PUT", "/profile", {}], ["PUT", "/gift-codes/press", {}], ["POST", "/gift-codes/press/codes", {}], ["PUT", "/rules-module", {}]];
   expect(Object.values(CALLS).filter(({ setup }) => setup)).toHaveLength(SETUP.length);
   for (const state of ["active", "closing", "deleting"]) {
     await set("keys", { state });

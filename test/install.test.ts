@@ -1030,6 +1030,12 @@ describe("the settings of a copy", () => {
     expect(merged(ours, { account: ONE, name: "x", made: { "database x-db": "" } }).d1_databases[0]!.database_id).toBeUndefined();
   });
 
+  it("run the modules of a developer only when install.json says so", () => {
+    const install = { account: ONE, name: "x", made: {} };
+    expect([merged(ours, install), merged(ours, { ...install, modules: false })].map((one) => "worker_loaders" in one)).toEqual([false, false]);
+    expect(merged(ours, { ...install, modules: true })).toMatchObject({ worker_loaders: [{ binding: "LOADER" }] });
+  });
+
   it("have numbers for the rate limits that no other Worker of the account is likely to use", () => {
     const numbers = readJsonc(ours).ratelimits.map((limit: { namespace_id: string }) => Number(limit.namespace_id));
     expect(new Set(numbers).size).toBe(numbers.length);

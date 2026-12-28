@@ -154,6 +154,9 @@ export class Store {
   /** While a restore runs an old merge again: `queue` in outbox.ts and `send` in inbox.ts write nothing, because everybody heard of it then. */
   quiet = false;
 
+  /** Whether this copy can run a module of the developer: rules-module.ts. Set by the object. */
+  loader = false;
+
   /** Whether a change wrote a word for a room: rooms.ts. The object sends it beside the answer. */
   words = false;
 

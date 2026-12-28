@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { appObject } from "../worker/app-object";
 import type { App, Actor } from "../worker/apps";
 import { FEATURES, lineOf } from "../worker/consent";
+import { judge } from "../worker/guard";
 import { CANNOT, guide } from "../worker/guide";
 import { ENTER, LiveRoom } from "../worker/live-room";
 import { REASONS } from "../worker/reasons";
@@ -68,6 +69,19 @@ const names = async (game: Game, ...ids: string[]) => {
   for (const player of ids) expect((await server(game, "POST", "/events", { player, occurred_at: new Date().toISOString(), actions: [{ name: "opened" }] }, { "Idempotency-Key": crypto.randomUUID() })).status).toBe(200);
 };
 const tokenOf = async (game: Game, player: string) => (await server(game, "POST", "/player-tokens", { player })).body.token as string;
+
+it("lets a player back into a match that runs when a spending limit is full, and into no other room", async () => {
+  const game = await newGame();
+  const [ann, bob] = [await guest(game), await guest(game)];
+  const rooms: string[] = [];
+  for (const key of ["runs", "waits"]) rooms.push((await server(game, "POST", "/rooms", { key, kind: "final", players: [ann.player, bob.player] })).body.room);
+  await inStore(game, "UPDATE room SET state = 'running' WHERE id = ?", rooms[0]!);
+  const back = () => Promise.all(rooms.map((room) => connect(game, ann.token, `/rooms/${room}/connect`)));
+  await env.DB.prepare("UPDATE app SET limits_json = ? WHERE id = ?").bind(JSON.stringify({ requests: { n: 0, per: "day" } }), game.app.id).run();
+  await judge(env.DB);
+  const [runs, waits] = await back();
+  expect([runs!.status, waits!.status, waits!.body.error]).toEqual([101, 429, "over_budget"]);
+});
 
 describe("a whole example app", () => {
   it("is one setup file, and goes in and out as the same", async () => {

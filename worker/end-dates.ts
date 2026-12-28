@@ -91,6 +91,7 @@ export const APP_TABLES: Record<string, End> = {
   rare: "counts only",
   timer: "goes when it is due, or with its player",
   endpoint: "until the developer removes it",
+  module: "until the developer removes it or sends another. It names no player. A room keeps its copy until its match ends", // app-object/rules-module.ts, worker/live-room.ts
   outbox: { column: "ends", days: 0 }, // 7 days after it arrived, a warning about streaks 1 day, and 30 after we gave up. The news that a player was deleted too: it holds their id. A line for another app of the studio goes when it arrived, after 2 days at most. A line about a player goes with them.
   save: "goes with its player, when the player or the developer deletes it, or SAVES_OFF_DAYS after saves were turned off", // app-object/saves.ts
   run: { column: "started", days: 1 },

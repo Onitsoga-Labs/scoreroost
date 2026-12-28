@@ -8,6 +8,7 @@ import { GAME_SHARES, SOCIAL_SHARE } from "./app-object/made";
 import type { Refusal } from "./app-object/score";
 import { dateOf, DAY } from "./app-object/store";
 import { noVerdict } from "./calls/check";
+import { oneModule, putModule, readModule, removeModule } from "./calls/rules-module";
 import { purchasesOfApp } from "./calls/purchases";
 import { letter } from "./calls/messages";
 import { pushOfApp } from "./calls/push";
@@ -1129,6 +1130,15 @@ pages.post("/:app/webhooks/message", can("clear"), small, async (c) => {
   const asked = await body(c, sendAgain);
   return "no" in asked ? asked.no : answer(c, await object(c).webhookMessage(asked.ok.number));
 });
+
+/* The module that judges matches in place of a webhook. Nobody gets its code back here. */
+
+pages.get("/:app/rules-module", can("read"), async (c) => c.json(await readModule(c)));
+
+pages.put("/:app/rules-module", can("manage"), live, oneModule, async (c) => answer(c, await putModule(c, c.var.actor, await c.req.arrayBuffer())));
+
+// Also on a suspended app: it only takes away.
+pages.delete("/:app/rules-module", can("clear"), async (c) => c.json(await removeModule(c, c.var.actor)));
 
 pages.post("/:app/webhooks/send-again", can("manage"), live, small, async (c) => {
   const asked = await body(c, sendAgain);

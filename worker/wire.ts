@@ -51,7 +51,7 @@ export const under = async (limit: RateLimit, key: string) => (await limit.limit
 export const toMidnight = () => Math.ceil((midnight() - Date.now()) / 1000);
 /** A refusal has a code that never changes, and a sentence that says what to do. */
 export function refuse(c: Context, error: Reason, more: { retry_after?: number; [name: string]: unknown } = {}) {
-  if (error === "over_budget" || error === "half_used" || error === "too_many_copies") c.header("Retry-After", String(toMidnight()));
+  if (error === "over_budget" || error === "half_used" || error === "too_many_copies" || error === "too_many_modules") c.header("Retry-After", String(toMidnight()));
   // A game reads that it must wait, and not whose limit it is.
   if (error === "over_budget" && callOf(c) && !callOf(c)!.by.includes("secret")) more = {};
   // At random, so that all who were refused in one moment do not come back in one.

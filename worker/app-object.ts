@@ -1,6 +1,6 @@
 /// <reference types="vite/types/importMeta.d.ts" />
 import type { CreationReason } from "./numbers";
-import type { KeyUses, Platforms, ProfilePage, ProfileWords } from "./contract";
+import type { KeyUses, ModuleLine, Platforms, ProfilePage, ProfileWords } from "./contract";
 import type { KeyKind } from "./key-use";
 import { DurableObject } from "cloudflare:workers";
 import type { z } from "zod";
@@ -66,6 +66,7 @@ import { NO_SOURCES, noSources, setChildren } from "./app-object/sources";
 import * as standIns from "./app-object/stand-ins";
 import { countPlayers } from "./app-object/ways";
 import * as rooms from "./app-object/rooms";
+import { dropModule, moduleFailed, moduleHash, moduleNow, moduleOf, saveModule } from "./app-object/rules-module";
 import * as cups from "./app-object/tournament";
 import { socialCounts, socialOf } from "./app-object/social";
 import { type KeptSteam, type SteamTask, connectSteam, disconnectSteam, hasLeft, keepSteam, leaveSteam, planSteam, putSteamBack, removalsDue, sendSteamAgain, settleSteam, steamAppOf, steamDue, steamLeaves, steamNews, steamNow, steamTold, stepSteam, valueOf, wakeSteam } from "./app-object/steam";
@@ -113,7 +114,7 @@ export const PROTOCOL = "scoreroost";
 /** In the place of the wakes in a row: the alarm sleeps because the day is full, and not because something failed. */
 const FULL_DAY = -1;
 /** What a reset of a test app keeps: the setup, the webhooks, and what the app used, or a reset would give a new budget. Of news and codes it keeps only what the developer made: `resetClock` puts their counts back. */
-const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "usage_day", "source_day", "open_day", "visitor_day", "key_day", "news", "code_batch", "code_once"];
+const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "module", "usage_day", "source_day", "open_day", "visitor_day", "key_day", "news", "code_batch", "code_once"];
 
 /** The calls to the outside that one wake can still make. */
 type Calls = { left: number };
@@ -171,6 +172,7 @@ export class AppObject extends DurableObject<Env> {
 
   #open() {
     const store = new Store(this.ctx.storage, (id) => playerHash(this.env, this.ctx.id.name!, id), this.env.AUTH_ORIGIN, (version) => signingKey(this.env, this.ctx.id.name!, version));
+    store.loader = !!this.env.LOADER;
     store.sampled = () => this.ctx.waitUntil(this.#keep());
     store.left = (who) => closePlayers(this.ctx, who);
     store.isHere = (handle) => isConnected(this.ctx, handle);
@@ -880,11 +882,11 @@ export class AppObject extends DurableObject<Env> {
 
   /* What players leave behind for others: app-object/stand-ins.ts. */
 
-  /** Before the developer's server is asked: whether this can be saved at all, and where to ask. */
+  /** Before the developer's rules are asked: whether this can be saved at all, and where to ask. `module`: which version of theirs judges in place of the webhook. */
   mayLeave(who: { holder: Holder }, kind: string) {
     this.store.call();
     const may = standIns.mayLeave(this.store, who, kind);
-    return "refused" in may ? may : { hook: this.rulesHook(), asked: Date.now() };
+    return "refused" in may ? may : { module: moduleHash(this.store) ?? null, hook: this.rulesHook(), asked: Date.now() };
   }
 
   async leaveBehind(who: { id: string } | { holder: Holder }, kind: string, left: standIns.Left, budget: Room, asked?: number) {
@@ -969,9 +971,9 @@ export class AppObject extends DurableObject<Env> {
   }
 
   /** Whether a player may connect to a room. The answer goes to the room in a request of our own, and nobody else reaches it. */
-  enterRoom(pass: Pass, room: string) {
+  enterRoom(pass: Pass, room: string, stop?: rooms.Full) {
     this.store.call();
-    return rooms.enterRoom(this.store, pass, room, this.store.now());
+    return rooms.enterRoom(this.store, pass, room, this.store.now(), stop);
   }
 
   /* And what a room and the line ask: worker/live-room.ts and worker/match-line.ts. */
@@ -1013,6 +1015,31 @@ export class AppObject extends DurableObject<Env> {
 
   async rulesFailed(id: string, fault: RulesFault) {
     return this.#write(() => this.store.change(this.store.now(), () => rulesFailed(this.store, id, fault)));
+  }
+
+  /* The module that judges in place of the webhook: app-object/rules-module.ts. Whether this copy can run it is asked before, in worker/calls/rules-module.ts. */
+
+  rulesModule(): ModuleLine | null {
+    this.store.call();
+    return moduleOf(this.store);
+  }
+
+  /** Its code, for the Worker that runs it and for nobody else. Null when another one is there by now. */
+  moduleCode(hash: string) {
+    this.store.call();
+    return moduleNow(this.store, hash)?.code ?? null;
+  }
+
+  async saveModule(code: string, budget: Room) {
+    return this.#give(true, budget, () => saveModule(this.store, code));
+  }
+
+  async dropModule() {
+    return this.#write(() => dropModule(this.store));
+  }
+
+  async moduleFailed(hash: string, because: string) {
+    return this.#write(() => moduleFailed(this.store, hash, because));
   }
 
   async roomRemind(room: string, seats: { seat: number; here: boolean }[], began: number, ends: number, now: number) {

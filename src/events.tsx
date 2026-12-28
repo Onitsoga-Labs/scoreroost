@@ -51,7 +51,7 @@ const NO_LINE: Record<NotListed, string> = {
   full: `We keep the last ${MOST_KEPT} events that counted, the last ${MOST_KEPT} refused ones and the last ${MOST_KEPT} other calls, so older lines are gone.`,
   game: "Scores and actions that the game sends itself count too, and never get a line.",
   limit: "A spending limit or a share of the day stopped these. We only count them and write no line, so that a flood of them costs less.",
-  match: "What players did in matches that they started, and that your server judges move by move, counts too and never gets a line.",
+  match: "What players did in matches that they started, and that your own rules judge move by move, counts too and never gets a line.",
   restored: "This app was restored today, and a restore empties this list. The counts stayed.",
   early: "Some calls are refused before they change anything, such as one from the game itself. We only count those.",
   unsure: "We can't tell why.",

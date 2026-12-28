@@ -6,6 +6,7 @@
   "main": "./worker/index.ts",
   "compatibility_date": "2026-12-15",
   // To use a setting with two slashes in front, take them away, write your value and commit the file.
+  // "worker_loaders": [{ "binding": "LOADER" }], // Lets a JavaScript file of your game judge matches inside this copy. It needs Cloudflare's Workers Paid plan.
   "vars": {
     "AUTO_UPDATE": "off", // "on": new versions go in by themselves at night. Careful: one could break your copy while nobody watches.
     "CUSTOM_DOMAIN": "none", // Such as scores.example.com, on a domain that is in this Cloudflare account. "none": the address on workers.dev.

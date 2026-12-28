@@ -13,7 +13,7 @@ import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
 import { REPO } from "../worker/website";
-import { APPLICATIONS, API, BASE, CONFIG, GUARDED, type Hands, SECRETS, Stop, answering, buildFor, domainName, guardOf, near, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
+import { APPLICATIONS, API, BASE, CONFIG, GUARDED, type Hands, MODULES, SECRETS, Stop, answering, buildFor, domainName, guardOf, near, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
 import { readJsonc } from "./scan-build";
 import { shown } from "./version";
 
@@ -197,6 +197,7 @@ export async function deploy(hands: Hands, env: Env) {
       name,
       account_id: account,
       workers_dev: !domain,
+      ...(typed.worker_loaders?.length && MODULES),
       ...(domain && { routes: [{ pattern: domain, custom_domain: true }] }),
       d1_databases: [{ ...ours.d1_databases[0], database_name: db.name, database_id: db.uuid, jurisdiction: "eu" }],
       r2_buckets: buckets.map((bucket) => ({ ...bucket, jurisdiction: "eu" })),

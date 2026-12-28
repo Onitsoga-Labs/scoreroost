@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { matchRules } from "../site/match-rules";
 import { APP } from "../worker/reference";
-import { AWAY_ANSWER, AWAY_QUESTION, AWAY_SETUP, AWAY_START, AWAY_TEXT, RULES_ANSWERS, RULES_FAIL, RULES_QUESTION, RULES_SETUP, guide } from "../worker/guide";
+import { AWAY_ANSWER, AWAY_QUESTION, AWAY_SETUP, AWAY_START, AWAY_TEXT, MODULE_EXPORT, RULES_ANSWERS, RULES_FAIL, RULES_QUESTION, RULES_SETUP, guide } from "../worker/guide";
 import { liveRoom } from "../worker/live";
 import { misfit, questionOf } from "../worker/live-room/rules";
 import { type Kind, begin, step } from "../worker/live-room/referee";
@@ -125,6 +125,23 @@ it("plays a match in a real room, with the code of the page on both sides", asyn
   hear(last(ann));
   expect(drawn.at(-1)![2]).toBe("It's over.");
   expect(await runInDurableObject(liveRoom(env, game.app, room), (_, state) => state.storage.sql.exec("SELECT state_json FROM rules").one())).toEqual({ state_json: null });
+});
+
+it("plays a match in a real room with the game of the page as a module in the copy, and no webhook", async () => {
+  expect(words(renderToStaticMarkup(matchRules.body))).toContain(MODULE_EXPORT);
+  const game = await newGame({ rooms: [{ ...RULES_SETUP.rooms[0], seats: { least: 2, most: 2 } }] });
+  await players(game, ["ann", "bob"]);
+  await inApp(game, (_, object) => object.saveModule(`${RULES_JS}${MODULE_EXPORT}\n`, LOTS));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => { throw new Error(`No call to ${input}.`); });
+  const { one: ann, other: bob } = await pair(game, ["ann", "bob"], "guess");
+  await settle(80);
+  const theirs = last(bob, "view").view.mine as number;
+  await say(ann, { id: 1, move: { guess: 99 } });
+  await settle(80);
+  expect(last(ann)).toMatchObject({ type: "no", reason: "rules", said: "not_a_number" });
+  await say(ann, { id: 2, move: { guess: theirs } });
+  await settle(80);
+  expect(last(ann)).toMatchObject({ type: "ended", why: "result", result: [{ seat: 0, place: 1 }, { seat: 1, place: 2 }] });
 });
 
 /* What a player left behind. The handler of the page, with its last two lines replaced as the page says. */

@@ -22,6 +22,7 @@ import type { Ladder, PartLife, RoomKind, Whole } from "./parts";
 import { allNumbered, isRestricted, named, playedToday } from "./player";
 import { ringsAt } from "./push";
 import { metTogether } from "./recent";
+import { moduleHash, moduleNow } from "./rules-module";
 import { type Refusal, countAnswer, decide, log, oneCall, overBudget } from "./score";
 import { type Refused, type Rules, rulesOf, sentListed } from "./setup";
 import { DAY, type Store, iso, numberOf } from "./store";
@@ -78,8 +79,8 @@ export function kindFor(store: Store, key: string): RoomKind | Refusal {
   const kind = rooms.find((one) => one.key === key && !one.off);
   return !kind ? { refused: "unknown_room_kind" } : lacksRules(store, kind) ? { refused: "rules_missing" } : kind;
 }
-/** Whether nobody would judge a match of this kind, because no webhook that is on takes the questions. */
-export const lacksRules = (store: Store, kind: RoomKind) => kind.referee === "rules" && !rulesHook(store);
+/** Whether nobody would judge a match of this kind. The app's own module does it, and without one a webhook that is on and takes the questions. A module that this copy can't run gives way to no webhook: its matches would be judged by other rules. */
+export const lacksRules = (store: Store, kind: RoomKind) => kind.referee === "rules" && !(moduleHash(store) ? store.loader : rulesHook(store));
 /** For a ladder and a tournament it is the same which of the two ways of the developer's server decides. */
 const judgeOf = ({ referee }: Pick<RoomKind, "referee">) => (referee === "rules" ? "server" : referee);
 /** Why a tournament cannot play its matches in rooms of this kind, or null. */
@@ -627,8 +628,11 @@ function madeOf(store: Store, row: Row): Beginning | null {
   };
 }
 export type Entry = { seat: number; party: number; handle: string | null; name: string | null; look: object | null; worn?: Worn; label: string; rating: number | null; made: Beginning | null };
-/** Whether this player may connect to a room, and what the others see of them. It writes nothing, but takes back a message that it is their turn. */
-export function enterRoom(store: Store, { player: id, ended }: Pass, room: string, now: number): Refusal | Entry {
+/** The spending limit that is full, or null. */
+export type Full = Pick<Refusal, "product" | "level"> | null;
+/** Whether this player may connect to a room, and what the others see of them. It writes nothing, but takes back a message that it is their turn. With a full limit only who sits in a match that runs comes in. */
+export function enterRoom(store: Store, { player: id, ended }: Pass, room: string, now: number, stop: Full = null): Refusal | Entry {
+  if (stop && liveRow(store, room)?.state !== "running") return { refused: "over_budget", ...stop };
   if (endedOf(store, id) !== ended) return no(store, { refused: "bad_player_token" });
   const [me] = store.all<Known & { restricted: number | null }>("SELECT number, handle, name, name_tag, name_late, look_json, worn_json, hidden, restricted FROM player WHERE external_id = ?", id);
   const row = liveRow(store, room);
@@ -666,18 +670,23 @@ function use(store: Store, row: Pick<Row, "payer">, { rows, requests, busy }: Us
 /** How long the row of a running match stays: with the time for the results, and a day more, so that a result can wait for the next day when this one is full. A match over days says once a day that it goes on. */
 const lastsUntil = (kind: RoomKind) => Date.now() + (overDays(kind) ? ROOMS.life.days : ROOMS.life.usual) * HOUR + answersIn(kind) + DAY;
 
-/** The match begins. `met`: who connected. Whoever did not has no seat any more, as after `unseatRow`, but in a room of the server, which named them. */
-export function roomStarts(store: Store, id: string, met: number[], now: number): { ok: true } | null {
+/**
+ * The match begins. `met`: who connected. Whoever did not has no seat any more, as after `unseatRow`, but in a room of the server, which named them.
+ * `module`: the rules that judge it to its end. Also when the room asks once more: the first answer never arrived, so nobody was asked about a move yet.
+ */
+export function roomStarts(store: Store, id: string, met: number[], now: number): { ok: true; module?: { hash: string; code: string } } | null {
   const row = liveRow(store, id);
   if (!row || (row.state !== "open" && row.state !== "running")) return null;
-  if (row.state === "running") return { ok: true };
   const kind = kindOf(store, row);
+  const module = kind?.referee === "rules" ? moduleNow(store) : undefined;
+  const said = { ok: true as const, ...(module && { module }) };
+  if (row.state === "running") return said;
   if (!kind) return null;
   return store.change(now, () => {
     const ends = isCup(row) ? row.ends : lastsUntil(kind);
     store.all("UPDATE room SET state = 'running', ends = ?, against_json = json_remove(against_json, '$.data') WHERE id = ?", ends, id); // The room itself has the data by now.
     if (row.payer !== "server") store.all("UPDATE room_seat SET seat = -player - 1 WHERE room = ? AND seat >= 0 AND seat NOT IN (SELECT value FROM json_each(?))", id, JSON.stringify(met));
-    return { ok: true as const };
+    return said;
   });
 }
 

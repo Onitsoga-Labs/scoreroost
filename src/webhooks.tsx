@@ -7,8 +7,9 @@ import { type Problem, api, useAct, useData } from "./api";
 import { useRows } from "./motion";
 import { Need } from "./privacy";
 import "./settings.css";
-import { Ask, Button, Check, Code, Empty, Field, Icon, Loaded, Part, Sign, State, Switch, When, Wrong, count, useTell } from "./ui";
+import { Ask, Button, Check, Code, Empty, Field, Icon, Loaded, Part, Sign, State, Switch, When, Wrong, useTell } from "./ui";
 import { type Health, advice, healthOf } from "./webhook-health";
+import { whatFailed } from "./what-failed";
 
 /** What we tell a developer's server of, in words. A kind without words here is a type error. */
 const KINDS: Record<(typeof WEBHOOK_EVENTS)[number], string> = {
@@ -313,31 +314,6 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
   );
 }
 
-const KB = 1024;
-const WORD = `a reason has 1 to ${RULES.word} small letters, numbers or _.`;
-/** What was wrong with a field of an answer, by its name in worker/schemas.ts and in `misfit` of worker/live-room/rules.ts. The first that fits counts, and one inside a field goes by that field. */
-const FIELDS: [name: string, says: string][] = [
-  ["turn.n", "It has to be a whole number that never goes down. After the start of a match, and after a turn whose time ran out, it has to be higher than before."],
-  ["turn.seats", "Give the seats of players who are still in the match, each one once. Computer players never get a turn: your server makes their moves by itself."],
-  ["turn.seconds", `Use a whole number from ${count(RULES.turn.least)} to ${count(RULES.turn.most)}, or leave it out.`],
-  ["turn", "Unless the match is over, each answer needs the turn that comes next, with its number and its seats."],
-  ["state", `It was missing or larger than ${RULES.bytes.state / KB} KB. Unless the match is over, send the whole state in each answer.`],
-  ["views", `Send one for each player who is still in the match, up to ${RULES.bytes.view / KB} KB each. If your game has no secrets, you can send one view for all.`],
-  ["view", `It was larger than ${RULES.bytes.view / KB} KB. Send only what a player needs to see.`],
-  ["result", "Name every seat once, with a place from 1. Leave out seats that no one took."],
-  ["no", `Only a move can be refused, and ${WORD}`],
-  ["void", `To end a match that counts for no one, give a reason: ${WORD}`],
-];
-/** What was wrong with the last answer that failed, and what to do. */
-function whatFailed({ because, status }: NonNullable<WebhookLine["rules_fault"]>) {
-  if (because === "no_answer") return `We got no whole answer in time. Your server has ${RULES.seconds.usual} seconds, or ${RULES.seconds.days} in a match over days.`;
-  if (because === "status") return advice(status).replace("a status from 200 to 299", "status 200"); // Here only 200 is a yes.
-  if (because === "too_large") return `The answer was larger than ${RULES.bytes.answer / KB} KB. Keep less in the state and in the views.`;
-  if (because === "not_json") return "The answer wasn't a JSON object. Look for an error page or an empty answer.";
-  const [, says] = FIELDS.find(([name]) => because === name || because.startsWith(`${name}.`)) ?? [];
-  return <>The field <code>{because}</code> didn't fit. {says}</>;
-}
-
 /** The webhook that judges the moves of matches: how that differs from a message, and the last answer that failed. */
 function Judge({ hook: { off, rules_fault: fault } }: { hook: WebhookLine }) {
   return (
@@ -348,7 +324,7 @@ function Judge({ hook: { off, rules_fault: fault } }: { hook: WebhookLine }) {
       {fault && (
         <div className="stack tight tested">
           <State is="warn">An answer in a match failed</State>
-          <p className="small">{whatFailed(fault)}</p>
+          <p className="small">{whatFailed(fault, fault.status)}</p>
           <p className="quiet small">That was <When time={fault.at} />. We don't keep what was in an answer, so look in your server's log. This is the last one that failed, and it still shows after you fixed it.</p>
         </div>
       )}

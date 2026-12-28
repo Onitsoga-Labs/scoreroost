@@ -222,6 +222,10 @@ const ROUTES: [method: string, path: string, right: Right, body?: object][] = [
   ["POST", "/:app/webhooks/send-again", "manage", { number: 1 }],
   ["POST", "/:app/webhooks/test", "manage", { id: "A".repeat(16) }],
   ["POST", "/:app/test", "manage", { test: true }],
+  // test/rules-module-api.test.ts sends the file.
+  ["GET", "/:app/rules-module", "read"],
+  ["PUT", "/:app/rules-module", "manage", {}],
+  ["DELETE", "/:app/rules-module", "clear"],
   ["POST", "/:app/clock", "boards", { forward_minutes: 60 }],
   ["POST", "/:app/clock/reset", "manage", { reset: true }],
   ["POST", "/:app/keys", "manage", { name: "other", prefix: "sr_sk_AAAAAA", hash: "a".repeat(64) }],
@@ -290,8 +294,8 @@ describe("who may reach an app", () => {
         const res = await api(bob, method, at(path, app.id), method === "GET" ? undefined : {});
         expect(res.status === 403, `${name} ${method} ${path} ${res.status}`).toBe(!may(name, right, "active"));
         if (res.status === 403) expect(res.body.error).toBe("not_allowed");
-        // A listing has its own refusals: the directory is not open, or there is none to remove. A picture takes a file only. This board has no teams. The check of names takes nothing, and names are off here. No Steam app is connected, and creations are off. No crash is there.
-        else expect(path === "/:app/names/check" ? [200, 422] : path.startsWith("/:app/steam/") ? [409] : path.startsWith("/:app/creations") && !path.endsWith("/counts") ? [400, 409] : path.startsWith("/:app/listing") || path.includes("/pictures/") || path.includes("/screenshots") || path.endsWith("/:crash") || path === "/:app/banner" || path === "/:app/boards/:board/teams" ? [200, 400, 404, 422] : [200, 400]).toContain(res.status);
+        // A listing has its own refusals: the directory is not open, or there is none to remove. A picture takes a file only. This board has no teams. The check of names takes nothing, and names are off here. A module is a file that has to work. No Steam app is connected, and creations are off. No crash is there.
+        else expect(path === "/:app/names/check" || path === "/:app/rules-module" ? [200, 422] : path.startsWith("/:app/steam/") ? [409] : path.startsWith("/:app/creations") && !path.endsWith("/counts") ? [400, 409] : path.startsWith("/:app/listing") || path.includes("/pictures/") || path.includes("/screenshots") || path.endsWith("/:crash") || path === "/:app/banner" || path === "/:app/boards/:board/teams" ? [200, 400, 404, 422] : [200, 400]).toContain(res.status);
       }
       expect((await api(bob, "POST", "", { name: "Roles", workspace: workspace.id })).status).toBe(may(name, "manage", "active") ? 200 : 403);
       const rights = { boards: may(name, "boards", "active"), manage: may(name, "manage", "active"), clear: may(name, "clear", "active"), messages: may(name, "messages", "active"), own: may(name, "own", "active") };

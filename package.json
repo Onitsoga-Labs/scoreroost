@@ -1,6 +1,6 @@
 {
   "name": "scoreroost",
-  "version": "1.263.0",
+  "version": "1.266.0",
   "private": true,
   "type": "module",
   "dependencies": {

@@ -221,7 +221,7 @@ export const rooms: Page = {
     <>
       <h1>Let players play against each other</h1>
       <p>
-        A room holds one match for {ROOMS.seats.least} to {ROOMS.seats.most} players. It works for turns, quizzes, cards, puzzle races and party games. Your game knows the rules, or <a href="/docs/match-rules">your server judges each move</a>. The room passes on the moves in one order, keeps the clock, and holds a seat for someone who loses the connection.
+        A room holds one match for {ROOMS.seats.least} to {ROOMS.seats.most} players. It works for turns, quizzes, cards, puzzle races and party games. Your game knows the rules, or <a href="/docs/match-rules">your own code judges each move</a>. The room passes on the moves in one order, keeps the clock, and holds a seat for someone who loses the connection.
       </p>
       <p>It isn't made for shooters or anything else that needs a response within a tenth of a second.</p>
       <Json what="In the body of POST /v1/setup">{ROOMS_SETUP}</Json>
@@ -398,7 +398,7 @@ export const rooms: Page = {
           <code>server</code>: your server. It gets every move and works out the result. Use it when something depends on it.
         </li>
         <li>
-          <code>rules</code>: your server, move by move. Use it when players mustn't be able to read a secret or break a rule. <a href="/docs/match-rules">Judge each move on your server</a> has a whole example.
+          <code>rules</code>: your own code, move by move. Use it when players mustn't be able to read a secret or break a rule. It runs on your server or <a href="/docs/match-rules#module">inside your copy</a>, and <a href="/docs/match-rules">Judge each move on your server</a> has a whole example.
         </li>
       </ul>
       <p>
@@ -464,7 +464,7 @@ export const rooms: Page = {
           A match costs database writes, and each move is one of them. We worked out about 150 writes for two players with 40 moves. That's from reading our code, and not a measurement on Cloudflare.
         </li>
         <li>
-          Rooms have their own share of your <a href="/docs/limits#day">spending limits</a>. When it's used up, new matches get <Err of="share_used" /> and scores still count. When the app has used up its whole day, a live match ends and counts for nobody. A match over days goes on after midnight UTC, and players get that time back. On Cloudflare's free plan, that share is enough for about {count(FREE_MATCHES)} matches a day between guests. It opens over the day.
+          Rooms have their own share of your <a href="/docs/limits#day">spending limits</a>. When it's used up, new matches get <Err of="share_used" /> and scores still count. When the app has used up its whole day, a live match ends and counts for nobody. A match over days goes on after midnight UTC, and players get that time back. A match that <a href="/docs/match-rules#module">a module</a> judges isn't ended or paused. On Cloudflare's free plan, that share is enough for about {count(FREE_MATCHES)} matches a day between guests. It opens over the day.
         </li>
         <li>
           An app can have {count(ROOMS.of_app.games)} open rooms from games and {count(ROOMS.of_app.server)} from your server. A player can be in {ROOMS.open.usual} at once, and a guest created by your game in {ROOMS.open.made}. Matches over days have their own places: {count(ROOMS.of_app_days.games)} from games, {count(ROOMS.of_app_days.server)} from your server, {ROOMS.open_days.usual} for a player and {ROOMS.open_days.made} for such a guest. A match has up to {count(ROOMS.lines)} messages and {ROOMS.rounds} rounds.

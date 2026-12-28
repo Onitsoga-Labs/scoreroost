@@ -541,6 +541,17 @@ export type SigningKeys = { keys: SigningKeyLine[] };
  */
 /** `rules_fault`: only with the event `room.move`. The last question that got no good answer: `because` is `no_answer`, `status`, `too_large`, `not_json` or the name of a field, and never what was in it. */
 export type WebhookLine = { id: string; url: string; events: string[]; off: boolean; failing_since: string | null; rules_fault?: { at: string; status: number | null; because: string } | null };
+/**
+ * GET /api/apps/:app/rules-module → RulesModule: the module that judges matches in place of the webhook. For who may read.
+ * PUT …/rules-module, the file as the body → { result, module }, for who may manage. 409 `module_off` where the copy can't run one, 422 `bad_module`.
+ * DELETE …/rules-module → { removed }, for who may clear. No answer has the code.
+ */
+/** What a module of the developer can do: judge moves (`export default`), run a room (`export function room`), or both. `rules`: the version that all pages of a room must share. */
+export type ModuleCan = { judge: boolean; room: boolean; rules: string | null };
+/** `hash`: which version it is. `fault`: the last question without a good answer, as `rules_fault` below, and its `because` can also be `threw`. */
+export type ModuleLine = { hash: string; bytes: number; uploaded_at: string; fault: { at: string; because: string } | null };
+/** `possible`: this copy can run one. */
+export type RulesModule = { possible: boolean; module: ModuleLine | null };
 export type MessageLine = { number: number; webhook: string; type: string; created_at: string; state: "waiting" | "sent" | "failed"; tries: number; status: number | null; next_try_at: string | null };
 export type Webhooks = { webhooks: WebhookLine[]; messages: MessageLine[] };
 

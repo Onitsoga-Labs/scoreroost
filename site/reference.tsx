@@ -76,10 +76,10 @@ export function curl(call: Call) {
     ...(call.by.includes("copy") ? ["Authorization: Bearer $SCOREROOST_COPY_KEY"] : []),
     ...(call.by.includes("player") ? ["Authorization: Bearer $PLAYER_TOKEN"] : []),
     ...(call.by.includes("guest") && !call.by.includes("player") ? ["Authorization: Bearer $PLAYER_SECRET"] : []),
-    ...(body ? ["Content-Type: application/json"] : []),
+    ...(body ? ["Content-Type: application/json"] : call.file ? ["Content-Type: text/javascript"] : []),
     ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`),
   ];
-  return terminal({ method: call.method, url: `${APP}${path}${search && `?${search}`}`, headers: sent, body });
+  return terminal({ method: call.method, url: `${APP}${path}${search && `?${search}`}`, headers: sent, body, file: call.file && "rules.js" });
 }
 
 /** The words of `typeOf`, with a link where a type has a table of its own. */

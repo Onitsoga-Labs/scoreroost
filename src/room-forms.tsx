@@ -1,6 +1,6 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import type { BoardLine, LadderLine, Rewards, RoomKindLine, SavedRewards, Webhooks } from "../worker/contract";
+import type { BoardLine, LadderLine, Rewards, RoomKindLine, RulesModule, SavedRewards, Webhooks } from "../worker/contract";
 import { listed } from "../worker/app-object/format";
 import { MATCHMAKING, ROOMS, STAND_INS } from "../worker/numbers";
 import type { LadderInput, RoomKindInput } from "../worker/schemas";
@@ -84,22 +84,30 @@ const long = (seconds: string) => {
   return ` That's ${count(many)} ${word}${many === 1 ? "" : "s"}.`;
 };
 
-/** The webhook that judges the moves, and whether it is on. Without one no match of this kind can be made, but the kind can be saved. */
+/** Who judges the moves: the module in this copy, or a webhook, and whether it is on. Without one no match of this kind can be made, but the kind can be saved. */
 function MoveHook() {
   const { app, at } = useApp();
   const hooks = useData<Webhooks>(`${at}/webhooks`);
+  const own = useData<RulesModule>(`${at}/rules-module`);
   const link = (words: string) => <Link to={`/app/${app.id}/keys#webhooks`}>{words}</Link>;
   return (
     <div className="stack tight">
       <Loaded from={hooks} height="4rem">
         {({ webhooks }) => {
           const one = webhooks.find(({ events }) => events.includes("room.move"));
+          if (own.data?.module)
+            return (
+              <>
+                <p><State is={own.data.possible ? "good" : "warn"}>{own.data.possible ? "Your module judges the moves" : "This copy can't run your module"}</State></p>
+                <p className="quiet small long">{own.data.possible ? "It runs in this copy, and no webhook is asked." : "Until it can, no match of this kind can start."} <Link to={`/app/${app.id}/rooms#rules`}>See the module</Link></p>
+              </>
+            );
           return (
             <>
-              <p><State is={one && !one.off ? "good" : "warn"}>{!one ? "No webhook judges the moves yet" : one.off ? "The webhook that judges the moves is off" : "A webhook judges the moves"}</State></p>
+              <p><State is={one && !one.off ? "good" : "warn"}>{!one ? "Nothing judges the moves yet" : one.off ? "The webhook that judges the moves is off" : "A webhook judges the moves"}</State></p>
               <p className="quiet small long">
                 {!one ? (
-                  <>Without one, no match of this kind can start. Save the room kind, then give one webhook the event “Judge the moves of a match”. {link("Go to the webhooks")}</>
+                  <>Without one, no match of this kind can start. Save the room kind, then give one webhook the event “Judge the moves of a match”, or upload a module on the page for rooms. {link("Go to the webhooks")}</>
                 ) : one.off ? (
                   <>Until it's on, no match of this kind can start. {link("Turn it on")}</>
                 ) : (
@@ -211,7 +219,7 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
       </fieldset>
       <Pick
         label="Who moves when"
-        hint={rules ? "Your server judges each move here, so it also says whose turn it is. That can be several players at once. For the other two, change “Who says how it ended” first." : undefined}
+        hint={rules ? "Your own rules judge each move here, so they also say whose turn it is. That can be several players at once. For the other two, change “Who says how it ended” first." : undefined}
         value={moves}
         // Only a round in which all move at once needs an end. Our number for it goes again with it.
         onChange={(to) => set({ moves: to, round: to === "together" ? round || "30" : moves === "together" && round === "30" ? "" : round })}

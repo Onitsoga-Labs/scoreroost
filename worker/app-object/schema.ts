@@ -1171,6 +1171,15 @@ const LATER = `
     until INTEGER NOT NULL -- When they gave it up, so until then they played without a sign-in.
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS former_id_player ON former_id (player);
+
+  CREATE TABLE IF NOT EXISTS module ( -- The developer's own rules for matches: rules-module.ts. A room has its own copy while its match runs.
+    one INTEGER PRIMARY KEY CHECK (one = 1),
+    hash TEXT NOT NULL, -- Of the code, worked out by us. It says which version this is.
+    at INTEGER NOT NULL, -- When it was sent, by our clock.
+    can_json TEXT NOT NULL, -- What it exports: whether it judges moves, whether it runs a room, and the version of its rules.
+    fault_json TEXT, -- The last question that got no good answer.
+    code TEXT NOT NULL -- Last, so that the others are read without it.
+  ) STRICT;
 `;
 
 /** Makes all tables in one transaction when the object has none yet. */

@@ -14,10 +14,12 @@ type Rule = { starts: string; see: (line: string) => void; load: (line: string) 
 export const PLAYER = '{"player":';
 /** And that of a webhook. */
 export const WEBHOOK = '{"webhook":';
+/** And that of the module that judges matches. */
+export const MODULE = '{"rules_module":';
 /** A purchase at Apple or Google. */
 const PURCHASE = '{"purchase":';
 /** The lines of what a developer sets up. An app that has lost everything can have new players and usage, but none of these. */
-const SETS_UP = /^\{"(board|streak|currency|goal|counter|rule|league|segment|part|listed|experiment|config|webhook|names|name_settings|checks|check_config|show_platforms|feedback|friends|online|saves|teams|guest_days|daily_draw_size|times|signing|studio_from|privacy_url|unique_visitors|sign_in)":/;
+const SETS_UP = /^\{"(board|streak|currency|goal|counter|rule|league|segment|part|listed|experiment|config|webhook|rules_module|names|name_settings|checks|check_config|show_platforms|feedback|friends|online|saves|teams|guest_days|daily_draw_size|times|signing|studio_from|privacy_url|unique_visitors|sign_in)":/;
 const NO_NAME = '"no_name":true';
 const NO_FEEDBACK = '"no_feedback":true';
 const NO_SEGMENTS = '"no_segments":true';
@@ -324,6 +326,9 @@ export function restoreRules(children = false, since = 0, hash: (id: string) => 
   let isSetUp = false;
   const config: Rule = { starts: '{"config":', see: keep, load: (line) => (isSetUp ? [] : [line]) };
 
+  // The module that judges matches is the one of now, and one that was removed since stays away. An app that was lost gets that of the copy: only its developer can send it, and it reaches nothing outside.
+  const rulesModule: Rule = { starts: MODULE, see: keep, load: (line) => (isSetUp ? [] : [line]) };
+
   // The settings of the newer parts and the kinds of groups stay as they are now. A match, a ladder, a tournament and a template come from the copy, as they name boards and goals of it, but each is on only when it is on now.
   // A kind of group with `forget_days` gets no values from any copy: restoreGroups in app-object/groups.ts.
   // Items and products come from the copy as they are, because players have them. An app that was lost gets all of it, but nothing that is on when it is made for children.
@@ -495,6 +500,7 @@ export function restoreRules(children = false, since = 0, hash: (id: string) => 
     merged,
     team,
     webhook,
+    rulesModule,
     config,
     // The higher number wins in the app, so these come from both.
     { starts: '{"usage":', see: keep, load: same },

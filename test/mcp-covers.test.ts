@@ -17,6 +17,7 @@ const ONLY_A_PERSON = {
   player: "it is about one player, or shows what a player wrote. An agent gets neither",
   everything: "it gives out everything of the studio",
   closed: "the directory is closed",
+  judge: "it takes the judge of all matches away, and the code can't be shown again",
   preview: "it only draws the page that a person looks at",
 } as const;
 type Why = keyof typeof ONLY_A_PERSON;
@@ -70,6 +71,8 @@ const APPS: Record<string, string> = {
   "POST /:app/webhooks/secret": "make_link",
   "POST /:app/webhooks/new-secret": "use_webhook",
   "POST /:app/webhooks/remove": "use_webhook",
+  "PUT /:app/rules-module": "make_link",
+  "DELETE /:app/rules-module": "-judge",
   "POST /:app/webhooks/message": "-player",
   "POST /:app/webhooks/send-again": "use_webhook",
   "POST /:app/webhooks/test": "use_webhook",

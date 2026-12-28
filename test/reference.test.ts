@@ -1,4 +1,4 @@
-import { runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
 import { env, exports } from "cloudflare:workers";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
@@ -10,8 +10,10 @@ import { START, TOOLS, guides, startEvent } from "../site/guides";
 import { jsonOf } from "../site/reference";
 import { MOST_RUNS } from "../worker/app-object/custom";
 import { MOST_PASSKEYS } from "../worker/app-object/passkey";
+import { app as copy } from "../worker/app";
+import { takeOne } from "../worker/limit";
 import { liveRoom } from "../worker/live";
-import { GROUPS, INVITES, INVITE_LINKS, CREATIONS, MATCHMAKING, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, ROOMS, STAND_INS } from "../worker/numbers";
+import { GROUPS, INVITES, INVITE_LINKS, CREATIONS, MATCHMAKING, MODULE, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, ROOMS, STAND_INS } from "../worker/numbers";
 import { MOST_ACTIONS } from "../worker/app-object/simulate";
 import { AppObject, appObject } from "../worker/app-object";
 import { queue } from "../worker/app-object/outbox";
@@ -233,7 +235,7 @@ function request(call: Call, { key, secret }: Made, token = "", more: Record<str
   return ask(`${path}${search && `?${search}`}`, {
     method: call.method,
     headers: { ...(bearer && { Authorization: `Bearer ${bearer}` }), ...headers, ...more },
-    body: body && JSON.stringify(body),
+    body: call.file ?? (body && JSON.stringify(body)),
   }, base);
 }
 
@@ -1614,6 +1616,12 @@ describe("the refusals of the reference", () => {
         },
       };
     };
+    /** The upload in a copy without the binding that runs a module. */
+    const loaderless = async ({ secret }: Made) => {
+      const res = await copy.fetch(new Request("https://scoreroost.test/v1/rules-module", { method: "PUT", headers: { Authorization: `Bearer ${secret}` }, body: "export default () => 1" }), { ...env, LOADER: undefined }, createExecutionContext());
+      return { status: res.status, body: (await res.json()) as any };
+    };
+    const putModule = (made: Made, code: string) => send(made, "PUT", "/v1/rules-module", code);
     const hook = (app: Made, url: string, event = "level.up") => send(app, "POST", "/v1/webhooks", { url, events: [event] });
 
     const aboutIt = (made: Made, more: object = {}) => send(made, "PUT", "/v1/profile", { type: "game", name: "Nest", ...more });
@@ -3681,6 +3689,15 @@ describe("the refusals of the reference", () => {
         bad_request: () => send(made, "DELETE", "/v1/webhooks/short"),
         no_webhook: () => send(made, "DELETE", `/v1/webhooks/${NOBODY}`),
       },
+      "save-rules-module": {
+        over_budget: () => putModule(broke, "export default () => 1"),
+        module_off: () => loaderless(made),
+        bad_module: () => putModule(made, "export default 1"),
+        too_many_modules: async () => {
+          for (let n = 0; n < MODULE.a_day; n++) await takeOne(`rules module ${hooks.app.id}`, MODULE.a_day, Date.now() + 1e9);
+          return putModule(hooks, "export default () => 1");
+        },
+      },
       "move-clock": {
         over_budget: async () => send(await spent("clock"), "POST", "/v1/clock", { forward_minutes: 1 }),
         bad_request: () => send(testing, "POST", "/v1/clock", {}),
@@ -3816,8 +3833,8 @@ describe("the refusals of the reference", () => {
         const body = (bytes: number) =>
           open ? gameCall(call.path.slice("/v1/public/:key".length).replace(":slot", "main").replace(":other", "AAAAAAAAAAAA").replace(":code", "AAAAAAAA"), "x".repeat(bytes), player.secret, {}, call.method) : send(made, call.method, call.path.replace(/:(\w+)/g, (_, name) => call.example.params![name]!), "x".repeat(bytes));
         shared.too_large = () => body(call.maxKb! * 1024 + 1);
-        // What is no JSON is read as a picture there.
-        expect([call.id, (await body(call.maxKb * 1024)).body.error]).toEqual([call.id, call.id === "check" ? "not_a_picture" : "bad_request"]);
+        // What is no JSON is read as a picture or as a module there.
+        expect([call.id, (await body(call.maxKb * 1024)).body.error]).toEqual([call.id, call.id === "check" ? "not_a_picture" : call.file ? "bad_module" : "bad_request"]);
       }
       const own = { ...shared, ...tries[call.id] };
       const listed = [...alwaysOf(call), ...call.reasons, ...(call.boardReasons ?? [])].filter((reason) => reason !== "internal" && reason !== "busy"); // Both are faults of ours: test/app.test.ts.

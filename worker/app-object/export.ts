@@ -15,6 +15,7 @@ import { NEW_NOES, lives } from "./parts";
 import { HELD_NAMES, heldNames, NO_NAME, playerFor, setLook } from "./player";
 import { HOLDINGS, LINES, type LedgerSpot, appLines, holdingsOf, ledgerOf, mechanicLines, oldestLine, partLines, restorer, ruleLines } from "./progress";
 import { restoreSave, sweepSaves, wholeSaves } from "./saves";
+import { moduleLines, restoreModule } from "./rules-module";
 import { stored } from "./schema";
 import { putSignIn, signInLines } from "./sign-ins";
 import { enter, entryOf } from "./score";
@@ -35,7 +36,7 @@ import { allRecent, putRecent } from "./window";
 const PIECE = { bytes: 4 * 1024 * 1024, players: 500, keys: 1000, deleted: 5000 };
 /** A cursor that starts here reads the deleted list, and nothing else. Only a restore asks for it. No export leads to it. */
 const DELETED = "deleted";
-/** This cursor reads the usage, the opens, what each key did and the webhooks, and nothing else: a restore asks what happened since its copy. No export leads to it. */
+/** This cursor reads the usage, the opens, what each key did, the webhooks and the rules of the developer, and nothing else: a restore asks what happened since its copy. No export leads to it. */
 export const LAST = "last";
 /** A cursor that starts here reads the sums of what each currency gave and took. They come after the webhooks. */
 const FLOW = "flow";
@@ -288,7 +289,7 @@ function lastLines(store: Store) {
   }
   for (const visits of store.all("SELECT day, visitors, month_visitors FROM visitor_day ORDER BY day")) add({ visits });
   for (const key_use of store.all("SELECT day, key, reads, lists, writes, deletions, refused FROM key_day ORDER BY day, key")) add({ key_use });
-  for (const value of webhookLines(store)) add(value);
+  for (const value of [...webhookLines(store), ...moduleLines(store)]) add(value);
   return lines;
 }
 
@@ -393,6 +394,7 @@ export const line = z.union([
   z.strictObject({
     webhook: z.strictObject({ id: text, url: z.string(), events: z.array(z.enum(WEBHOOK_EVENTS)), version: z.int(), changed: z.int().nullable(), oldest: z.int().nullable(), off: z.int().nullable(), created: z.int() }),
   }),
+  z.strictObject({ rules_module: z.strictObject({ code: z.string(), at: z.int(), can: z.strictObject({ judge: z.boolean(), room: z.boolean(), rules: text.nullable() }) }) }),
   z.strictObject({
     feedback_of: text,
     message: z.strictObject({ id: text, kind: text, text: z.string(), version: text.nullable(), marked: z.literal(true).optional(), sent_at: moment, done_at: moment.nullable(), ends_at: moment }),
@@ -611,6 +613,7 @@ export function restorePart(store: Store, lines: string[], now: number): { playe
       else if ("warning" in value) restoreWarning(store, value.warning);
       else if ("save" in value) restoreSave(store, value.save);
       else if ("webhook" in value) restoreWebhook(store, value.webhook);
+      else if ("rules_module" in value) restoreModule(store, value.rules_module);
       else if ("message" in value) restoreMessage(store, value.message);
     }
     store.waive();

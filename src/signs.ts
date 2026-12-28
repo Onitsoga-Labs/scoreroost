@@ -46,6 +46,7 @@ export const SIGN = {
   readKey: "eye",
   license: "key", // The owner pastes it as one.
   webhook: "webhooks-logo",
+  rulesModule: "code", // The developer's own rules, which run in the copy.
   app: "squares-four",
   appSettings: "sliders",
   testApp: "flask",

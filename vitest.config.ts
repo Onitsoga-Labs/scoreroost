@@ -11,6 +11,7 @@ export default defineConfig({
       miniflare: {
         // No test reaches outside. Only the program beside the tests answers, on this machine: test/node.ts. Every other address gets an error.
         outboundService: (request) => (new URL(request.url).hostname === "127.0.0.1" ? fetch(request) : new Response("No test reaches outside.", { status: 502 })),
+        workerLoaders: { LOADER: {} }, // wrangler.app.jsonc has none: it is off until the owner of a copy turns it on.
         bindings: {
           MIGRATIONS: await readD1Migrations("./migrations"),
           PLAYER_HASH_KEY: "only-for-tests-and-long-enough-for-it",

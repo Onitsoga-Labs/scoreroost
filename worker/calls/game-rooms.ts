@@ -2,6 +2,7 @@ import { type Context, Hono } from "hono";
 import type { z } from "zod";
 import type { Refusal } from "../app-object/score";
 import type { Pass } from "../app-object/made";
+import { full } from "../guard";
 import { visitorOf } from "../limit";
 import { liveRoom, matchLine } from "../live";
 import { ENTER, type Enter } from "../live-room";
@@ -85,7 +86,8 @@ const placeOf = ({ var: { app } }: Context<Api>) => ({ id: app.id, jurisdiction:
 
 gameRooms.get("/:key/rooms/:room/connect", (c) =>
   connect(c, roomPart, { room: c.req.param("room") }, async ({ room, from }, pass, key) => {
-    const entry = await object(c).enterRoom(pass, room);
+    const stop = full(c.var.app, { writes: false, stranger: true });
+    const entry = await object(c).enterRoom(pass, room, stop && { product: stop.product, level: stop.level });
     if ("refused" in entry) return entry;
     return liveRoom(c.env, c.var.app, room).fetch("https://room.invalid/", { headers: { Upgrade: "websocket", [ENTER]: encodeURIComponent(JSON.stringify({ entry, app: placeOf(c), room, key, from } satisfies Enter)) } });
   }),

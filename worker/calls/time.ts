@@ -1,9 +1,10 @@
 import { type Context, Hono } from "hono";
 import { noteChange } from "../changes";
 import { forward, oneWebhook, sendAgain, webhook } from "../schemas";
+import { oneModule, putModule, readModule, removeModule } from "./rules-module";
 import { type Api, answer, json, object, read, refuse, small } from "../wire";
 
-/* Webhooks, and the clock of a test app. worker/v1.ts mounts this behind its gate. */
+/* Webhooks, the module that judges matches in their place, and the clock of a test app. worker/v1.ts mounts this behind its gate. */
 export const time = new Hono<Api>();
 
 /** The answer to a change, with its line in the trail. */
@@ -38,6 +39,10 @@ time.post("/webhooks/:id/new-secret", async (c) => {
   const asked = read(c, oneWebhook, c.req.param());
   return "no" in asked ? asked.no : noted(c, await object(c).newSecret(asked.ok.id, c.var.app.room), "webhook.new_secret");
 });
+
+time.get("/rules-module", async (c) => c.json(await readModule(c)));
+time.put("/rules-module", oneModule, async (c) => answer(c, await putModule(c, "key", await c.req.arrayBuffer())));
+time.delete("/rules-module", async (c) => c.json(await removeModule(c, "key")));
 
 // The object looks up itself whether its app is a test app. This look only answers a live app without waking it.
 time.post("/clock", small, async (c) => {

@@ -12,7 +12,7 @@ import { PLAIN, type Looks, type Thing, looksOf } from "./looks";
 import { USUAL } from "./messages";
 import { COPIES_A_DAY, MOST_COPY_KEYS, NEW_APPS_A_DAY, NEW_STUDIOS_A_DAY, STUDIO_LIMITS } from "./plans";
 import { type Reason, REASONS } from "./reasons";
-import { CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GAME_VERSIONS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MATCHMAKING, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAY_DATA, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, ROOMS, STAND_INS, SETUP_BYTES, TOURNAMENTS, UNUSUAL } from "./numbers";
+import { CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GAME_VERSIONS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MATCHMAKING, MODULE, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAY_DATA, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, ROOMS, STAND_INS, SETUP_BYTES, TOURNAMENTS, UNUSUAL } from "./numbers";
 import * as s from "./schemas";
 import { SIGNED_IN_DAYS } from "./sign-in-words";
 import { WEBSITE } from "./website";
@@ -55,6 +55,8 @@ export type Call = {
   notes?: Record<string, string>;
   /** An `answer` of null is a 204 with no body. */
   example: { params?: Record<string, string>; headers?: Record<string, string>; query?: Record<string, string | number>; body?: object; answer: object | null };
+  /** The body is a file and no JSON: a short one, for the example. */
+  file?: string;
   /** The answer is a file of JSON lines, and the example has some of them. */
   lines?: true;
   /** It opens a WebSocket: the answer is 101, and the example's `answer` is the first message on it. */
@@ -83,7 +85,7 @@ const ROOM_NOTES: Record<string, string> = {
   "rooms.when_left": "With `last`, the others play on, and who left stands behind them. With `stop`, the match ends and counts for nobody.",
   "rooms.rematch": "Whether the same players can play again in a new room.",
   "rooms.computers": "Whether your game may fill empty seats with computers. Such a match never moves a rating.",
-  "rooms.referee": "Who decides the result. With `agree`, the games of all players have to say the same, and two players can agree on a false one. With `server`, your server decides at the end. With `rules`, your server judges each move: it needs `moves: turns`, 1 round and one webhook with the event `room.move`. With `none`, no result counts.",
+  "rooms.referee": "Who decides the result. With `agree`, the games of all players have to say the same, and two players can agree on a false one. With `server`, your server decides at the end. With `rules`, your server judges each move: it needs `moves: turns`, 1 round and one webhook with the event `room.move`, or a module in your copy. With `none`, no result counts.",
   "rooms.ladder": "The key of a ladder whose ratings move with these matches. Private rooms never move one. It needs the same `referee`, and `server` for a kind with `rules`. With `rated: false` any ladder fits.",
   "rooms.rated": "Whether these matches move the ratings of the `ladder`. With `false`, its ratings only find opponents, so two people who play for fun lose nothing. `false` needs a `ladder`.",
   "rooms.matchmaking": "Lets players wait for others whom they don't know. " + needLine("matchmaking"),
@@ -460,6 +462,9 @@ const BOND_NOTES = { other: "Your id for the other player.", as: "`friend` to as
 /** The test puts the id of the webhook that it made in this place. */
 export const EXAMPLE_WEBHOOK = "Kd81nQ0zPwX4mB7c";
 const EXAMPLE_PASSKEY = "Xc1pQm7dRkS2b0yN4tLwVg";
+/** A module that ends each match at once, and what the calls say about it. */
+export const EXAMPLE_MODULE = 'export default () => ({ void: "not_yet" });';
+const EXAMPLE_MODULE_LINE = { hash: "373bff5fb229fe261ab0971eb4359e7d8a184be7b32a65e9a153c896abfee878", bytes: EXAMPLE_MODULE.length, uploaded_at: EXAMPLE_NOW, fault: null };
 const HOOK = { id: EXAMPLE_WEBHOOK, url: "https://game.example/scoreroost", events: ["period.closed", "streak.at_risk"], off: false, failing_since: null, secret: "sr_wh_..." };
 /** The first message of an app: its number comes from the clock. */
 export const EXAMPLE_MESSAGE = Date.parse(EXAMPLE_NOW) + 1;
@@ -3038,7 +3043,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         method: "PUT",
         path: "/v1/public/:key/stand-ins/:kind",
         title: "Leave a team behind from the game",
-        does: `The player leaves something behind, such as a team, a deck, a base or the recording of a run, and others play against it while they are away. It needs \`stand_ins\` in the settings of the room kind. Each player has one for each kind, and a new one takes its place and keeps the rating. A game can send anything, so we ask your server first: the webhook with \`room.move\` gets \`{ type: "room.stand_in", kind, now, data, card }\` and says yes, or no with a word that comes back in \`because\`. It stays until \`until\`, and saving it again starts that time again. \`played\` and \`won\` count the matches of others against it. Its rating begins with that of the player, and what happens to it later never changes theirs. In a kind with a ladder, a guest that the game created gets \`sign_in_first\`. No nightly copy has it, so the game saves it again after a restore. ${UNTRIED_LEFT}`,
+        does: `The player leaves something behind, such as a team, a deck, a base or the recording of a run, and others play against it while they are away. It needs \`stand_ins\` in the settings of the room kind. Each player has one for each kind, and a new one takes its place and keeps the rating. A game can send anything, so we ask your rules first: your module, or the webhook with \`room.move\`, gets \`{ type: "room.stand_in", kind, now, data, card }\` and says yes, or no with a word that comes back in \`because\`. It stays until \`until\`, and saving it again starts that time again. \`played\` and \`won\` count the matches of others against it. Its rating begins with that of the player, and what happens to it later never changes theirs. In a kind with a ladder, a guest that the game created gets \`sign_in_first\`. No nightly copy has it, so the game saves it again after a restore. ${UNTRIED_LEFT}`,
         by: ["guest"],
         params: gameLeftPath,
         body: s.gameStandIn,
@@ -3067,7 +3072,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         method: "POST",
         path: "/v1/public/:key/rooms/against",
         title: "Play against one of them",
-        does: `Starts a match against one from the list. Then connect to the \`room\` as to any other. The player has seat 0, and your server plays seat 1: its first question, \`start\`, has \`stand_in\` with the \`data\` and the \`card\`, once, so keep what you need in \`state\`. Your result names both seats. Whoever leaves or misses the time loses, and there is no rematch. With a ladder the player's rating moves, and what was left behind has a rating of its own, so its owner loses nothing. The same two again within 24 hours count half from match ${LADDER.half}, and nothing from match ${LADDER.none}. A match against one of your own moves no rating. A player can play ${STAND_INS.a_day.usual} of these in 24 hours, and a guest that the game created ${STAND_INS.a_day.made}. After that the answer is \`too_many_rooms\`. With the same \`Idempotency-Key\`, a call that is sent twice starts one match, and the second answer has \`duplicate: true\`. ${UNTRIED_LEFT}`,
+        does: `Starts a match against one from the list. Then connect to the \`room\` as to any other. The player has seat 0, and your server or module plays seat 1: its first question, \`start\`, has \`stand_in\` with the \`data\` and the \`card\`, once, so keep what you need in \`state\`. Your result names both seats. Whoever leaves or misses the time loses, and there is no rematch. With a ladder the player's rating moves, and what was left behind has a rating of its own, so its owner loses nothing. The same two again within 24 hours count half from match ${LADDER.half}, and nothing from match ${LADDER.none}. A match against one of your own moves no rating. A player can play ${STAND_INS.a_day.usual} of these in 24 hours, and a guest that the game created ${STAND_INS.a_day.made}. After that the answer is \`too_many_rooms\`. With the same \`Idempotency-Key\`, a call that is sent twice starts one match, and the second answer has \`duplicate: true\`. ${UNTRIED_LEFT}`,
         by: ["guest"],
         headers: z.strictObject({ "Idempotency-Key": s.eventKey.optional() }),
         params: z.strictObject({ key: z.string() }),
@@ -3236,6 +3241,43 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         notes: WEBHOOK_NOTES,
         example: { params: { id: EXAMPLE_WEBHOOK }, answer: { removed: true } },
         reasons: ["bad_request", "no_webhook"],
+      },
+    ],
+  },
+  {
+    title: "Rules in your copy",
+    calls: [
+      {
+        id: "save-rules-module",
+        method: "PUT",
+        path: "/v1/rules-module",
+        title: "Upload the module that judges matches",
+        does: `Takes one JavaScript file in place of the webhook with the event \`room.move\`, and your copy runs it by itself. Its default export is a function that gets the same question as the webhook and returns the same answer, or a promise of it. An app has one module, and it judges every room kind with \`referee: "rules"\`. While there is one, the webhook isn't asked for new matches. Your copy has to be able to run it: it needs Cloudflare's Workers Paid plan and the line \`worker_loaders\` in its settings. The module has no network, no secret and nothing of your copy, and it can't import another file. It can compute for up to ${MODULE.cpu / 1000} second for each question, and has to answer within ${MODULE.seconds} seconds. Its \`state\` can be up to ${MODULE.bytes.state / 1024} KB, one view ${MODULE.bytes.view / 1024} KB and the rest of an answer ${MODULE.bytes.answer / 1024} KB. A match keeps the version that it began with, and a match that runs keeps the webhook it began with. \`hash\` is the SHA-256 of the file. Sending the same file again changes nothing, and \`result\` is then \`same\`. No call gives the code back. Up to ${MODULE.a_day} new versions a day.`,
+        by: ["secret"],
+        maxKb: MODULE.bytes.code / 1024,
+        file: EXAMPLE_MODULE,
+        example: { answer: { result: "saved", module: EXAMPLE_MODULE_LINE } },
+        reasons: ["too_large", "module_off", "bad_module", "too_many_modules", "over_budget", "studio_closing"],
+      },
+      {
+        id: "read-rules-module",
+        method: "GET",
+        path: "/v1/rules-module",
+        title: "Read which module judges",
+        does: "Returns the version that judges new matches, never its code, or `null`. `possible` says whether your copy can run a module. `fault` is the last question without a good answer, as `{ at, because }`, or `null`. `because` is the field that was wrong, or `threw`, `no_answer`, `too_large` or `not_json`. It is written down once a minute at most.",
+        by: ["secret"],
+        example: { answer: { possible: true, module: EXAMPLE_MODULE_LINE } },
+        reasons: [],
+      },
+      {
+        id: "remove-rules-module",
+        method: "DELETE",
+        path: "/v1/rules-module",
+        title: "Remove the module",
+        does: "Matches that run keep it until they end. A new match asks the webhook with the event `room.move` again, and without one no match of these kinds can begin.",
+        by: ["secret"],
+        example: { answer: { removed: true } },
+        reasons: [],
       },
     ],
   },

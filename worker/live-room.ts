@@ -5,14 +5,14 @@ import type { Beginning, Entry, Use } from "./app-object/rooms";
 import type { App } from "./apps";
 import { birdName } from "./bird-name";
 import { guards, roomOf } from "./guard";
-import { type Asked, askRules, isThere } from "./ask-rules";
+import { type Asked, type Wrong, askRules, isThere } from "./ask-rules";
 import { type Ending, type Happening, type Line, type State, begin, nextDue, overDays, players, seenBy, staysSeated, step, toMove, turnBegan, turnEnds, wantsAgain, watched } from "./live-room/referee";
 import { type Said, clockOf, misfit, questionOf } from "./live-room/rules";
 import { MOST_BEFORE } from "./messages";
 import { ROOMS, RULES } from "./numbers";
 import { report } from "./report";
+import { type Module, askModule, isModuleThere } from "./rules-module";
 import { type RulesAnswer, roomMessage } from "./schemas";
-import type { Hook } from "./webhooks";
 
 /**
  * One match: its seats, its connections and its moves. The rules are in live-room/referee.ts, and here is what they need: a database, an alarm and WebSockets.
@@ -57,7 +57,10 @@ type Desk = {
 /** Who is still to be reminded of a turn in a match over days. `began`: which turn that is. Its end can move. `at`: when to look, or null when nothing is left to do. `done`: the seats that had it. */
 type Remind = { began: number; at: number | null; done: number[] };
 type Hurry = { began: number; ends: number; at: number; done: number[]; seats: number[] };
-type Self = { app: Place; room: string; made: Beginning };
+/** `made.module`: the version of the developer's module that judges this match to its end. Without it their webhook does. */
+type Self = { app: Place; room: string; made: Beginning & { module?: string } };
+/** Whoever knows the rules. `failed`: writes down for the developer what was wrong. */
+type Judge = { ask: (question: object) => Promise<Asked>; there: () => Promise<boolean>; failed: (wrong: Wrong) => Promise<unknown> };
 type Loaded = { self: Self; state: State; desk: Desk };
 /** What a connection remembers. Null once we closed it. `at`: when it last said something. */
 type Held = { seat: number; at: number } | null;
@@ -84,7 +87,7 @@ export class LiveRoom extends DurableObject<Env> {
   #alarm: number | null | undefined;
   #going: Promise<void> | null = null;
   #judging: Promise<void> | null = null;
-  #hook: { hook: Hook; app: ReturnType<typeof appObject>; until: number } | null = null;
+  #hook: { judge: Judge; until: number } | null = null;
   #out: number | null = null; // When the open question went out.
   #told = 0; // When the app last heard of one that failed.
   #more = false;
@@ -171,7 +174,11 @@ export class LiveRoom extends DurableObject<Env> {
         delete made.stand_in.data; // The developer's server has it by now, and keeps what it needs in its state.
         this.#sql("UPDATE self SET made_json = ?", JSON.stringify(made));
       }
-      if (rules && was.phase === "running" && said.state.phase !== "running") this.#sql("UPDATE rules SET state_json = NULL"); // Nobody needs it any more, and we can't take a player out of it.
+      if (rules && was.phase === "running" && said.state.phase !== "running") {
+        this.#sql("UPDATE rules SET state_json = NULL"); // Nobody needs it any more, and we can't take a player out of it.
+      }
+      // Also when the match ends in the step in which it starts.
+      if (made.module && said.state.phase !== was.phase && !["starting", "running"].includes(said.state.phase)) this.#sql("DELETE FROM module");
       desk.free.push(...said.free);
       // In a match that goes on the seat stays, and only takes no place of its player any more.
       if (inMatch(said.state)) for (const { type, seat } of said.lines) if ((type === "gone" || type === "left") && said.state.seats[seat!]!.status === "gone") desk.free.push({ seat: seat!, ban: false });
@@ -514,7 +521,7 @@ export class LiveRoom extends DurableObject<Env> {
     const rules = this.#loaded?.state.rules;
     return rules && rules.asked !== null && (rules.next === null || Date.now() >= rules.next) ? rules.asked : null;
   }
-  /** Asks the developer's server about what waits, one question after the other. On a lane of its own, so that a slow server holds up no report and no call of the app. */
+  /** Asks the developer's server or their module about what waits, one question after the other. On a lane of its own, so that a slow server holds up no report and no call of the app. */
   #judge(): Promise<void> {
     // Without a question the lane would end before `#judging` has it, and then stand there for ever.
     if (this.#judging || this.#due() === null) return this.#judging ?? Promise.resolve();
@@ -540,27 +547,28 @@ export class LiveRoom extends DurableObject<Env> {
     const { self, desk } = loaded;
     const from = (this.#out = Date.now());
     await this.#arm(); // An object that stops while it waits asks again.
-    const known = await this.#hookNow();
+    const judge = await this.#judgeNow();
     // Whoever sent the move can be deleted by now, and then nothing of it goes out.
     if (this.#loaded !== loaded || loaded.state.rules!.asked !== of) return;
     let said: Said = { failed: "server" };
-    if (known) {
+    if (judge) {
       const [row] = this.ctx.storage.sql.exec<{ state_json: string | null }>("SELECT state_json FROM rules").toArray();
       const { made } = self;
       const question = { room: self.room, kind: made.kind.key, now: from, ...questionOf(loaded.state), ...(made.stand_in?.data !== undefined && { stand_in: { seat: STANDS, house: made.stand_in.house, card: made.stand_in.card, data: made.stand_in.data } }), data: made.data, state: row!.state_json ? JSON.parse(row!.state_json) : null };
       // A move that takes the whole server down would else be asked again and again, and end the match for nobody. So it is asked again only while the server is there, and then no answer is the fault of the move.
       const again = loaded.state.rules!.down > 0 && loaded.state.rules!.asks[0]!.is === "move";
-      const down = again && !(await isThere(this.env, self.app.id, known.hook));
-      let answer: Asked = down ? { because: "no_answer", status: null } : await askRules(this.env, self.app.id, known.hook, question, RULES.seconds[overDays(made.kind) ? "days" : "usual"]);
+      const down = again && !(await judge.there());
+      let answer: Asked = down ? { because: "no_answer", status: null } : await judge.ask(question);
       const wrong = "answer" in answer && this.#loaded === loaded && loaded.state.rules!.asked === of ? misfit(loaded.state, answer.answer) : null;
-      if (wrong) answer = { because: wrong, status: 200 };
+      if (wrong) answer = { because: wrong, status: made.module ? null : 200 };
       if ("answer" in answer) said = answer;
       else {
-        said = { failed: !down && (again || (await isThere(this.env, self.app.id, known.hook))) ? "event" : "server" };
+        if (this.#loaded !== loaded || loaded.state.rules!.asked !== of) return; // It ended meanwhile, and its module is gone.
+        said = { failed: !down && (again || (await judge.there())) ? "event" : "server" };
         this.#hook = null; // Another address can stand there by now.
         if (Date.now() > this.#told + MINUTE) {
           this.#told = Date.now();
-          await known.app.rulesFailed(known.hook.id, { at: new Date().toISOString(), status: answer.status, because: answer.because }).catch(() => {});
+          await judge.failed(answer).catch(() => {});
         }
       }
     }
@@ -570,13 +578,38 @@ export class LiveRoom extends DurableObject<Env> {
     this.#out = null;
     this.#do({ judged: said, of });
   }
-  /** The webhook that judges, kept for a minute. Null: there is none that is on, or the app is closed or away. */
-  async #hookNow() {
-    if (this.#hook && Date.now() < this.#hook.until) return this.#hook;
+  /** Who judges now. Null: nobody, or the app is closed or away. */
+  async #judgeNow(): Promise<Judge | null> {
+    const { app, made } = this.#loaded!.self;
+    return made.module ? this.#moduleNow(app, made.module) : this.#hookNow(app, RULES.seconds[overDays(made.kind) ? "days" : "usual"]);
+  }
+  /** The version that this match began with, whatever the app has by now. The app itself is asked for nothing. */
+  #moduleNow(app: Place, hash: string): Judge {
+    const module: Module = { app: app.id, hash, code: () => this.ctx.storage.sql.exec<{ code: string }>("SELECT code FROM module").one().code };
+    return {
+      ask: (question) => askModule(this.env, module, question),
+      there: () => isModuleThere(this.env, module),
+      failed: async ({ because }) => {
+        const known = await appNow(this.env, app);
+        if (typeof known !== "string") await known.app.moduleFailed(hash, because);
+      },
+    };
+  }
+  /** The webhook that judges, kept for a minute, or null when there is none that is on. */
+  async #hookNow({ id }: Place, seconds: number): Promise<Judge | null> {
+    if (this.#hook && Date.now() < this.#hook.until) return this.#hook.judge;
     const known = await appNow(this.env, this.#loaded!.self.app);
     if (typeof known === "string") return null;
     const hook = await known.app.rulesHook().catch(() => null);
-    return (this.#hook = hook && { hook, app: known.app, until: Date.now() + MINUTE });
+    this.#hook = hook && {
+      until: Date.now() + MINUTE,
+      judge: {
+        ask: (question) => askRules(this.env, id, hook, question, seconds),
+        there: () => isThere(this.env, id, hook),
+        failed: ({ status, because }) => known.app.rulesFailed(hook.id, { at: new Date().toISOString(), status, because }),
+      },
+    };
+    return this.#hook?.judge ?? null;
   }
 
   /** One thing. True: look again. */
@@ -619,6 +652,12 @@ export class LiveRoom extends DurableObject<Env> {
         if (this.#loaded !== loaded) return false;
         if (!said) return await this.#close(), false;
         self.made.code = null;
+        self.made.module = said.module?.hash;
+        if (said.module) {
+          // While the match runs, so that a new module, or none, changes nothing for it. In the same step as the start, or it could begin without its rules.
+          this.#sql("CREATE TABLE IF NOT EXISTS module (one INTEGER PRIMARY KEY CHECK (one = 1), code TEXT NOT NULL) STRICT");
+          this.#sql("INSERT OR REPLACE INTO module (one, code) VALUES (1, ?)", said.module.code);
+        }
         this.#sql("UPDATE self SET made_json = ?", JSON.stringify(self.made));
         this.#do({ start: true });
       } else if (state.phase === "ending" || desk.later) {
@@ -657,7 +696,8 @@ export class LiveRoom extends DurableObject<Env> {
         if (said === null) return await this.#close(), false;
         this.#counted(rows, used);
         // A match over days waits for the next day. It is not what used up this one.
-        if (said === "limit" && ["open", "running", "over"].includes(loaded.state.phase)) this.#do(overDays(self.made.kind) && inMatch(loaded.state) ? { rest: (Math.floor(now / DAY) + 1) * DAY } : { end: "limit" });
+        // Nor does one with a module end: its limit only keeps new ones out. It has an end of its own in its lines, its turns and its hours.
+        if (said === "limit" && !self.made.module && ["open", "running", "over"].includes(loaded.state.phase)) this.#do(overDays(self.made.kind) && inMatch(loaded.state) ? { rest: (Math.floor(now / DAY) + 1) * DAY } : { end: "limit" });
       }
     } catch (error) {
       if (this.#loaded === loaded) await this.#fail(undefined, error);

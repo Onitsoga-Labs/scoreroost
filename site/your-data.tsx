@@ -104,6 +104,7 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
       ["source_day", "What happened on one day on one platform and store, such as `windows/steam`: the number of players, how many were new there, how many had their first day in the game, how many came for the first time that week and that month, and each action with how often it was sent and the sum of its amounts. It names no player."],
       ["key_use", "How many reads, lists, writes and deletions one secret key made on one day, and how many calls it had no right to make (`refused`). The key is named by its first characters."],
       ["webhook", "A webhook's address and events, without its secret."],
+      ["rules_module", "The module that judges your matches inside your copy: its code, and when you uploaded it."],
       ["message", "A webhook message that was sent or is waiting, with its content."],
       ["news", "One news for your players: its texts in `look`, its gift, when it starts and ends, whether it's a draft, and how many players took the gift."],
     ],

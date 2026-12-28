@@ -79,6 +79,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "merged (hash, at)",
       "met (player) rowid",
       "meta (one) rowid",
+      "module (one) rowid",
       "move_code (player, kind)",
       "name_check (team, number, state, name_key)",
       "news (id) rowid",
@@ -233,9 +234,10 @@ it("gives an app that runs already what came later, and keeps what is in it", ()
   inside("older", (app, storage) => {
     app.store.change(NOW, () => app.store.all(ENTRY, 1, "PT", 27, -212));
     const all = indexes(storage);
-    storage.sql.exec("DROP INDEX name_check_only; DROP TABLE player_source; DROP TABLE source_day; DROP TABLE said_sign_in; DROP TABLE former_id");
+    storage.sql.exec("DROP INDEX name_check_only; DROP TABLE module; DROP TABLE player_source; DROP TABLE source_day; DROP TABLE said_sign_in; DROP TABLE former_id");
     expect(indexes(storage)).not.toEqual(all);
     createTables(storage);
+    expect(app.rulesModule()).toBe(null);
     expect(indexes(storage)).toEqual(all);
     expect(storage.sql.exec("SELECT count(*) AS n FROM player_source, source_day, said_sign_in, former_id").one()).toEqual({ n: 0 });
     expect(storage.sql.exec("SELECT player, score FROM entry").toArray()).toEqual([{ player: 1, score: 27 }]);

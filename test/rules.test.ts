@@ -8,7 +8,7 @@ import { signature } from "../worker/webhooks";
 import { START, by, cupGame, enter as enterCup, matches, signUp, to } from "./cups";
 import { room as budgetOf } from "./room";
 import { DUEL, type Game, LOTS, type Opened, WIN, connect, inApp, inRoom, last, newGame, numberOf, pair, players, roomIn, say, settle, types, wait } from "./rooms";
-import { turns } from "./wait";
+import { turns, until } from "./wait";
 
 /* A match that the developer's server judges: worker/live-room/rules.ts and worker/ask-rules.ts, with a made-up server that knows a small game. */
 
@@ -653,5 +653,179 @@ describe("what a result is worth", () => {
     expect(last(ann)).toMatchObject({ type: "ended", why: "result", result: WIN.result });
     expect(last(ann)).not.toHaveProperty("ratings");
     expect(await worth(one)).toEqual([0, [], 0]);
+  });
+});
+
+/** The rules of the same game as a file. The room asks this copy of them, and never the server. */
+const CODE = `export default ${nim}`;
+const upload = (game: Game, code = CODE) => inApp(game, (_, object) => object.saveModule(code, LOTS));
+/** A match that begins with the module, while the webhook would answer everything wrong. */
+async function judged(code = CODE, kind: object = NIM) {
+  const judge = server(() => ({ void: "wrong_judge" }));
+  const one = await game(kind);
+  await upload(one, code);
+  const { room, one: ann, other: bob } = await pair(one, ["ann", "bob"], "nim");
+  await settle(60);
+  return { judge, game: one, room, ann, bob };
+}
+const moduleIn = (game: Game) => inApp(game, (_, object) => object.rulesModule());
+/** The code that a room keeps, or null. */
+const kept = (game: Game, room: string) =>
+  inRoom(game, room, (_, { storage }) => (storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'module'").toArray().length ? (storage.sql.exec<{ code: string }>("SELECT code FROM module").toArray()[0]?.code ?? null) : null));
+describe("a module in place of the server", () => {
+  it("judges a match as the server does, line by line", async () => {
+    const play = async (ann: Opened, bob: Opened) => {
+      const views = () => ann.heard.filter(({ type }) => type === "view").length;
+      for (const [one, n] of [[ann, 3], [bob, 3], [ann, 1]] as const) {
+        const before = views();
+        await take(one, n);
+        await until(() => views() > before);
+      }
+      await until(() => last(bob).type === "ended");
+      return [ann, bob].map(({ heard }) => heard.filter(({ type }) => type !== "hello" && type !== "here"));
+    };
+    id = 0;
+    server();
+    const asked = await live();
+    const theirs = await play(asked.ann, asked.bob);
+    id = 0;
+    const { judge, game: one, room, ann, bob } = await judged();
+    expect(await play(ann, bob)).toEqual(theirs);
+    expect(judge.sent).toEqual([]);
+    expect(await kept(one, room)).toBe(null); // Only a match that runs needs it.
+  });
+
+  it("needs no webhook, and is refused where the copy can't run one", async () => {
+    server();
+    const one = await game(NIM, null);
+    const make = (key: string) => inApp(one, (_, object) => object.makeRoom("ann", { kind: "nim" }, key, LOTS));
+    expect(await make("a")).toMatchObject({ refused: "rules_missing" });
+    await upload(one);
+    expect(await make("b")).toHaveProperty("room");
+    await inApp(one, (store) => void (store.loader = false));
+    expect(await make("c")).toMatchObject({ refused: "rules_missing" });
+  });
+
+  it("keeps the version that the match began with, after another one, after none and after the object stopped", async () => {
+    const { judge, game: one, room, ann, bob } = await judged();
+    await upload(one, 'export default () => ({ void: "new_rules" });');
+    await take(ann, 3);
+    await until(() => last(bob).step === 2);
+    await inApp(one, (_, object) => object.dropModule());
+    await evictDurableObject(liveRoom(env, one.app, room));
+    const [again, other] = [await connect(one, "ann", room), await connect(one, "bob", room)];
+    await take(other, 3);
+    await until(() => last(again).step === 3);
+    expect(last(again)).toMatchObject({ view: { left: 1, secret: "zero" } });
+    expect([await kept(one, room), judge.sent]).toEqual([CODE, []]);
+  });
+
+  it("leaves a match alone that began with the webhook", async () => {
+    const judge = server();
+    const { game: one, room, ann, bob } = await live();
+    await upload(one, 'export default () => ({ void: "new_rules" });');
+    await take(ann, 3);
+    expect([last(bob).view.left, judge.heard.length, await kept(one, room)]).toEqual([4, 2, null]);
+  });
+
+  it("gets the module again when the answer to the start was lost", async () => {
+    const real = AppObject.prototype.roomStarts;
+    vi.spyOn(AppObject.prototype, "roomStarts").mockImplementationOnce(function (this: AppObject, ...args) {
+      real.apply(this, args);
+      throw new Error("lost");
+    });
+    const { game: one, room, ann } = await judged();
+    at(30 * SECOND);
+    await ring(one, room);
+    await until(() => last(ann).type === "view");
+    expect([last(ann).view.left, await kept(one, room)]).toEqual([7, CODE]);
+  });
+
+  it("refuses a move on which it throws, and says that to the developer without a word of it", async () => {
+    const { game: one, room, ann, bob } = await judged(`const nim = ${nim}; export default (asked) => { if (asked.event.move?.take === 2) throw new Error("swordfish"); return nim(asked); }`);
+    const told = vi.spyOn(AppObject.prototype, "moduleFailed");
+    await take(ann, 2);
+    await until(() => told.mock.calls.length);
+    expect((await moduleIn(one))!.fault).toEqual({ because: "threw", at: new Date(start).toISOString() });
+    at(SECOND);
+    await ring(one, room);
+    await until(() => last(ann).type === "no");
+    expect(last(ann)).toEqual({ type: "no", id, reason: "rules_failed" });
+    await take(ann, 3);
+    await until(() => last(bob).step === 2);
+    expect(await all(one, room)).not.toContain("swordfish");
+    expect(JSON.stringify(await moduleIn(one))).not.toMatch(/swordfish|asked/);
+  });
+
+  it("ends the match for nobody when it throws on the start, and keeps no code", async () => {
+    const { game: one, room, ann } = await judged('export default () => { throw new Error("x"); }');
+    for (let i = 1; i <= 5 && last(ann).type !== "ended"; i++) {
+      at(i * SECOND);
+      await ring(one, room);
+      await settle(60);
+    }
+    expect(last(ann)).toMatchObject({ type: "ended", why: "rules_failed", counts: false });
+    expect(await kept(one, room)).toBe(null);
+  });
+
+  it("holds the match still when the copy can't run it any more, and ends it for nobody", async () => {
+    const { game: one, room, ann } = await judged();
+    const loader = await inRoom(one, room, (object) => {
+      const given = (object as unknown as { env: Env }).env;
+      (object as unknown as { env: Env }).env = { ...given, LOADER: undefined };
+      return given;
+    });
+    await take(ann, 1);
+    await settle(60);
+    expect(last(ann)).toEqual({ type: "paused" });
+    await inRoom(one, room, (object) => void ((object as unknown as { env: Env }).env = loader));
+    at(5 * SECOND);
+    await ring(one, room);
+    await until(() => last(ann).type === "view");
+    expect(last(ann).view.left).toBe(6);
+  });
+
+  it.each([["leaves", { leave: true }], ["is called off by the rules", { move: { take: "stop" } }]])("forgets the code when somebody %s", async (_, message: object) => {
+    const { game: one, room, ann, bob } = await judged(`const nim = ${nim}; export default (asked) => (asked.event.move?.take === "stop" ? { void: "enough" } : nim(asked));`);
+    expect(await kept(one, room)).toContain("nim");
+    await say(ann, "move" in message ? { id: ++id, ...message } : message);
+    await until(() => last(bob).type === "ended");
+    expect(await kept(one, room)).toBe(null);
+  });
+
+  it("forgets the code of a match that ends in the step in which it starts", async () => {
+    server();
+    const one = await game({ ...NIM, seats: { least: 2, most: 3 }, when_left: "stop", ladder: null, matchmaking: null });
+    await players(one, ["cleo"]);
+    await upload(one);
+    const { room } = (await inApp(one, (_, object) => object.serverRoom({ key: "one", kind: "nim", players: ["ann", "bob", "cleo"] }, LOTS))) as { room: string };
+    const [ann] = [await connect(one, "ann", room), await connect(one, "bob", room)];
+    for (let i = 1; i <= 20 && last(ann).type !== "ended"; i++) {
+      at(i * MINUTE);
+      await ring(one, room).catch(() => {});
+    }
+    expect(last(ann)).toMatchObject({ type: "ended", why: "stopped" });
+    expect(await kept(one, room)).toBe(null);
+  });
+
+  it("is no reason for a spending limit to end or hold a match that runs", async () => {
+    const report = vi.spyOn(AppObject.prototype, "roomReport").mockResolvedValue("limit");
+    const { game: one, room } = await judged(CODE, { ...DAYS, turn_seconds: 10 * 86_400 });
+    at(DAY + HOUR); // Once a day the room says that it goes on.
+    const [ann, bob] = [await connect(one, "ann", room), await connect(one, "bob", room)];
+    await take(ann, 1);
+    await until(() => report.mock.calls.length);
+    await take(bob, 1);
+    await until(() => last(ann).step === 3);
+    expect(types(ann)).not.toContain("ended");
+  });
+
+  it("is asked nothing about who plays", async () => {
+    // It gives back the whole question as the view, so a player's phone has it.
+    const { game: one, ann } = await judged("export default (asked) => ({ state: 1, view: asked, turn: { n: asked.step, seats: [0] } });");
+    const { view } = last(ann, "view");
+    expect(view).toMatchObject({ type: "room.move", event: { is: "start" }, data: null });
+    const names = (last(ann, "hello").seats as { player: string; label: string }[]).flatMap(({ player, label }) => [player, label]);
+    for (const name of [...names, "ann", "bob", one.app.id].filter(Boolean)) expect(JSON.stringify(view)).not.toContain(name);
   });
 });

@@ -10,7 +10,7 @@ import { CATEGORIES, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES,
 import { DEFAULT_ICONS, GROW, SHOWS } from "./looks";
 import { MESSAGE_LIMITS, MOST_BEFORE, MOST_LANGUAGES, MOST_NAMES, type On, TRIGGER, USUAL } from "./messages";
 import { askFirst, openLines } from "./open-lines";
-import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, MATCHMAKING, ROOMS, ROWS, RULES, SIGNING_KEYS, UNUSUAL, WORDING, STAND_INS, SETUP_BYTES } from "./numbers";
+import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, MATCHMAKING, ROOMS, ROWS, RULES, MODULE, SIGNING_KEYS, UNUSUAL, WORDING, STAND_INS, SETUP_BYTES } from "./numbers";
 import { NAMES, PLAYER_NAMES, WEBHOOK_EVENTS, publicOpen, way } from "./schemas";
 import { storeLine } from "./store-rules";
 import { TEMPLATES } from "./templates";
@@ -303,10 +303,10 @@ export const CANNOT = {
     "Not for shooters or anything where a tenth of a second counts. A move travels over a WebSocket, and there's no physics.",
     "There's no chat and no voice, and nobody checks what is in a move.",
     "Nobody can watch a match without a seat.",
-    "It doesn't know the rules of your game. It knows the order, the clock, the turn and the seats. With `referee: rules`, it asks your server about each move.",
+    "It doesn't know the rules of your game. It knows the order, the clock, the turn and the seats. With `referee: rules`, it asks your server, or your module, about each move.",
     "With `referee: agree`, it can't stop two players who agree on a false result, or one person with two accounts. Let your server decide what is worth something.",
     "A changed game can read everything that its player gets, such as the `seed`. Send hidden cards from your server, to one player only.",
-    "A live match ends when a spending limit is reached, with `limit`, and counts for nobody. A match over days waits for the next day.",
+    "A live match ends when a spending limit is reached, with `limit`, and counts for nobody. A match over days waits for the next day. A match that a module judges plays on.",
     "Your coding agent sees how many matches there are, and never who played or what they did.",
     "It was never tried on Cloudflare's real network. Our tests run on one computer.",
     "Not for games made for children.",
@@ -316,6 +316,7 @@ export const CANNOT = {
     "It can't check your rules. A mistake in them decides matches.",
     "Moves only come over the WebSocket of a room, and never with a plain request.",
     "Your server's bill is yours: no spending limit of your copy stops it.",
+    "No spending limit counts what a module costs at Cloudflare.",
     "It was never tried on Cloudflare's real network. Our tests run on one computer.",
   ],
   saves: [
@@ -483,7 +484,7 @@ More, when the game needs it
 - \`groups\`: a board ranked inside a city, a school or a club.
 - \`player_cards\`: what players see of each other, and the people they played with.
 - \`rooms\`: live matches for 2 to 16 players, with a line for strangers, a referee and ratings.
-- \`match_rules\`: your server judges each move of a match, for word games, card games and everything with secrets.
+- \`match_rules\`: your server, or a module in the copy, judges each move of a match, for word games, card games and everything with secrets.
 - \`tournaments\`: contests with a sign-up, a start, an end and prizes, for the best score or in matches.
 - \`feedback\`: players send you a bug, an idea or another message from the game.
 - \`messages\`: an inbox in the game with messages, news and gifts from you.
@@ -5544,6 +5545,8 @@ export const RULES_FAIL: [what: string, follows: string][] = [
   ["`room.check` fails too, the webhook is off, or the app is closed", `The match pauses and players get \`paused\`. The room tries again after ${RULES.waits.usual.slice(0, -1).join(", ")} and then every ${RULES.waits.usual.at(-1)} seconds, or over days after ${RULES.waits.days.slice(0, -1).map((s) => s / 60).join(" and ")} and then every ${RULES.waits.days.at(-1)! / 60} minutes`],
   [`Still nothing after ${RULES.silent.usual} seconds, or ${inWords(RULES.silent.days)} over days`, 'The match ends for nobody, with `why: "rules_failed"`'],
 ];
+/** The one line that makes rules.js of the example a module that runs inside the copy. */
+export const MODULE_EXPORT = "export default judge;";
 /** The rules of the example. */
 const DUEL_RULES = `const VERSION = 1; // Raise it when old matches can't go on with new rules.
 const MOST = 50;
@@ -5710,12 +5713,12 @@ const match_rules = `# Judge each move on your server
 > ${needLine("rooms")} See the guide \`privacy\`.
 > Read the guide \`rooms\` first. This is one of its referees, and the connection is the same. It ran in our own tests only.
 
-With \`referee: "rules"\`, a room asks the game's own server about each move and does what it says. Use it when the secrets or the rules can't be in the game: word games, card games, auto battlers. For a race, a quiz among friends or a match that can be checked at the end, \`agree\` or \`server\` is enough, and needs no call for each move.
+With \`referee: "rules"\`, a room asks the game's own server, or its module inside the copy, about each move and does what it says. Use it when the secrets or the rules can't be in the game: word games, card games, auto battlers. For a race, a quiz among friends or a match that can be checked at the end, \`agree\` or \`server\` is enough, and needs no call for each move.
 
 1. Save a kind with \`referee: "rules"\`. It needs \`moves: "turns"\`, 1 round and no \`round_seconds\`. With a ladder, the ladder has \`referee: "server"\`.
 2. Write the rules as one function, and play it a thousand times on your machine.
-3. Deploy the handler, and give one webhook the event \`room.move\`: guide \`webhooks\`. Only one webhook of the app can have it. Give it an address of its own.
-4. Without such a webhook that is on, no room of the kind can be made: \`rules_missing\`. Then play a match in the test app, which needs a webhook of its own.
+3. Deploy the handler, or upload the function as a module, see below. For the handler, give one webhook the event \`room.move\`: guide \`webhooks\`. Only one webhook of the app can have it. Give it an address of its own.
+4. Without such a webhook that is on, and without a module, no room of the kind can be made: \`rules_missing\`. Then play a match in the test app, which needs a webhook of its own.
 
 ${block(RULES_SETUP)}
 
@@ -5848,6 +5851,22 @@ ${RULES_FAIL.map((line) => `| ${line.join(" | ")} |`).join("\n")}
 
 \`GET {api}/v1/webhooks\` has \`rules_fault\` at this webhook: \`at\`, \`status\` and \`because\`, which is the field that was wrong, or \`no_answer\`, \`status\`, \`too_large\` or \`not_json\`. What was in the answer is never shown.
 
+## Without a server: a module in the copy
+
+The same function can run inside the copy, so the game needs no server for its rules. It ran in our own tests only.
+
+- It is off until the owner of the copy turns it on: it needs Cloudflare's Workers Paid plan and the line \`worker_loaders\` in the copy's settings. Until then an upload gets \`module_off\`. \`GET {api}/v1/rules-module\` says in \`possible\` whether it is on.
+- The module is one JavaScript file up to ${kb(MODULE.bytes.code)}. Its default export is a function that gets the question and returns the answer, or a promise of it. Under the rules.js above, write \`${MODULE_EXPORT}\`. It can't import a file of yours, so put several into one with a bundler.
+- When players leave something behind, the same function also gets \`room.stand_in\`. Look at \`question.type\`.
+- Upload it with \`make_link\` and \`for: "rules_module"\`, or \`PUT {api}/v1/rules-module\` with a full key and the file as the body. It judges every kind with \`referee: "rules"\` of this app, in place of the webhook.
+- Its limits: ${kb(MODULE.bytes.state)} of \`state\`, ${kb(MODULE.bytes.view)} for each view, ${kb(MODULE.bytes.answer)} for the rest of an answer, ${MODULE.cpu / 1000} second of computing and ${MODULE.seconds} seconds until we stop waiting. The webhook has limits of its own, see above.
+- It has no network, no secret and no storage, and it can start anew at any moment. Several matches can share it. Keep everything in \`state\`, and nothing in a variable outside the function.
+- In a match it never gets \`room.check\`, and there is no signature to check.
+- A match keeps the version it began with. A new upload, or none, changes only matches that begin later. A match that began with the webhook keeps the webhook.
+- Nobody can read the code there again, so keep it in your repo. \`hash\` says which version is in, and \`fault\` what last went wrong: a field, \`threw\`, \`no_answer\`, \`too_large\` or \`not_json\`.
+- When a spending limit is reached, no new match begins with a module, and those that run play on. A player who lost the connection comes back with a player token that is still valid.
+- Cloudflare bills what a module uses, and no limit of the copy counts it. Tell the person before you turn it on. The docs page \`/docs/cost\` has Cloudflare's prices with the date we read them.
+
 ## Keep in mind
 
 - Catch errors in your handler and answer \`no\` to that move. If a move takes your whole server down and it stays down, the match waits and then ends for nobody.
@@ -5908,7 +5927,7 @@ A room holds one match for ${ROOMS.seats.least} to ${ROOMS.seats.most} players: 
 | \`none\` | None counts. For play among friends. |
 | \`agree\` | It counts when the games of all players say the same. If they disagree, it is \`disputed\` and counts for nobody. |
 | \`server\` | Your server reads the record and decides. For everything that is worth something. |
-| \`rules\` | Your server judges each move, and says who won. For secrets and rules that can't be in the game: guide \`match_rules\`. |
+| \`rules\` | Your server, or your module in the copy, judges each move, and says who won. For secrets and rules that can't be in the game: guide \`match_rules\`. |
 
 A rating starts at ${LADDER.start.toLocaleString("en-US")} and moves after each match with strangers or from your server. A private room never moves one. With \`agree\`, the board of the ladder gives no prizes, because two players can make up a result. A kind with \`rules\` takes a ladder with \`server\`.
 
@@ -6062,7 +6081,7 @@ The reasons in \`no\`: \`not_your_turn\`, \`too_early\` (before \`starts_at\`), 
 
 - A connection closes with 1008 after ${ROOMS.burst.messages} messages in ${ROOMS.burst.seconds} seconds, or ${ROOMS.burst.refused} refused ones in a row.
 - A match takes ${ROOMS.life.usual} hours at most, and ${ROOMS.lines.toLocaleString("en-US")} lines. A room where nobody starts goes after ${ROOMS.waits.usual} hours. A match over days ends ${hoursOf(ROOMS.life.days)} after the last move, and after ${hoursOf(ROOMS.life.most)} at the latest. Its room waits ${hoursOf(ROOMS.waits.days)} for the start, or ${ROOMS.waits.usual} hours when a guest that the game created made it.
-- When the app has used up its day, a live match ends with \`limit\`. A match over days goes on after midnight UTC, and its clocks get that time back. Until then a move gets \`no\` with \`over_budget\`.
+- When the app has used up its day, a live match ends with \`limit\`. A match over days goes on after midnight UTC, and its clocks get that time back. Until then a move gets \`no\` with \`over_budget\`. A match that a module judges plays on: guide \`match_rules\`.
 - A private room starts when everybody with a seat is ready and enough are there. Whoever lost the connection or never came has \`away_seconds\` for it, and then loses the seat. A match over days waits for nobody: it starts when all who are connected are ready, and no seat is free or the first player is ready too.
 - For one button that starts the match, let every game send \`ready\` by itself. Only the first player's game sends it after a press.
 - A game that stays silent after \`over\` accepts what the others say, and so does a player who closed the game or left. When only one player is left before that, they win, unless their own game already sent a \`result\` that says otherwise.

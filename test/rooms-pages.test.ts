@@ -46,6 +46,7 @@ const field = (tree: unknown, label: string) => all(tree, ({ props }) => typeof 
 const posts = () => calls.filter(({ method }) => method === "POST");
 
 const DUEL = { ...roomKind.parse({ key: "duel", title: "Duel", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 30 }), reads: "A match for 2 players." };
+const MODULE = { hash: "0a1b2c3d".padEnd(64, "0"), bytes: 2000, uploaded_at: "2026-12-28T12:00:00.000Z", fault: null };
 const COUNTS = { open: 1, running: 2, waits: 1, ended_7d: 40, disputed_7d: 2, stopped_7d: 0, too_long_7d: 0, rules_failed_7d: 0 };
 const NUMBERS = { ...COUNTS, kinds: { duel: COUNTS }, ladders: [], list: [], next: null };
 const EMPTY = { streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [], rooms: [], ladders: [] };
@@ -332,17 +333,23 @@ it("asks how many turns a player can miss, and says ours where nothing is writte
 it("says whether a webhook judges the moves, and leads to it", async () => {
   const form = await editKind({ ...EMPTY, rooms: [] });
   await form.set("Who says how it ended", "rules");
+  let module: object | null = null;
+  let possible = true;
   const says = async (webhooks: object[]) => {
-    answer = () => ({ webhooks, messages: [] });
+    answer = ({ url }) => (url.endsWith("/rules-module") ? { possible, module } : { webhooks, messages: [] });
     const part = inside(one(form.out(), "MoveHook"));
     await settle();
     const tree = loaded(part.out);
     return [one(tree, "State").props.is, words(tree), all(tree, ({ props }) => !!props.to)[0]!.props.to];
   };
   const hook = { id: "h1", url: "https://rules.example/moves", events: ["room.move"], off: false, failing_since: null };
-  expect(await says([{ ...hook, events: ["room.finished"] }])).toEqual(["warn", expect.stringContaining("No webhook judges the moves yet"), "/app/a1/keys#webhooks"]);
+  expect(await says([{ ...hook, events: ["room.finished"] }])).toEqual(["warn", expect.stringContaining("Nothing judges the moves yet"), "/app/a1/keys#webhooks"]);
   expect(await says([{ ...hook, off: true }])).toEqual(["warn", expect.stringContaining("is off"), "/app/a1/keys#webhooks"]);
   expect(await says([hook])).toEqual(["good", expect.stringContaining("rules.example"), "/app/a1/keys#webhooks"]);
+  module = MODULE; // It takes the place of the webhook, also in a copy that can't run it.
+  expect(await says([hook])).toEqual(["good", expect.stringContaining("Your module judges"), "/app/a1/rooms#rules"]);
+  possible = false;
+  expect(await says([hook])).toEqual(["warn", expect.stringContaining("can't run your module"), "/app/a1/rooms#rules"]);
 });
 
 it("counts the matches that ended because the server gave no good answer, and leads to the reason", async () => {
@@ -355,12 +362,55 @@ it("counts the matches that ended because the server gave no good answer, and le
     return inside(one(loaded(one(loaded(view.out), "Loaded")), "Now")).out;
   };
   const some = await now();
-  expect([words(some).includes("No good answer from your server4 10%"), has(some, "WhatFailed")]).toEqual([true, true]);
+  expect([words(some).includes("No good answer from your rules4 10%"), has(some, "WhatFailed")]).toEqual([true, true]);
   failed = 0;
   expect(has(await now(), "WhatFailed")).toBe(false);
   const view = await match(() => ({ ...MATCH, state: "over", outcome: { why: "rules_failed", counts: false, result: null } }));
   const link = inside(one(loaded(view.out), "WhatFailed"));
   expect(link.out.props.to).toBe("/app/a1/keys#webhooks");
+  answer = () => ({ possible: true, module: MODULE });
+  const mine = inside(one(loaded(view.out), "WhatFailed"));
+  await settle();
+  expect(mine.out.props.to).toBe("/app/a1/rooms#rules");
+});
+
+it("takes the module that judges the moves, says what went wrong with it, and asks before it goes", async () => {
+  const { RoomsPage } = await page("live-rooms");
+  let now: object = { possible: false, module: null };
+  let kinds: object[] = [DUEL];
+  answer = ({ url, method }) => (method === "PUT" ? { result: "saved", module: MODULE } : method === "DELETE" ? { removed: true } : url.endsWith("/setup") ? { ...EMPTY, rooms: kinds } : url.endsWith("/rules-module") ? now : NUMBERS);
+  const part = async () => {
+    const view = show(() => RoomsPage());
+    await settle();
+    const mine = inside(one(loaded(view.out), "OwnRules"));
+    await settle();
+    return mine;
+  };
+  expect((await part()).out).toBe(null); // No kind has rules of its own.
+  kinds = [{ ...DUEL, referee: "rules" }];
+  let mine = await part();
+  expect(words(loaded(mine.out))).toContain("Workers Paid");
+  expect(has(loaded(mine.out), "Button")).toBe(false);
+  now = { possible: true, module: null };
+  mine = await part();
+  const choose = () => one(loaded(mine.out), "input").props.onChange({ target: { files: [new Blob(["x"])], value: "" } });
+  choose();
+  await settle();
+  expect(calls.find(({ method }) => method === "PUT")!.url).toBe("/api/apps/a1/rules-module");
+  expect(tell.mock.lastCall![0]).toContain("is uploaded");
+  now = { possible: true, module: { ...MODULE, fault: { at: MODULE.uploaded_at, because: "views" } } };
+  mine = await part();
+  expect(words(loaded(mine.out))).toContain("0a1b2c3d");
+  expect(words(loaded(mine.out))).toContain("up to 4 KB each");
+  press(loaded(mine.out), "Remove");
+  await settle();
+  expect(calls.some(({ method }) => method === "DELETE")).toBe(false);
+  one(mine.out, "Ask").props.onYes();
+  await settle();
+  expect(calls.some(({ method }) => method === "DELETE")).toBe(true);
+  app.may = { read: true };
+  mine = await part();
+  expect([has(loaded(mine.out), "Button"), has(loaded(mine.out), "p", "An owner or an admin")]).toEqual([false, true]);
 });
 
 it("offers a ladder only the boards that can show ratings, and says in words why another one can't", async () => {

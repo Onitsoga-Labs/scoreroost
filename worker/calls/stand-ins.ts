@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import { askToLeave } from "../ask-rules";
 import { STAND_INS } from "../numbers";
+import { askModuleToLeave } from "../rules-module";
 import { againstRoom, gameStandIn, houseName, houseStandIn, playerId, ruleKey, serverStandIn } from "../schemas";
 import { type Api, answer, json, keyOf, object, read, refuse, small, upTo } from "../wire";
 import { guestOf } from "./guests";
+import { moduleIn } from "./rules-module";
 
 /*
  * What players leave behind for others to play against: app-object/stand-ins.ts. worker/v1.ts and worker/public.ts mount these, each behind its gate.
@@ -53,12 +55,15 @@ gameStandIns.put("/:key/stand-ins/:kind", whole, async (c) => {
   const holder = { holder: who.who };
   const may = await object(c).mayLeave(holder, kind.ok);
   if ("refused" in may) return answer(c, may);
-  if (!may.hook) return refuse(c, "rules_missing");
-  // A game can send anything, so the developer's server looks at it first.
+  const { module, hook } = may;
+  if (!module && !hook) return refuse(c, "rules_missing");
+  // A game can send anything, so the developer's own rules look at it first.
   const { data, card } = body.ok;
-  const said = await askToLeave(c.env, c.var.app.id, may.hook, { kind: kind.ok, now: Date.now(), data, card });
+  const question = { kind: kind.ok, now: Date.now(), data, card };
+  const said = await (module ? askModuleToLeave(c.env, moduleIn(c, module), question) : askToLeave(c.env, c.var.app.id, hook!, question));
   if ("because" in said) {
-    c.executionCtx.waitUntil(Promise.resolve(object(c).rulesFailed(may.hook.id, { at: new Date().toISOString(), ...said })).catch(() => {}));
+    const told = module ? object(c).moduleFailed(module, said.because) : object(c).rulesFailed(hook!.id, { at: new Date().toISOString(), ...said });
+    c.executionCtx.waitUntil(Promise.resolve(told).catch(() => {}));
     return answer(c, { refused: "rules_silent", retry_after: 60 });
   }
   if ("no" in said.answer) return answer(c, { refused: "stand_in_refused", because: said.answer.no });

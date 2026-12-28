@@ -42,6 +42,7 @@ const SMALLER = [
   "DELETE /api/studios/:workspace/outside-keys", // A connection, and no player.
   "DELETE /api/studios/:workspace/play-games",
   "DELETE /api/studios/:workspace/steam",
+  "DELETE /api/apps/:app/rules-module", // Its developer has the file, and matches that run keep it.
   "DELETE /api/apps/:app/gift-codes/:batch", // No code of it works any more. What players got stays theirs.
   "POST /api/apps/:app/crashes/delete", // Reports without a player.
   "POST /api/apps/:app/creations/delete", // One creation, as one message of a player.

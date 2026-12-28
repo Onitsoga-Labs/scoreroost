@@ -1,4 +1,4 @@
-import { GIFT_CODES, MOST_JOINS, MOST_SIGN_INS } from "./numbers";
+import { GIFT_CODES, MODULE, MOST_JOINS, MOST_SIGN_INS } from "./numbers";
 
 /** Every reason why we refuse something, with what to do about it. The API, the agent's tools and the docs read this one list. The codes never change. */
 export const REASONS = {
@@ -414,7 +414,10 @@ export const REASONS = {
   // Rooms.
   unknown_room_kind: "This app has no room kind with this key, or it is off. The setup has the keys, under `rooms`. For a tournament, the kind also needs 2 seats and `referee: \"server\"` or `\"rules\"`, as long as the tournament is on.",
   unknown_ladder: "This app has no ladder with this key, or it is off. The setup has the keys, under `ladders`.",
-  rules_missing: "Nothing judges a match of this kind yet. Give one webhook the event `room.move`, and turn it on: guide `match_rules`.",
+  rules_missing: "Nothing judges a match of this kind yet. Give one webhook the event `room.move` and turn it on, or upload a module: guide `match_rules`.",
+  module_off: "This copy can't run a module yet. It needs Cloudflare's Workers Paid plan and the line `worker_loaders` in its settings: /docs/match-rules#module",
+  bad_module: `This module doesn't work. Send one JavaScript file in UTF-8 that loads by itself within ${MODULE.seconds} seconds, imports nothing, and has a function as its default export: guide \`match_rules\`.`,
+  too_many_modules: `This app got ${MODULE.a_day} new modules today. Try again after midnight UTC.`,
   one_rules_webhook: "Another webhook has the event `room.move` already, and only one server can judge the matches. Take it from that one first.",
   no_room: "There is no such room any more, or this player has no seat in it. List the rooms to see which are there, or make a new one.",
   wrong_room_code: "This code does not work. It is wrong or expired, or the room is full or has started. Ask for a new code.",
@@ -425,9 +428,9 @@ export const REASONS = {
   no_matchmaking: "Players can't wait for others with this room kind. Set its `matchmaking` in the setup first.",
   no_stand_ins: "Players can't leave anything behind in this room kind. Set its `stand_ins` in the setup first.",
   stand_in_gone: "This opponent can't be chosen any more, or was not in this player's list. Get the list again.",
-  stand_in_refused: "Your server refused what the player wants to leave behind. `because` is the word that it sent.",
+  stand_in_refused: "The game's rules refused what the player wants to leave behind. `because` is the word that they sent.",
   taken_back: "The player took it back while your server was asked, so nothing was saved.",
-  rules_silent: "Your server gave no good answer about what the player wants to leave behind, so nothing was saved. Try again soon.",
+  rules_silent: "The game's rules gave no good answer about what the player wants to leave behind, so nothing was saved. Try again soon.",
   too_many_house: "This room kind has as many opponents of your own as fit. Remove one first.",
   room_not_over: "This match does not wait for a result yet. Answer when the webhook `room.finished` comes with `why: server`.",
   rooms_full: "This app has as many open rooms as fit. Try again after the time in `Retry-After`.",
@@ -719,6 +722,8 @@ const STATUS: Partial<Record<Reason, 400 | 401 | 403 | 404 | 409 | 410 | 413 | 4
   unknown_ladder: 404,
   no_room: 404,
   rules_missing: 409,
+  module_off: 409,
+  too_many_modules: 429,
   one_rules_webhook: 409,
   wrong_room_code: 404,
   ladder_referee: 409,

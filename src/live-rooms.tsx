@@ -1,9 +1,9 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { listed, nth } from "../worker/app-object/format";
-import type { LadderLine, Rewards, RoomKindLine, RoomLine, RoomList, RoomPage, RoomState, Rooms } from "../worker/contract";
+import type { LadderLine, Rewards, RoomKindLine, RoomLine, RoomList, RoomPage, RoomState, Rooms, RulesModule } from "../worker/contract";
 import { USUAL, needsOwn } from "../worker/messages";
-import { LADDER, ROOMS } from "../worker/numbers";
+import { LADDER, MODULE, ROOMS } from "../worker/numbers";
 import { Words, useApp } from "./app";
 import { type Problem, api, isProblem, useAct, useData } from "./api";
 import { CheckFirst, Need } from "./privacy";
@@ -11,7 +11,8 @@ import { SIGN } from "./signs";
 import { arrive, usePaged } from "./shared";
 import "./settings.css";
 import "./live-rooms.css";
-import { Ask, Button, Empty, Figure, Go, Id, Loaded, Meter, Num, Page, Part, Pick, State, Switch, When, Wrong, count, useTell, wrongNumber } from "./ui";
+import { Ask, Button, Empty, Figure, Go, Id, Loaded, Meter, Num, Page, Part, Pick, State, Switch, When, Wrong, count, useTell, useWayTo, wrongNumber } from "./ui";
+import { whatFailed } from "./what-failed";
 
 /* Live rooms: the kinds of match, the ladders, what runs now and one match. The ratings of a player are in ratings.tsx. worker/app-object/rooms.ts keeps them. */
 
@@ -42,6 +43,7 @@ export function RoomsPage() {
               <Loaded from={numbers} height="8rem">{(now) => <Now now={now} />}</Loaded>
               <Kinds list={rooms} now={numbers.data} reload={setup.reload} />
               {rooms.some((one) => isLong(one) || leavesTeams(one)) && <TurnMessages setup={setup.data!} />}
+              <OwnRules used={rooms.some(({ referee, off }) => referee === "rules" && !off)} />
               <Ladders list={ladders} now={numbers.data} reload={setup.reload} />
               <Matches titles={Object.fromEntries(rooms.map(({ key, title }) => [key, title]))} waits={numbers.data?.waits} />
             </>
@@ -79,10 +81,10 @@ function Now({ now }: { now: Rooms }) {
               <div><dt>Games disagreed</dt><dd>{part(now.disputed_7d)}</dd></div>
               <div><dt>Stopped when a player left</dt><dd>{part(now.stopped_7d)}</dd></div>
               <div><dt>Took too long</dt><dd>{part(now.too_long_7d)}</dd></div>
-              {!!now.rules_failed_7d && <div><dt>No good answer from your server</dt><dd>{part(now.rules_failed_7d)}</dd></div>}
+              {!!now.rules_failed_7d && <div><dt>No good answer from your rules</dt><dd>{part(now.rules_failed_7d)}</dd></div>}
             </dl>
             {now.disputed_7d > 0 && <p className="quiet small">Games that disagree can mean cheating, or a mistake in your game. If it happens a lot, play a match yourself and compare what both games send.</p>}
-            {!!now.rules_failed_7d && <p className="quiet small">Your server judges each move of some matches, and these ended because it was down or its answer didn't fit. They don't count. <WhatFailed /></p>}
+            {!!now.rules_failed_7d && <p className="quiet small">Your own rules judge each move of some matches, and these ended because no answer came or it didn't fit. They don't count. <WhatFailed /></p>}
           </>
         ) : (
           <p className="quiet">No match has ended yet.</p>
@@ -92,8 +94,77 @@ function Now({ now }: { now: Rooms }) {
   );
 }
 
-/** The webhook that judges the moves shows its last bad answer. */
-const WhatFailed = () => <Link to={`/app/${useApp().app.id}/keys#webhooks`}>See the last answer that failed</Link>;
+/** Whoever judges the moves shows the last bad answer: the module on the page of the rooms, or the webhook. */
+function WhatFailed() {
+  const { app, at } = useApp();
+  const { data } = useData<RulesModule>(`${at}/rules-module`);
+  return <Link to={`/app/${app.id}/${data?.module ? "rooms#rules" : "keys#webhooks"}`}>See the last answer that failed</Link>;
+}
+
+/** The developer's module that judges the moves in place of their server. `used`: a room kind needs somebody who does. */
+function OwnRules({ used }: { used: boolean }) {
+  const { app, at } = useApp();
+  const data = useData<RulesModule>(`${at}/rules-module`);
+  const tell = useTell();
+  const input = useRef<HTMLInputElement>(null);
+  const [asked, setAsked] = useState(false);
+  useWayTo("rules");
+  const send = useAct(async (file: File) => {
+    if (file.size > MODULE.bytes.code) throw { code: "too_large", message: "This file is larger than 1 MB. Leave out what the rules don't need." } satisfies Problem;
+    const { result } = await api<{ result: "same" | "saved" }>(`${at}/rules-module`, { method: "PUT", body: file });
+    await data.reload();
+    tell(result === "same" ? "This version is here already." : "The module is uploaded. It judges each match that starts from now on.");
+  });
+  const remove = useAct(async () => {
+    await api(`${at}/rules-module`, { method: "DELETE" });
+    await data.reload();
+    setAsked(false);
+    tell("The module is removed.");
+  });
+  if (!used && !data.data?.module) return null;
+  return (
+    <Part sign="rulesModule" title="Rules in this copy" id="rules" side={<a href="/docs/match-rules#module">How to write a module</a>}>
+      <p className="quiet">Your own rules can run here as one JavaScript file, so your game needs no server for them. It gets the same questions as a webhook and takes its place. So far this has only run in our own tests.</p>
+      <Loaded from={data} height="6rem">
+        {({ possible, module }) => (
+          <>
+            {!possible && <p><State is={module ? "warn" : "none"} icon={module ? undefined : "minus-circle"}>{module ? "This copy can't run your module" : "Not turned on"}</State> It needs Cloudflare's Workers Paid plan and a line in the settings of this copy. <a href="/docs/match-rules#module">How to turn it on</a>{module && " Until then, no new match of these room kinds can start."}</p>}
+            {module && (
+              <dl className="facts small-facts">
+                <div><dt>Version</dt><dd className="mono">{module.hash.slice(0, 8)}</dd></div>
+                <div><dt>Uploaded</dt><dd><When time={module.uploaded_at} /></dd></div>
+                <div><dt>Size</dt><dd>{count(Math.ceil(module.bytes / 1024))} KB</dd></div>
+              </dl>
+            )}
+            {module?.fault && (
+              <div className="stack tight">
+                <State is="warn">An answer in a match failed</State>
+                <p className="small">{whatFailed(module.fault, "module")}</p>
+                <p className="quiet small">That was <When time={module.fault.at} />. We don't keep what was in an answer. Play the match on your computer to find it.</p>
+              </div>
+            )}
+            {mayRooms(app) ? (
+              <div className="row">
+                {possible && <Button icon="upload-simple" {...send.button} onClick={() => input.current!.click()}>{module ? "Upload a new version" : "Upload a module"}</Button>}
+                <input ref={input} type="file" accept=".js,.mjs,text/javascript" hidden onChange={(e) => (e.target.files?.[0] && void send.act(e.target.files[0]), (e.target.value = ""))} />
+                {module && app.may.clear && <Button kind="danger" icon="trash" onClick={() => setAsked(true)}>Remove</Button>}
+              </div>
+            ) : (
+              <p className="quiet small">{whyNoRooms(app)}</p>
+            )}
+            {send.problem && <Wrong>{send.problem.message}</Wrong>}
+            {module && <p className="quiet small">Matches that are being played keep the version they started with. The code can't be shown here again, so keep your own copy.</p>}
+          </>
+        )}
+      </Loaded>
+      {asked && (
+        <Ask sign="delete" title="Remove the module?" yes="Remove the module" busy={remove.busy} problem={remove.problem} onYes={() => remove.act()} onNo={() => (setAsked(false), remove.clear())}>
+          <p>New matches ask your webhook again. Without one that judges the moves, no match of these room kinds can start. Matches that are being played keep the module until they end.</p>
+        </Ask>
+      )}
+    </Part>
+  );
+}
 
 type List = "rooms" | "ladders" | "tournaments";
 /** On and off for one line. The line is read again first, because a save writes all of it and the page's copy can be old. Also for tournaments.tsx. */
@@ -332,7 +403,7 @@ const WHY: Record<string, string> = {
   limit: "A spending limit was reached.",
   server: "The match is over. Your server decides the result.",
   void: "Your server or a person in your studio said that it doesn't count.",
-  rules_failed: "Your server judges the moves here. It was down or its answer didn't fit, so we ended the match.",
+  rules_failed: "Your own rules judge the moves here. No answer came or it didn't fit, so we ended the match.",
 };
 type Read = Omit<RoomPage, "next"> & { next: string | null }; // The number of a line. It goes into the next address as it is.
 type Line = NonNullable<RoomPage["lines"]>[number];

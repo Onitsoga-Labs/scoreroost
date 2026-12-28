@@ -28,6 +28,7 @@ const WORDS: Record<string, string> = {
   unchecked_pays: "Players can fake what the game itself sends, so no points, rule, player segment or checked achievement can come from it.",
   one_period_only: "This board shows one period at a time.",
   too_large: "That is too much for one request.",
+  bad_module: "This file doesn't work as a module. It has to be one JavaScript file that loads by itself and has a function as its default export.",
   over_budget: "A spending limit is reached. Try again after midnight UTC, or ask an owner or an admin to raise it.",
   no_webhook: "This webhook or message is not there any more.",
   webhook_off: "This webhook is off. Turn it on, then send the message again.",

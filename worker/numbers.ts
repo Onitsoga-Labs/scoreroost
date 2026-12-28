@@ -159,6 +159,11 @@ export const RULES = {
   bytes: { state: 32_768, view: 8192, answer: 131_072 }, seconds: { usual: 5, days: 10 }, silent: { usual: 60, days: 3 * 86_400 }, waits: { usual: [1, 2, 4, 5], days: [60, 300, 900] },
   tries: { move: 2, usual: 5 }, noes: 30, idle: 2000, turn: { least: 1, most: 1_209_600 }, turns: 1_000_000, word: 32,
 };
+/**
+ * A module of the developer that judges in place of their server: worker/rules-module.ts. `bytes`: of its state, of one view, of an answer without its state, and of the module itself. `cpu`: milliseconds of computing for one call, which Cloudflare stops. `seconds`: until we stop waiting.
+ * `a_day`: new ones of one app, because Cloudflare bills each one that ran on a day.
+ */
+export const MODULE = { bytes: { state: 131_072, view: 4096, answer: 65_536, code: 1_048_576 }, cpu: 1000, seconds: 5, a_day: 50 };
 /** Who waits for others: worker/match-line.ts. `waiting`: of one app, and of them guests that the game made. `near`, `wider`: how far apart two ratings can be, and how much further for each second of waiting. `booked`: rows for one connection. `join`: seconds in which a connection has to say what it waits for. `a_day`: connections of one player.
  * With the game closed, for a match over days (worker/app-object/find-match.ts): `days`: how long somebody can wait. `wider` counts for each hour there. `around`: how many of the nearest ratings one call looks at. */
 export const MATCHMAKING = { days: 7, around: 100, waiting: 1000, made: 500, wait: { least: 10, most: 300 }, match_on: 3, near: 100, wider: 20, booked: 5, join: 30, a_day: { usual: 100, made: 40 } };

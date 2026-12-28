@@ -119,6 +119,19 @@ it("takes keys after a yes, and never gives a part of one back", async () => {
   expect((await use(await link("steam_key", { steam_app: 480, person_agreed: true }), "a".repeat(13 * 1024))).status).toBe(413);
 });
 
+it("takes the module that judges matches after a yes, and no answer of an agent has its code", async () => {
+  expect(await refused("rules_module", { app: game })).toBe("ask_first");
+  const module = await link("rules_module", { app: game, ...YES });
+  expect(await said(await use(module, "swordfish"))).toEqual([422, "bad_module"]); // The link takes a better file.
+  const res = await use(module, 'export default () => ({ void: "swordfish" });');
+  expect(await said(res)).toEqual([200, { saved: "rules_module", next: expect.any(String) }]);
+  expect(await last()).toEqual({ what: expect.stringMatching(/^rules_module\.save [0-9a-f]{8}$/), ...by() });
+  const { body } = await agent.use("get_status", { app: game });
+  expect(body.rules_module).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{64}$/), bytes: 45, uploaded_at: expect.any(String), fault: null });
+  expect(JSON.stringify([body, (await agent.use("get_setup", { app: game })).body])).not.toContain("swordfish");
+  expect((await use(await link("rules_module", { app: game, ...YES }), "x".repeat(1024 * 1024 + 1))).status).toBe(413);
+});
+
 it("gives a secret once, as text and never in the chat", async () => {
   for (const [what, more] of [["webhook_secret", { id: hook }], ["signing_key", { version: 1 }]] as const) expect(await refused(what, { app: game, ...more })).toBe("ask_first");
   const secret = await link("webhook_secret", { app: game, id: hook, ...YES });
@@ -159,7 +172,7 @@ it("gives an agent without “manage”, an agent key and a member no more than 
   const some = new Agent("Some");
   await some.ask(ann);
   expect((await said(await use(await link("icon", { app: game }, some), file())))[0]).toBe(200);
-  for (const [what, more] of [["logo", { app: game }], ["studio_logo", {}], ["webhook_secret", { app: game, id: hook }], ["firebase_key", {}]] as const) expect(await refused(what, more, some), what).toBe("not_managing");
+  for (const [what, more] of [["logo", { app: game }], ["studio_logo", {}], ["webhook_secret", { app: game, id: hook }], ["firebase_key", {}], ["rules_module", { app: game }]] as const) expect(await refused(what, more, some), what).toBe("not_managing");
   const reader = new Agent("Reader");
   await reader.ask(ann, { write: false });
   expect(await refused("icon", { app: game }, reader)).toBe("read_only");
