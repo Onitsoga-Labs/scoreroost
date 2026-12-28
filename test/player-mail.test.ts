@@ -104,10 +104,12 @@ async function ask(game: Game, email: string, purpose?: "delete") {
 }
 const inMail = (mail = mails.at(-1)!) => /^([A-Z0-9]{5}-[A-Z0-9]{5})$/m.exec(mail.text)![1]!;
 async function codeFor(game: Game, email: string, purpose?: "delete") {
-  const before = mails.length;
+  // Only the mails to this player: an alert to the owner of the copy can come in between.
+  const theirs = () => mails.filter(({ to }) => to === email.trim().toLowerCase());
+  const before = theirs().length;
   expect((await ask(game, email, purpose)).body).toEqual({ sent: true });
-  expect(mails.length).toBe(before + 1);
-  return inMail();
+  expect(theirs().length).toBe(before + 1);
+  return inMail(theirs().at(-1));
 }
 const nonceOf = async (game: Game, provider = "email", purpose?: "delete") => (await pub(game, "POST", "/sign-in/start", { provider, ...(purpose && { for: purpose }) })).body.nonce as string;
 const proof = async (game: Game, email: string, code: string, purpose?: "delete") => ({ provider: "email", nonce: await nonceOf(game, "email", purpose), token: { email, code } });
