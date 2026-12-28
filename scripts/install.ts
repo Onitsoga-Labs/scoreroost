@@ -47,6 +47,8 @@ export type Hands = {
   say(line: string): void;
   /** One request that follows no redirect, because a login page answers 200. Null when no answer came. */
   fetch(address: string, init?: RequestInit): Promise<Response | null>;
+  /** The number of one of Cloudflare's servers, by a name that has always been there. Null when this network does not say it. */
+  edge(): Promise<string | null>;
   wait(ms: number): Promise<void>;
   terminal: boolean;
 };
@@ -191,14 +193,11 @@ export async function buildFor(hands: Hands, site: string, { name, account }: { 
   return config;
 }
 
-const found = z.object({ Status: z.number(), Answer: z.array(z.object({ type: z.number(), data: z.string() })).default([]) });
-/** Reaches an address that may be a second old. The DNS server of a network remembers "not found" for up to half an hour, so nobody asks it: Cloudflare's own knows the address at once. */
+/** Reaches an address that may be a second old. Nobody asks DNS for it: a server that hears the question too early remembers "not found" for half an hour, Cloudflare's own too. Every server of Cloudflare knows each address on its network, so the request goes to one of those. */
 export async function near(hands: Hands, address: string) {
   const { host, pathname } = new URL(address);
-  const read = found.safeParse(await (await hands.fetch(`https://cloudflare-dns.com/dns-query?name=${host}&type=A`, { headers: { Accept: "application/dns-json" } }))?.json().catch(() => null));
-  if (!read.success) return hands.fetch(address); // This network does not let us ask there.
-  const ip = read.data.Answer.find(({ type, data }) => type === 1 && z.ipv4().safeParse(data).success)?.data;
-  return ip ? hands.fetch(`https://${ip}${pathname}`, { headers: { Host: host }, tls: { serverName: host } } as RequestInit) : null;
+  const ip = await hands.edge();
+  return ip ? hands.fetch(`https://${ip}${pathname}`, { headers: { Host: host }, tls: { serverName: host } } as RequestInit) : hands.fetch(address);
 }
 
 /** What games and agents call: the answers, and the first address with a login in front of it. */
@@ -775,6 +774,7 @@ export async function code(hands: Hands, email: string | undefined) {
 /** The real ones, for the folder `root`. */
 export async function realHands(root: string): Promise<Hands> {
   const { spawnSync } = await import("node:child_process");
+  const { lookup } = await import("node:dns/promises");
   const { chmodSync, mkdirSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } = await import("node:fs");
   const at = (file: string) => join(root, file);
   const read = (file: string) => {
@@ -827,6 +827,7 @@ export async function realHands(root: string): Promise<Hands> {
       }
     },
     fetch: (address, init) => fetch(address, { ...init, redirect: "manual", signal: AbortSignal.timeout(15_000) }).catch(() => null),
+    edge: () => lookup("workers.dev", 4).then(({ address }) => address, () => null),
     wait: (ms) => new Promise((done) => setTimeout(done, ms)),
     terminal: !!keyboard && !!screen && !process.env.CI, // With CI set, Wrangler answers its own questions with yes.
   };

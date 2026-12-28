@@ -42,8 +42,8 @@ class Cloud {
   did: string[] = [];
   /** How many times the copy answers with an error before it is well. */
   sick = 0;
-  /** What Cloudflare's DNS says, one after the other. Undefined: nobody can ask it. */
-  dns?: string[];
+  /** A server of Cloudflare. Null: the network of the build does not say it. */
+  edge: string | null = "104.16.0.1";
   asked: string[] = [];
   /** The secrets that went along with the last deploy, and its settings. */
   sent?: Record<string, string>;
@@ -132,10 +132,6 @@ class Cloud {
     fetch: async (address, init = {}) => {
       const { host, pathname, search } = new URL(address);
       if (host === "api.cloudflare.com") return this.api(`${pathname}${search}`.replace(`/client/v4/accounts/${ACCOUNT}/`, ""), init);
-      if (host === "cloudflare-dns.com") {
-        const said = this.dns && (this.dns.length > 1 ? this.dns.shift() : this.dns[0]);
-        return said ? Response.json(said === "none" ? { Status: 3 } : { Status: 0, Answer: [{ type: 1, data: said }] }) : null;
-      }
       const name = new Headers(init.headers).get("Host");
       this.asked.push(name ? `${host} as ${name}` : host);
       if (pathname === "/auth/cloudflare" && this.guard) return new Response(null, { status: 302, headers: { Location: `https://${TEAM}/cdn-cgi/access/login/${name ?? host}?kid=${this.guard}` } });
@@ -144,6 +140,7 @@ class Cloud {
     },
     ask: () => { throw new Error("Nobody is there to answer"); },
     hidden: () => { throw new Error("Nobody is there to answer"); },
+    edge: async () => this.edge,
     wait: async () => {},
     terminal: false,
   };
@@ -358,18 +355,17 @@ describe("the settings of the person", () => {
     }
   });
 
-  it("find a new domain through Cloudflare, and never ask the DNS server that would remember that it was not there", async () => {
+  it("reach a new domain through a server of Cloudflare, and never ask DNS for it, because that remembers that it was not there", async () => {
     cloud.settings({ CUSTOM_DOMAIN: "scores.example.com" });
-    cloud.dns = ["none", "none", "104.16.0.1"];
+    cloud.sick = 2; // The first answers come before the domain is ready.
     expect(await cloud.run()).toBeUndefined();
-    expect(cloud.asked).toContain("104.16.0.1 as scores.example.com");
-    expect(cloud.asked).not.toContain("scores.example.com");
-    // A network that lets nobody ask Cloudflare's DNS.
-    Object.assign(cloud, { dns: undefined, asked: [], domains: { "scores.example.com": "scoreroost" } });
+    expect(new Set(cloud.asked)).toEqual(new Set(["104.16.0.1 as scores.example.com"]));
+    // A network that does not say where Cloudflare is.
+    Object.assign(cloud, { edge: null, asked: [], domains: { "scores.example.com": "scoreroost" } });
     expect(await cloud.run()).toBeUndefined();
     expect(cloud.asked).toContain("scores.example.com");
     // A domain that never comes is a failed build.
-    cloud.dns = ["none"];
+    cloud.sick = Infinity;
     expect(await cloud.run()).toContain("does not answer as it should");
   });
 
@@ -437,7 +433,7 @@ describe("the settings of the person", () => {
       cloud = new Cloud();
       cloud.settings({ CUSTOM_DOMAIN: "scores.example.com", ...vars });
       // Whoever asks before the deploy finds nothing.
-      Object.assign(cloud, { ...more, dns: ["104.16.0.1"] });
+      Object.assign(cloud, more);
       const { fetch, wrangler } = cloud.hands;
       let there = false;
       cloud.hands.fetch = async (address, init) => (expect(there || new URL(address).host === "api.cloudflare.com", address).toBe(true), fetch(address, init));
@@ -460,7 +456,6 @@ describe("the settings of the person", () => {
 it("says what to do about an account that is not ready", async () => {
   // An address on workers.dev it takes by itself, and never another one in the place of one that is there.
   cloud.subdomain = undefined;
-  cloud.dns = ["104.16.0.1"];
   expect(await cloud.run()).toBeUndefined();
   const { subdomain } = cloud;
   expect(subdomain).toMatch(/^scoreroost-[0-9a-f]{8}$/);

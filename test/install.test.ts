@@ -161,6 +161,7 @@ class World {
     hidden: (question) => (this.hidden.push(question), this.typed(question)),
     say: (line) => void this.said.push(line),
     fetch: async (address, init) => this.step(() => (this.asks.push({ address, init }), this.web(address, init))),
+    edge: async () => null,
     wait: async () => {},
     terminal: true,
   };
