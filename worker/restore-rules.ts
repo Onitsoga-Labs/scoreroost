@@ -469,6 +469,7 @@ export function restoreRules(children = false, since = 0, hash: (id: string) => 
     ...codes,
     experiments,
     notice,
+    { starts: '{"sources_of":', see: () => {}, load: (line) => (children ? [] : [line]) }, // Where a player plays. No app for children has it.
     onlyWhenOn('{"unique_visitors":true}'), // Players have to be asked first, so an older copy never turns it on again.
     { starts: '{"sign_in":', see: keep, load: () => [] }, // Codes by email and the sign-in page stay as they are now, with the addresses that players are sent back to. In a new copy somebody sets them again.
     saves,
@@ -496,6 +497,7 @@ export function restoreRules(children = false, since = 0, hash: (id: string) => 
     config,
     // The higher number wins in the app, so these come from both.
     { starts: '{"usage":', see: keep, load: same },
+    { starts: '{"source_day":', see: keep, load: same },
     { starts: '{"opens":', see: keep, load: same },
     { starts: '{"visits":', see: keep, load: same },
     { starts: '{"key_use":', see: keep, load: same }, // What a stolen key did has to be known after the restore that repairs it.

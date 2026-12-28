@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { CrashInfo, CrashLine, Crashes as List, Rewards } from "../worker/contract";
-import { PLATFORMS } from "../worker/listing-words";
 import { CRASHES, CRASH_DAYS } from "../worker/numbers";
 import { VERSION } from "../worker/versions";
 import { short, useApp } from "./app";
@@ -10,7 +9,7 @@ import { Bars } from "./chart";
 import "./health.css";
 import { PublicCall } from "./keys";
 import { Turn } from "./player-settings";
-import { Gone } from "./shared";
+import { Gone, platformName } from "./shared";
 import { Ask, Button, Code, Empty, Field, Go, Icon, Loaded, Meter, Page, Part, Pick, State, When, Wrong, count, useTell } from "./ui";
 
 /*
@@ -28,7 +27,6 @@ const DAYS = 30;
 const isRest = ({ crash }: CrashLine) => crash === "other";
 const titleOf = (one: CrashLine) => (isRest(one) ? "Everything else" : (one.title ?? "No name and no message"));
 const times = ({ count: n, about }: CrashLine) => `${about ? "about " : ""}${count(n)} ${n === 1 ? "time" : "times"}`;
-export const platformName = (platform: string) => (PLATFORMS as Record<string, string>)[platform] ?? "Other";
 
 const Is = ({ one: { state, fixed_in, again } }: { one: CrashLine }) =>
   state === "fixed" ? <State is="good">fixed in {fixed_in}</State> : state === "ignored" ? <State is="none">ignored</State> : again ? <State is="warn">came back after a fix</State> : <State is="wait" icon="bug">open</State>;

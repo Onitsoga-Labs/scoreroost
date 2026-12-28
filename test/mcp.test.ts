@@ -487,6 +487,8 @@ it("lets an agent do no more than its person may", async () => {
   expect(await as("admin", "save_setup", { app, counters: [{ ...total, public: true }] })).toBe(undefined);
   expect(await as("member", "save_setup", { app, counters: [total] })).toBe(undefined);
   expect((await bob.use("get_stats", { app })).body.totals).toEqual([{ counter: "dragons", title: "Dragons slain", value: 0, next_at: null, public: true }]);
+  expect((await bob.use("get_stats", { app, source: "ios" })).body).toMatchObject({ source: "ios" });
+  expect((await bob.use("get_stats", { app, source: "ios" })).body).not.toHaveProperty("totals"); // They are of all platforms.
   expect((await bob.use("get_setup", { app })).body).toMatchObject({ names: { from: "server" }, boards: [{ key: "daily", unchecked: false }, { key: "open", unchecked: true }] });
   // An admin passes that gate. The other app that this rule names does not exist.
   expect(await as("admin", "save_setup", { app, rules: [farm], check: true })).toBe("unknown_app");

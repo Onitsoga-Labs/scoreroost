@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { Source } from "../worker/contract";
+import { PLATFORMS, STORES, partsOf } from "../worker/listing-words";
 import { type Problem, api, useAct, useData } from "./api";
 import { light, useRows } from "./motion";
-import { Button, Field, Go, Page, Trouble, Wrong, addTo, keepAtTop } from "./ui";
+import { Button, Field, Go, Page, Pick, Trouble, Wrong, addTo, keepAtTop } from "./ui";
 
 /* What several pages of an app do in the same way. */
 
@@ -41,6 +43,30 @@ export const CodeStep = ({ children, code, onCode, digits, check, yes, back, onB
   );
 };
 
+export const platformName = (platform: string) => (PLATFORMS as Record<string, string>)[platform] ?? "Other";
+/** Such as "iOS", or "Windows, Steam". */
+export const sourceName = ({ platform, store }: Pick<Source, "platform" | "store">) =>
+  store === null ? platformName(platform) : `${platformName(platform)}, ${store === "other" ? "another store" : ((STORES as Record<string, string>)[store] ?? store)}`;
+
+/** The filter for one platform or store. An empty value is everything. It shows from `least` sources on, and while one is chosen, or nobody could take it back. */
+export const SourcePick = ({ sources, least, value, onChange }: { sources: Source[]; least: number; value: string; onChange: (value: string) => void }) =>
+  sources.length < least && !value ? null : (
+    <Pick
+      label="Where they play"
+      hideLabel
+      value={value}
+      onChange={onChange}
+      options={[{ value: "", label: "Everything" }, ...sources, ...(value && !sources.some(({ source }) => source === value) ? [partsOf(value)] : [])].map((one) => ("source" in one ? { value: one.source, label: sourceName(one) } : one))}
+    />
+  );
+
+/** The sources for the filter of a list or of the numbers, as its last answer had them. They stay while another one loads, or the filter would go from under the finger. */
+export function useSources(data?: { sources?: Source[] }) {
+  const last = useRef<Source[]>([]);
+  if (data?.sources) last.current = data.sources;
+  return last.current;
+}
+
 const KEY = Symbol("row");
 let made = 0;
 /**
@@ -51,17 +77,19 @@ export const keyOf = (row: object & { [KEY]?: number }) => (row[KEY] ??= ++made)
 
 /**
  * A list that comes a page at a time. The next page is asked for with the cursor of the one before, and no line shows twice.
- * `every` reads the first page again by itself, until there is a further one: then no line moves under the reader.
+ * Another `path`, such as with a filter, starts a new list. `every` reads the first page again by itself, until there is a further one: then no line moves under the reader.
  */
 export function usePaged<P extends { next: string | null }, L, E extends HTMLElement = HTMLUListElement>(path: (from?: string) => string, linesOf: (page: P) => L[], idOf: (line: L) => string | number, every?: number) {
-  const [more, setMore] = useState<{ lines: L[]; next: string | null }>();
-  const first = useData<P>(path(), more ? undefined : every);
+  const of = path();
+  const [held, setMore] = useState<{ of: string; lines: L[]; next: string | null }>();
+  const more = held?.of === of ? held : undefined;
+  const first = useData<P>(of, more ? undefined : every);
   const rows = useRows<E>();
   const newest = useRef(more); // An Undo comes later, and may find more pages than there were.
   newest.current = more;
   const next = useAct(async (from: string) => {
     const page = await api<P>(path(from));
-    addTo(rows.current, () => setMore((old) => ({ lines: [...(old?.lines ?? []), ...linesOf(page)], next: page.next })));
+    addTo(rows.current, () => setMore((old) => ({ of, lines: [...(old?.of === of ? old.lines : []), ...linesOf(page)], next: page.next })));
   });
   /** After a change. It can be about a line of a further page, so as many of those are read again. */
   const again = async () => {
@@ -75,7 +103,7 @@ export function usePaged<P extends { next: string | null }, L, E extends HTMLEle
       lines.push(...linesOf(page));
       from = page.next;
     }
-    setMore({ lines, next: from });
+    setMore({ of, lines, next: from });
   };
   /** The lines of the first page and of the further ones. */
   const list = (data: P) => {

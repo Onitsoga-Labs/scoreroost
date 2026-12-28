@@ -71,6 +71,7 @@ it("removes every trace of a player, and nothing of anybody else", () =>
 const SAYS_NOTHING = {
   unusual: "a mark stands only beside an entry, and that one says it",
   recent: "what an entry is worked out from, and that one says it",
+  player_source: "where they played, which says nothing of what they did there",
   event_key: "only that an event came: what it gave is in the others",
   ledger: "explains a balance, and that is there too",
   ran: "how often a rule ran",

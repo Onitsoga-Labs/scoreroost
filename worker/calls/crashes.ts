@@ -36,7 +36,7 @@ export const cannotFix = (c: Context, id: string, sent: CrashMark) =>
   id === "other" && sent.state === "fixed" ? refuse(c, "bad_request", { issues: [{ field: "state", message: "`other` stands for many crashes. Send `ignored` or `open`." }] }) : null;
 
 /** The one call of a game. worker/public.ts mounts it behind its gate. */
-export const gameCrashes = new Hono<{ Bindings: Env; Variables: { app: App; children: boolean } }>();
+export const gameCrashes = new Hono<{ Bindings: Env; Variables: { app: App } }>();
 
 /** Until when the object of an app wants no report, as this isolate heard it last. */
 const rests = new Map<string, number>();
@@ -56,7 +56,7 @@ gameCrashes.post("/:key/crashes", upTo(CRASHES.bytes), async (c) => {
   const { app } = c.var;
   const done = () => c.body(null, 204);
   // As for opens: these signals are a no, and in an app made for children nobody can say yes.
-  if (c.var.children || c.req.header("DNT") === "1" || c.req.header("Sec-GPC") === "1") return done();
+  if (c.var.app.children || c.req.header("DNT") === "1" || c.req.header("Sec-GPC") === "1") return done();
   const visitor = `${app.id} ${visitorOf(c.req.raw, 48)}`;
   if (!(await under(c.env.LIMIT_OPEN, `crash ${visitor}`)) || !(await under(c.env.LIMIT_PUBLIC, `${app.id} crashes`))) return done();
 

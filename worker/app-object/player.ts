@@ -596,6 +596,8 @@ export function reportedNames(store: Store) {
 /** Notes that a player had a seat in a match or did something with an item. Neither has to be an event, and what they leave goes long before the player would. By our clock, and one row a day at most. */
 export const playedToday = (store: Store, player: number) => void store.all("UPDATE player SET played_day = ?1 WHERE number = ?2 AND ifnull(played_day, '') < ?1", dateOf(Date.now()), player);
 
+/** Whether a day is the first one of a player in its week and in its month. `last`: their last day before. */
+export const firstIn = (last: string | null, day: string) => ({ week: last === null || weekOf(Date.parse(last) / DAY) !== weekOf(Date.parse(day) / DAY), month: last?.slice(0, 7) !== day.slice(0, 7) });
 /** Notes that a player was here, and says their last day before this. Only the first event of a day writes. A player that the game made, or who signed in there, is counted apart too, so that a plan can leave them out. */
 export function seen(store: Store, player: number, now: number) {
   const today = dateOf(now);
@@ -603,12 +605,13 @@ export function seen(store: Store, player: number, now: number) {
   if (last_day === today) return last_day;
   store.all("UPDATE player SET last_day = ? WHERE number = ?", today, player);
   store.use("players");
-  if (last_day?.slice(0, 7) !== today.slice(0, 7)) {
+  const { week, month } = firstIn(last_day, today);
+  if (month) {
     store.use("month_players");
     if (device) store.use("open_month_players");
   }
   // An import gives its players a day, and a merge brings the guest's, so neither of them is new.
   if (last_day === null) store.use("new_players");
-  if (last_day === null || weekOf(Date.parse(last_day) / DAY) !== weekOf(Date.parse(today) / DAY)) store.use("week_players");
+  if (week) store.use("week_players");
   return last_day;
 }

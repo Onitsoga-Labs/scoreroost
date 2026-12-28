@@ -1,16 +1,17 @@
 import { type FormEvent, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import type { PlayerList, PlayersFound, Rewards, SavedRewards, SegmentLine, Segments } from "../worker/contract";
+import { partsOf } from "../worker/listing-words";
 import { MOST_SEGMENTS } from "../worker/numbers";
 import { Words, useApp } from "./app";
 import { api, useAct, useCheck, useData } from "./api";
 import { ExportButton } from "./copies";
 import { Rules } from "./boards";
-import { Lines, MADE_UP, Seek, type Typed, bodyOf } from "./players";
+import { Lines, MADE_UP, Seek, type Typed, bodyOf, playersAt } from "./players";
 import { Need } from "./privacy";
 import { useNames } from "./reward-kit";
 import { Conditions, complete, unwritten } from "./rule-form";
-import { Gone, SaveRow, arrive, usePaged } from "./shared";
+import { Gone, SaveRow, SourcePick, arrive, sourceName, usePaged, useSources } from "./shared";
 import { type When as Condition, fromCondition, namesOfPlayer, toCondition } from "./setup-form";
 import { Button, Empty, Go, Loaded, Page, Sign, State, When, Wrong, count, useTell } from "./ui";
 
@@ -132,7 +133,9 @@ export function SegmentPlayers() {
 function Members({ one }: { one: Segments["segments"][number] }) {
   const { app, at } = useApp();
   const path = `${at}/segments/${one.segment}`;
-  const pages = usePaged((from) => `${path}/players${from ? `?${new URLSearchParams({ from })}` : ""}`, ({ players }: PlayerList) => players, ({ player }) => player);
+  const [source, setSource] = useState("");
+  const pages = usePaged((from) => playersAt(`${path}/players`, { source, from }), ({ players }: PlayerList) => players, ({ player }) => player);
+  const sources = useSources(pages.first.data);
   const [typed, setTyped] = useState<Typed>({ by: "name", text: "" });
   const [found, setFound] = useState<PlayersFound>();
   const box = useRef<HTMLDivElement>(null);
@@ -161,19 +164,22 @@ function Members({ one }: { one: Segments["segments"][number] }) {
             <div><Button onClick={() => (type({ by: "name", text: "" }), box.current!.querySelector("input")!.focus())}>Show everyone</Button></div>
           </div>
         ) : (
-          <Loaded from={pages.first} height="18rem">
-            {(data) => {
-              const players = pages.list(data);
-              return (
-                <div className="stack">
-                  {!players.length && <p className="quiet" role="status">{pages.from(data) ? "Nobody yet among the newest players. Press Show more to look at older ones." : "Nobody is in this segment now."}</p>}
-                  <Lines list={players} rows={pages.rows} />
-                  {pages.foot(data)}
-                  <p className="quiet small">The newest players come first. This list is worked out when you open it, so it can differ from the last count. Players who said no to segments aren't in it.</p>
-                </div>
-              );
-            }}
-          </Loaded>
+          <>
+            <SourcePick sources={sources} least={2} value={source} onChange={setSource} />
+            <Loaded from={pages.first} height="18rem">
+              {(data) => {
+                const players = pages.list(data);
+                return (
+                  <div className="stack">
+                    {!players.length && <p className="quiet" role="status">{pages.from(data) ? "Nobody yet among the newest players. Press Show more to look at older ones." : source ? `Nobody in this segment has played on ${sourceName(partsOf(source))}.` : "Nobody is in this segment now."}</p>}
+                    <Lines list={players} rows={pages.rows} />
+                    {pages.foot(data)}
+                    <p className="quiet small">The newest players come first. This list is worked out when you open it, so it can differ from the last count. Players who said no to segments aren't in it.</p>
+                  </div>
+                );
+              }}
+            </Loaded>
+          </>
         )}
       </div>
     </Page>

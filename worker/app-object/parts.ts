@@ -19,6 +19,7 @@ import { recentLife } from "./recent";
 import { roomsLife } from "./rooms";
 import { standInsLife } from "./stand-ins";
 import type { Refusal } from "./score";
+import { sourcesLife } from "./sources";
 import { type Refused, type Rules, type Saved, type TurnedOff, rulesOf } from "./setup";
 import { DAY, type Store } from "./store";
 import { tournamentLife } from "./tournament";
@@ -135,6 +136,7 @@ export const lives = (): PartLife[] => [
   crashLife,
   experimentLife,
   creationsLife,
+  sourcesLife,
 ];
 
 /** Asks every part about a save. */

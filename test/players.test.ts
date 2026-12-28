@@ -1017,7 +1017,7 @@ describe("the list of the newest players", () => {
       putSignIn(store, both, "a", "apple", NOW);
       putSignIn(store, both, "b", "email", NOW + 1);
       const { players, ...rest } = newestPlayers(store, 50, NOW);
-      expect(rest).toEqual({ counts: { total: 4, new_today: 3 }, next: null });
+      expect(rest).toEqual({ counts: { total: 4, new_today: 3 }, sources: [], next: null });
       expect(players.map(({ player, guest, signs_in_with }) => [player, guest, signs_in_with])).toEqual([["both", undefined, ["apple", "email"]], ["google", undefined, ["google"]], ["guest", true, undefined], ["server", undefined, undefined]]);
       const further = newestPlayers(store, 50, NOW, google);
       expect([further.players.map(({ player }) => player), further.counts]).toEqual([["guest", "server"], undefined]); // A count reads far more than a page.
@@ -1034,5 +1034,5 @@ describe("the list of the newest players", () => {
       expect(days()).toEqual(["2026-12-22", "2026-12-22"]);
     }));
 
-  it("counts nobody in an app without players", () => inside("nobody yet", (store) => expect(newestPlayers(store, 50, NOW)).toEqual({ counts: { total: 0, new_today: 0 }, players: [], next: null })));
+  it("counts nobody in an app without players", () => inside("nobody yet", (store) => expect(newestPlayers(store, 50, NOW)).toEqual({ counts: { total: 0, new_today: 0 }, sources: [], players: [], next: null })));
 });

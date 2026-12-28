@@ -6,7 +6,7 @@ import { ABOUT, FEATURES, REFUSED_ONCE, lineOf, needLine, noticeText } from "./c
 import { PRODUCTS } from "./guard-words";
 import { REASONS } from "./reasons";
 import { ICON_WORDS } from "./icons";
-import { CATEGORIES, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES } from "./listing-words";
+import { CATEGORIES, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES, STORES } from "./listing-words";
 import { DEFAULT_ICONS, GROW, SHOWS } from "./looks";
 import { MESSAGE_LIMITS, MOST_BEFORE, MOST_LANGUAGES, MOST_NAMES, type On, TRIGGER, USUAL } from "./messages";
 import { askFirst, openLines } from "./open-lines";
@@ -380,7 +380,8 @@ export const CANNOT = {
     "Anyone with the public key can send opens, so read them as a trend.",
     "Opens can use only a small part of what the app may write in a day, spread over the day. Anything above that is left out, and so are too many from one visitor in a minute. The response stays the same.",
     "It doesn't name cities, or countries with fewer than 5 opens in the days you ask for.",
-    "After a restore into an empty app, some days have no number of new players or actions. They read `null`.",
+    "After a restore into an empty app, some days have no number of new players or actions. They read `null`. The numbers by platform and store are missing for those days.",
+    "It doesn't find out by itself where somebody plays. Your game has to say it.",
     "It keeps no list of what one player did. Actions are totals for the day.",
     "It counts up to 100 different actions a day by name, and adds up the rest. So name the kind of action, not the level or the player.",
   ],
@@ -731,7 +732,7 @@ ${"```"}
 - \`actions\`, up to 10 of \`{ name, amount }\`, say what the player did, for the guides \`streaks\`, \`points\`, \`goals\`, \`rules\` and \`leagues\`. An event then needs no \`scores\`.
 - \`period\` is the first day of the period: the day itself, the Monday, the first of the month, the first day of the season or the day when a board with \`once\` starts. Without it, the period is the one of \`occurred_at\`, in UTC. A daily puzzle should name its own date.
 - \`tiebreak\`, \`version\` and \`show\` go in each score when the board uses them. \`show\` holds a few small codes that come back with the line.
-- \`segment\` goes beside \`player\`, once for the event.
+- \`segment\` goes beside \`player\`, once for the event. So do \`platform\` and \`store\`, for your numbers by platform: guide \`stats\`.
 - Send it in the background, so that the player does not wait. Wait for the response only when the screen shows something from it, such as the place with \`places: true\`, and show the game's own result without it if it takes too long. If it fails with 429 or 5xx, send the same event again later with the same key. After 7 days it is too old.
 - A request that got 400, 404 or 422 will fail again. Read \`message\` and fix the code.
 - Each board in the response says \`counted\`, \`kept\` (an earlier or better result still counts) or \`refused\` with a reason.
@@ -3155,7 +3156,7 @@ All of them start with \`{api}/v1/public/PUBLIC_KEY\`. A body is JSON, up to 4 K
 | \`POST /players\` | \`{}\` | \`{ player, secret }\`. Keep the secret: ScoreRoost cannot give it to you again |
 | \`POST /runs\` | the secret, \`{ board }\` | \`{ run }\`, when a round starts |
 | \`POST /events\` | the secret, \`Idempotency-Key\`, \`{ scores: [{ board, score, run }] }\`, 1 to 3. With \`signature\` on a board with \`signed\`, and \`proof\` on one with \`proof\` | \`{ duplicate, scores: [{ board, period, result, reason }] }\` |
-| \`POST /events\` | the secret, \`Idempotency-Key\`, \`{ actions: [{ name, amount }], utc_offset }\`, 1 to 3, alone or with \`scores\` | \`{ duplicate, scores, streaks, goals }\` |
+| \`POST /events\` | the secret, \`Idempotency-Key\`, \`{ actions: [{ name, amount }], utc_offset }\`, 1 to 3, alone or with \`scores\`. Either can have \`platform\` and \`store\`: guide \`stats\` | \`{ duplicate, scores, streaks, goals }\` |
 | \`POST /player-tokens\` | the secret, \`{}\` | \`{ token, expires_at }\`, 60 minutes, for the reads of the guide \`web\` |
 | \`POST /move-code\` | the secret, \`{}\` | \`{ code, expires_at }\`: 8 characters for 10 minutes, to type on a new device. With \`{ back, challenge }\` it is the way back from the browser: guide \`sign_in\` |
 | \`POST /moves\` | \`{ code }\`, after the browser also \`{ verifier, guest }\` | \`{ player, secret }\` for the new device |
@@ -3400,7 +3401,7 @@ const stats = `# The game's numbers
 
 Active, new and returning players, what they do and where they stop in your goals come from the events that you already send. You do not have to add anything for them.
 
-Opens need code in the game. ${needLine("opens")} An open is a count: the day, the country, the platform and how many. ScoreRoost stores no player, IP address or browser with it, and it sets no cookie.
+Opens need code in the game. ${needLine("opens")} An open is a count: the day, the country, the platform, the store and how many. ScoreRoost stores no player, IP address or browser with it, and it sets no cookie.
 
 1. Ask the person if they want opens counted, and tell them that players are asked first. ${either("Then call `add_public_key` if the app has no public key. ", `If the app has no public key: ${ASK_PUBLIC}`)}A web game needs its origin in it.
 2. Add the code for the game's engine where the game starts, and the question to players with it. Use the key instead of \`PUBLIC_KEY\`, and with the platform of the build: ${publicOpen.shape.platform.unwrap().options.map((one) => `\`${one}\``).join(", ")}.
@@ -3443,6 +3444,20 @@ ${lines.server}
 
 The response is 204 with no body, even when the open was not counted.
 
+## See where players play
+
+Send \`platform\` with what the game sends anyway, and \`store\` if you know it. Then the numbers and the lists of players can be read for each of them. Take both from the build, such as a constant of your Steam version.
+
+\`\`\`json
+{ "player": "u_1001", "occurred_at": "2026-12-22T18:05:00Z", "scores": [{ "board": "daily", "score": 27 }], "platform": "windows", "store": "steam" }
+\`\`\`
+
+- \`POST {api}/v1/events\`, each line of a batch, \`PUT {api}/v1/players/:id\` and the scores and actions that a game sends itself take both. So do opens.
+- \`platform\` is one of ${codes({ ...PLATFORMS, other: "Other" })}. \`store\` is one of ${codes(STORES)}. A store without a platform is refused.
+- A player on two of them counts in both, and once in the totals. An event without \`platform\` counts only in the totals.
+- ScoreRoost doesn't guess either one, and doesn't take them from the \`Game-Version\` header.
+- ${needLine("sources")} In an app made for children they aren't stored, and the rest of the call counts.
+
 ## Show players which platforms others play on
 
 This makes a game that runs on more than one platform feel like one place. An owner or an admin turns it on: \`save_setup\` with \`show_platforms: true\`, or the switch in the app's settings. Anyone with the public key can then read it. ${needLine("platforms")}
@@ -3452,7 +3467,7 @@ const { country, in_country, everywhere } = await fetch("{api}/v1/public/PUBLIC_
 const top = (in_country ?? everywhere)?.[0]; // Such as { platform: "ios", percent: 62 }, or nothing yet.
 \`\`\`
 
-\`everywhere\` and \`in_country\` are the shares of the opens in the last 30 days, in whole percent, the largest first. They are shares of opens and not of players: someone who opens the game ten times counts ten times. So say “62% of plays are on iOS”, and never how many players. A share is \`null\` with fewer than 100 opens, so have a line for that. Platforms under 5% are added to \`other\`. ScoreRoost stores no platform and no country with a player.
+\`everywhere\` and \`in_country\` are the shares of the opens in the last 30 days, in whole percent, the largest first. They are shares of opens and not of players: someone who opens the game ten times counts ten times. So say “62% of plays are on iOS”, and never how many players. A share is \`null\` with fewer than 100 opens, so have a line for that. Platforms under 5% are added to \`other\`. They never come from what one player played on.
 
 ## Where a person sees today's numbers
 
@@ -3480,6 +3495,7 @@ const stats = await fetch("{api}/v1/stats?days=30", {
 - \`week_before\` and \`month_before\` go up to the same day of the week and of the month, so that you compare like with like.
 - \`other_countries\` has the opens of every country with fewer than 5. When that is only one, the next smallest is in it too, so that no one can work out its number.
 - \`visitors\` and \`visitors_month\`: browsers that said yes and came for the first time on that day, or this month. Only with \`unique_visitors\`. The days can't be added up.
+- \`sources\`: each platform and store with a player or an open in these days, side by side. \`source\` is its name, such as \`ios\` or \`windows/steam\`. With \`source=windows/steam\` in the address, or as \`source\` of \`get_stats\`, you get the days, active players, opens, actions and \`weeks\` of that one. Days before the game first named a platform have 0 there, which says nothing about how many played. There, \`new\` are players whose first event ever came from it. On that day they are \`returning\` nowhere, so \`new\` and \`returning\` can be fewer than \`active\`. An event without \`platform\` is in no source, and an open without one is in \`other\`. Countries, visitors, goals and the \`totals\` of \`get_stats\` aren't shown by source.
 - \`actions\`: what players did, from the \`actions\` in your events, even if no reward uses them. \`times\` is how often it was sent, \`amount\` the sum of the amounts, and \`by_day\` the times for each of \`days\`. \`get_stats\` leaves \`by_day\` out when you ask it for more than 90 days. It counts on the day the event arrives. The 30 most frequent are listed, and \`other_actions\` is how often the others were sent. An action that a rule did, or that came from another app of the studio, is not in it.
 - \`goals\`: how many players started each goal, finished it, or stopped. \`stopped\` means started, not finished, and no event for 14 days. \`steps\` is how many reached each step or level, and the largest fall is where to look. It is \`null\` for a goal with several steps that starts again. A goal that starts again is finished once a player finished it once. Goals for everyone or for a team are not in it.
 - Players who were deleted, and guests who are gone, are no longer in \`goals\` and \`weeks\`. Both can be an hour old.

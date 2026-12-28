@@ -5,7 +5,7 @@ import { COUNTRIES } from "./countries";
 import { APP_TABLES, INBOX_DAYS, TIMES, type Time } from "./end-dates";
 import { VERSION, compareVersions } from "./versions";
 import { ICONS } from "./icons";
-import { CATEGORIES, CATEGORY_WORDS, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES, TYPES, UNSEEN as HIDDEN, plain } from "./listing-words";
+import { CATEGORIES, CATEGORY_WORDS, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES, STORES, TYPES, UNSEEN as HIDDEN, plain } from "./listing-words";
 import type { Looks } from "./looks";
 import { DEFAULTS_COUNT, isDefault } from "./player-name";
 import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, type CreationReason, CRASHES, DAILY_DRAW, EXPERIMENTS, FIX_REASONS, GAME_VERSIONS, GIFT_CODES, GROUPS, GUEST_DAYS, ITEMS, INVITES, INVITE_LINKS, KEEP_PERIODS, MATCHMAKING, MOST_AHEAD_DAYS, MOST_COMPARED, MOST_SEGMENTS, NAME_LENGTH, NAME_WAIT, NAME_WORDS, PLAYER_CARDS, RECENT, PLAY_DATA, PLAY_STEPS, PURCHASES, ROOMS, RULES, STAND_INS, LADDER, TOURNAMENTS, SAVES_ROOM, SEASON_DAYS, SIMULATED, TEAM_SIZE, UNUSUAL, WORDING, idForm } from "./numbers";
@@ -171,6 +171,18 @@ const nameCountry = z.string().max(64).nullable().optional();
 /** Minutes from UTC at the player's place. We use it to find their own day, and do not keep it. */
 export const utcOffset = z.int().min(-840).max(840);
 
+/** What the game runs on: a platform of the profile, or "other". */
+const platform = z.enum([...(Object.keys(PLATFORMS) as (keyof typeof PLATFORMS)[]), "other"]);
+/** Where a player plays. A store alone says too little, because one can sell for several platforms. */
+const playedOn = { platform: platform.optional(), store: z.enum(Object.keys(STORES) as (keyof typeof STORES)[]).optional() };
+const storeOfPlatform = (sent: { platform?: string; store?: string }) => sent.store === undefined || sent.platform !== undefined;
+const NO_PLATFORM = { path: ["store"], message: "Send `platform` with `store`." };
+/** Both as one text, to read the numbers and the players of one source: `sourceOf` in worker/listing-words.ts. */
+export const source = z.string().refine((text) => {
+  const [on, from, ...more] = text.split("/");
+  return !more.length && platform.safeParse(on).success && playedOn.store.safeParse(from).success;
+}, "Send a platform, such as `ios`, or a platform and a store, such as `windows/steam`.");
+
 export const event = z.strictObject({
   player: playerId,
   occurred_at: moment,
@@ -183,11 +195,13 @@ export const event = z.strictObject({
   actions: z.array(action).max(10).optional(),
   utc_offset: utcOffset.optional(),
   segments: z.literal(false).optional(), // The player said no to player segments. A yes has a call of its own.
-}).refine((event) => event.scores || event.actions?.length, { message: "An event needs `scores` or `actions`." });
+  ...playedOn,
+}).refine((event) => event.scores || event.actions?.length, { message: "An event needs `scores` or `actions`." }).refine(storeOfPlatform, NO_PLATFORM);
 
 export const lookChange = z
-  .strictObject({ look: small.optional(), name, country: nameCountry, by_player: z.boolean().default(false), occurred_at: moment }) // `by_player`: the player chose the name in the game, so the wait between two changes counts.
-  .refine((sent) => sent.look !== undefined || sent.name !== undefined, "Send `look`, `name` or both.")
+  .strictObject({ look: small.optional(), name, country: nameCountry, by_player: z.boolean().default(false), occurred_at: moment, ...playedOn }) // `by_player`: the player chose the name in the game, so the wait between two changes counts.
+  .refine(storeOfPlatform, NO_PLATFORM)
+  .refine((sent) => sent.look !== undefined || sent.name !== undefined || sent.platform !== undefined, "Send `look`, `name` or `platform`.")
   .refine((sent) => !sent.by_player || sent.name !== undefined, { path: ["by_player"], message: "`by_player` says who chose the `name`, so send one." });
 /** The player's own name, from a game. Null takes it away. With `check` nothing is saved. */
 export const gameName = z.strictObject({ name: z.string().max(200).nullable(), check: z.boolean().default(false) });
@@ -1201,10 +1215,10 @@ export const startRun = z.strictObject({ player: playerId, board: boardKey });
 export const teamInput = z.strictObject({ name: z.string().nullable().optional(), country: nameCountry }); // As a player's name: worker/player-name.ts has the rules.
 export const memberInput = z.strictObject({ role: z.enum(["leader", "member"]).optional() });
 export const teamsPage = z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(100), from: z.string().regex(/^\d{1,16}$/, "Send the `next` of the page before.").transform(Number).optional() });
-/** The same for the players, a screen at a time. */
-export const playersPage = teamsPage.extend({ limit: z.coerce.number().int().min(1).max(100).default(50) });
-/** `played`: only who played today. */
-export const playersAsked = playersPage.extend({ played: z.literal("today").optional() });
+/** The same for the players, a screen at a time. `source`: only who played there. */
+export const playersPage = teamsPage.extend({ limit: z.coerce.number().int().min(1).max(100).default(50), source: source.optional() });
+/** `played`: only who played today. Without a source: "today" and "on iOS" would not mean today on iOS. */
+export const playersAsked = playersPage.extend({ played: z.literal("today").optional() }).refine(({ played, source }) => !played || !source, { path: ["source"], message: "Send `source` without `played`." });
 export const hiddenFrom = z.strictObject({ from: z.enum(["nobody", "public", "everyone"]) });
 /** The same from the developer's server, which can also pass on what the player said about themself. */
 export const hiddenBy = hiddenFrom
@@ -1283,15 +1297,15 @@ export type SaveFrom = NonNullable<z.output<typeof setup>["saves"]>["from"];
 /** A new player, a player token and a move code need no words. */
 export const nothingSent = z.strictObject({});
 
-/** What a game was opened on: a platform of the profile, or "other", also when nobody names one. */
-const open = z.strictObject({ platform: z.enum([...(Object.keys(PLATFORMS) as (keyof typeof PLATFORMS)[]), "other"]).default("other") });
+/** What a game was opened on. An open without a platform counts as "other". */
+const open = z.strictObject(playedOn).refine(storeOfPlatform, NO_PLATFORM);
 /** From the game itself. `first`: a web game says after a yes that this browser is here for the first time today, or this month. Only counted while the app has `unique_visitors`. */
-export const publicOpen = open.extend({ first: z.enum(["day", "month"]).optional() });
+export const publicOpen = open.safeExtend({ first: z.enum(["day", "month"]).optional() });
 /** Cloudflare says XX for a country that it does not know, and T1 for Tor. A server may pass that on. */
-export const serverOpen = open.extend({
+export const serverOpen = open.safeExtend({
   country: z.string().regex(/^([A-Z]{2}|T1)$/, "Send the two capital letters of the country (ISO 3166), such as PT.").optional().transform((code) => (code && code !== "XX" && code !== "T1" ? code : "unknown")),
 });
-export const statsPart = z.strictObject({ days: z.coerce.number().int().min(1).max(400).default(30) });
+export const statsPart = z.strictObject({ days: z.coerce.number().int().min(1).max(400).default(30), source: source.optional() });
 /** The counts of the actions as a file: as many days as we keep them. */
 export const actionDays = z.strictObject({ days: z.coerce.number().int().min(1).max((APP_TABLES.usage_day as { days: number }).days).default(30) });
 
@@ -1305,8 +1319,10 @@ export const gameScores = z
     scores: z.array(z.strictObject({ board: boardKey, score: whole, ...ofCreation, run: z.string().min(1).max(64).optional(), signature: z.string().regex(/^([0-9a-f]{64})?$/i, "Send the HMAC-SHA256 in hex, 64 characters.").transform(orNone).optional(), proof: untouched.transform(orNone).optional() })).min(1).max(3).optional(),
     actions: z.array(action).min(1).max(3).optional(),
     utc_offset: utcOffset.optional(),
+    ...playedOn,
   })
-  .refine((sent) => sent.scores || sent.actions, { message: "Send `scores`, `actions` or both." });
+  .refine((sent) => sent.scores || sent.actions, { message: "Send `scores`, `actions` or both." })
+  .refine(storeOfPlatform, NO_PLATFORM);
 
 /* Scores that wait for a yes: worker/app-object/waiting.ts. */
 export const proofId = z.string().regex(/^[A-Za-z0-9_-]{16}$/, "Use an id from the list of waiting scores.");
@@ -1704,7 +1720,7 @@ export type CupResult = z.infer<typeof cupResult>;
 const crashText = z.string().max(CRASHES.bytes).optional();
 /** A crash or an error of a game. It names no player, and there is no field for one. A longer text is cut and not refused, because a program wrote it: worker/crash-text.ts. */
 export const gameCrash = z
-  .strictObject({ kind: z.enum(["crash", "error"]), name: crashText, message: crashText, stack: crashText, version: gameVersion, platform: open.shape.platform.unwrap(), engine: crashText })
+  .strictObject({ kind: z.enum(["crash", "error"]), name: crashText, message: crashText, stack: crashText, version: gameVersion, platform, engine: crashText })
   .refine(({ name, message, stack }) => [name, message, stack].some((text) => text?.trim()), "Send a `name`, a `message` or a `stack`.");
 export type GameCrash = z.output<typeof gameCrash>;
 export const CRASH_STATES = ["open", "fixed", "ignored"] as const;
@@ -1717,7 +1733,7 @@ export type CrashMark = z.output<typeof crashMark>;
 export const crashId = z.string().regex(/^([0-9a-f]{16}|other)$/, "Send the `crash` of the list.");
 /** What a game says about itself when it reads live config. */
 export const configPart = z
-  .strictObject({ platform: open.shape.platform.unwrap().optional(), version: gameVersion.optional(), language: z.string().regex(/^[A-Za-z]{2,3}([-_][A-Za-z0-9]{1,8}){0,3}$/, "Write a language such as `en` or `pt-br`.").optional() })
+  .strictObject({ platform: platform.optional(), version: gameVersion.optional(), language: z.string().regex(/^[A-Za-z]{2,3}([-_][A-Za-z0-9]{1,8}){0,3}$/, "Write a language such as `en` or `pt-br`.").optional() })
   .refine(({ platform, version, language }) => (platform === undefined) === (version === undefined) && (language === undefined || version !== undefined), "Send `platform` and `version` together. `language` needs both.");
 export const crashList = z.strictObject({ state: z.enum([...CRASH_STATES, "all"]).default("open") });
 /* Creations. */

@@ -1,4 +1,5 @@
 import { weekOf } from "./day";
+import { asked } from "./sources";
 import { DAY, type Store, dateOf } from "./store";
 
 /**
@@ -10,18 +11,21 @@ import { DAY, type Store, dateOf } from "./store";
 const WEEKS = 8;
 const LATER = [7, 30] as const;
 
-export function retention(store: Store, now: number) {
+/** With `source`: those whose first day there was in that week, and whether they played there again. */
+export function retention(store: Store, now: number, source?: string) {
   const today = Math.floor(now / DAY);
   const last = weekOf(today);
   const rows = new Map(
     store
       .all<{ week: number; joined: number; seen7: number; seen30: number }>(
         // The day is written into the text: a bound number is not whole in SQLite, and these divisions must be.
-        `SELECT (created / ${DAY} + 3) / 7 AS week, count(*) AS joined,
-           sum(unixepoch(last_day) / 86400 - created / ${DAY} >= ?1) AS seen7, sum(unixepoch(last_day) / 86400 - created / ${DAY} >= ?2) AS seen30
-         FROM player WHERE last_day IS NOT NULL AND created >= ?3 GROUP BY week`,
+        `SELECT (first + 3) / 7 AS week, count(*) AS joined, sum(last - first >= ?1) AS seen7, sum(last - first >= ?2) AS seen30
+         FROM (SELECT ${source === undefined ? `created / ${DAY}` : "unixepoch(first_day) / 86400"} AS first, unixepoch(last_day) / 86400 AS last
+           FROM ${source === undefined ? "player" : "player_source"} WHERE last_day IS NOT NULL ${source === undefined ? "" : "AND source = ?4"})
+         WHERE first >= ?3 GROUP BY week`,
         ...LATER,
-        ((last - WEEKS + 1) * 7 - 3) * DAY,
+        (last - WEEKS + 1) * 7 - 3,
+        ...(source === undefined ? [] : [asked(store, source)]),
       )
       .map((row) => [row.week, row]),
   );

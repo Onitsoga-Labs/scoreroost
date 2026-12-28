@@ -243,10 +243,16 @@ export type RefusedName = { name: string; until: string };
  * GET /api/apps/:app/players?played=today&from → PlayerList without `counts`: who played today, by the app's clock in UTC. A page can be short or empty while `next` is set. `day` is on the first page only: the day counted `players` of them, and null on a test app, whose clock is not that of the counts. When the last page is read and the list is shorter, the others were deleted or became one with another player since.
  * GET …/segments/:segment/players?from → PlayerList without `counts`: who is in the player segment now, for whoever may `clear`. A page can be short or empty while `next` is set. POST …/segments/:segment/find { player } or { name } → PlayersFound with who of them is in it, also none. 404 unknown_segment.
  * POST …/players/find { name } → PlayersFound: whose name begins so, in any spelling, and first who has exactly this one. 50 at most, also none. With its number, such as Ann#7310, one at most.
+ * With `source=`, such as `ios` or `windows/steam`, the list of everybody and that of a segment have only who played there, and `counts` counts those. `sources`: every source that a player of the app has, for the filter, on the first page of both only. Not together with `played`.
  */
-export type PlayerLine = Pick<PlayerInfo, "player" | "handle" | "name" | "tag" | "label" | "first_event_at" | "last_day" | "guest" | "made_by_game" | "signed_in"> & { signs_in_with?: Provider[] };
-export type PlayerList = { counts?: { total: number; new_today: number }; day?: { day: string; players: number | null }; players: PlayerLine[]; next: string | null };
+export type PlayerLine = Pick<PlayerInfo, "player" | "handle" | "name" | "tag" | "label" | "first_event_at" | "last_day" | "guest" | "made_by_game" | "signed_in" | "sources"> & { signs_in_with?: Provider[] };
+export type PlayerList = { counts?: { total: number; new_today: number }; day?: { day: string; players: number | null }; sources?: Source[]; players: PlayerLine[]; next: string | null };
 export type PlayersFound = { players: PlayerLine[]; more: boolean };
+
+/** Where somebody plays: a platform, and the store when one was named. `source` has both, such as `ios` or `windows/steam`. */
+export type Source = { source: string; platform: string; store: string | null };
+/** `first_day` and `last_day`: of their first and last event that named it. While only a look or a name did, `last_day` is null and `first_day` the day of that. */
+export type PlayerSource = Source & { first_day: string; last_day: string | null };
 
 /** POST /api/apps/:app/players/find { player } → PlayerInfo, or 404 no_player. For the beginning of an id that nobody has as a whole, PlayersFound. The same with /copy gives the whole copy as a file. */
 export type PlayerInfo = {
@@ -274,6 +280,7 @@ export type PlayerInfo = {
   no_segments?: true; // They said no to player segments and A/B tests, so they are in none.
   restricted_since?: string | null; // The developer only keeps them since then: nothing new about them is taken.
   segments?: string[]; // The titles of the player segments that they are in now.
+  sources?: PlayerSource[]; // Where they play, the last one first. Not there when nothing named a platform.
   first_event_at: string;
   last_day: string | null;
   guest?: true;
@@ -335,6 +342,9 @@ export type Opens<Of extends "country" | "platform"> = Record<Of, string> & { op
  * `other_actions`: how often all others were sent. `actions_from`: the first day with these counts, when a day of the span has none.
  * `goals`: each goal of one player that is on. `stopped`: started, not finished, and no event for 14 days. `steps`: how many reached each step or level.
  * Null for a goal of several steps that starts again. `goals` and `weeks` can be an hour old.
+ * `sources`: each source with a player or an open in `days`, side by side, the one with the most active days first. A player on two of them is in both. An event that names no platform is in none, and an open that names none counts as `other`.
+ * With `source=` the answer is a SourceStats: the same numbers of that source alone. A player is `new` there when their first event ever came from it. On the day of that event they are `returning` nowhere, so `new` and `returning` can be fewer than `active`.
+ * `weeks` then has those whose first event on that source was in the week, and whether they had an event there later. What we don't show by source isn't in it.
  * `weeks`: the last 8, the newest first, each from its Monday. `after_7` and `after_30`: how many of `joined` had an event that many days or more after their first. Null: not yet.
  */
 export type Stats = {
@@ -347,7 +357,8 @@ export type Stats = {
   opens_from: string | null;
   countries: Opens<"country">[];
   other_countries: number;
-  platforms: Opens<"platform">[];
+  platforms: Opens<"platform">[]; // All stores of a platform together.
+  sources: SourceLine[];
   actions: { action: string; times: number; amount: number; by_day: (number | null)[] }[];
   other_actions: number;
   actions_from: string | null;
@@ -355,6 +366,9 @@ export type Stats = {
   weeks: { week: string; joined: number; after_7: number | null; after_30: number | null }[];
 };
 type Totals = { new: number | null; returning: number | null; opens: number | null };
+/** `new`, `returning` and `opens`: in the days that were asked for. `opens` is null while no open was ever counted. */
+export type SourceLine = Source & { active: { today: number; week: number; month: number }; new: number; returning: number; opens: number | null };
+export type SourceStats = Omit<Stats, "days" | "visitors_month" | "countries" | "other_countries" | "platforms" | "goals"> & { source: string; days: Omit<Stats["days"][number], "visitors">[] };
 
 /** A league as one player sees it now: their line of the progress, and their group. */
 export type LeagueGroup = NonNullable<PlayerProgress["leagues"]>[number] & { list: { place: number; player: string; handle: string; name?: string; tag?: number; label: string; score: number }[] };

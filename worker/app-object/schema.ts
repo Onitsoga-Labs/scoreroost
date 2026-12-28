@@ -503,7 +503,7 @@ const TABLES = `
   CREATE TABLE open_day (
     day TEXT,
     country TEXT, -- Two capital letters, or 'unknown'.
-    platform TEXT,
+    platform TEXT, -- With its store, as in source_day.
     count INTEGER NOT NULL,
     PRIMARY KEY (day, country, platform)
   ) STRICT, WITHOUT ROWID;
@@ -1132,6 +1132,29 @@ const TABLES = `
 /** What an app that runs already gets too, at its next start. The owner's copy is in use, so nothing here changes a table that is there. */
 const LATER = `
   CREATE INDEX IF NOT EXISTS name_check_only ON name_check (name_key) WHERE state = 'only';
+
+  -- Where a player plays: sources.ts. The platform, and behind it the store when one was named, such as \`windows/steam\`.
+  CREATE TABLE IF NOT EXISTS player_source (
+    player INTEGER,
+    source TEXT,
+    first_day TEXT NOT NULL, -- Of their first event that named the source. That of the look or the name while there is none.
+    last_day TEXT, -- Of an event that named the source. Null when only a look or a name did.
+    PRIMARY KEY (player, source)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS player_source_list ON player_source (source, player);
+
+  -- The players and the actions of a day in usage_day, for each source. A player on two sources is in both lines.
+  CREATE TABLE IF NOT EXISTS source_day (
+    day TEXT,
+    source TEXT,
+    players INTEGER NOT NULL,
+    new_players INTEGER NOT NULL, -- Whose first event ever came from here.
+    first_players INTEGER NOT NULL, -- Whose first event ever was on this day, from here or from elsewhere. They come back nowhere on it.
+    week_players INTEGER NOT NULL,
+    month_players INTEGER NOT NULL,
+    actions_json TEXT NOT NULL,
+    PRIMARY KEY (day, source)
+  ) STRICT, WITHOUT ROWID;
 `;
 
 /** Makes all tables in one transaction when the object has none yet. */

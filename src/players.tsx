@@ -5,6 +5,7 @@ import { formatScore, nth } from "../worker/app-object/format";
 import { birdName } from "../worker/bird-name";
 import type { BoardLine, EventLine, Found, NameDecided, NameKept, PlayerInfo, PlayerLine, PlayerList, RefusedNames, RemovedMade, ReportedNames, Rewards, PlayersFound } from "../worker/contract";
 import { EMPTY_MADE_DAYS } from "../worker/end-dates";
+import { partsOf } from "../worker/listing-words";
 import { MOST_PLAYERS } from "../worker/numbers";
 import { Words, useApp, why } from "./app";
 import { api, download, useAct, useData } from "./api";
@@ -26,7 +27,7 @@ import { SIGN, type Thing } from "./signs";
 import { RatingsOf } from "./ratings";
 import { TournamentsOf } from "./tournaments";
 import { useApps } from "./shell";
-import { usePaged, usePost } from "./shared";
+import { SourcePick, sourceName, usePaged, usePost, useSources } from "./shared";
 import { SocialOf } from "./social";
 import { useOtherApps } from "./studio";
 import { Ask, Button, Code, Empty, Field, Go, Icon, Id, Loaded, Named, Page, Part, Pick, Signed, Stage, State, Switch, Trouble, When, Wire, Wrong, count, inKb, focusIt, goTo, useTell } from "./ui";
@@ -213,12 +214,12 @@ export const MADE_UP = "A made-up name, such as Quiet Heron 42, can't be searche
 /** For a search that found somebody. */
 const foundWords = ({ players, more }: PlayersFound, by: Typed["by"]) => (more ? `These are the first ${count(players.length)}. Type more ${by === "name" ? "of the name" : "of the ID"} to see fewer.` : players.length === 1 ? "One player fits. Is it the right one?" : `${count(players.length)} players fit. Pick one.`);
 
-/** Players as links to their page: the name that others see, the id of the developer, and how each one came. */
+/** Players as links to their page: the name that others see, the id of the developer, how each one came, and where they play. */
 export function Lines({ list, rows }: { list: PlayerLine[]; rows?: Ref<HTMLUListElement> }) {
   const { app } = useApp();
   return (
     <ul className="p-seen" ref={rows}>
-      {list.map(({ player, name, tag, label, first_event_at, last_day, signs_in_with: ways, made_by_game, guest }) => (
+      {list.map(({ player, name, tag, label, first_event_at, last_day, signs_in_with: ways, made_by_game, guest, sources }) => (
         <li key={player}>
           <Link to={`/app/${app.id}/players#${encodeURIComponent(player)}`}>
             <b>{name ? <Named name={name} tag={tag} label={label} /> : label}</b>
@@ -227,6 +228,7 @@ export function Lines({ list, rows }: { list: PlayerLine[]; rows?: Ref<HTMLUList
               <span>first seen <When time={first_event_at} ahead={app.ahead} /></span>
               <span>{last_day ? <>last event <span className="mono">{last_day}</span></> : "no event yet"}</span>
               {ways ? ways.map((way) => <Signed key={way} of={PROVIDER[way][1]}>{PROVIDER[way][0]}</Signed>) : (made_by_game || guest) && <Signed of="guest">Guest</Signed>}
+              {sources?.map((one) => <Signed key={one.source} of="app">{sourceName(one)}</Signed>)}
             </span>
           </Link>
         </li>
@@ -234,6 +236,12 @@ export function Lines({ list, rows }: { list: PlayerLine[]; rows?: Ref<HTMLUList
     </ul>
   );
 }
+
+/** The address of a list of players: of today only, for one platform or store, and from one line on. */
+export const playersAt = (path: string, asked: { played?: string; source?: string; from?: string }) => {
+  const query = new URLSearchParams(Object.entries(asked).filter(([, value]) => value)).toString();
+  return query ? `${path}?${query}` : path;
+};
 
 /** Everybody, or only who played today, who came last first. A player who only signed in or took a name is in no event, and is among everybody. */
 function Newest({ typed }: { typed: string }) {
@@ -248,28 +256,34 @@ function Newest({ typed }: { typed: string }) {
 /** What the person types narrows what is on the screen. */
 export function NewestList({ typed, today }: { typed: string; today: boolean }) {
   const { app, at } = useApp();
-  const asked = (from?: string) => new URLSearchParams({ ...(today && { played: "today" }), ...(from && { from }) }).toString();
-  const pages = usePaged((from) => `${at}/players${asked(from) && `?${asked(from)}`}`, ({ players }: PlayerList) => players, ({ player }) => player);
+  const [source, setSource] = useState("");
+  const pages = usePaged((from) => playersAt(`${at}/players`, { played: today ? "today" : "", source, from }), ({ players }: PlayerList) => players, ({ player }) => player);
+  const sources = useSources(pages.first.data);
   return (
-    <Loaded from={pages.first} height="18rem">
-      {(data) => {
-        const all = pages.list(data);
-        if (!all.length && !today) return <p className="quiet">No player yet. The first one shows up here when they sign in, choose a name or get a score.</p>;
-        const wanted = typed.toLowerCase();
-        const list = all.filter(({ player, name, tag, label }) => [player, label, ...(name ? [`${name}#${tag}`] : [])].some((text) => text.toLowerCase().includes(wanted)));
-        return (
-          <>
-            {data.day && <PlayedToday {...data.day} here={all.length} more={pages.from(data) !== null} />}
-            <p className="quiet" role="status">
-              {!list.length && all.length ? "Nobody in this part of the list fits. Press Find to search every player."
-              : data.counts && <>{data.counts.total < MOST_PLAYERS ? count(data.counts.total) : `${count(MOST_PLAYERS)} or more`} {data.counts.total === 1 ? "player" : "players"} in this app. {count(data.counts.new_today)} new today{app.ahead ? ", by the app's clock" : ""}.</>}
-            </p>
-            <Lines list={list} rows={pages.rows} />
-            {pages.foot(data)}
-          </>
-        );
-      }}
-    </Loaded>
+    <>
+      {/* Not for today: a source says where somebody ever played, and the two together would read as "today on iOS". */}
+      {!today && <SourcePick sources={sources} least={2} value={source} onChange={setSource} />}
+      <Loaded from={pages.first} height="18rem">
+        {(data) => {
+          const all = pages.list(data);
+          if (!all.length && source) return <p className="quiet" role="status">No player has played on {sourceName(partsOf(source))}.</p>;
+          if (!all.length && !today) return <p className="quiet">No player yet. The first one shows up here when they sign in, choose a name or get a score.</p>;
+          const wanted = typed.toLowerCase();
+          const list = all.filter(({ player, name, tag, label }) => [player, label, ...(name ? [`${name}#${tag}`] : [])].some((text) => text.toLowerCase().includes(wanted)));
+          return (
+            <>
+              {data.day && <PlayedToday {...data.day} here={all.length} more={pages.from(data) !== null} />}
+              <p className="quiet" role="status">
+                {!list.length && all.length ? "Nobody in this part of the list fits. Press Find to search every player."
+                : data.counts && <>{data.counts.total < MOST_PLAYERS ? count(data.counts.total) : `${count(MOST_PLAYERS)} or more`} {data.counts.total === 1 ? "player" : "players"} {source ? `on ${sourceName(partsOf(source))}` : "in this app"}. {count(data.counts.new_today)} {source && "of them "}new today{app.ahead ? ", by the app's clock" : ""}.</>}
+              </p>
+              <Lines list={list} rows={pages.rows} />
+              {pages.foot(data)}
+            </>
+          );
+        }}
+      </Loaded>
+    </>
   );
 }
 /** The number that the person pressed on the home page, and where the others are. `here`: how many the list has, and `more` when it goes on. `players` is null on a test app. */
@@ -713,6 +727,7 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
           <div><dt>Player ID</dt><dd className="p-id"><Id what="player ID">{player.player}</Id></dd></div>
           <div><dt>First seen</dt><dd><When time={player.first_event_at} ahead={app.ahead} /></dd></div>
           <div><dt>Last day with an event</dt><dd className="mono">{player.last_day ?? "none yet"}</dd></div>
+          {player.sources && <PlaysOn sources={player.sources} />}
           {player.team && <div><dt>Team</dt><dd><Link className="mono long" to={teamAt(app.id, player.team.team)}>{player.team.team}</Link>{player.team.role === "leader" && ", as a leader"}</dd></div>}
           {player.segments && <div><dt>In the player segments</dt><dd className="long">{player.segments.join(", ")}</dd></div>}
           {/* Only where there is something to say: the app has no other game beside it for most developers. */}
@@ -826,6 +841,21 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
 
 
 const PROVIDER: Record<Provider, [name: string, sign: Thing]> = { google: ["Google", "google"], apple: ["Apple", "apple"], game_center: ["Game Center", "apple"], play_games: ["Google Play Games", "google"], steam: ["Steam", "steam"], email: ["A code by email", "email"] };
+
+/** Each platform and store where a player plays, the last one first. */
+export const PlaysOn = ({ sources }: { sources: NonNullable<PlayerInfo["sources"]> }) => (
+  <div>
+    <dt>Plays on</dt>
+    <dd>
+      {sources.map((one) => (
+        <span key={one.source} className="row">
+          <Signed of="app">{sourceName(one)}</Signed>
+          <span className="quiet small">{one.last_day ? <>last on <span className="mono">{one.last_day}</span></> : "no event there yet"}</span>
+        </span>
+      ))}
+    </dd>
+  </div>
+);
 
 /** With whom the player signs in. Nobody at a studio can prove whose a sign-in is, so there is no button to join or remove one. */
 export function SignInsOf({ player: { player, signed_in, signed_in_with, sign_ins, first_event_at } }: { player: PlayerInfo }) {

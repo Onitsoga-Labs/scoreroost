@@ -40,7 +40,7 @@ const TOO_LARGE = new Error("This change writes too many rows.");
 const none = (): Used => ({ ...(Object.fromEntries(COUNTS.map((count) => [count, 0])) as Record<Count, number>), refused: {}, actions: [] });
 
 /** The list of a day with more in it. */
-function addActions(day: string, more: Did[]) {
+export function addActions(day: string, more: Did[]) {
   if (!more.length) return day;
   const all = new Map((JSON.parse(day) as Did[]).map(([action, ...sums]) => [action, sums]));
   for (const [action, times, amount] of more) {

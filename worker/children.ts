@@ -3,8 +3,8 @@ import { FEATURES, type Feature, type Read, lineOf, onIn } from "./consent";
 
 /**
  * What an app cannot have while its profile says that it is made for children. The list is worker/consent.ts: each line with `children` is on it, and the refusal and the texts go by it.
- * The gate of what a setup turns on is in `saveSetup`, `saveBoards` and `saveForChildren` of worker/app-object.ts. What has no setting is refused where it is called:
- * sign-in in worker/calls/sign-in.ts, and opens from a game in worker/public.ts, which are not counted.
+ * The gate of what a setup turns on is in `saveSetup`, `saveBoards` and `saveProfile` of worker/app-object.ts. What has no setting is refused where it is called:
+ * sign-in in worker/calls/sign-in.ts, and opens from a game in worker/public.ts, which are not counted. The platform of a player is left out in worker/v1.ts and worker/calls/guests.ts, and the rest of that call counts. A call that was on its way when the profile changed is stopped in the object: worker/app-object/sources.ts.
  */
 const BLOCKED = FEATURES.filter((name) => lineOf(name).children);
 

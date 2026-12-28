@@ -68,7 +68,7 @@ const NEW_SHARE = OF_GAMES.players; // The same for the new players that games m
 export const SIGN_IN_SHARES = { calls: 50, players: 20 };
 const AT_ONCE = 50; // As many as the clean-up removes in one change.
 
-type Sent = { key: string; scores?: { board: string; score: number; creation?: string; creation_version?: number; run?: string; signature?: string; proof?: string }[]; actions?: Action[]; utc_offset?: number };
+type Sent = { key: string; scores?: { board: string; score: number; creation?: string; creation_version?: number; run?: string; signature?: string; proof?: string }[]; actions?: Action[]; utc_offset?: number; platform?: string; store?: string };
 
 /**
  * Who a secret names: a guest by their id, or a signed-in player by id and handle. One who was deleted and signed in again has a new handle,
@@ -320,7 +320,7 @@ export function guestRun(store: Store, who: Holder, key: string, budget: Room, n
 /** Before the key of an event that a game sent. No key of a developer has a space, so a player cannot use up a key that the server will send, and a purchase with it is never taken for a repeat. */
 export const GAME_KEY = "game ";
 /** A guest's scores and actions, at our time. It counts as an event, and is not put in the log: a flood of games must not push out the server's lines. */
-export function guestScores(store: Store, who: Holder, { key, scores = [], actions, utc_offset }: Sent, budget: Room, now: number): Answer {
+export function guestScores(store: Store, who: Holder, { key, scores = [], actions, utc_offset, platform, store: from }: Sent, budget: Room, now: number): Answer {
   return guestCall(store, who, budget, now, (): Answer => {
     const other = scores.find(({ board }) => !boardFor(store, board)?.settings.unchecked);
     const action = notForGames(store, actions ?? []);
@@ -328,7 +328,7 @@ export function guestScores(store: Store, who: Holder, { key, scores = [], actio
       ? { refused: "unknown_board", board: other.board }
       : action !== undefined
         ? { refused: "unknown_action", action }
-        : decide(store, { player: idOf(who), key: GAME_KEY + key, at: now, scores, actions, utc_offset, by_game: true }, now);
+        : decide(store, { player: idOf(who), key: GAME_KEY + key, at: now, scores, actions, utc_offset, platform, store: from, by_game: true }, now);
     if ("refused" in answer || !answer.duplicate) countAnswer(store, answer);
     return answer;
   });

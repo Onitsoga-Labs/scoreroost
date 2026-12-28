@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { APP_TABLES } from "../end-dates";
-import { type Provider, board as boardInput, moment, provider, WEBHOOK_EVENTS } from "../schemas";
+import { type Provider, board as boardInput, moment, provider, source, WEBHOOK_EVENTS } from "../schemas";
 import { type FlowSpot, flowLines } from "./currency";
 import { type Board, type Row as BoardRow, boardFor, read as readBoard, saveBoards } from "./board";
 import { dropLostSegments } from "./config";
@@ -372,6 +372,9 @@ export const line = z.union([
   z.strictObject({
     usage: z.strictObject({ day: z.iso.date(), events: count, requests: count, players: count, month_players: count, new_players: count.optional(), week_players: count.optional(), open_calls: count.optional(), open_players: count.optional(), open_month_players: count.optional(), open_saves: count.optional(), open_social: count.optional(), open_friends: count.optional(), open_taken: count.optional(), saves: count.optional(), friends: count.optional(), messages: count.optional(), open_invites: count.optional(), invites: count.optional(), open_items: count.optional(), items: count.optional(), open_rooms: count.optional(), rooms: count.optional(), open_cups: count.optional(), cups: count.optional(), open_creations: count.optional(), creations: count.optional(), open_crashes: count.optional(), rows_read: count.optional(), busy_ms: count.optional(), refused: z.record(z.string(), count), actions: z.array(z.tuple([z.string().max(32), count, count])).optional(), rows_written: count }),
   }),
+  z.strictObject({
+    source_day: z.strictObject({ day: z.iso.date(), source, players: count, new_players: count, first_players: count, week_players: count, month_players: count, actions: z.array(z.tuple([z.string().max(32), count, count])) }),
+  }),
   z.strictObject({ opens: z.strictObject({ day: z.iso.date(), counts: z.array(z.tuple([text, text, count])) }) }),
   z.strictObject({ visits: z.strictObject({ day: z.iso.date(), visitors: count, month_visitors: count }) }),
   z.strictObject({ key_use: z.strictObject({ day: z.iso.date(), key: text, reads: count, lists: count, writes: count, deletions: count, refused: count }) }),
@@ -402,6 +405,8 @@ export const line = z.union([
   }),
 ]);
 
+/** How often something was done, in a list of actions. In SQL. */
+const DONE = (list: string) => `(SELECT total(value ->> 1) FROM json_each(${list}))`;
 const NO_LINE = "The copy has a line that does not fit.";
 type Line = z.output<typeof line>;
 /** A line of ours, or one of a part, which nobody here reads. */
@@ -558,6 +563,18 @@ export function restorePart(store: Store, lines: string[], now: number): { playe
           JSON.stringify(refused),
           actions ? JSON.stringify(actions) : null,
           rows_written,
+        );
+      } else if ("source_day" in value) {
+        const { day, source, actions, ...counts } = value.source_day;
+        const names = ["players", "new_players", "first_players", "week_players", "month_players"] as const;
+        // The higher number, as for the usage. The list with more in it is the later one: both are of one day.
+        store.all(
+          `INSERT INTO source_day (day, source, ${names}, actions_json) VALUES (?, ?, ${names.map(() => "?")}, ?)
+           ON CONFLICT DO UPDATE SET ${names.map((name) => `${name} = max(${name}, excluded.${name})`)}, actions_json = iif(${DONE("excluded.actions_json")} >= ${DONE("actions_json")}, excluded.actions_json, actions_json)`,
+          day,
+          source,
+          ...names.map((name) => counts[name]),
+          JSON.stringify(actions),
         );
       } else if ("opens" in value) {
         const { day, counts } = value.opens;

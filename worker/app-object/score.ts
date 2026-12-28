@@ -20,9 +20,11 @@ import { REFUSED, TAKEN, type Called as Line, countCall, writeLine } from "./log
 import { type Action, applyActions, applyFromGame } from "./progress";
 import { stepOf, stored } from "./schema";
 import { rulesOf } from "./setup";
+import { sourceOf } from "../listing-words";
 import { MOST, windowOf } from "./day";
 import { markSteam } from "./steam";
 import { DAY, type Small, type Store, hiddenFromAll, numberOf } from "./store";
+import { countSource, noteSource } from "./sources";
 import { countForTeam, joinedBy } from "./team";
 import { countForCups } from "./tournament";
 import { periodTimer } from "./timer";
@@ -37,7 +39,7 @@ type Result = { score: number; tiebreak?: number; version?: number; period?: str
 type Score = Result & { board: string; creation?: string; creation_version?: number; run?: string; signature?: string; proof?: string };
 /** `from`: the app that sent the action of this event, which only worker/studio.ts sets. A caller of the API cannot: the schema takes no such field.
  * `by_game` is the same: the game itself sent the event, and only made.ts sets it. */
-export type GameEvent = { player: string; key: string; at: number; segment?: string; look?: Small; name?: string | null; country?: string | null; guest?: boolean; scores: Score[]; actions?: Action[]; utc_offset?: number; segments?: false; from?: string; by_game?: true };
+export type GameEvent = { player: string; key: string; at: number; segment?: string; look?: Small; name?: string | null; country?: string | null; guest?: boolean; scores: Score[]; actions?: Action[]; utc_offset?: number; segments?: false; platform?: string; store?: string; from?: string; by_game?: true };
 /** As it arrives: an event with `actions` may leave `scores` out. */
 export type SentEvent = Omit<GameEvent, "scores"> & { scores?: Score[] };
 
@@ -136,10 +138,10 @@ export function countAnswer(store: Store, answer: Exclude<Answer, { duplicate: t
 }
 
 /**
- * Sets a player's look, name or both without a result. It counts as one event. A refused name refuses all of it. `byPlayer`: the player chose the name.
+ * Sets a player's look, name or source without a result. It counts as one event. A refused name refuses all of it. `byPlayer`: the player chose the name.
  * To take a name away and nothing else is a right of the player: no budget stops it, and a player whom the developer only keeps has it too. It makes no player.
  */
-export function countLook(store: Store, id: string, look: Small | undefined, at: number, budget: Room, now: number, name?: string | null, byPlayer = false, country: unknown = null): Refusal | { ok: true; name?: NameSaid } {
+export function countLook(store: Store, id: string, look: Small | undefined, at: number, budget: Room, now: number, name?: string | null, byPlayer = false, country: unknown = null, source?: string): Refusal | { ok: true; name?: NameSaid } {
   const [there] = name === null && !look ? store.all<{ number: number; restricted: number | null }>("SELECT number, restricted FROM player WHERE external_id = ?", id) : [];
   const takes = there && hasOwnName(store, there.number) ? there.number : undefined;
   if (name === null && !look && (!there || (takes === undefined && (there.restricted !== null || store.today(now).rows_written >= budget.rows)))) return { ok: true, name: { result: "same" } };
@@ -161,6 +163,7 @@ export function countLook(store: Store, id: string, look: Small | undefined, at:
       const player = takes ?? playerFor(store, id, at);
       if (player === null) return said({ refused: whyNone(store, id) });
       if (look) setLook(store, player, look, at);
+      if (source !== undefined && (look || name !== null)) noteSource(store, player, source, now); // The right to take a name away notes nothing.
       return said({ ok: true, ...(read && { name: setName(store, player, read.name, at, byPlayer, country) }) });
     })
   );
@@ -220,6 +223,8 @@ export function decide(store: Store, event: SentEvent, now: number): Answer {
   const fresh = event.guest ? "AND device <> 2 AND last_day IS NULL AND NOT EXISTS (SELECT 1 FROM entry WHERE player = ?2) AND NOT EXISTS (SELECT 1 FROM passkey WHERE player = ?2) AND NOT EXISTS (SELECT 1 FROM joined_sign_in WHERE player = ?2)" : "";
   if (event.guest !== undefined) store.all(`UPDATE player SET guest = ?1 WHERE number = ?2 AND guest <> ?1 ${fresh}`, Number(event.guest), player);
   const before = seen(store, player, now);
+  // The same actions as `usage_day` counts: `countEvent`.
+  if (event.platform !== undefined) countSource(store, player, sourceOf({ platform: event.platform, store: event.store }), before, event.by_game || event.from !== undefined ? [] : (event.actions ?? []), now);
   if (event.look) setLook(store, player, event.look, event.at);
   const name = event.name === undefined ? undefined : takeName(store, event.player, player, event.name, event.at, event.country);
   // The order is fixed: boards, each with its tournaments, then actions, who invited the player, tests.
@@ -414,9 +419,9 @@ function countsOf({ settings }: Board, entry: Counted | null) {
  * The line of an event, so that a developer can see what became of it. One of which something was refused goes in a circle of its own: log.ts.
  * A refused event is there without its player: that player may be a deleted one, and nothing of them may come back.
  */
-export function log(store: Store, { utc_offset: _, name: __, segments: ___, country: ____, ...event }: SentEvent, answer: Exclude<Answer, { duplicate: true }>, now: number) {
+export function log(store: Store, { utc_offset: _, name: __, segments: ___, country: ____, platform: _____, store: ______, ...event }: SentEvent, answer: Exclude<Answer, { duplicate: true }>, now: number) {
   if ("refused" in answer) return writeLine(store, REFUSED, { board: answer.board }, "refused", answer.refused, now);
-  // The code only. The name itself is written nowhere, and not even one that counted, with its country: a removed one must not stay here.
+  // Not where they played. Of a name the code only. The name itself is written nowhere, and not even one that counted, with its country: a removed one must not stay here.
   const no = answer.name?.result === "refused" ? answer.name.reason : undefined;
   writeLine(
     store,

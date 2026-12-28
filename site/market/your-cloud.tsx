@@ -27,7 +27,7 @@ const PARTS: Record<Part, { title: string; holds: ReactNode; /** What it keeps, 
     has: [
       ["The game", "setup, live config, news, items, gift codes, tournaments, A/B tests, crash reports, webhooks and what they send, the log of recent events, daily counts of opens and visitors"],
       ["Progress", "scores, streaks, points, counters, achievements, leagues, teams, player segments, items that players own, purchases that were checked, ratings, places in tournaments, who played in a match and how it ended"],
-      ["Players", "your ID for each one, public names, passkeys, joined sign-ins, friends and blocks, their inbox, the devices that get push, with their time zone and language, their groups, invites and recent players, who lets friends see that they're online, and their ID on a game store if you send scores there"],
+      ["Players", "your ID for each one, public names, passkeys, joined sign-ins, friends and blocks, their inbox, the devices that get push, with their time zone and language, the platforms and stores they play on if your game sends them, their groups, invites and recent players, who lets friends see that they're online, and their ID on a game store if you send scores there"],
       ["From players", "game saves, messages to you, levels they made, and which levels they played, liked or reported"],
     ],
     long: [["Inactive players", `${QUIET_PLAYER_DAYS} days, or what you set`], ["Inactive guests", `${GUEST_DAYS} days, or what you set`], ["The moves of a live match", `${ROOMS.record.hours} hours after its end, or up to ${ROOMS.record.days} days if your server decides the result`], ["A public name that you or the AI check refused", `${REFUSED_NAME_DAYS} days`]],

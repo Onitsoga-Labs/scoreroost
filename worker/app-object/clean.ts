@@ -9,6 +9,7 @@ import { NOT_RESERVED } from "./player";
 import { endMarksNow, guestDays, rulesOf, timesOf } from "./setup";
 import { overAt } from "./groups";
 import { DAY, type Store, dateOf } from "./store";
+import { dropSources } from "./sources";
 import { emptyTeams, removeTeams } from "./team";
 
 // A step looks at so many rows, or players, at once. A run ends once it read LOOK rows, or removed as many as one step looks at. The object answers nobody while it runs.
@@ -24,7 +25,7 @@ const LAST_SIGN = "max(ifnull(last_day, date(created / 1000, 'unixepoch')), ifnu
 /** A match over days is no event, and a guest without anything else is still in it. */
 const IN_MATCH = "EXISTS (SELECT 1 FROM room_seat CROSS JOIN room ON room.id = room_seat.room WHERE room_seat.player = player.number AND seat >= 0 AND gone = 0 AND state <> 'over')";
 /** Their end dates are on our clock, also in a test app whose clock moved: see outbox.ts, and Store.now() for the usage days. */
-const OUR_CLOCK = ["usage_day", "open_day", "visitor_day", "key_day", "outbox", "sign_in_nonce", "name_check", "steam_gone", "steam_count", "pushed", "receiver", "push"];
+const OUR_CLOCK = ["usage_day", "source_day", "open_day", "visitor_day", "key_day", "outbox", "sign_in_nonce", "name_check", "steam_gone", "steam_count", "pushed", "receiver", "push"];
 
 type Key = SqlStorageValue[];
 
@@ -104,6 +105,7 @@ export function clean(store: Store, now: number, end: number | null = null, rows
       quiet.forEach(({ id, studio }, i) => tellDeleted(store, id, "inactive", studio === 1, now, signIns[i]));
       return next;
     });
+    steps.push(() => (dropSources(store, rows, now) ? again() : null));
     // Groups that nobody chose again: `forget_days`. It has no index on the day, which would cost a row for each choice, so it looks at every line. With at most half of the day's rows, as old periods.
     let left = Math.floor((rows / 2 - store.today(now).rows_written) / ROWS_OF_GROUP);
     steps.push((after) => {

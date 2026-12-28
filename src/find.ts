@@ -58,7 +58,7 @@ export const DOCS: [path: string, name: string, also: string][] = [
   ["/docs/templates", "Templates", "ready setup example"],
   ["/docs/embed", "Embed and share", "iframe score card"],
   ["/docs/webhooks", "Webhooks", "callback signature period.closed"],
-  ["/docs/stats", "Player analytics", "analytics opens countries active new returning actions funnel stop quit retention"],
+  ["/docs/stats", "Player analytics", "analytics opens countries active new returning actions funnel stop quit retention platform store source ios android steam"],
   ["/docs/health", "Crashes and A/B tests", "crash report error exception stack trace experiment variant split test live config game version update force minimum"],
   ["/docs/test-app", "Test app and clock", "sandbox staging time"],
   ["/docs/simulator", "Economy simulator", "simulate simulator balance"],

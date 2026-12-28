@@ -19,6 +19,7 @@ import { rowsOf } from "./sign-ins";
 import { warningsOf } from "./timer";
 import { PLAYER, type Player, madeHow, playerLine, signedInWith } from "./export";
 import { ledgerOf } from "./progress";
+import { ON_SOURCE, asked, sourcesHere, sourcesOf } from "./sources";
 import { saveList, wholeSaves } from "./saves";
 import { stored } from "./schema";
 import type { Outcome, Refusal, SentEvent } from "./score";
@@ -99,6 +100,7 @@ const eventDay = ({ last_day, loaded }: Pick<LineRow, "last_day" | "loaded">) =>
 
 function linesOf(store: Store, rows: LineRow[]): PlayerLine[] {
   const all = allNumbered(store, rows);
+  const sources = sourcesOf(store, rows.map(({ number }) => number));
   return rows.map((row) => {
     const joined = rowsOf(store, row.number).map(({ provider }) => provider); // With a row there, the first sign-in is one of them or gone.
     const ways = joined.length ? joined : row.provider ? [row.provider] : [];
@@ -111,21 +113,26 @@ function linesOf(store: Store, rows: LineRow[]): PlayerLine[] {
       ...(row.guest ? { guest: true as const } : {}),
       ...madeHow(row.device),
       ...(ways.length && { signs_in_with: [...new Set(ways)] }),
+      ...(sources.has(row.number) && { sources: sources.get(row.number)! }),
     };
   });
 }
 
-/** How many players there are, and how many of them we first heard of since midnight UTC, also by a name alone. It reads the newest 10,000 and no more, so that nobody pays for a count of millions of rows. */
-export const countPlayers = (store: Store, now: number) =>
+/** How many players there are, or on one source, and how many of them we first heard of since midnight UTC, also by a name alone. It reads the newest 10,000 and no more, so that nobody pays for a count of millions of rows. */
+export const countPlayers = (store: Store, now: number, source?: string) =>
   store.all<{ total: number; new_today: number }>(
-    `SELECT count(*) AS total, ifnull(sum(created >= ?), 0) AS new_today FROM (SELECT created FROM player ORDER BY number DESC LIMIT ${MOST_PLAYERS})`,
+    `SELECT count(*) AS total, ifnull(sum(created >= ?), 0) AS new_today FROM (SELECT created FROM player ${source === undefined ? `ORDER BY number DESC LIMIT ${MOST_PLAYERS}` : `WHERE number IN (${ON_SOURCE})`})`,
     now - (now % DAY),
+    ...(source === undefined ? [] : [asked(store, source), Number.MAX_SAFE_INTEGER, MOST_PLAYERS]),
   )[0]!;
 
-/** Everybody, who came last first, also a player without an event. `from`: the `next` of the page before. Only the first page counts, because a count reads far more rows than a page. */
-export function newestPlayers(store: Store, limit: number, now: number, from?: number): PlayerList {
-  const rows = store.all<LineRow>(`SELECT ${LINE} FROM player WHERE number < ? ORDER BY number DESC LIMIT ?`, from ?? Number.MAX_SAFE_INTEGER, limit);
-  return { ...(from === undefined && { counts: countPlayers(store, now) }), players: linesOf(store, rows), next: rows.length === limit ? String(rows.at(-1)!.number) : null };
+/** Everybody, who came last first, also a player without an event. `from`: the `next` of the page before. `source`: only who played there. Only the first page counts, because a count reads far more rows than a page, and names the sources for the filter. */
+export function newestPlayers(store: Store, limit: number, now: number, from?: number, source?: string): PlayerList {
+  const below = from ?? Number.MAX_SAFE_INTEGER;
+  const rows = source === undefined
+    ? store.all<LineRow>(`SELECT ${LINE} FROM player WHERE number < ? ORDER BY number DESC LIMIT ?`, below, limit)
+    : store.all<LineRow>(`SELECT ${LINE} FROM player WHERE number IN (${ON_SOURCE}) ORDER BY number DESC`, asked(store, source), below, limit);
+  return { ...(from === undefined && { counts: countPlayers(store, now, source), sources: sourcesHere(store) }), players: linesOf(store, rows), next: rows.length === limit ? String(rows.at(-1)!.number) : null };
 }
 
 const FOUND = 50; // One screen. More letters, or the number of a name, lead to fewer.
@@ -155,9 +162,9 @@ export function findPlayers(store: Store, by: "name" | "player", text: string): 
 }
 
 /** The players in a segment, in the lines of the list of all players. */
-export function segmentPlayers(store: Store, key: string, limit: number, now: number, from?: number): Refusal | PlayerList {
-  const said = newestMembers(store, key, limit, now, from);
-  return "refused" in said ? said : pageOf(store, said);
+export function segmentPlayers(store: Store, key: string, limit: number, now: number, from?: number, source?: string): Refusal | PlayerList {
+  const said = newestMembers(store, key, limit, now, from, source);
+  return "refused" in said ? said : { ...(from === undefined && { sources: sourcesHere(store) }), ...pageOf(store, said) };
 }
 /** Who played today, by the app's clock, who came last first. `day` is on the first page only: the day has counted some who are not in the list, because they were deleted or became one with another player since. */
 export function playersOfToday(store: Store, limit: number, now: number, from?: number): PlayerList {
@@ -210,6 +217,7 @@ export function placesOf(store: Store, id: string, now?: number, creation?: stri
     ENTRIES,
   );
   const team = teamOfPlayer(store, player.number);
+  const sources = now === undefined ? sourcesOf(store, [player.number]).get(player.number) : undefined;
   const segments = now === undefined ? segmentTitles(store, player.number) : [];
   const saves = now === undefined ? saveList(store, player.number) : [];
   const friends = now === undefined ? friendCounts(store, player.number, store.now()) : undefined;
@@ -229,6 +237,7 @@ export function placesOf(store: Store, id: string, now?: number, creation?: stri
     ...madeHow(player.device),
     ...(now === undefined && signedInWith(store, player)),
     ...(team && { team }),
+    ...(sources && { sources }),
     ...(saves.length && { saves }), // Without what is in them.
     ...(friends && { friends }), // How many, and never who.
     ...(segments.length > 0 && { segments }),

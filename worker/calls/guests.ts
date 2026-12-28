@@ -88,6 +88,7 @@ guests.post("/:key/events", upTo(400 * 1024), async (c) => {
   if ("no" in who) return who.no;
   const body = read(c, gameScores, await json(c));
   if ("no" in body) return body.no;
+  if (c.var.app.children) body.ok.platform = body.ok.store = undefined; // Nothing there says where a player plays: consent.ts.
   const key = keyOf(c);
   return "no" in key ? key.no : answer(c, await object(c).guestScores(who.who, { key: key.ok, ...body.ok }, c.var.app.room));
 });

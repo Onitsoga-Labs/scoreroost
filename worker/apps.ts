@@ -10,12 +10,13 @@ import { type Room, guards, judge, roomOf } from "./guard";
 import { midnight, takeOne } from "./limit";
 import { OWN, drawingAt } from "./looks";
 import { NEW_APPS_A_DAY, limitsOf } from "./plans";
+import { FOR_CHILDREN } from "./profile";
 import { PART_LISTS, PART_SETTINGS, type PartList, type Setup, type SignInSettings, setup } from "./schemas";
 import { type OwnWords, ownAfter } from "./clef-words";
 import { GOES_ON, LAST_DAY, isEnding } from "./settings";
 import type { SecretKind } from "./which-key";
 
-export type App = { id: string; workspace: string; name: string; jurisdiction: DurableObjectJurisdiction; status: "live" | "suspended" | "restoring"; room: Room; created: number; test_of: string | null; key?: string; key_kind?: SecretKind }; // `key`: the first characters of the secret key that asked, when one did, and `key_kind` what it may do.
+export type App = { id: string; workspace: string; name: string; jurisdiction: DurableObjectJurisdiction; children?: boolean; status: "live" | "suspended" | "restoring"; room: Room; created: number; test_of: string | null; key?: string; key_kind?: SecretKind }; // `children`: the profile says that it is made for them. Only the gates of both APIs read that. `key`: the first characters of the secret key that asked, when one did, and `key_kind` what it may do.
 /** The columns of an App, in a query on `app`. `guards` is what the spending limits need: `placed` makes the room of it. */
 export const APP = `id, workspace, name, jurisdiction, status, created, test_of, ${guards()}`;
 /** The row of an app as the code uses it. */
@@ -73,13 +74,14 @@ export async function appOfKey(db: D1Database, key: string, wait: (work: Promise
   const row = await db
     .prepare(
       `SELECT app.id, workspace, app.name, jurisdiction, iif(frozen IS NULL, status, 'suspended') AS status, app.created, test_of, (status = 'restoring' OR rewound_json IS NOT NULL) AS restoring, prefix AS key, api_key.kind AS key_kind, last_used, state, ${guards()},
-         ifnull((SELECT value FROM ops_setting WHERE name = 'intake'), 'on') AS intake, ${LAST_DAY}
+         ifnull((SELECT value FROM ops_setting WHERE name = 'intake'), 'on') AS intake, ${LAST_DAY}, ${FOR_CHILDREN} AS children
        FROM api_key JOIN app ON app.id = api_key.app JOIN workspace ON workspace.id = app.workspace WHERE hash = ? AND ${WORKS} AND status <> 'deleting'`,
     )
     .bind(hash, Date.now())
     .first<Stored<App> & { last_used: number | null; intake: string; last_day: string | null; state: string; restoring: number }>();
   if (!row) return null;
-  const { last_used, ...app } = placed(row);
+  const { last_used, ...found } = placed(row);
+  const app = { ...found, children: !!found.children };
   const now = Date.now();
   // At most once an hour, or a busy key would write a row for each request.
   if (!last_used || last_used < now - HOUR) {

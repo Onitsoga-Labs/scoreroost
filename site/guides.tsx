@@ -4,6 +4,7 @@ import { inWords } from "../worker/app-object/board";
 import { MOST_WEBHOOKS } from "../worker/app-object/outbox";
 import { CARD_DAYS, CREATIONS_OFF_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, FEEDBACK_DAYS, INBOX_DAYS, LATE_DAYS, ONLY_SAVES_DAYS, REFUSED_NAME_DAYS, SAVES_OFF_DAYS } from "../worker/end-dates";
 import { CANNOT, FEEDBACK_NOTICE, OWN_LOGIN, SIGNED_EXAMPLES } from "../worker/guide";
+import { PLATFORMS, STORES } from "../worker/listing-words";
 import { MESSAGE_LIMITS, USUAL } from "../worker/messages";
 import { REASONS, type Reason, statusOf } from "../worker/reasons";
 import { AGENT_KEY_DAYS, MOST_AGENT_KEYS } from "../worker/plan-words";
@@ -610,6 +611,9 @@ const results: Page = {
         An event can also say what the player did, such as <code>{'"actions": [{ "name": "puzzle_done" }]'}</code>, with up to {inside(s.event, "actions").maxItems} actions. An event with actions doesn't need <code>scores</code>. If the player did something several times, add an <code>amount</code> to the action, such as 3 for three wins. Without it, the action counts once. In <Ref id="save-setup">your app's setup</Ref> you choose which <a href="/docs/streaks">streak</a>, <a href="/docs/points">currency</a>, <a href="/docs/goals">achievement or quest</a>, <a href="/docs/leagues">league</a> or <a href="/docs/rules">rule</a> counts each action. An action that nothing counts is ignored.
       </p>
       <p>
+        If your game is on more than one platform, add <code>platform</code> and <code>store</code> to the event, and you can <a href="/docs/stats#sources">compare iOS, Android, Steam and the web</a>.
+      </p>
+      <p>
         Add <code>utc_offset</code>, the player's time zone in minutes from UTC, so that a streak follows the player's own day. It isn't stored, except for a streak with a warning: there your copy stores when the player's day ends, until the streak ends.
       </p>
       <p>
@@ -855,7 +859,7 @@ const players: Page = {
       <ul className="points">
         <li>The player is removed from every board of the app, along with their entries and events. Everyone ranked below them moves up.</li>
         <li>The log of recent events keeps an empty line for up to 7 days: when an event came, and which board refused something and why. It has nothing of the player.</li>
-        <li>Their streaks, points, achievement and quest progress, counters, league places, ratings, seats and moves in matches, places in tournaments, items, used gift codes, purchases, messages to you, devices for push, game saves, shared levels, friends and followers, scores that wait for your server, codes and passkeys are deleted too, and their score cards stop working.</li>
+        <li>Their streaks, points, achievement and quest progress, counters, league places, ratings, the platforms they play on, seats and moves in matches, places in tournaments, items, used gift codes, purchases, messages to you, devices for push, game saves, shared levels, friends and followers, scores that wait for your server, codes and passkeys are deleted too, and their score cards stop working.</li>
         <li>Of a purchase that can be made again, a code without the player's id stays for up to 180 days, so that it can't count twice. After a refund it stays for 400 days. <a href="/docs/privacy">Tell your players</a>.</li>
         <li>
           For 60 days, anything that happened before <code>occurred_at</code> is refused or skipped for that id, so a late retry can't bring the player back.
@@ -1992,11 +1996,13 @@ const noServer: Page = {
 
 /* ---- The numbers of the game ---- */
 
+const keysOf = (words: object) => Object.keys(words).map((word) => `\`${word}\``).join(", ");
+
 const stats: Page = {
   path: "/docs/stats",
   nav: "Player analytics",
   title: "Player analytics for your game | ScoreRoost docs",
-  description: "See who comes back, what players do and where they stop, from the events you already send. Ask players, and count opens by country and platform.",
+  description: "See who comes back, what players do and where they stop, from the events you already send. Ask players, and compare iOS, Android, Steam and the web.",
   body: (
     <>
       <h1>See active, new and returning players</h1>
@@ -2012,6 +2018,20 @@ const stats: Page = {
         <li>
           <code>weeks</code> shows retention for the last 8 weeks: how many players joined in each week, and how many of them had an event at least 7 and at least 30 days later.
         </li>
+      </ul>
+
+      <h2 id="sources">Compare platforms and stores</h2>
+      <p>
+        Add <code>platform</code> to the events you send, and <code>store</code> if you know it. You then see active, new and returning players, opens and actions for each one, such as iOS, Android or Windows from Steam. The lists of players on the Players page show it too, and you can filter them by it.
+      </p>
+      <Json what="POST /v1/events">{{ player: "u_1001", occurred_at: "2026-12-22T18:05:00Z", scores: [{ board: "daily", score: 27 }], platform: "windows", store: "steam" }}</Json>
+      <ul className="points">
+        <li>Every event takes both, and so do <Ref id="set-look">a player's look</Ref>, the scores and actions that <a href="/docs/no-server">a game sends itself</a>, and opens. Set them in each build, such as the one you upload to Steam. ScoreRoost doesn't guess them.</li>
+        <li><code>platform</code> is one of <T>{keysOf({ ...PLATFORMS, other: "" })}</T>. <code>store</code> is one of <T>{keysOf(STORES)}</T>. A store needs a platform.</li>
+        <li><code>sources</code> in the response lists them side by side. Pass one as <code>source=windows/steam</code> to get its days, actions and retention. <code>windows</code> alone is what you sent without a store.</li>
+        <li>Someone who plays on two of them counts in both, and once in the totals. Events without a platform are only in the totals, and an open without one counts as <code>other</code>.</li>
+        <li>With <code>source</code>, a new player is one whose first event ever came from there. On that day they're not returning on any other platform, so <code>new</code> and <code>returning</code> can add up to less than <code>active</code>. Countries, unique visitors, achievements and quests aren't shown by platform.</li>
+        <li><T>{needLine("sources")}</T> In an app made for children, neither is stored with a player.</li>
       </ul>
 
       <h2 id="actions">See what players do</h2>
@@ -2034,7 +2054,7 @@ const stats: Page = {
 
       <h2 id="opens">Count how often your game is opened</h2>
       <p>
-        An open is one start of your game. <T>{needLine("opens")}</T> Add this code where the game starts, with your public key and the platform of the build. For a web game, add its website to the key. The reference has <Ref id="public-open">the list of platforms</Ref>.
+        An open is one start of your game. <T>{needLine("opens")}</T> Add this code where the game starts, with your public key and the platform of the build. You can add the store, such as <code>&store=steam</code>. For a web game, add its website to the key. The reference has <Ref id="public-open">the list of platforms</Ref>.
       </p>
       <Code what="Your web page">{sample("stats", 0)}</Code>
       <p>
@@ -2058,7 +2078,7 @@ const stats: Page = {
       </p>
       <Code what="Your game">{sample("stats", 3)}</Code>
       <p>
-        They are shares of the opens in the last 30 days, not of players, so someone who opens your game ten times counts ten times. You get <code>null</code> until there are 100 opens, and platforms under 5% are added up as <code>other</code>. These counts don't store a platform or a country with any player. A country that you send as a score's segment is stored with that score.
+        They are shares of the opens in the last 30 days, not of players, so someone who opens your game ten times counts ten times. You get <code>null</code> until there are 100 opens, and platforms under 5% are added up as <code>other</code>. These shares never come from what one player played on, and all stores of a platform count together. No country is stored with a player for them. A country that you send as a score's segment is stored with that score.
       </p>
 
       <h2 id="total">Show everyone one number</h2>
@@ -2073,7 +2093,7 @@ const stats: Page = {
 
       <h2 id="kept">What is stored about an open</h2>
       <p>
-        Your copy stores a count per day, country and platform. It stores no player, IP address or browser with it, and sets no cookie. The country is the one Cloudflare reports for the connection. Counts are kept for 25 months.
+        Your copy stores a count per day, country, platform and store. It stores no player, IP address or browser with it, and sets no cookie. The country is the one Cloudflare reports for the connection. Counts are kept for 25 months.
       </p>
       <p>
         Countries with fewer than 5 opens in the days you ask for are added up in <code>other_countries</code>. If there's only one, the next smallest is added to it, so nobody can work out its number.

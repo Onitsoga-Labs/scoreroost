@@ -30,7 +30,7 @@ import { profileOf, saveProfile } from "./profile";
 import { PUBLIC_KEY, addPublicKey, publicKeysOf, revokePublicKey } from "./public-keys";
 import { REASONS, type Reason } from "./reasons";
 import { report } from "./report";
-import { type Setup as SetupSent, board, boardKey, messageId, newsInput, origins, period, profile, roomId, ruleKey, screenshots, segment, setup, simulate, statsPart, type TemplateInput, webhook } from "./schemas";
+import { type Setup as SetupSent, board, boardKey, messageId, newsInput, origins, period, profile, roomId, ruleKey, screenshots, segment, setup, simulate, source, statsPart, type TemplateInput, webhook } from "./schemas";
 import { reachesOut } from "./studio";
 import { SECRET_KINDS } from "./which-key";
 import { issuesOf } from "./wire";
@@ -674,12 +674,12 @@ function serve(who: Connection) {
     "get_stats",
     {
       title: "Show the numbers of the game",
-      does: "Counts only, by day in UTC: active, new and returning players, how often the game was opened, countries, platforms, how often each action was done, how many players started, finished and stopped in each goal, and how many players of the last 8 weeks came back. `totals` has each counter that all players share, with its number now. `null` means that it was not counted. `visitors` and `visitors_month` are browsers that said yes, only in a web game with `unique_visitors` on. Opens need code in the game that asks players first: read the guide `stats`.",
-      input: statsPart.extend({ app }),
+      does: "Counts only, by day in UTC: active, new and returning players, how often the game was opened, countries, platforms, stores, how often each action was done, how many players started, finished and stopped in each goal, and how many players of the last 8 weeks came back. `totals` has each counter that all players share, with its number now, and is not there with `source`. `null` means that it was not counted. `visitors` and `visitors_month` are browsers that said yes, only in a web game with `unique_visitors` on. Opens need code in the game that asks players first: read the guide `stats`.",
+      input: statsPart.extend({ app, source: source.optional().describe("One line of `sources`, such as `ios` or `windows/steam`: the numbers of that platform or store alone, without countries, visitors, goals and `totals`. Leave it out for the whole app.") }),
     },
-    async ({ app: id, days }) =>
+    async ({ app: id, days, source }) =>
       inApp(id, async (_app, object) => {
-        const [stats, totals] = await Promise.all([object.stats(days), object.totals(false)]);
+        const [stats, totals] = await Promise.all([source === undefined ? object.stats(days) : object.sourceStats(days, source), source === undefined ? object.totals(false) : []]);
         // A number for each day of each action would fill the agent's context. The days of the whole game stay.
         const short = days > 90 && { actions: stats.actions.map(({ by_day: _, ...line }) => line), note: "For more than 90 days, `actions` has no `by_day`. Ask for 90 days or fewer to get it." };
         return say({ ...stats, ...short, ...(totals.length && { totals: totals.map(({ counter, title, value, next_at, public: open }) => ({ counter, title, value, next_at, public: open })) }) });

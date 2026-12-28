@@ -198,7 +198,7 @@ async function fromCache(c: Context, place: Place, what: What, asked: Parameters
   return c.body(res.body!, 200, { "Content-Type": "application/json", ...cache });
 }
 
-type Public = { Bindings: Env; Variables: { app: App; children: boolean } };
+type Public = { Bindings: Env; Variables: { app: App } };
 export const publicReads = new Hono<Public>();
 
 /** What the cache answers when no player asks. */
@@ -248,8 +248,7 @@ publicReads.use("/:key/*", async (c, next) => {
   else if (stopsOld(callOf(c)) && (await updateStop(c.env, found.app, c.req.header("Game-Version")))) c.res = refuse(c, "update_required");
   else if (stopped(c, found.app, true)) c.res = refuse(c, "over_budget");
   else {
-    c.set("app", found.app);
-    c.set("children", !!found.more);
+    c.set("app", { ...found.app, children: !!found.more });
     await next();
   }
   if (c.res.status === 101) return; // An open connection. Its answer takes no header, and a browser reads none.
@@ -384,7 +383,7 @@ publicReads.post("/:key/opens", async (c) => {
   if ("no" in asked) return asked.no;
   const { id, room } = c.var.app;
   // A browser with one of these signals said no already, and in an app made for children nobody can say yes: worker/consent.ts.
-  if (c.var.children || c.req.header("DNT") === "1" || c.req.header("Sec-GPC") === "1") return c.body(null, 204);
+  if (c.var.app.children || c.req.header("DNT") === "1" || c.req.header("Sec-GPC") === "1") return c.body(null, 204);
   const fits = (await c.env.LIMIT_OPEN.limit({ key: `open ${id} ${visitorOf(c.req.raw)}` })).success && (await c.env.LIMIT_PUBLIC.limit({ key: `${id} opens` })).success;
   if (fits) await appObject(c.env, c.var.app).countOpen({ ...asked.ok, country: serverOpen.shape.country.catch("unknown").parse(c.req.raw.cf?.country) }, room);
   return c.body(null, 204);

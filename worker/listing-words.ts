@@ -14,6 +14,18 @@ export const CATEGORIES = {
 };
 export const CATEGORY_WORDS: Record<string, string> = { ...CATEGORIES.game, ...CATEGORIES.app };
 export const PLATFORMS = { web: "Web", ios: "iOS", android: "Android", windows: "Windows", macos: "macOS", linux: "Linux", playstation: "PlayStation", xbox: "Xbox", switch: "Switch" };
+/** Where a player got the game, beside its platform. */
+export const STORES = {
+  steam: "Steam", epic: "Epic Games Store", itch: "itch.io", gog: "GOG", app_store: "App Store", google_play: "Google Play", microsoft: "Microsoft Store", amazon: "Amazon Appstore", samsung: "Galaxy Store",
+  huawei: "AppGallery", crazygames: "CrazyGames", poki: "Poki", newgrounds: "Newgrounds", discord: "Discord", telegram: "Telegram", facebook: "Facebook", other: "Another store",
+};
+/** Where somebody plays, as one text: the platform, and behind it the store when one was named. Such as `ios` or `windows/steam`. */
+export const sourceOf = ({ platform, store }: { platform: string; store?: string }) => (store === undefined ? platform : `${platform}/${store}`);
+/** And back. */
+export function partsOf(source: string): { source: string; platform: string; store: string | null } {
+  const [platform, store = null] = source.split("/") as [string, string?];
+  return { source, platform, store };
+}
 export const STATUSES = { in_the_works: "In the works", early_access: "Early access", out: "Out" };
 export const PLAY_MODES = { alone: "Alone", together: "Together", versus: "Against each other" };
 export const PRICES = { free: "Free", paid: "Paid", free_with_purchases: "Free, with purchases" };

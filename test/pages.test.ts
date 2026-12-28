@@ -1548,7 +1548,7 @@ describe("player names, and boards that the game sends to", () => {
     expect(await find()).not.toHaveProperty("only_names");
     // The list has the one without an event too, and who came last is first.
     const { players, next, ...counts } = (await api(ann, "GET", at)).body;
-    expect([players.map((one: { player: string }) => one.player), next, counts]).toEqual([["p-quiet", "p-bare", "p-named"], null, { counts: { total: 3, new_today: 3 } }]);
+    expect([players.map((one: { player: string }) => one.player), next, counts]).toEqual([["p-quiet", "p-bare", "p-named"], null, { counts: { total: 3, new_today: 3 }, sources: [] }]);
     expect(players[0]).toMatchObject({ name: "KESTREL", last_day: null });
     const one = (await api(ann, "GET", `${at}?limit=2`)).body;
     expect((await api(ann, "GET", `${at}?limit=2&from=${one.next}`)).body).toMatchObject({ players: [{ player: "p-named" }], next: null });

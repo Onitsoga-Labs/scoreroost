@@ -335,9 +335,10 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
  * What a room asks of its app: a running match counts what it used also on a full day, and hears then that it has to end, and a result waits for the next day. A group from the line gets its refusal in a field of its own: test/rooms.test.ts.
  * `setDevice` needs a key in D1 before it writes, and `removeDevice` a device: test/push.test.ts.
  * `rulesFailed` writes over one row of a webhook, after a question that got no good answer: test/rules.test.ts.
+ * `setChildren` takes away where players play when an app is made for children, and writes one mark: test/sources.test.ts.
  * `setMailCode` writes one row for each mail, and the number of mails is the limit: test/player-mail.test.ts.
  */
-const BY_THEMSELVES = ["setMailCode", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "namesBack", "forward", "resetClock", "connectSteam", "newSteamKey", "addCrash", "roomFromLine", "roomStarts", "roomReport", "roomOver", "unseat", "roomTurn", "roomRemind", "setDevice", "removeDevice", "rulesFailed"];
+const BY_THEMSELVES = ["setMailCode", "setChildren", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "namesBack", "forward", "resetClock", "connectSteam", "newSteamKey", "addCrash", "roomFromLine", "roomStarts", "roomReport", "roomOver", "unseat", "roomTurn", "roomRemind", "setDevice", "removeDevice", "rulesFailed"];
 
 const callOf = (made: Fixture, method: string, args: unknown[]) => runInDurableObject(made.app, (app) => (app as unknown as Record<string, (...args: unknown[]) => Promise<any>>)[method]!(...args));
 

@@ -1,13 +1,14 @@
 import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
-import type { PublicKeyLine, Rewards, Stats } from "../worker/contract";
-import { PLATFORMS } from "../worker/listing-words";
+import type { PublicKeyLine, Rewards, SourceLine, SourceStats, Stats } from "../worker/contract";
+import { PLATFORMS, STORES, partsOf } from "../worker/listing-words";
 import { ONLINE } from "../worker/numbers";
 import { askFirst, openLines } from "../worker/open-lines";
 import { useData } from "./api";
 import { short, useApp } from "./app";
 import { Need } from "./privacy";
 import { type Bar, Bars, Lines } from "./chart";
+import { SourcePick, platformName, sourceName, useSources } from "./shared";
 import { Code, Empty, Figure, Go, Icon, Loaded, Meter, Page, Part, Pick, Signed, State, count, useWayTo } from "./ui";
 
 const SPANS = { 7: "7 days", 30: "30 days", 90: "90 days", 364: "12 months" };
@@ -16,37 +17,48 @@ const NOT_YET = "not counted yet";
 const told = (n: number | null) => (n === null ? NOT_YET : count(n));
 const COUNTRIES = new Intl.DisplayNames("en", { type: "region" });
 
-/** Counts of the game, of the days that the person picks. Nothing here names a player. */
+/** Counts of the game, of the days that the person picks, and of one platform or store if they pick one. Nothing here names a player. */
 export function Analytics() {
   const { app, at } = useApp();
   const [span, setSpan] = useState<`${Span}`>("30");
   const days = Number(span) as Span;
-  const stats = useData<Stats>(`${at}/stats?days=${span}`);
+  const [source, setSource] = useState("");
+  const stats = useData<Stats | SourceStats>(`${at}/stats?${new URLSearchParams({ days: span, ...(source && { source }) })}`);
+  const sources = useSources(stats.data);
   const setup = useData<Rewards>(`${at}/setup`);
   return (
     <Page title="Analytics" about="Who plays and comes back, what players do, where they stop, and how often your game is opened.">
-      <Pick label="Which days" hideLabel value={span} onChange={setSpan} options={Object.entries(SPANS).map(([value, label]) => ({ value: value as `${Span}`, label }))} />
+      <div className="row">
+        <Pick label="Which days" hideLabel value={span} onChange={setSpan} options={Object.entries(SPANS).map(([value, label]) => ({ value: value as `${Span}`, label }))} />
+        <SourcePick sources={sources} least={1} value={source} onChange={setSource} />
+      </div>
+      {source && <p className="quiet">These are the numbers for {sourceName(partsOf(source))} alone. Days before your game first named a platform show 0. New players are those whose first event ever came from there. On that day they aren't returning on any other platform, so new and returning can add up to less than active. Countries, unique visitors and where players stop aren't shown by platform.</p>}
       <Loaded from={stats} height="60vh">
-        {(data) => (
-          <>
-            <Tallies data={data} days={days} />
-            {setup.data?.online && app.status === "live" && <OnlineNow />}
-            <PlayersByDay data={data} days={days} />
-            <OpensOf data={data} days={days} />
-            <VisitorsByDay data={data} days={days} />
-            <ComeBack weeks={data.weeks} />
-            <Stops goals={data.goals} />
-            <Does data={data} days={days} />
-            <Part sign="docs" title="What is counted">
-              <p className="quiet">Players are counted from the events you send. A player is new on the day of their first event. Imported players and merged guests are left out of the new ones.</p>
-              <p className="quiet">Actions are totals for each day, by the day on which the event came in. No player is stored with them. What a rule did, and what came from another app of your studio, is left out.</p>
-              <p className="quiet">An open is a count: the day, the country, the platform and how many. We follow no person, and store no player, IP address or browser with it.</p>
-              {data.visitors_month !== null && <p className="quiet">Unique visitors are only the people who said yes in your web game, so the real number is higher. Another browser counts as another visitor. Days cannot be added up, because the same person can come on each of them.</p>}
-              <p className="quiet">Anybody with your public key can send opens, so read them as a trend. Too many from one visitor, or over their part of the day, are left out.</p>
-              <p className="quiet">A day here is a day in UTC{app.test_of ? ", by the real clock and not by the clock of this test app" : ""}.</p>
-            </Part>
-          </>
-        )}
+        {(data) => {
+          const whole = "goals" in data ? data : undefined;
+          return (
+            <>
+              <Tallies data={data} days={days} />
+              {whole && setup.data?.online && app.status === "live" && <OnlineNow />}
+              {whole && <BySource sources={whole.sources} days={days} />}
+              <PlayersByDay data={data} days={days} />
+              <OpensOf data={data} days={days} />
+              {whole && <VisitorsByDay data={whole} days={days} />}
+              <ComeBack weeks={data.weeks} there={whole ? "" : " there"} />
+              {whole && <Stops goals={whole.goals} />}
+              <Does data={data} days={days} />
+              <Part sign="docs" title="What is counted">
+                <p className="quiet">Players are counted from the events you send. A player is new on the day of their first event. Imported players and merged guests are left out of the new ones.</p>
+                <p className="quiet">Actions are totals for each day, by the day on which the event came in. No player is stored with them. What a rule did, and what came from another app of your studio, is left out.</p>
+                <p className="quiet">An open is a count: the day, the country, the platform, the store and how many. We follow no person, and store no player, IP address or browser with it.</p>
+                {!app.for_children && <p className="quiet">An event counts for a platform and a store only when your game names them. An open without a platform counts as Other. Where a player plays is stored with the player. <a href="/docs/stats#sources">How to send them</a></p>}
+                {whole && whole.visitors_month !== null && <p className="quiet">Unique visitors are only the people who said yes in your web game, so the real number is higher. Another browser counts as another visitor. Days cannot be added up, because the same person can come on each of them.</p>}
+                <p className="quiet">Anybody with your public key can send opens, so read them as a trend. Too many from one visitor, or over their part of the day, are left out.</p>
+                <p className="quiet">A day here is a day in UTC{app.test_of ? ", by the real clock and not by the clock of this test app" : ""}.</p>
+              </Part>
+            </>
+          );
+        }}
       </Loaded>
     </Page>
   );
@@ -67,8 +79,10 @@ const Tally = ({ name, now, children }: { name: string; now: number | null; chil
   </div>
 );
 
-function Tallies({ data: { active, span, before, new_from, opens_from, visitors_month, days: list }, days }: { data: Stats; days: Span }) {
+function Tallies({ data, days }: { data: Stats | SourceStats; days: Span }) {
   const { app } = useApp();
+  const { active, span, before, new_from, opens_from, days: list } = data;
+  const visitors_month = "visitors_month" in data ? data.visitors_month : null;
   const then = `in the ${days} days before`;
   const from = (day: string | null) => day !== null && day > list[0]!.day && <span className="quiet small">Counted from {short(day)}</span>;
   return (
@@ -85,6 +99,40 @@ function Tallies({ data: { active, span, before, new_from, opens_from, visitors_
         {visitors_month !== null && <Tally name="Unique visitors this month" now={visitors_month}><span className="quiet small">Only those who said yes</span></Tally>}
       </dl>
       <p className="quiet small">Active means that the player sent an event or played a match on that day. Someone who only signed in, chose a name or was imported isn't counted here, but is on the <Link to={`/app/${app.id}/players`}>Players page</Link>. A returning player counts once for each day they played.</p>
+    </Part>
+  );
+}
+
+/** Each platform and store beside the others. Only those with a player or an open in these days. */
+function BySource({ sources, days }: { sources: SourceLine[]; days: Span }) {
+  if (!sources.length) return null;
+  const columns: [name: string, of: (line: SourceLine) => number][] = [
+    ["Active today", ({ active }) => active.today],
+    ["This week", ({ active }) => active.week],
+    ["This month", ({ active }) => active.month],
+    ["New", (line) => line.new],
+    ["Returning", ({ returning }) => returning],
+    ...(sources.some(({ opens }) => opens !== null) ? [["Opens", ({ opens }: SourceLine) => opens ?? 0] as [string, (line: SourceLine) => number]] : []),
+  ];
+  return (
+    <Part sign="app" title="By source">
+      <table className="table">
+        <thead>
+          <tr>
+            <th scope="col">Source</th>
+            {columns.map(([name]) => <th key={name} scope="col" className="n">{name}</th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {sources.map((line) => (
+            <tr key={line.source}>
+              <td data-name="Source">{sourceName(line)}</td>
+              {columns.map(([name, of]) => <td key={name} data-name={name} className="n">{count(of(line))}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="quiet small">Someone who plays on two of these counts in both, and once in the total. On their first day in your game, they are new where they started, and neither new nor returning on the others. New, returning and opens are of these {days} days. A platform without a store is for what your game sent without one.</p>
     </Part>
   );
 }
@@ -114,30 +162,31 @@ export function OnlineNow() {
   );
 }
 
-type Day = Stats["days"][number];
+type Day = SourceStats["days"][number];
 /** A year has a bar for each 7 days, or a phone could not show one. A number that was not counted on one of them is not known for all. */
 function barsOf(days: Day[]) {
   if (days.length <= 90) return days;
   const add = (a: number | null, b: number | null) => (a === null || b === null ? null : a + b);
   return Array.from({ length: Math.ceil(days.length / 7) }, (_, i) =>
-    days.slice(i * 7, i * 7 + 7).reduce((all, day) => ({ day: all.day, active: all.active + day.active, new: add(all.new, day.new), returning: add(all.returning, day.returning), opens: add(all.opens, day.opens), visitors: null })),
+    days.slice(i * 7, i * 7 + 7).reduce((all, day) => ({ day: all.day, active: all.active + day.active, new: add(all.new, day.new), returning: add(all.returning, day.returning), opens: add(all.opens, day.opens) })),
   );
 }
 const nameOf = (day: string, days: Span) => (days === 364 ? new Date(day).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : short(day));
 const EACH_WEEK = "Each bar is 7 days added up, from the day it names.";
 
-function PlayersByDay({ data, days }: { data: Stats; days: Span }) {
+function PlayersByDay({ data, days }: { data: Stats | SourceStats; days: Span }) {
+  const whole = "goals" in data; // On one source, somebody can have their first day without being new there.
   const year = days === 364;
   const bars = barsOf(data.days).map((line): Bar => ({
     name: nameOf(line.day, days),
     value: line.active,
     part: line.returning,
     cells: [told(line.new), told(line.returning), count(line.active)],
-    about: line.new === null ? <span>{count(line.active)} active, new players {NOT_YET}</span> : <><span>{count(line.new)} new</span><span>{told(line.returning)} returning</span></>,
+    about: line.new === null ? <span>{count(line.active)} active, new players {NOT_YET}</span> : <><span>{count(line.new)} new</span><span>{told(line.returning)} returning</span>{!whole && <span>{count(line.active)} active</span>}</>,
   }));
   return (
     <Part sign="player" title="New and returning players">
-      <Bars what={`New and returning players, ${year ? "by 7 days" : "by day"}, in UTC`} names={[year ? "7 days from" : "Day", "New", "Returning", year ? "Both" : "Active"]} parts={["Returning", "New"]} bars={bars} note={year ? `${EACH_WEEK} A player counts once for each day they played.` : undefined} />
+      <Bars what={`New and returning players, ${year ? "by 7 days" : "by day"}, in UTC`} names={[year ? "7 days from" : "Day", "New", "Returning", year && whole ? "Both" : "Active"]} parts={["Returning", whole ? "New" : "First day in the game"]} bars={bars} note={year ? `${EACH_WEEK} A player counts once for each day they played.` : undefined} />
     </Part>
   );
 }
@@ -153,9 +202,11 @@ function VisitorsByDay({ data, days }: { data: Stats; days: Span }) {
   );
 }
 
-function OpensOf({ data, days }: { data: Stats; days: Span }) {
+function OpensOf({ data, days }: { data: Stats | SourceStats; days: Span }) {
   const [code, setCode] = useState(false); // Whether the code was opened. It reads more, so not before.
   useWayTo("code"); // From the switch for unique visitors.
+  const whole = "goals" in data ? data : undefined;
+  if (!whole && !data.span.opens) return null; // The tally says it.
   if (data.opens_from === null)
     return (
       <Part sign="stats" title="Count how often your game is opened" id="code">
@@ -166,27 +217,29 @@ function OpensOf({ data, days }: { data: Stats; days: Span }) {
   const year = days === 364;
   const sum = data.span.opens ?? 0;
   const bars = barsOf(data.days).map(({ day, opens }): Bar => ({ name: nameOf(day, days), value: opens ?? 0, cells: [told(opens)], about: <span>{opens === null ? `Opens ${NOT_YET}` : `${count(opens)} ${opens === 1 ? "open" : "opens"}`}</span> }));
-  const countries = [
-    ...data.countries.map(({ country, opens }) => ({ name: country === "unknown" ? "Unknown" : (COUNTRIES.of(country) ?? country), n: opens })),
-    ...(data.other_countries ? [{ name: "Other countries", n: data.other_countries }] : []),
+  const countries = whole && [
+    ...whole.countries.map(({ country, opens }) => ({ name: country === "unknown" ? "Unknown" : (COUNTRIES.of(country) ?? country), n: opens })),
+    ...(whole.other_countries ? [{ name: "Other countries", n: whole.other_countries }] : []),
   ];
   return (
     <>
       <Part sign="stats" title="Opens" id="code">
         <Bars what={`Opens, ${year ? "by 7 days" : "by day"}, in UTC`} names={[year ? "7 days from" : "Day", "Opens"]} bars={bars} note={year ? EACH_WEEK : undefined} />
-        <details onToggle={() => setCode(true)}>
-          <summary>Show the code for your game</summary>
-          {code && <OpenLine />}
-        </details>
+        {whole && (
+          <details onToggle={() => setCode(true)}>
+            <summary>Show the code for your game</summary>
+            {code && <OpenLine />}
+          </details>
+        )}
       </Part>
-      {sum > 0 && (
+      {whole && countries && sum > 0 && (
         <>
           <Part sign="country" title="Countries">
             <Shares what="Country" of="Opens" lines={countries} sum={sum} />
-            {data.other_countries > 0 && <p className="quiet small">A country with fewer than 5 opens in these days is under “Other countries”. When only one is that small, the next smallest is there too.</p>}
+            {whole.other_countries > 0 && <p className="quiet small">A country with fewer than 5 opens in these days is under “Other countries”. When only one is that small, the next smallest is there too.</p>}
           </Part>
           <Part sign="app" title="Platforms">
-            <Shares what="Platform" of="Opens" lines={data.platforms.map(({ platform, opens }) => ({ name: (PLATFORMS as Record<string, string>)[platform] ?? "Other", n: opens }))} sum={sum} />
+            <Shares what="Platform" of="Opens" lines={whole.platforms.map(({ platform, opens }) => ({ name: platformName(platform), n: opens }))} sum={sum} />
           </Part>
         </>
       )}
@@ -278,7 +331,7 @@ function OpenLine() {
               {game === "server" ? (
                 <p className="quiet small">It uses the secret key of your server.</p>
               ) : key ? (
-                <p className="quiet small">Platforms: {[...Object.keys(PLATFORMS), "other"].join(", ")}.</p>
+                <p className="quiet small">Platforms: {[...Object.keys(PLATFORMS), "other"].join(", ")}. You can add a store, such as <code>&store=steam</code>: {Object.keys(STORES).join(", ")}.</p>
               ) : (
                 <div className="row">
                   <Go to={`/app/${app.id}/keys`}>{app.may.manage ? "Make a public key first" : "See the public keys"}</Go>
@@ -292,15 +345,15 @@ function OpenLine() {
   );
 }
 
-/** Of those who joined in each week, how many had an event later. */
-function ComeBack({ weeks }: { weeks: Stats["weeks"] }) {
+/** Of those who joined in each week, how many had an event later. `there`: a word more when it is about one platform or store. */
+function ComeBack({ weeks, there }: { weeks: Stats["weeks"]; there: string }) {
   const later = (n: number | null, joined: number) => (!joined ? <span className="quiet">nobody</span> : n === null ? <span className="quiet">not yet</span> : `${count(n)} (${Math.round((n / joined) * 100)}%)`);
   return (
     <Part sign="players" title="Do players come back?">
       {weeks.some(({ joined }) => joined) ? (
         <div className="stack">
           <p className="quiet small">
-            Each line is the players whose first event came in that week, by UTC. “7 days or more later” means that their last event came that long after their first. These counts can still grow.
+            Each line is the players whose first event{there} came in that week, by UTC. “7 days or more later” means that their last event{there} came that long after their first. These counts can still grow.
           </p>
           <table className="table">
             <thead>
@@ -322,11 +375,11 @@ function ComeBack({ weeks }: { weeks: Stats["weeks"] }) {
               ))}
             </tbody>
           </table>
-          <p className="quiet small">This table has only the players who are still here. The counts by day above stay as they were, so after you delete players those are higher. A deletion can take an hour to show here. Imported players count from their oldest result, so an import can make these counts wrong.</p>
+          <p className="quiet small">This table has only the players who are still here. The counts by day above stay as they were, so after you delete players those are higher. A deletion can take an hour to show here.{!there && " Imported players count from their oldest result, so an import can make these counts wrong."}</p>
         </div>
       ) : (
-        <Empty title="No player joined in the last 8 weeks">
-          <p className="quiet">Players show here after their first event.</p>
+        <Empty title={`No player joined${there} in the last 8 weeks`}>
+          <p className="quiet">Players show here after their first event{there}.</p>
         </Empty>
       )}
     </Part>
@@ -394,7 +447,9 @@ function Stops({ goals }: { goals: Stats["goals"] }) {
 
 const TRENDS = 5; // The chart has 5 lines at most.
 /** How often each action was done. */
-function Does({ data: { actions, other_actions, actions_from, days: list }, days }: { data: Stats; days: Span }) {
+function Does({ data, days }: { data: Stats | SourceStats; days: Span }) {
+  const { actions, other_actions, actions_from, days: list } = data;
+  const whole = "goals" in data;
   const { at } = useApp();
   const year = days === 364;
   // Each line begins at the first day on which they were counted. In a year a point is 7 days, as a bar is.
@@ -426,19 +481,21 @@ function Does({ data: { actions, other_actions, actions_from, days: list }, days
               ...(other_actions ? [{ name: "Other actions", n: other_actions }] : []),
             ]}
           />
-          <div className="stack tight">
-            <div>
-              <a className="button" href={`${at}/stats/csv?days=${days}`} download>
-                <Icon name="download-simple" />
-                Save the daily counts as CSV
-              </a>
+          {whole && (
+            <div className="stack tight">
+              <div>
+                <a className="button" href={`${at}/stats/csv?days=${days}`} download>
+                  <Icon name="download-simple" />
+                  Save the daily counts as CSV
+                </a>
+              </div>
+              <p className="quiet small">For a spreadsheet: how often each action was done on each of these {days} days. Counts only, without players.</p>
             </div>
-            <p className="quiet small">For a spreadsheet: how often each action was done on each of these {days} days. Counts only, without players.</p>
-          </div>
+          )}
         </div>
       ) : (
         <Empty title={points.length ? "No action in these days" : "Actions are not counted yet"}>
-          <p className="quiet">{points.length ? "Send actions with your events, such as shop_opened. Each one is counted here, even if no reward uses it." : `They are counted from ${short(actions_from!)}.`}</p>
+          <p className="quiet">{points.length ? `${whole ? "Send actions with your events, such as shop_opened." : "Send actions from your server, with the platform in the same event."} Each one is counted here, even if no reward uses it.` : `They are counted from ${short(actions_from!)}.`}</p>
         </Empty>
       )}
     </Part>

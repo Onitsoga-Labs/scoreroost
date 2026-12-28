@@ -32,6 +32,7 @@ import { type App, appOfKey, shut } from "./apps";
 import { noteChange } from "./changes";
 import { sendLines, studioLines, studioOfKey } from "./copies";
 import { takesNew } from "./gate";
+import { sourceOf } from "./listing-words";
 import { countKey } from "./key-use";
 import { isOver } from "./last-day";
 import { visitorOf } from "./limit";
@@ -102,13 +103,16 @@ v1.use(async (c, next) => {
 /** What the address says: the query, and the names in the path, which win. */
 const given = (c: Context) => ({ ...c.req.query(), ...c.req.param() });
 
+/** In an app made for children nothing says where a player plays, as in worker/public.ts. The rest of the call counts, so that no score is lost: worker/consent.ts. */
+const withSource = <Sent extends { platform?: string; store?: string }>({ children }: App, sent: Sent): Sent => (children ? { ...sent, platform: undefined, store: undefined } : sent);
+
 v1.post("/events", upTo(16 * 1024), async (c) => {
   const body = read(c, oneEvent, await json(c));
   if ("no" in body) return body.no;
   const key = keyOf(c);
   if ("no" in key) return key.no;
   const { occurred_at, places, ...rest } = body.ok;
-  return answer(c, await object(c).record({ ...rest, at: occurred_at, key: key.ok }, c.var.app.room, places));
+  return answer(c, await object(c).record({ ...withSource(c.var.app, rest), at: occurred_at, key: key.ok }, c.var.app.room, places));
 });
 
 // Each line has a change of its own, its own key and its own answer. One that does not fit, or is refused, stops no other.
@@ -116,7 +120,7 @@ v1.post("/events/batch", upTo(64 * 1024), async (c) => {
   const body = read(c, eventLines, await json(c));
   if ("no" in body) return body.no;
   const lines = body.ok.events.map((line) => batchLine.safeParse(line));
-  const fit = lines.flatMap(({ data }) => (data ? [data] : [])).map(({ occurred_at, ...line }) => ({ ...line, at: occurred_at }));
+  const fit = lines.flatMap(({ data }) => (data ? [data] : [])).map(({ occurred_at, ...line }) => ({ ...withSource(c.var.app, line), at: occurred_at }));
   const said = fit.length ? await object(c).recordAll(fit, c.var.app.room) : [];
   let next = 0;
   const results = lines.map((line) => {
@@ -206,7 +210,9 @@ v1.post("/opens", upTo(1024), async (c) => {
 
 v1.get("/stats", async (c) => {
   const asked = read(c, statsPart, c.req.query());
-  return "no" in asked ? asked.no : c.json(await object(c).stats(asked.ok.days));
+  if ("no" in asked) return asked.no;
+  const { days, source } = asked.ok;
+  return c.json(source === undefined ? await object(c).stats(days) : await object(c).sourceStats(days, source));
 });
 
 v1.get("/players/:id", async (c) => {
@@ -240,8 +246,8 @@ v1.put("/players/:id", small, async (c) => {
   }
   const body = read(c, lookChange, sent);
   if ("no" in body) return body.no;
-  const { look, name, country, by_player, occurred_at } = body.ok;
-  return answer(c, await object(c).look(id.ok, look, occurred_at, c.var.app.room, name, by_player, country));
+  const { look, name, country, by_player, occurred_at, platform, store } = withSource(c.var.app, body.ok);
+  return answer(c, await object(c).look(id.ok, look, occurred_at, c.var.app.room, name, by_player, country, platform && sourceOf({ platform, store })));
 });
 
 v1.delete("/players/:id", async (c) => {

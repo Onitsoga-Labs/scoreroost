@@ -62,6 +62,7 @@ import { type Fact, type News, beforePurchase, countPurchase, purchaseCounts, pu
 import { PUSH_KV, countOpened, newsReach, pushDue, pushLife, pushOf, pushStats, readPush, removeDevice, setDevice, setPush } from "./app-object/push";
 import { appOfDevice, sendPush, testPush } from "./app-object/push-send";
 import * as finds from "./app-object/find-match";
+import { NO_SOURCES, noSources, setChildren } from "./app-object/sources";
 import * as standIns from "./app-object/stand-ins";
 import * as rooms from "./app-object/rooms";
 import * as cups from "./app-object/tournament";
@@ -111,7 +112,7 @@ export const PROTOCOL = "scoreroost";
 /** In the place of the wakes in a row: the alarm sleeps because the day is full, and not because something failed. */
 const FULL_DAY = -1;
 /** What a reset of a test app keeps: the setup, the webhooks, and what the app used, or a reset would give a new budget. Of news and codes it keeps only what the developer made: `resetClock` puts their counts back. */
-const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "usage_day", "open_day", "visitor_day", "key_day", "news", "code_batch", "code_once"];
+const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "usage_day", "source_day", "open_day", "visitor_day", "key_day", "news", "code_batch", "code_once"];
 
 /** The calls to the outside that one wake can still make. */
 type Calls = { left: number };
@@ -148,6 +149,7 @@ export class AppObject extends DurableObject<Env> {
   #owes = false; // One more has to go.
   #told = 0; // When the last one went.
   #copied = 0; // When the usage last went to D1. Forgotten when the object sleeps, and then the next wake copies it.
+  #slowSources = new Map<string, { at: number; weeks: ReturnType<typeof retention> }>(); // The same for each source that somebody opened.
   #slow: { at: number; weeks: ReturnType<typeof retention>; goals: GoalCounts } | null = null; // Counts only, and an hour old at most.
   #platforms: { at: number; opens: Opens[] } | null = null; // The same, for a read that anybody can send.
   #summing: { done?: Promise<void> } | null = null; // The one that runs. After a reset or a wipe it is another one, or none, and the old one stops.
@@ -198,9 +200,9 @@ export class AppObject extends DurableObject<Env> {
     }, budget);
   }
 
-  /** A player's look, name or both, without a result. A `name` of null takes the name away. */
-  async look(id: string, look: Small | undefined, at: number, budget: Room, name?: string | null, byPlayer = false, country?: string | null) {
-    return this.#spend(budget, () => countLook(this.store, id, look, at, budget, this.store.now(), name, byPlayer, country));
+  /** A player's look, name or source, without a result. A `name` of null takes the name away. */
+  async look(id: string, look: Small | undefined, at: number, budget: Room, name?: string | null, byPlayer = false, country?: string | null, source?: string) {
+    return this.#spend(budget, () => countLook(this.store, id, look, at, budget, this.store.now(), name, byPlayer, country, source));
   }
 
   /* Player names: app-object/player.ts. A name comes with an event or with `look`, or from the player in a game. */
@@ -1362,16 +1364,33 @@ export class AppObject extends DurableObject<Env> {
   }
 
   /**
-   * Saves a profile that says "made for children", or names what has to go off first. The profile is in D1 and the setup is here, so no transaction has both.
+   * Saves a profile. One that says "made for children" names what has to go off first. The profile is in D1 and the setup is here, so no transaction has both.
    * This object is the one place that both ways go through: here D1 is written, and in `saveSetup` it is read, one after the other. So of two calls at once the second
    * sees what the first did. When D1 does not answer, neither of the two is saved.
    */
-  async saveForChildren(actor: Omit<Actor, "role"> | null, app: App, words: ProfileWords) {
+  async saveProfile(actor: Omit<Actor, "role"> | null, app: App, words: ProfileWords) {
     return this.#inTurn(async () => {
       this.store.call();
+      const young = words.for_children === true;
       const on = featuresOn({ ...readSetup(this.store), steam_sync: steamAppOf(this.store) !== null });
       const features = cups.cupsGoOn(this.store) && !on.includes("tournaments") ? [...on, "tournaments" as const] : on; // One that was turned off still goes on to its end.
-      return features.length ? { refused: "not_for_children" as const, features } : { saved: await writeProfile(this.env.DB, actor, app, words), left: this.#ofChildren() };
+      if (young && features.length) return { refused: "not_for_children" as const, features };
+      const saved = await writeProfile(this.env.DB, actor, app, words);
+      // Where players play isn't stored there: consent.ts. The test app goes by the same profile. It goes first, so that a call that failed half way is done again by the next one.
+      if (saved && (young || noSources(this.store))) {
+        const { results: tests } = await this.env.DB.prepare("SELECT id, jurisdiction FROM app WHERE test_of = ? AND status <> 'deleting'").bind(app.id).all<Pick<App, "id" | "jurisdiction">>();
+        for (const test of tests) await appObject(this.env, test).setChildren(young, app.room.rows);
+        await this.setChildren(young, app.room.rows);
+      }
+      return { saved, ...(young && { left: this.#ofChildren() }) };
+    });
+  }
+
+  /** Whether the app is made for children, for what goes by that in here: app-object/sources.ts. Only `saveProfile` says it. */
+  async setChildren(on: boolean, rows: number) {
+    return this.#write(() => {
+      this.#slowSources.clear();
+      this.store.change(this.store.now(), () => setChildren(this.store, on, rows, this.store.now()));
     });
   }
 
@@ -1697,6 +1716,15 @@ export class AppObject extends DurableObject<Env> {
     return { ...stats(this.store, this.store.now(), days), ...(await this.#slowStats()) };
   }
 
+  /** The same for one source: app-object/sources.ts. The weeks read every player there, so they are kept for an hour too. */
+  sourceStats(days: number, source: string) {
+    this.store.call();
+    const now = this.store.now();
+    let slow = this.#slowSources.get(source);
+    if (!slow || now < slow.at || now >= slow.at + HOUR) this.#slowSources.set(source, (slow = { at: now, weeks: retention(this.store, now, source) }));
+    return { ...stats(this.store, now, days, source), weeks: slow.weeks };
+  }
+
   /** The actions of each day, for a file: worker/csv.ts. */
   actionDays(days: number) {
     this.store.call();
@@ -1768,9 +1796,9 @@ export class AppObject extends DurableObject<Env> {
     return findPlayers(this.store, by, text);
   }
 
-  players(limit: number, from?: number) {
+  players(limit: number, from?: number, source?: string) {
     this.store.call();
-    return newestPlayers(this.store, limit, this.store.now(), from);
+    return newestPlayers(this.store, limit, this.store.now(), from, source);
   }
 
   playersOfToday(limit: number, from?: number) {
@@ -1906,9 +1934,9 @@ export class AppObject extends DurableObject<Env> {
   }
 
   /** Who is in one, for our page. It looks at 5,000 players at most, and the Worker asks again, so that events get in between. */
-  segmentPlayers(key: string, limit: number, from?: number) {
+  segmentPlayers(key: string, limit: number, from?: number, source?: string) {
     this.store.call();
-    return segmentPlayers(this.store, key, limit, this.store.now(), from);
+    return segmentPlayers(this.store, key, limit, this.store.now(), from, source);
   }
 
   findInSegment(key: string, by: "name" | "player", text: string) {
@@ -2378,6 +2406,7 @@ export class AppObject extends DurableObject<Env> {
       this.#titles = noPauses();
       this.#rests.clear();
       this.#slow = this.#summing = this.#platforms = null;
+      this.#slowSources.clear();
       return { now: new Date(store.now()).toISOString(), ahead_minutes: 0 };
     });
   }
@@ -2395,6 +2424,7 @@ export class AppObject extends DurableObject<Env> {
     this.#wipes++;
     closeAll(this.ctx); // The rooms heard of it when the app was closed, and before a restore by `endRecords`. A word written now would go with the tables.
     this.#slow = this.#summing = this.#platforms = this.#online = null;
+    this.#slowSources.clear();
     this.#pauses = noPauses();
     this.#unread = noPauses();
     this.#titles = noPauses();
@@ -2406,10 +2436,13 @@ export class AppObject extends DurableObject<Env> {
     const waiting = restore ? [...this.ctx.storage.kv.list<string[]>({ prefix: NAMES_WAIT })].map(([, piece]) => piece) : [];
     const names = !restore || waiting.length ? waiting : keepNames(this.store);
     const left = this.ctx.storage.kv.get("left");
+    const young = this.ctx.storage.kv.get(NO_SOURCES) === "on";
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.store.forget();
-    if (!gone) this.store = this.#open(); // New tables would keep a deleted app at Cloudflare for ever: an object goes only when it is empty.
+    if (gone) return; // New tables would keep a deleted app at Cloudflare for ever: an object goes only when it is empty.
+    this.store = this.#open();
+    if (young) this.ctx.storage.kv.put(NO_SOURCES, "on"); // The profile still says so.
     if (!restore) return;
     const { kv } = this.ctx.storage;
     if (left) kv.put("left", left); // Or a run that comes late would take the empty app for an earlier minute.

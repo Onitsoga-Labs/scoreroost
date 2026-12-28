@@ -60,7 +60,9 @@ export const APP_TABLES: Record<string, End> = {
   merged: { column: "at", days: DELETED_DAYS }, // Into whom a player went, by hashes, so that a restore of an older copy can do it again. It goes with that player too.
   usage_day: { column: "day", days: 760 }, // With how often each action was done. It names nobody.
   key_day: { column: "day", days: 90 }, // How much each secret key read, listed, wrote and deleted, so that a developer can say what a stolen one did. It names nobody.
-  open_day: { column: "day", days: 760 }, // How often the game was opened, by day, country and platform. It names nobody.
+  open_day: { column: "day", days: 760 }, // How often the game was opened, by day, country, platform and store. It names nobody.
+  source_day: { column: "day", days: 760 }, // Players and actions of a day, by platform and store. It names nobody.
+  player_source: "goes with its player", // The platforms and stores where they played: app-object/sources.ts.
   visitor_day: { column: "day", days: 760 }, // How many browsers came for the first time on a day, and in a month, after a yes. It names nobody, and nothing says which browser it was.
   player: "`quiet_days`, QUIET_PLAYER_DAYS at most, a guest after `guest_days`, and a guest made by the game after EMPTY_MADE_DAYS when it has nothing, or ONLY_SAVES_DAYS when it has only saves. The reserved last name of a player goes at `name_was_until`: clean.ts",
   entry: "goes with its player. On a board with `keep_periods` also with its period, LATE_DAYS after that closed at the earliest", // app-object/old-periods.ts

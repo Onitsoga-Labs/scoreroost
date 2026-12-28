@@ -1336,7 +1336,7 @@ describe("the signing keys", () => {
 describe("the analytics page", () => {
   it("reads what the code for the game needs only once it is opened", async () => {
     const { Analytics } = await page("analytics");
-    answer = ({ url }) => (url.includes("/setup") ? {} : { opens_from: "2026-12-01", days: [], span: { opens: 0 }, countries: [], other_countries: 0, platforms: [] });
+    answer = ({ url }) => (url.includes("/setup") ? {} : { opens_from: "2026-12-01", days: [], span: { opens: 0 }, countries: [], other_countries: 0, platforms: [], sources: [], goals: [] });
     const view = show<any>(() => Analytics());
     await settle();
     const opens = inside(one(loaded(view.out), "OpensOf"));

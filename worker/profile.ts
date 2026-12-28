@@ -55,7 +55,7 @@ export async function profilePage(env: Env, app: App) {
 
 /**
  * Writes all the words. What is left out is empty from now on. Without an actor a secret key did it, and worker/calls/studio.ts writes the line.
- * "Made for children" goes through the object of the app, which refuses it while a feature is on that is not for children: worker/children.ts.
+ * It goes through the object of the app, which refuses "made for children" while a feature is on that is not for children: worker/children.ts.
  */
 export async function saveProfile(env: Env, actor: Omit<Actor, "role"> | null, app: App, asked: ProfileWords) {
   if (app.test_of !== null) return { refused: "test_app_profile" as const };
@@ -70,17 +70,13 @@ export async function saveProfile(env: Env, actor: Omit<Actor, "role"> | null, a
     // Its title stands on the page too.
     if (!plain(chosen.title)) return { refused: "board_title_not_listable" as const };
   }
-  let left: Left | undefined;
-  if (words.for_children) {
-    const said = await appObject(env, app).saveForChildren(actor, app, words);
-    if ("refused" in said) return said;
-    if (!said.saved) return { refused: "suspended" as const };
-    left = said.left;
-  } else if (!(await writeProfile(db, actor, app, words))) return { refused: "suspended" as const };
-  return { profile: await profileOf(db, app.id), ...some(left) };
+  const said = await appObject(env, app).saveProfile(actor, app, words);
+  if ("refused" in said) return said;
+  if (!said.saved) return { refused: "suspended" as const };
+  return { profile: await profileOf(db, app.id), ...some(said.left) };
 }
 
-/** Writes words that were checked, with what follows from them. False when the app is not live. Only for `saveProfile` and the object of the app: nothing else may write `for_children`. */
+/** Writes words that were checked, with what follows from them. False when the app is not live. Only for the object of the app: nothing else may write `for_children`. */
 export async function writeProfile(db: D1Database, actor: Omit<Actor, "role"> | null, app: App, words: ProfileWords) {
   const site = words.url === null ? null : new URL(words.url);
   const now = Date.now();

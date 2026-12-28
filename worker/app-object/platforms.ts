@@ -1,9 +1,10 @@
 import type { Platforms } from "../contract";
+import { PLATFORM } from "./stats";
 import { DAY, type Store, dateOf } from "./store";
 
 /**
  * On which platforms a game is opened, for its players: everywhere, and in the country of the one who asks.
- * It comes from the counts of `open_day`, which name nobody. So we keep neither the platform nor the country of a player.
+ * It comes from the counts of `open_day`, which name nobody, and never from what `player_source` has of a player. The store stays with the developer.
  */
 const DAYS = 30;
 /** With fewer opens a share would say something about a few people, so there is none. */
@@ -17,7 +18,7 @@ type Count = { platform: string; opens: number };
 export type Opens = Count & { country: string };
 /** In one read of the days, which can be some ten thousand rows. The object keeps the answer for an hour. */
 export const opensByCountry = (store: Store, now: number) =>
-  store.all<Opens>("SELECT country, platform, sum(count) AS opens FROM open_day WHERE day >= ? GROUP BY country, platform", dateOf(now - store.offset - (DAYS - 1) * DAY));
+  store.all<Opens>(`SELECT country, ${PLATFORM} AS platform, sum(count) AS opens FROM open_day WHERE day >= ? GROUP BY 1, 2`, dateOf(now - store.offset - (DAYS - 1) * DAY));
 
 function shares(counts: Count[]): Platforms["everywhere"] {
   const sum = counts.reduce((n, { opens }) => n + opens, 0);

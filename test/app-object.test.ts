@@ -91,6 +91,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "play_invite (player, other)",
       "player (number) rowid",
       "player_code (player, kind)",
+      "player_source (player, source)",
       "progress (player, rule)",
       "purchase (id)",
       "push (player, kind, key)",
@@ -112,6 +113,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "segment_size (segment) rowid",
       "shared (rule) rowid",
       "sign_in_nonce (hash)",
+      "source_day (day, source)",
       "stand_in (number) rowid",
       "steam_count (who)",
       "steam_gone (steam, board)",
@@ -180,6 +182,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "player (name_reported)",
       "player (name_was)",
       "player_code (hash) unique",
+      "player_source (source, player)",
       "purchase (bought)",
       "purchase (goes)",
       "purchase (player)",
@@ -227,10 +230,11 @@ it("gives an app that runs already what came later, and keeps what is in it", ()
   inside("older", (app, storage) => {
     app.store.change(NOW, () => app.store.all(ENTRY, 1, "PT", 27, -212));
     const all = indexes(storage);
-    storage.sql.exec("DROP INDEX name_check_only");
+    storage.sql.exec("DROP INDEX name_check_only; DROP TABLE player_source; DROP TABLE source_day");
     expect(indexes(storage)).not.toEqual(all);
     createTables(storage);
     expect(indexes(storage)).toEqual(all);
+    expect(storage.sql.exec("SELECT count(*) AS n FROM player_source, source_day").one()).toEqual({ n: 0 });
     expect(storage.sql.exec("SELECT player, score FROM entry").toArray()).toEqual([{ player: 1, score: 27 }]);
   }));
 

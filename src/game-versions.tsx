@@ -8,7 +8,7 @@ import { useApp } from "./app";
 import { api, useAct, useCheck, useData } from "./api";
 import { Rules } from "./boards";
 import "./health.css";
-import { platformName } from "./crashes";
+import { platformName } from "./shared";
 import { Need } from "./privacy";
 import { Ask, Button, Check, Field, Loaded, Part, Pick, Picks, State, Wrong, useTell, useWayTo } from "./ui";
 

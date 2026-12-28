@@ -67,7 +67,7 @@ const NUMBERS: Record<string, Record<string, "player" | "board" | "rule" | "mech
   player: { number: "player" }, entry: { player: "player", board: "board" }, recent: { player: "player", board: "board" }, waiting_score: { player: "player", board: "board" }, tally: { board: "board" }, tally_tie: { board: "board" }, event_key: { player: "player" },
   streak: { player: "player", rule: "rule" }, balance: { player: "player", rule: "rule" }, ledger: { player: "player", rule: "rule" }, flow: { rule: "rule" }, progress: { player: "player", rule: "rule" }, shared: { rule: "rule" }, rare: { rule: "rule" },
   counter: { player: "player", counter: "mechanic" }, ran: { player: "player", rule: "mechanic" }, trial: { rule: "mechanic" }, seat: { player: "player", league: "mechanic" }, rank: { player: "player", league: "mechanic" },
-  segment_size: { segment: "extra" }, save: { player: "player" }, run: { player: "player", board: "board" }, move_code: { player: "player" }, player_code: { player: "player" }, bond: { player: "player", other: "player" }, joined_sign_in: { player: "player" },
+  segment_size: { segment: "extra" }, save: { player: "player" }, run: { player: "player", board: "board" }, move_code: { player: "player" }, player_code: { player: "player" }, player_source: { player: "player" }, bond: { player: "player", other: "player" }, joined_sign_in: { player: "player" },
   creation: { player: "player" }, creation_mark: { player: "player" }, cup: { tournament: "extra" }, cup_player: { player: "player" }, cup_match: { a: "player", b: "player" },
   purchase: { player: "player", product: "extra" }, inbox: { player: "player" }, told: { player: "player" }, news_taken: { player: "player" }, passkey: { player: "player" }, passkey_ask: { player: "player" }, merged: { player: "player" }, steam_player: { player: "player" }, feedback: { player: "player" }, name_check: { number: "player" },
   owned: { player: "player", item: "extra" }, owned_log: { player: "player", item: "extra" }, code_once: { batch: "batch" }, code_used: { player: "player", batch: "batch" },
@@ -216,7 +216,7 @@ const plays = (app: App, player: string, won: number, more: object = {}) =>
   well(appObject(env, app).record({
     player, key: `${player}:${Date.now()}:${won}`, at: Date.now(), look: { avatar: won },
     scores: BOARDS.filter(({ key }) => !["arcade", "levels", "ratings"].includes(key)).map(({ key }) => ({ board: key, score: 100 + won, tiebreak: won, version: won, show: { hat: won } })),
-    actions: [{ name: "won", amount: won }], ...more,
+    actions: [{ name: "won", amount: won }], platform: "windows", store: "steam", ...more,
   } as never, LOTS));
 const GIFT = playerMessage.parse({ title: "For you", text: "A few coins.", gift: [{ currency: "coins", amount: 1 }] });
 const changedOf = (said: object) => (said as { changed_at: string }).changed_at;
@@ -521,6 +521,8 @@ const ANSWERS: Record<string, Answer> = {
   })],
   key_day: TODAY,
   open_day: TODAY,
+  source_day: TODAY,
+  player_source: ["is that of the copy, so where they played since is not known", (copy) => copy],
   visitor_day: TODAY,
   deleted: TODAY,
   streak: COPY,
@@ -903,7 +905,7 @@ const naming = (store: Store, id: string) => {
 /** Tables of the app itself. A table that has something of a player never stands here. */
 const OF_NOBODY = [
   "board", "meta", "rule", "mechanic", "extra", "config", "endpoint", "news", "team", "code_batch", "code_once", "experiment", "cup", // What the developer made.
-  "tally", "tally_tie", "segment_size", "trial", "flow", "shared", "rare", "team_score", "team_goal", "usage_day", "key_day", "open_day", "visitor_day", "pushed", "experiment_day", "crash", "crash_day", "crash_sample", // Counts, and reports without a player.
+  "tally", "tally_tie", "segment_size", "trial", "flow", "shared", "rare", "team_score", "team_goal", "usage_day", "source_day", "key_day", "open_day", "visitor_day", "pushed", "experiment_day", "crash", "crash_day", "crash_sample", // Counts, and reports without a player.
   "room", "steam_count", "steam_state", "creation_left",
   "deleted", "steam_gone", "sign_in_nonce", // By a hash, by the SteamID of somebody who is gone, and by a number that a sign-in uses once.
 ];
@@ -914,7 +916,7 @@ const IN_THE_COPY: Record<string, string> = {
   inbox: "inbox", told: "message_choices", news_taken: "news_gifts", play_invite: "play_invites", invite_link: "invite_links", referral: "came_by_link", grouped: "groups", met: "recent_players", owned: "items", owned_log: "items_log", code_used: "gift_codes", purchase: "purchases",
   merged: "players_merged", room_seat: "rooms", search: "waiting", stand_in: "stand_ins", rating: "ratings", experiment_done: "experiments", creation: "creations", creation_mark: "creation_marks",
   timer: "- when a streak ends, which the streak says", outbox: "- what waits for the developer's server: the goals and the rest say it", name_check: "- the name that waits, which stands beside the name",
-  receiver: "push_devices", push: "- what waits to ring, which the inbox and the rest say", cup_player: "tournaments", cup_match: "- the matches of a player stand in `tournaments`",
+  player_source: "sources", receiver: "push_devices", push: "- what waits to ring, which the inbox and the rest say", cup_player: "tournaments", cup_match: "- the matches of a player stand in `tournaments`",
 };
 /** What two players who have everything don't bring into one: a merge ends it. */
 const ENDS_WITH_A_MERGE = ["play_invite", "player_code"];

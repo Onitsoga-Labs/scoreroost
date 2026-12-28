@@ -1,0 +1,198 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { type Element, all, mount, one, settle, words } from "./hooks";
+
+/* The numbers by platform and store, and the filter of the two lists of players, pressed without a browser (test/hooks.ts). The server is made up. */
+
+let app: any;
+vi.mock("react", async (original) => ({ ...(await original<object>()), ...(await import("./hooks")).hooks }));
+vi.mock("react-router", async (original) => ({
+  ...(await original<object>()),
+  useParams: () => ({ key: "away" }),
+  useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }),
+  useNavigate: () => () => {},
+}));
+vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => ({}), why: () => "", short: (day: string) => day }));
+vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
+vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => () => {} }));
+
+// By a glob, as in test/kit.test.ts: the types of a browser are not here.
+const PAGES = import.meta.glob<Record<string, any>>("../src/{analytics,players,segments}.tsx");
+const page = (name: string) => PAGES[`../src/${name}.tsx`]!();
+
+let urls: string[];
+let answer: (url: URL) => unknown;
+const views: { end: () => void }[] = [];
+const show = <T>(run: () => T) => {
+  const view = mount(run);
+  views.push(view);
+  return view;
+};
+const named = (tree: unknown, name: string) => all(tree, ({ type }) => type?.name === name);
+const inside = (element: Element) => show<any>(() => element.type(element.props));
+/** What the `Loaded` of a page shows. */
+const loaded = (tree: unknown) => {
+  const { props } = named(tree, "Loaded")[0]!;
+  return props.from.data && props.children(props.from.data);
+};
+/** The filter as its choices, or null when it isn't there. */
+const picker = (tree: unknown): any => named(inside(one(tree, "SourcePick")).out, "Pick")[0]?.props ?? null;
+const labels = (tree: unknown) => picker(tree)?.options.map(({ label }: { label: string }) => label);
+
+const source = (name: string, more: object = {}) => {
+  const [platform, store = null] = name.split("/");
+  return { source: name, platform, store, active: { today: 1, week: 2, month: 3 }, new: 4, returning: 5, opens: 6, ...more };
+};
+const DAYS = [{ day: "2026-12-27", active: 3, new: 1, returning: 2, opens: 4 }, { day: "2026-12-28", active: 1, new: 0, returning: 1, opens: 2 }];
+const BOTH = {
+  days: DAYS, active: { today: 1, yesterday: 3, week: 3, week_before: 0, month: 3, month_before: 0 }, span: { new: 1, returning: 3, opens: 6 }, before: { new: 0, returning: 0, opens: 0 },
+  new_from: null, opens_from: "2026-12-01", actions: [{ action: "win", times: 2, amount: 2, by_day: [1, 1] }], other_actions: 0, actions_from: null, weeks: [],
+};
+const stats = (sources: object[]) => ({ ...BOTH, sources, days: DAYS.map((day) => ({ ...day, visitors: null })), visitors_month: null, countries: [{ country: "PT", opens: 6 }], other_countries: 0, platforms: [{ platform: "ios", opens: 6 }], goals: [] });
+const player = (id: string, ...sources: string[]) => ({
+  player: id, handle: id, name: null, tag: null, label: id, first_event_at: "2026-12-20T09:00:00Z", last_day: "2026-12-22", ...(sources.length && { sources: sources.map((name) => ({ ...source(name), first_day: "2026-12-20", last_day: null })) }),
+});
+
+beforeEach(() => {
+  vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {}, getElementById: () => null, querySelector: () => null });
+  app = { id: "a1", name: "Nest", status: "live", test_of: null, ahead: 0, for_children: false, workspace: { id: "w", name: "Night Owl" }, may: { boards: true, manage: true, clear: true }, boards: [] };
+  urls = [];
+  vi.stubGlobal("fetch", async (url: string) => {
+    urls.push(url.replace("/api/apps/a1", ""));
+    return Response.json(await answer(new URL(url, "https://x.test")));
+  });
+});
+afterEach(() => {
+  for (const view of views.splice(0)) view.end();
+  vi.unstubAllGlobals();
+});
+
+describe("Analytics by source", () => {
+  const open = async (sources: object[]) => {
+    const { Analytics } = await page("analytics");
+    answer = (url) => (url.pathname.endsWith("/stats") ? (url.searchParams.has("source") ? { ...BOTH, source: url.searchParams.get("source"), sources } : stats(sources)) : { online: false });
+    const view = show(() => Analytics());
+    await settle();
+    return view;
+  };
+
+  it("puts the sources side by side, with everything first in the filter", async () => {
+    const view = await open([source("ios"), source("windows/steam", { active: { today: 7, week: 8, month: 9 } }), source("web/other"), source("other")]);
+    expect(labels(view.out)).toEqual(["Everything", "iOS", "Windows, Steam", "Web, another store", "Other"]);
+    const table = inside(one(loaded(view.out), "BySource")).out;
+    const rows = all(table, ({ type }) => type === "tr").map((row) => all(row, ({ type }) => type === "th" || type === "td").map((cell) => words(cell)));
+    expect(rows.slice(0, 3)).toEqual([["Source", "Active today", "This week", "This month", "New", "Returning", "Opens"], ["iOS", "1", "2", "3", "4", "5", "6"], ["Windows, Steam", "7", "8", "9", "4", "5", "6"]]);
+    // On a phone each value stands beside its name.
+    expect(all(table, ({ type }) => type === "td").every(({ props }) => props["data-name"])).toBe(true);
+    expect(words(table)).toContain("counts in both, and once in the total");
+    expect(words(table)).toContain("neither new nor returning on the others");
+  });
+
+  it("has neither the filter nor the table without a source, and no column of opens that nobody counted", async () => {
+    const none = await open([]);
+    expect(picker(none.out)).toBeNull();
+    expect(inside(one(loaded(none.out), "BySource")).out).toBeNull();
+    const { out } = inside(one(loaded((await open([source("ios", { opens: null })])).out), "BySource"));
+    expect(words(out)).not.toContain("Opens");
+  });
+
+  it("shows one source alone, says what it leaves out, and keeps the filter while it loads and after the source left the list", async () => {
+    const view = await open([source("ios"), source("windows/steam")]);
+    picker(view.out).onChange("windows/steam");
+    await Promise.resolve();
+    expect([loaded(view.out), labels(view.out)]).toEqual([undefined, ["Everything", "iOS", "Windows, Steam"]]);
+    await settle();
+    expect(urls.at(-1)).toBe("/stats?days=30&source=windows%2Fsteam");
+    const tree = loaded(view.out);
+    expect(["Tallies", "PlayersByDay", "OpensOf", "ComeBack", "Does"].map((name) => named(tree, name).length)).toEqual([1, 1, 1, 1, 1]);
+    expect(["BySource", "VisitorsByDay", "Stops", "OnlineNow"].flatMap((name) => named(tree, name))).toEqual([]);
+    expect(words(view.out)).toContain("aren't shown by platform");
+    // Its parts draw without what is only there for the whole app.
+    expect(words(inside(one(tree, "OpensOf")).out)).not.toContain("Countries");
+    expect(words(inside(one(tree, "Does")).out)).not.toContain("CSV");
+    // An import writes no source, so its warning is about the whole app only. And who began elsewhere is no part of "New" here.
+    const weeks = [{ week: "2026-12-21", joined: 2, after_7: null, after_30: null }];
+    expect(words(inside({ ...one(tree, "ComeBack"), props: { weeks, there: " there" } }).out)).not.toContain("Imported");
+    expect(words(inside({ ...one(tree, "ComeBack"), props: { weeks, there: "" } }).out)).toContain("Imported");
+    expect(one(inside(one(tree, "PlayersByDay")).out, "Bars").props.parts).toEqual(["Returning", "First day in the game"]);
+    expect(words(inside(one(tree, "Tallies")).out)).toBeDefined();
+    answer = () => ({ ...BOTH, source: "windows/steam", sources: [] });
+    one(view.out, "Pick").props.onChange("7");
+    await settle();
+    expect([urls.at(-1), labels(view.out)]).toEqual(["/stats?days=7&source=windows%2Fsteam", ["Everything", "Windows, Steam"]]);
+  });
+});
+
+describe("the lists of players", () => {
+  const LISTS = [
+    ["players", "/players"],
+    ["segments", "/segments/away/players"],
+  ] as const;
+  /** The newest players, or who is in a segment. */
+  const list = async (name: "players" | "segments") => {
+    const pages = await page(name);
+    if (name === "players") return show<any>(() => pages.NewestList({ typed: "", today: false }));
+    const view = show<any>(() => pages.SegmentPlayers());
+    await settle();
+    return inside(loaded(view.out));
+  };
+  const server = (named: string[], lines: object[], next: string | null = null) => {
+    answer = (url) => {
+      if (url.pathname.endsWith("/segments")) return { segments: [{ segment: "away", title: "Away", reads: "", off: false, size: null, players: null, counted_at: null }] };
+      if (url.pathname.endsWith("/events")) return { events: [] };
+      const of = url.searchParams.get("source");
+      const sources = named.map((name) => source(name));
+      if (of === "web") return { sources, counts: { total: 0, new_today: 0 }, players: [], next: null };
+      if (url.searchParams.has("from")) return { players: [player("older")], next: null };
+      return { sources, counts: { total: 2, new_today: 1 }, players: of ? [player("bob", of)] : lines, next: of ? null : next };
+    };
+  };
+
+  for (const [name, path] of LISTS)
+    it(`say where each player plays, and ${path} can be read for one source`, async () => {
+      server(["ios", "windows/steam", "web"], [player("ann", "ios", "windows/steam"), player("bob")], "7");
+      const view = await list(name);
+      await settle();
+      expect(labels(view.out)).toEqual(["Everything", "iOS", "Windows, Steam", "Web"]);
+      const rows = () => named(loaded(view.out), "Lines")[0]!;
+      const items = all(inside(rows()).out, ({ type }) => type === "li");
+      expect(items.map((item) => named(item, "Signed").map((sign) => words(sign)))).toEqual([["iOS", "Windows, Steam"], []]);
+      // A further page of all players isn't in the list of one source.
+      one(loaded(view.out), "Button", ({ children }) => children === "Show more").props.onClick();
+      await settle();
+      expect(rows().props.list.map(({ player }: { player: string }) => player)).toEqual(["ann", "bob", "older"]);
+      picker(view.out).onChange("windows/steam");
+      await settle();
+      expect(urls.at(-1)).toBe(`${path}?source=windows%2Fsteam`);
+      expect(rows().props.list.map(({ player }: { player: string }) => player)).toEqual(["bob"]);
+      picker(view.out).onChange("web");
+      await settle();
+      expect(words(loaded(view.out))).toMatch(/has played on Web\./);
+      expect(labels(view.out)).toHaveLength(4);
+    });
+
+  it("have no filter with one source or none, and never read the numbers for it", async () => {
+    server(["ios"], [player("ann", "ios")]);
+    const single = await list("players");
+    await settle();
+    expect(picker(single.out)).toBeNull();
+    server([], [player("ann")]);
+    const none = await list("players");
+    await settle();
+    expect(picker(none.out)).toBeNull();
+    expect(urls.filter((url) => url.startsWith("/stats"))).toEqual([]);
+  });
+
+  it("have no filter on the list of who played today", async () => {
+    server(["ios", "web"], [player("ann", "ios")]);
+    const { NewestList } = await page("players");
+    const view = show<any>(() => NewestList({ typed: "", today: true }));
+    await settle();
+    expect([named(view.out, "SourcePick"), urls]).toEqual([[], ["/players?played=today"]]);
+  });
+
+  it("lead to a player's page that says where they play, and when they last did", async () => {
+    const { PlaysOn } = await page("players");
+    const sources = [{ ...source("windows/steam"), first_day: "2026-12-20", last_day: "2026-12-22" }, { ...source("ios"), first_day: "2026-12-21", last_day: null }];
+    expect(all(show<any>(() => PlaysOn({ sources })).out, ({ props }) => props?.className === "row").map((line) => words(line))).toEqual([expect.stringMatching(/Windows, Steam\s*last on\s*2026-12-22/), expect.stringMatching(/iOS\s*no event there yet/)]);
+  });
+});
