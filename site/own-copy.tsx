@@ -166,7 +166,7 @@ export const ownCopyBody = (button: string) => (
         </table>
         <h3 id="button-domain">Use your own domain</h3>
         <p>
-          You can also set the address later. In <code>wrangler.jsonc</code>, change <code>CUSTOM_DOMAIN</code> to your subdomain and commit. The build adds the DNS record and the certificate. It stops if the subdomain already has a DNS record or belongs to another Worker.
+          You can also set the address later. In <code>wrangler.jsonc</code>, change <code>CUSTOM_DOMAIN</code> to your subdomain and commit. The build adds the DNS record and the certificate. Do not open the address before the build is done: your network could remember for half an hour that it was not there. The build stops if the subdomain already has a DNS record or belongs to another Worker.
         </p>
         <p>The address on workers.dev then stops working, so choose the address before your game uses it.</p>
         <h3 id="button-login">Create the application for Cloudflare's login</h3>

@@ -191,9 +191,19 @@ export async function buildFor(hands: Hands, site: string, { name, account }: { 
   return config;
 }
 
+const found = z.object({ Status: z.number(), Answer: z.array(z.object({ type: z.number(), data: z.string() })).default([]) });
+/** Reaches an address that may be a second old. The DNS server of a network remembers "not found" for up to half an hour, so nobody asks it: Cloudflare's own knows the address at once. */
+export async function near(hands: Hands, address: string) {
+  const { host, pathname } = new URL(address);
+  const read = found.safeParse(await (await hands.fetch(`https://cloudflare-dns.com/dns-query?name=${host}&type=A`, { headers: { Accept: "application/dns-json" } }))?.json().catch(() => null));
+  if (!read.success) return hands.fetch(address); // This network does not let us ask there.
+  const ip = read.data.Answer.find(({ type, data }) => type === 1 && z.ipv4().safeParse(data).success)?.data;
+  return ip ? hands.fetch(`https://${ip}${pathname}`, { headers: { Host: host }, tls: { serverName: host } } as RequestInit) : null;
+}
+
 /** What games and agents call: the answers, and the first address with a login in front of it. */
 async function look(hands: Hands, site: string) {
-  const answers = await Promise.all(OPEN.map((path) => hands.fetch(site + path)));
+  const answers = await Promise.all(OPEN.map((path) => near(hands, site + path)));
   let shut: string | undefined;
   for (const [i, res] of answers.entries()) if (res && ((res.status >= 300 && res.status < 400) || (res.status === 403 && /\b1050\b/.test(await res.text())))) shut ??= OPEN[i];
   return { answers, shut };

@@ -11,7 +11,7 @@
 import { join } from "node:path";
 import { z } from "zod";
 import { REPO } from "../worker/website";
-import { APPLICATIONS, API, BASE, CONFIG, GUARDED, type Hands, SECRETS, Stop, answering, buildFor, domainName, guardOf, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
+import { APPLICATIONS, API, BASE, CONFIG, GUARDED, type Hands, SECRETS, Stop, answering, buildFor, domainName, guardOf, near, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
 import { readJsonc } from "./scan-build";
 import { shown } from "./version";
 
@@ -155,7 +155,7 @@ export async function deploy(hands: Hands, env: Env) {
   if (!["codes", "cloudflare"].includes(vars.SIGN_IN!)) stop(`SIGN_IN in ${SETTINGS} is "codes" or "cloudflare".`);
   if (vars.SIGN_IN === "cloudflare") {
     const { host } = new URL(site);
-    const found = guardOf((await hands.fetch(site + GUARDED))?.headers.get("Location") ?? null, host);
+    const found = guardOf((await near(hands, site + GUARDED))?.headers.get("Location") ?? null, host);
     if (!found) return stop(`SIGN_IN is "cloudflare", and Cloudflare does not guard ${site}${GUARDED}. Nothing was deployed. First make the application under ${APPLICATIONS}: the address is ${host} and the path is ${GUARDED.slice(1)}. Then ${AGAIN}.`);
     Object.assign(access, { ACCESS_TEAM: found.team, ACCESS_AUD: found.aud });
   }
