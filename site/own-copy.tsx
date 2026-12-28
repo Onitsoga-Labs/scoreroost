@@ -86,14 +86,26 @@ export const ownCopyBody = (button: string) => (
       <>
         <h2 id="button">Deploy with the button</h2>
         <p>
-          Cloudflare's button sets up your copy in the browser, without a terminal. You need a Cloudflare account with R2 turned on, and a GitHub account. GitLab works too, but a copy there can't get new versions.
+          Cloudflare's button sets up your copy in the browser, without a terminal. It creates the database, the storage, the keys and an address on workers.dev for you.
+        </p>
+        <h3 id="button-first">Before you press the button</h3>
+        <ul className="points">
+          <li>
+            <b>Turn on R2.</b> It's Cloudflare's file storage, and your copy keeps its backups and files there. Open <a href="https://dash.cloudflare.com/?to=/:account/r2/overview">the R2 page of your dashboard</a> and follow it to the end. Cloudflare asks for a payment method, even if you stay within the free amount. Only you can do this, so the build stops while R2 is off.
+          </li>
+          <li>
+            <b>Have a GitHub account.</b> Cloudflare puts the code into a new repo there. GitLab works too, but a copy there can't get new versions.
+          </li>
+        </ul>
+        <p>
+          On Cloudflare's Free plan, an account has room for 5 Cron Triggers, which are its scheduled jobs. Your copy uses 3, so other Workers in the account can use 2 at most.
         </p>
         <h3>Set it up</h3>
         <ol className="steps">
           <li>Press the button and sign in to Cloudflare. It puts the code in a new repo of yours.</li>
           <li>Choose a project name. Your Worker, your repo, your database and your storage are all named after it.</li>
           <li>
-            In <code>OPS_ROOT_EMAIL</code>, type your email address. In <code>SETUP_PASSWORD</code>, make up a password of 12 characters or more. You can't see it while you type, so write it down first.
+            In <code>SETUP_PASSWORD</code>, make up a password of 12 characters or more. You can't see it while you type, so write it down first. It lets you in once.
           </li>
           <li>
             Leave <code>CUSTOM_DOMAIN</code> at <code>none</code> to get an address on workers.dev. For an address of your own, type a subdomain such as <code>games.example.com</code>, without <code>https://</code>. Its domain must be in the same Cloudflare account.
@@ -102,29 +114,36 @@ export const ownCopyBody = (button: string) => (
             Leave <code>AUTO_UPDATE</code> at <code>off</code>, or type <code>on</code> to install new versions at night. <a href="#auto-update">An automatic update can break your copy</a>, so read about it first.
           </li>
           <li>
-            Turn off “Enable Preview builds”, because a copy doesn't use them. Leave “Protect with Cloudflare Access” off too. It can put a login in front of the whole copy, and then no game or player gets in. To use Cloudflare's login, <a href="#button-login">set it up after your first sign-in</a>.
+            Leave everything else as it is. Keep “Protect with Cloudflare Access” off, because it can put a login in front of the whole copy, and then no game or player gets in. <a href="#button-login">Cloudflare's login for the people who run the copy</a> is a separate step.
           </li>
-          <li>Start the build and open its log. The last lines have the address of your copy.</li>
+          <li>Start the build and open its log. The last lines have the address of your copy and how to sign in.</li>
           <li>
-            Open <code>/signin</code> at that address and type the same email address and password.
+            Open <code>/signin</code> at that address. Type the email address of your Cloudflare login and the password you made up.
+          </li>
+          <li>
+            Your copy then shows how to turn on <a href="#button-login">Cloudflare's login</a>, so you don't need the password again.
           </li>
         </ol>
         <p>The build also creates your copy's keys and saves them as secrets of the Worker.</p>
+        <h3 id="button-owner">Who owns the copy</h3>
+        <p>
+          The build reads your email address from Cloudflare and saves it as the secret <code>OPS_ROOT_EMAIL</code>. It belongs to the person whose token the build uses. If several people share your Cloudflare account, that can be a colleague, so the log shows its first letter and its domain. To choose another owner, open the Worker in the Cloudflare dashboard, then Settings, Variables and Secrets, and change it there. A build never replaces an owner who is already set.
+        </p>
         <h3>If the build stops</h3>
         <p>The last lines of the log tell you what to fix. Cloudflare can't repeat the first build, so start a new one by committing a small change in your repo, such as a space in <code>README.md</code>.</p>
         <p>
           Sometimes the button stops halfway without an error. Your Worker then says “Hello World”, and your repo has only two files. Delete the Worker and the repo, and press the button again.
         </p>
-        <h3>Sign in again</h3>
+        <h3 id="button-again">Sign in again with a password</h3>
         <p>
           The setup password works once, and only for your address. To sign in again, open the Worker in the Cloudflare dashboard, then Settings, Variables and Secrets. Give <code>SETUP_PASSWORD</code> a new value and press Deploy. The new one also works once.
         </p>
         <p>
-          You can also use it when no code arrives or Cloudflare's login fails. Set a new value and open <code>/signin</code>. Then choose “Use the setup password”, or “I have a code” below Cloudflare's login.
+          You can also use it when no code arrives or Cloudflare's login fails. Set a new value and open <code>/signin</code>. Then choose “Use the setup password”.
         </p>
         <h3>Let other people in</h3>
         <p>
-          A new copy sends no email, so only you can sign in. To change that, open <code>wrangler.jsonc</code> in your repo. Under <code>vars</code> there are three settings that are commented out with two slashes. Remove the slashes, fill in your value and commit. Cloudflare then builds your copy again.
+          A new copy sends no email, so only you can sign in. With <a href="#button-login">Cloudflare's login</a> other people can too, and your copy still needs no email. For the settings below, open <code>wrangler.jsonc</code> in your repo. Under <code>vars</code> there are three settings that are commented out with two slashes. Remove the slashes, fill in your value and commit. Cloudflare then builds your copy again.
         </p>
         <table>
           <thead>
@@ -158,18 +177,23 @@ export const ownCopyBody = (button: string) => (
                 <code>SIGN_IN</code>
               </td>
               <td>
-                Set to <code>cloudflare</code>, people sign in with <a href="#cloudflare">Cloudflare's login</a>.
+                Set to <code>codes</code>, people always use sign-in codes. Without this setting, they use <a href="#cloudflare">Cloudflare's login</a> from the next build after you made its application.
               </td>
-              <td>Create its application with the steps below.</td>
+              <td>Nothing.</td>
             </tr>
           </tbody>
         </table>
         <h3 id="button-domain">Use your own domain</h3>
         <p>
-          You can also set the address later. In <code>wrangler.jsonc</code>, change <code>CUSTOM_DOMAIN</code> to your subdomain and commit. The build adds the DNS record and the certificate. Do not open the address before the build is done: your network could remember for half an hour that it was not there. The build stops if the subdomain already has a DNS record or belongs to another Worker.
+          You can also set the address later. In <code>wrangler.jsonc</code>, change <code>CUSTOM_DOMAIN</code> to your subdomain and commit. The build adds the DNS record and the certificate. Don't open the address before the build is done, because your network can remember for half an hour that it wasn't there. The build stops if the subdomain already has a DNS record or belongs to another Worker.
         </p>
-        <p>The address on workers.dev then stops working, so choose the address before your game uses it.</p>
-        <h3 id="button-login">Create the application for Cloudflare's login</h3>
+        <p>
+          The address on workers.dev then stops working, so choose the address before your game uses it. If people sign in with Cloudflare, add the new address to its application first, with the path <code>auth/cloudflare</code>. Otherwise nobody can sign in that way.
+        </p>
+        <h3 id="button-login">Sign in with Cloudflare</h3>
+        <p>
+          Cloudflare can check who signs in to your copy, so nobody needs a password or a code from us. For that you create an application in your Cloudflare account. You can do it after your first sign-in, or before you press the button if you know which address your copy will have.
+        </p>
         <ol className="steps">
           <li>In the Cloudflare dashboard, open Zero Trust, Access controls, Applications. Create a self-hosted application with a public hostname.</li>
           <li>
@@ -178,9 +202,12 @@ export const ownCopyBody = (button: string) => (
           <li>Add a policy with the action Allow, and list the email addresses that can sign in. Start with your own.</li>
           <li>If someone on the list has no login in your Cloudflare account, add the one-time PIN under Integrations, Identity providers. Cloudflare then emails them a code.</li>
           <li>
-            Set <code>SIGN_IN</code> to <code>cloudflare</code> and commit. The build finds the application by itself, and stops if it is missing.
+            Commit a small change in your repo, such as a space in <code>README.md</code>. The build finds the application and turns the login on. The first build after the button does this too, if the application is already there.
           </li>
         </ol>
+        <p>
+          Once the login is on, a build stops if the application is missing. To go back to codes, set <code>SIGN_IN</code> to <code>codes</code> in <code>wrangler.jsonc</code> and commit.
+        </p>
         <p>If you change the application or the domain later, your copy needs a new build. Commit a small change in your repo to start one.</p>
         <h3>Where the data is stored</h3>
         <p>
@@ -297,7 +324,7 @@ export const ownCopyBody = (button: string) => (
     <p>When someone deletes their account in your copy, Cloudflare keeps its own record of them. That record isn't in the file of their data that they can download from your copy.</p>
     <h3>If Cloudflare's login fails</h3>
     <p>
-      {button && <>In a copy from the button, <a href="#button">set a new setup password</a>. </>}{button ? "In a terminal, create" : "Create"} a code for yourself with <code>bun run code</code> and your address. Then open <code>/signin</code> and choose “I have a code”. {button ? "Both work" : "This works"} even when Cloudflare's login is down.
+      {button && <>In a copy from the button, <a href="#button-again">set a new setup password</a>, open <code>/signin</code> and choose “Use the setup password”. </>}{button ? "In a copy from the terminal, create" : "Create"} a code for yourself with <code>bun run code</code> and your address. Then open <code>/signin</code> and choose “I have a code”. {button ? "Both work" : "This works"} even when Cloudflare's login is down.
     </p>
     <p>
       If you change the domain or delete the application at Cloudflare, run <code>bun run setup login</code> to create a new one.{button && " For a copy from the button, create the application by hand and then start a new build."}

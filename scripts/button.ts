@@ -7,7 +7,9 @@
  *
  * The form of Cloudflare reads wrangler.jsonc, and makes each database and bucket that stands there, anywhere in the world. So none stands there: the first build makes them in the EU, with the name of the project in front. The rest of the settings is in wrangler.app.jsonc.
  * It makes the three keys of the copy when the Worker has none, and never replaces one. No line of the log holds a secret.
+ * Two more things nobody has to type: the owner is who the token of the build belongs to, and people sign in with Cloudflare as soon as it guards the one address for that.
  */
+import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { z } from "zod";
 import { REPO } from "../worker/website";
@@ -21,32 +23,38 @@ const ANOTHER = "If you do not need what is in it, delete it and start a new bui
 const AGAIN = "commit a small change in your repo, such as a space in README.md, and Cloudflare builds it again";
 /** The settings of the person. An update leaves this file alone. */
 const SETTINGS = "wrangler.jsonc";
-/** What the person types in the form of Cloudflare. .dev.vars.example names both. */
+/** What the owner needs to get in. The form of Cloudflare asks for the password (.dev.vars.example), and the build finds the address. */
 const TYPED = ["OPS_ROOT_EMAIL", "SETUP_PASSWORD"] as const;
 const KEYS = ["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET"] as const;
 
 const workerName = z.string().regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/);
 const accountId = z.string().regex(/^[0-9a-f]{32}$/);
 const database = z.object({ uuid: z.uuid(), name: z.string(), jurisdiction: z.string().nullish() });
-const bindings = z.object({ bindings: z.array(z.object({ name: z.string(), type: z.string(), id: z.string().optional(), database_id: z.string().optional(), bucket_name: z.string().optional() })) });
-/** Where a domain would go: the ones that another Worker or a DNS record of the person holds. */
-const changes = z.object({ updated: z.array(z.object({ id: z.string(), modified: z.boolean().optional() })), conflicting: z.array(z.unknown()) });
+const bindings = z.object({ bindings: z.array(z.object({ name: z.string(), type: z.string(), text: z.string().optional(), id: z.string().optional(), database_id: z.string().optional(), bucket_name: z.string().optional() })) });
+/** Where a domain would go: `added` is new, and the others are what this or another Worker or a DNS record of the person holds. */
+const changes = z.object({ added: z.array(z.unknown()).default([]), updated: z.array(z.object({ id: z.string(), modified: z.boolean().optional() })), conflicting: z.array(z.unknown()) });
 type Env = Record<string, string | undefined>;
 
 /** Cloudflare's API with the token of the build. Undefined for a thing that is not there. */
 function cloudflare(hands: Hands, account: string, token: string) {
-  return async function call<T>(what: string, path: string, schema: z.ZodType<T>, { body, eu, none = [] }: { body?: object; eu?: boolean; none?: number[] } = {}): Promise<T | undefined> {
+  return async function call<T>(what: string, path: string, schema: z.ZodType<T>, { body, put, eu, none = [] }: { body?: object; put?: boolean; eu?: boolean; none?: number[] } = {}): Promise<T | undefined> {
     const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json", ...(eu && { "cf-r2-jurisdiction": "eu" }) };
-    const res = (await hands.fetch(`${API}/accounts/${account}/${path}`, { method: body ? "POST" : "GET", headers, ...(body && { body: JSON.stringify(body) }) })) ?? stop(`${what}: Cloudflare's API did not answer. To try once more, ${AGAIN}.`);
+    const res = (await hands.fetch(`${API}/accounts/${account}/${path}`, { method: put ? "PUT" : body ? "POST" : "GET", headers, ...(body && { body: JSON.stringify(body) }) })) ?? stop(`${what}: Cloudflare's API did not answer. To try once more, ${AGAIN}.`);
     const read = reply.safeParse(await res.json().catch(() => null));
     const errors = read.data?.errors ?? [];
     if (errors.some(({ code }) => none.includes(code!)) || (none.length && res.status === 409)) return undefined;
     const said = plain(errors.map(({ code, message }) => `${message} [${code}]`).join(" ")).replaceAll(token, "(token)").slice(0, 300) || `status ${res.status}`;
-    if (errors.some(({ code }) => code === 10042)) return stop(`R2, the file storage of Cloudflare, is off in this account. Turn it on at https://dash.cloudflare.com/${account}/r2/overview, then ${AGAIN}.`);
+    if (errors.some(({ code }) => code === 10042)) return stop(`R2, the file storage of Cloudflare, is off in this account, and only its owner can turn it on. Cloudflare asks for a payment method there: https://dash.cloudflare.com/${account}/r2/overview. Then ${AGAIN}.`);
     if (res.status === 401 || res.status === 403) return stop(`${what}: the token of the build may not do that. It needs D1, Workers R2 Storage and Workers Scripts, each with Edit. Under Settings > Build, this Worker names its token. Open https://dash.cloudflare.com/profile/api-tokens, give that token the rights, then ${AGAIN}. Cloudflare said: ${said}`);
     const answer = schema.safeParse(read.data?.result);
     return res.ok && read.data?.success && answer.success ? answer.data : stop(`${what}: Cloudflare said: ${said}. To try once more, ${AGAIN}.`);
   };
+}
+
+/** The email address of whoever the token of the build belongs to. An account can keep one token for all its builds, so it can be a colleague's. Undefined when the token belongs to nobody or may not say it. */
+async function builder(hands: Hands, token: string) {
+  const said = await (await hands.fetch(`${API}/user`, { headers: { Authorization: `Bearer ${token}` } }))?.json().catch(() => null);
+  return z.object({ success: z.literal(true), result: z.object({ email: z.email() }) }).safeParse(said).data?.result.email;
 }
 
 /** The account of the build. Its token can reach one only, unless somebody made another token. */
@@ -64,7 +72,8 @@ export async function deploy(hands: Hands, env: Env) {
   const [typed, ours] = [SETTINGS, BASE].map((file) => readJsonc(hands.read(file) ?? stop(`${file} is gone. Put it back and commit it.`)));
   const name = workerName.safeParse(env.WRANGLER_CI_OVERRIDE_NAME || typed.name).data ?? stop(`"name" in ${SETTINGS} is no name for a Worker.`);
   const account = await accountOf(hands, env, typed.account_id);
-  const call = cloudflare(hands, account, env.CLOUDFLARE_API_TOKEN ?? stop("This build has no CLOUDFLARE_API_TOKEN. Choose an API token under Settings > Build of the Worker."));
+  const token = env.CLOUDFLARE_API_TOKEN ?? stop("This build has no CLOUDFLARE_API_TOKEN. Choose an API token under Settings > Build of the Worker.");
+  const call = cloudflare(hands, account, token);
 
   // Without this answer nothing goes on: new keys in place of the old ones would end every sign-in, and the deleted lists would no longer know a player.
   const secrets = ((await call("The secrets of the Worker", `workers/scripts/${name}/secrets`, z.array(z.object({ name: z.string() })), { none: [10007] })) ?? []).map((one) => one.name);
@@ -72,28 +81,38 @@ export async function deploy(hands: Hands, env: Env) {
 
   /* The address. It comes before the stores, so that a wrong domain leaves nothing behind. */
   // AUTO_UPDATE is for the workflow in the repo, and the Worker never reads it.
-  const { AUTO_UPDATE = "off", CUSTOM_DOMAIN = "", ...vars } = { MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "codes", ...typed.vars } as Record<string, string>;
+  const { AUTO_UPDATE = "off", CUSTOM_DOMAIN = "", ...vars } = { MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "", ...typed.vars } as Record<string, string>;
   const wish = CUSTOM_DOMAIN.trim().toLowerCase();
   const domain = ["", "none"].includes(wish) ? undefined : (domainName.safeParse(wish).data ?? stop(`CUSTOM_DOMAIN in ${SETTINGS} must be a domain and nothing else, such as scores.example.com. Without one, write "none".`));
+  /** Nothing answers at a new address before the deploy, and a DNS server that is asked too early remembers that. */
+  let fresh = false;
   if (domain) {
     // In a build Wrangler would take the domain from another Worker, or replace the DNS record of a website, without a question.
     const plan = await call(`The domain ${domain}`, `workers/scripts/${name}/domains/changeset?replace_state=true`, changes, { body: [{ hostname: domain }], none: [10007] });
     if (!plan) return stop(`Cloudflare does not know the Worker ${name} yet, so it cannot get the domain ${domain}. Set CUSTOM_DOMAIN in ${SETTINGS} to "none" and commit it. After that build, set it to the domain.`);
     if (plan.conflicting.length) stop(`${domain} has a DNS record already, so something else may use it. Nothing was changed. Write another CUSTOM_DOMAIN into ${SETTINGS} and commit it, or delete that record in Cloudflare first.`);
+    fresh = plan.added.length > 0;
     for (const { id, modified } of plan.updated) {
       const service = modified && (await call(`The domain ${domain}`, `workers/domains/records/${encodeURIComponent(id)}`, z.object({ service: z.string() })))!.service;
       if (service && service !== name) stop(`${domain} belongs to the Worker ${service}. Nothing was changed. Write another CUSTOM_DOMAIN into ${SETTINGS} and commit it.`);
     }
   }
-  const part = !domain && (await call("The address", "workers/subdomain", z.object({ subdomain: z.string().regex(/^[a-z0-9-]+$/) }), { none: [10007] }))?.subdomain;
-  const site = domain ? `https://${domain}` : part ? `https://${name}.${part}.workers.dev` : stop(`This account has no address on workers.dev yet. Open https://dash.cloudflare.com/${account}/workers/subdomain and choose one, then ${AGAIN}.`);
+  const address = z.object({ subdomain: z.string().regex(/^[a-z0-9-]+$/) });
+  let part = !domain && (await call("The address", "workers/subdomain", address, { none: [10007] }))?.subdomain;
+  if (!domain && !part) {
+    // A new account can have none. Each account has one, and the name is taken by nobody else in the world.
+    part = (await call("The address on workers.dev", "workers/subdomain", address, { body: { subdomain: `${name.slice(0, 40)}-${randomBytes(4).toString("hex")}` }, put: true }))!.subdomain;
+    hands.say(`This account had no address on workers.dev, so it gets ${part}.workers.dev. You can change that later at https://dash.cloudflare.com/${account}/workers/subdomain`);
+    fresh = true;
+  }
+  const site = `https://${domain ?? `${name}.${part}.workers.dev`}`;
 
   /* Whose stores are whose: each Worker names the ones that it uses. A name alone does not say it, because an empty store looks free. */
-  const storesOf = async (worker: string) => {
-    const has = await call(`The settings of the Worker ${worker}`, `workers/scripts/${encodeURIComponent(worker)}/settings`, bindings, { none: [10007] });
-    return new Map(has?.bindings.flatMap((one) => { const store = one.type === "d1" ? (one.database_id ?? one.id) : one.type === "r2_bucket" && one.bucket_name; return store ? [[one.name, store] as const] : []; }));
-  };
-  const live = first ? new Map<string, string>() : await storesOf(name);
+  const settingsOf = async (worker: string) => (await call(`The settings of the Worker ${worker}`, `workers/scripts/${encodeURIComponent(worker)}/settings`, bindings, { none: [10007] }))?.bindings ?? [];
+  const storesOf = (has: z.infer<typeof bindings>["bindings"]) =>
+    new Map(has.flatMap((one) => { const store = one.type === "d1" ? (one.database_id ?? one.id) : one.type === "r2_bucket" && one.bucket_name; return store ? [[one.name, store] as const] : []; }));
+  const now = first ? [] : await settingsOf(name);
+  const live = storesOf(now);
   let others: Map<string, string> | undefined;
   /** Stops when another Worker of the account uses this store. Asked only about a store that this copy does not have yet. */
   const mustBeFree = async (what: string, store: string) => {
@@ -101,7 +120,7 @@ export async function deploy(hands: Hands, env: Env) {
       others = new Map();
       const workers = ((await call("The Workers of the account", "workers/scripts", z.array(z.object({ id: z.string() })))) ?? []).map(({ id }) => id).filter((id) => id !== name);
       // An account has 500 Workers at most, and its API takes 1,200 calls in five minutes.
-      for (let i = 0; i < workers.length; i += 20) await Promise.all(workers.slice(i, i + 20).map(async (id) => { for (const used of (await storesOf(id)).values()) others!.set(used, id); }));
+      for (let i = 0; i < workers.length; i += 20) await Promise.all(workers.slice(i, i + 20).map(async (id) => { for (const used of storesOf(await settingsOf(id)).values()) others!.set(used, id); }));
     }
     if (others.has(store)) stop(`${what} belongs to the Worker ${others.get(store)}. So it stays as it is. ${ANOTHER}`);
   };
@@ -111,6 +130,23 @@ export async function deploy(hands: Hands, env: Env) {
   const elsewhere = (what: string): never => stop(`${what} is not in the EU, and it cannot be moved. Nothing was deployed. ${ANOTHER}`);
   /** The name of a store: that of the project and what it is for. 63 letters is the most for a bucket. */
   const called = (what: string) => `${name.slice(0, 50)}-${what}`;
+
+  /* The buckets. They come first, because R2 can be off in a new account, and then nothing is left behind. */
+  const buckets: { bucket_name: string }[] = [];
+  for (const bucket of ours.r2_buckets as { binding: string }[]) {
+    const held = live.get(bucket.binding);
+    const wanted = held ?? called(bucket.binding.toLowerCase());
+    if (await call("The bucket", `r2/buckets/${wanted}`, z.object({ name: z.string() }), { eu: true, none: [10006] })) {
+      if (!held) await mustBeFree(`The bucket ${wanted}`, wanted);
+      if (first && (await call("The bucket", `r2/buckets/${wanted}/objects?per_page=1`, z.array(z.unknown()), { eu: true }))!.length) taken(`The bucket ${wanted}`);
+    } else {
+      if (!first) gone(`The bucket ${wanted}`);
+      hands.say(`Making the bucket ${wanted} in the EU.`);
+      // 10004: there is one of this name, and the call above did not see it in the EU.
+      if (!(await call("The new bucket", "r2/buckets", z.object({ name: z.string() }), { eu: true, body: { name: wanted }, none: [10004] }))) elsewhere(`The bucket ${wanted}`);
+    }
+    buckets.push({ ...bucket, bucket_name: wanted });
+  }
 
   /* The database. */
   const db = await (async () => {
@@ -133,72 +169,79 @@ export async function deploy(hands: Hands, env: Env) {
     if (begun?.name !== "0001_start.sql" || people?.n || studios?.n) taken(`The database ${db.name}`);
   }
 
-  /* The buckets. */
-  const buckets: { bucket_name: string }[] = [];
-  for (const bucket of ours.r2_buckets as { binding: string }[]) {
-    const held = live.get(bucket.binding);
-    const wanted = held ?? called(bucket.binding.toLowerCase());
-    if (await call("The bucket", `r2/buckets/${wanted}`, z.object({ name: z.string() }), { eu: true, none: [10006] })) {
-      if (!held) await mustBeFree(`The bucket ${wanted}`, wanted);
-      if (first && (await call("The bucket", `r2/buckets/${wanted}/objects?per_page=1`, z.array(z.unknown()), { eu: true }))!.length) taken(`The bucket ${wanted}`);
-    } else {
-      if (!first) gone(`The bucket ${wanted}`);
-      hands.say(`Making the bucket ${wanted} in the EU.`);
-      // 10004: there is one of this name, and the call above did not see it in the EU.
-      if (!(await call("The new bucket", "r2/buckets", z.object({ name: z.string() }), { eu: true, body: { name: wanted }, none: [10004] }))) elsewhere(`The bucket ${wanted}`);
-    }
-    buckets.push({ ...bucket, bucket_name: wanted });
-  }
+  /* Cloudflare's login. The team and the audience stand in its own redirect, so nobody has to copy them, and nobody has to say that it is there. */
+  if (!["", "codes", "cloudflare"].includes(vars.SIGN_IN!)) stop(`SIGN_IN in ${SETTINGS} is "codes" or "cloudflare". Without it, people sign in with Cloudflare as soon as it guards ${site}${GUARDED}.`);
+  const { host } = new URL(site);
+  const guard = async () => (vars.SIGN_IN === "codes" ? null : guardOf((await near(hands, site + GUARDED))?.headers.get("Location") ?? null, host));
+  /** A copy that has this login never goes back to codes by itself, such as when the application is gone. */
+  const must = vars.SIGN_IN === "cloudflare" || (!vars.SIGN_IN && now.some(({ name, text }) => name === "SIGN_IN" && text === "cloudflare"));
+  const unguarded = (what: string): never => stop(`This copy signs people in with Cloudflare, and Cloudflare does not guard ${site}${GUARDED}. ${what} Make the application under ${APPLICATIONS}: the address is ${host} and the path is ${GUARDED.slice(1)}. Then ${AGAIN}. To sign in without it, set SIGN_IN in ${SETTINGS} to "codes".`);
+  let login = fresh ? null : await guard();
+  if (must && !login && !fresh) unguarded("Nothing was deployed.");
+  // An application for more than this one address shuts games out, and its list of people is not the one for this copy. So it never becomes the login.
+  const wide = login && (await answering(hands, site, 1)).shut;
+  if (wide) shutOut(hands, name, site, wide, AGAIN);
 
-  /* Cloudflare's login. The team and the audience stand in its own redirect, so nobody has to copy them. */
-  const access = { ACCESS_TEAM: "", ACCESS_AUD: "" };
-  if (!["codes", "cloudflare"].includes(vars.SIGN_IN!)) stop(`SIGN_IN in ${SETTINGS} is "codes" or "cloudflare".`);
-  if (vars.SIGN_IN === "cloudflare") {
-    const { host } = new URL(site);
-    const found = guardOf((await near(hands, site + GUARDED))?.headers.get("Location") ?? null, host);
-    if (!found) return stop(`SIGN_IN is "cloudflare", and Cloudflare does not guard ${site}${GUARDED}. Nothing was deployed. First make the application under ${APPLICATIONS}: the address is ${host} and the path is ${GUARDED.slice(1)}. Then ${AGAIN}.`);
-    Object.assign(access, { ACCESS_TEAM: found.team, ACCESS_AUD: found.aud });
-  }
-
-  /* The secrets that go along: a key that is missing, and what the form gave to the build instead of the Worker. */
+  /* The secrets that go along: a key that is missing, what the form gave to the build instead of the Worker, and an owner when nobody named one. */
   const added = Object.fromEntries([...KEYS.map((key) => [key, newSecret()]), ...TYPED.map((key) => [key, env[key]?.trim()])].filter(([key, value]) => value && !secrets.includes(key!)));
   const has = (key: string) => secrets.includes(key) || key in added;
+  const owner = has("OPS_ROOT_EMAIL") ? undefined : await builder(hands, token);
+  if (owner) added.OPS_ROOT_EMAIL = owner;
 
-  const settings = {
-    ...ours,
-    name,
-    account_id: account,
-    workers_dev: !domain,
-    ...(domain && { routes: [{ pattern: domain, custom_domain: true }] }),
-    d1_databases: [{ ...ours.d1_databases[0], database_name: db.name, database_id: db.uuid, jurisdiction: "eu" }],
-    r2_buckets: buckets.map((bucket) => ({ ...bucket, jurisdiction: "eu" })),
-    vars: { ...vars, AUTH_ORIGIN: site, MCP_URL: `${site}/mcp`, ...access },
-    // Wrangler refuses the deploy for a name that has no value yet. Without an owner the copy runs, and its sign-in page says what is missing.
-    secrets: { required: (ours.secrets.required as string[]).filter(has) },
-  };
-  hands.write(CONFIG, `${JSON.stringify(settings, null, 2)}\n`);
-  hands.say(`Building the copy for ${site}.`);
-  const config = await buildFor(hands, site, { name, account }, AGAIN);
-
-  const said = `Read what Wrangler says above, then ${AGAIN}.`;
   // Cloudflare keeps the way back. Nobody should have to work out the minute from a log.
   if (!first) hands.say(`If this version breaks the database ${db.name}, Cloudflare can take it back to ${new Date().toISOString()}: https://developers.cloudflare.com/d1/reference/time-travel/`);
-  if (!(await hands.wrangler(["d1", "migrations", "apply", "DB", "--remote", "-c", CONFIG], { account, show: true })).ok) stop(`The database did not get its tables, and nothing was deployed. ${said}`);
-  try {
-    if (Object.keys(added).length) hands.write(SECRETS, JSON.stringify(added));
-    if (!(await hands.wrangler(["deploy", ...(Object.keys(added).length ? ["--secrets-file", SECRETS] : []), "-c", config], { account, show: true })).ok) stop(`The deploy stopped. ${said}`);
-  } finally {
-    if (hands.read(SECRETS)) hands.write(SECRETS, ""); // The build may keep files for the next one.
-  }
+  /** Builds the copy and puts it online. */
+  const send = async () => {
+    const settings = {
+      ...ours,
+      name,
+      account_id: account,
+      workers_dev: !domain,
+      ...(domain && { routes: [{ pattern: domain, custom_domain: true }] }),
+      d1_databases: [{ ...ours.d1_databases[0], database_name: db.name, database_id: db.uuid, jurisdiction: "eu" }],
+      r2_buckets: buckets.map((bucket) => ({ ...bucket, jurisdiction: "eu" })),
+      vars: { ...vars, AUTH_ORIGIN: site, MCP_URL: `${site}/mcp`, SIGN_IN: login || must ? "cloudflare" : "codes", ACCESS_TEAM: login?.team ?? "", ACCESS_AUD: login?.aud ?? "" },
+      // Wrangler refuses the deploy for a name that has no value yet. Without an owner the copy runs, and its sign-in page says what is missing.
+      secrets: { required: (ours.secrets.required as string[]).filter(has) },
+    };
+    hands.write(CONFIG, `${JSON.stringify(settings, null, 2)}\n`);
+    hands.say(`Building the copy for ${site}.`);
+    const config = await buildFor(hands, site, { name, account }, AGAIN);
 
-  const { shut, runs } = await answering(hands, site, domain ? 100 : 40); // A new domain first gets its certificate.
-  if (shut) shutOut(hands, name, site, shut, AGAIN);
+    const said = `Read what Wrangler says above, then ${AGAIN}.`;
+    if (!(await hands.wrangler(["d1", "migrations", "apply", "DB", "--remote", "-c", CONFIG], { account, show: true })).ok) stop(`The database did not get its tables, and nothing was deployed. ${said}`);
+    try {
+      if (Object.keys(added).length) hands.write(SECRETS, JSON.stringify(added));
+      if (!(await hands.wrangler(["deploy", ...(Object.keys(added).length ? ["--secrets-file", SECRETS] : []), "-c", config], { account, show: true })).ok) stop(`The deploy stopped. ${said}`);
+    } finally {
+      if (hands.read(SECRETS)) hands.write(SECRETS, ""); // The build may keep files for the next one.
+    }
+  };
+  const well = async () => {
+    const { shut, runs } = await answering(hands, site, domain || fresh ? 100 : 40); // A new address first gets its certificate.
+    if (shut) shutOut(hands, name, site, shut, AGAIN);
+    return runs;
+  };
+  await send();
+  const at = `Workers & Pages > ${name} > Settings > Variables and Secrets`;
+  // Said at once, because the next build finds the secret and no longer knows whose it is. The log can be open to others in the account, so it has no whole address.
+  if (owner) hands.say(`The owner of this copy is ${owner[0]}...${owner.slice(owner.indexOf("@"))}: the token of this build belongs to that login of Cloudflare. If that is not you, change OPS_ROOT_EMAIL under ${at}.`);
+  let runs = await well();
+  // Only now does the new address say whether somebody made the application for it already.
+  if (runs && fresh && (login = await guard())) {
+    hands.say(`Cloudflare guards ${site}${GUARDED}, so people sign in with Cloudflare. This needs one more build.`);
+    await send();
+    runs = await well();
+  }
   // The build is red then, and nobody takes a copy that answers with errors for a good one.
-  if (!runs) stop(`The copy is deployed, and ${site}/health does not answer as it should. A new address can need some minutes, so open that page first. If it says "ok": true, your copy runs, and you can sign in at ${site}/signin. If not, look for the error in Cloudflare, under Workers & Pages > ${name} > Observability.`);
+  if (!runs) stop(`The copy is deployed, and ${site}/health does not answer as it should. A new address can need some minutes, so open that page first. If it says "ok": true, your copy runs. If not, look for the error in Cloudflare, under Workers & Pages > ${name} > Observability.`);
   hands.say(`\nYour copy runs at ${site}`);
-  const missing = TYPED.filter((key) => !has(key) && (first || key === "OPS_ROOT_EMAIL"));
-  if (missing.length) hands.say(`Nobody can sign in yet. Open Workers & Pages > ${name} > Settings > Variables and Secrets, and add ${missing.join(" and ")} as secrets. The page ${site}/docs/your-own-copy#button says what they are.`);
-  else if (first) hands.say(`Sign in at ${site}/signin with the email address and the setup password that you gave Cloudflare. The password works once.`);
+  if (must && !login) unguarded("So nobody can sign in that way yet.");
+  const missing = TYPED.filter((key) => !has(key) && (key === "OPS_ROOT_EMAIL" || (first && !login)));
+  if (missing.length) hands.say(`Nobody can sign in yet. Open ${at}, and add ${missing.join(" and ")} as secrets. The page ${site}/docs/your-own-copy#button says what they are.`);
+  else if (login) hands.say(`Sign in with Cloudflare at ${site}/signin`);
+  else if (first) hands.say(`Sign in at ${site}/signin with the email address of the owner and the setup password that you gave Cloudflare. The password works once.`);
+  if (!login && vars.SIGN_IN !== "codes") hands.say(`Cloudflare's login is off, because Cloudflare does not guard ${site}${GUARDED}. How to turn it on: ${site}/docs/your-own-copy#button-login`);
   const link = updateLink(hands, env.WORKERS_CI_BRANCH);
   const auto = new RegExp(`^(?:${YES})$`, "i").test(AUTO_UPDATE);
   if (link) hands.say(`\nThis copy cannot get new versions yet. To add that, open this link and press Commit changes:\n${link}`);

@@ -1,4 +1,5 @@
 import { sealed } from "./auth";
+import { byCloudflare } from "./cloudflare-login";
 import type { OpsMail, SetupStep, TestMail } from "./contract";
 import { midnight, takeOne } from "./limit";
 import { canMail, deliver, isOwner } from "./mail";
@@ -21,9 +22,9 @@ const codeOf = (user: string) => `alert code ${user}`;
 const triesOf = (user: string) => `alert code tries ${user}`;
 const valueOf = (user: string, to: string, code: string) => sealed(`alerts ${user} ${to.toLowerCase()} ${code}`);
 
-const STEPS: SetupStep[] = ["plan", "mail", "who", ...(LIST.open ? (["list"] as const) : [])];
+const stepsOf = (env: Env): SetupStep[] => [...(env.SETUP_PASSWORD && !byCloudflare(env) ? (["login"] as const) : []), "plan", "mail", "who", ...(LIST.open ? (["list"] as const) : [])];
 /** The step of "Set up this copy" that comes next, or null. A copy whose alerts arrive already, or are off, never sees it. The step of a mailing list that is closed is done. */
-const stepOf = (saved: string, alerts: string, works: boolean, told: boolean): SetupStep | null => (saved ? (STEPS.find((step) => step === saved) ?? null) : alerts === "off" || (works && told) ? null : "plan");
+const stepOf = (steps: SetupStep[], saved: string, alerts: string, works: boolean, told: boolean): SetupStep | null => (saved ? (steps.find((step) => step === saved) ?? null) : alerts === "off" || (works && told) ? null : steps[0]!);
 
 export async function opsMail(env: Env, user: string): Promise<OpsMail> {
   const [mail, chosen, { alerts, first_setup }, more] = await Promise.all([
@@ -32,7 +33,8 @@ export async function opsMail(env: Env, user: string): Promise<OpsMail> {
     settings(env.DB),
     env.DB.prepare("SELECT EXISTS (SELECT 1 FROM ops_alert) AS told, ifnull((SELECT value + 0 FROM verification WHERE id = ? AND expiresAt > ?), 0) AS tests").bind(testsOf(user), new Date().toISOString()).first<{ told: number; tests: number }>(),
   ]);
-  return { mail, from: env.MAIL_FROM || null, owner: env.OPS_ROOT_EMAIL, alert_to: chosen?.to ?? null, alert_to_fails: chosen?.failed ? whyOf(chosen.failed) : null, alerts: alerts as "on" | "off", first_setup: stepOf(first_setup, alerts, mail.state === "works", !!more!.told), tests_left: TESTS_A_DAY - more!.tests };
+  const steps = stepsOf(env);
+  return { mail, from: env.MAIL_FROM || null, owner: env.OPS_ROOT_EMAIL, alert_to: chosen?.to ?? null, alert_to_fails: chosen?.failed ? whyOf(chosen.failed) : null, alerts: alerts as "on" | "off", first_setup: stepOf(steps, first_setup, alerts, mail.state === "works", !!more!.told), steps, tests_left: TESTS_A_DAY - more!.tests };
 }
 
 /** Sends the test mail with a new code, which takes the place of the one before. A mail that Cloudflare did not take is an answer and no refusal: why, and what to do. */

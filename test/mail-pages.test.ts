@@ -28,7 +28,7 @@ const { SpendingLimits } = await from(import.meta.glob("../src/ops/limits.tsx"))
 const { MailFails } = await from(import.meta.glob("../src/strip.tsx"));
 
 const now = (state: MailNow["state"], more: Partial<MailNow> = {}): MailNow => ({ state, since: 1, code: null, says: `It is ${state}.`, next: "Run `bun run setup`.", link: { name: "Email Sending", url: "https://dash.example.test/" }, codes: null, ...more });
-const mail = (more: Partial<OpsMail> = {}): OpsMail => ({ mail: now("not_tested"), from: "scores@studio.example", owner: "owner@studio.example", alert_to: null, alert_to_fails: null, alerts: "on", first_setup: null, tests_left: 10, ...more });
+const mail = (more: Partial<OpsMail> = {}): OpsMail => ({ mail: now("not_tested"), from: "scores@studio.example", owner: "owner@studio.example", alert_to: null, alert_to_fails: null, alerts: "on", first_setup: null, steps: ["plan", "mail", "who"], tests_left: 10, ...more });
 const html = (page: unknown, props: object = {}, read: OpsMail = mail()) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(MailContext, { value: { data: read, reload: async () => {} } }, createElement(page as never, props))));
 const form = (it: OpsMail, more: object = {}) => html(AlertMail, { it, reload: async () => {}, ...more });
 const copy = { ...COPY, copy: {} };
@@ -52,6 +52,13 @@ it("opens a new copy with the step that comes next, each with a way past it", ()
   expect(html(Home, {}, mail({ first_setup: "who", mail: now("works") }))).not.toContain("Skipped.");
   for (const page of [plan, step, who]) expect(page.match(/aria-current="step"/g)).toHaveLength(1);
   expect(html(Home)).not.toContain("Set up this copy");
+  // A copy from the deploy button, until Cloudflare guards its sign-in.
+  vi.stubGlobal("location", { host: "scores.example.com" });
+  const steps: OpsMail["steps"] = ["login", "plan", "mail", "who"];
+  const login = html(Home, {}, mail({ first_setup: "login", steps }));
+  for (const text of ["Four short steps", "scores.example.com", "auth/cloudflare", "owner@studio.example", "Skip for now"]) expect(login, text).toContain(text);
+  expect(html(Home, {}, mail({ first_setup: "plan", steps }))).toContain("turn it on later");
+  vi.unstubAllGlobals();
 });
 
 it("says what each state of email needs", () => {

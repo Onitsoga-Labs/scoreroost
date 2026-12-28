@@ -108,7 +108,7 @@ it("says what an error means, that it came back, and that it is muted", () => {
 
 it("asks one thing in the first setup, and keeps the pick when the test is skipped", async () => {
   answers = { "/api/ops/alerts": alerts({ hour: 20 }), "/api/ops/limits": undefined, "/api/ops/settings": undefined };
-  const it = { mail: { state: "not_tested" }, owner: "owner@studio.example", alert_to: null, tests_left: 10 } as OpsMail;
+  const it = { mail: { state: "not_tested" }, owner: "owner@studio.example", alert_to: null, steps: ["plan", "mail", "who"], tests_left: 10 } as OpsMail;
   pressed = true;
   const view = mount(() => Setup({ it, step: "mail", reload: async () => {} }));
   const go = () => one(view.out, "Skip").props.go();

@@ -46,7 +46,7 @@ async function load(open: boolean) {
     ...(await from(import.meta.glob("../src/ops/license.tsx"))),
   } as Record<string, any>;
 }
-const mail: OpsMail = { mail: { state: "works", since: 1, code: null, says: "", next: null, link: null, codes: null }, from: "a@studio.example", owner: "owner@studio.example", alert_to: null, alert_to_fails: null, alerts: "on", first_setup: "list", tests_left: 10 };
+const mail: OpsMail = { mail: { state: "works", since: 1, code: null, says: "", next: null, link: null, codes: null }, from: "a@studio.example", owner: "owner@studio.example", alert_to: null, alert_to_fails: null, alerts: "on", first_setup: "list", steps: ["plan", "mail", "who", "list"], tests_left: 10 };
 const html = (page: unknown, props: object = {}) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(page as never, props)));
 const asked = { email: " Ann@Studio.example ", game: "Owl Run", link: "https://owl.example/", kinds: ["updates", "license"] };
 
@@ -243,7 +243,7 @@ it("lets the setup go on while the call hangs, and takes the press back", async 
 
 it("is the last of four steps and a part of the page License while the list is open, and nowhere while it is closed", async () => {
   const open = await load(true);
-  const step = (it: Record<string, any>, name: string) => html(it.Setup, { it: mail, step: name, reload: async () => {} });
+  const step = (it: Record<string, any>, name: string) => html(it.Setup, { it: { ...mail, steps: it === open ? mail.steps : mail.steps.slice(0, 3) }, step: name, reload: async () => {} });
   for (const said of ["Four short steps.", "News from ScoreRoost", "Put me on the list", "Skip for now"]) expect(step(open, "list")).toContain(said);
   expect(step(open, "who")).toContain("Save and go on");
   expect(html(open.License)).toContain("Put me on the list");

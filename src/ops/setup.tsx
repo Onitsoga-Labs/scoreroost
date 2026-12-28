@@ -1,10 +1,9 @@
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import type { AlertRules, OpsAlerts, OpsLimits, OpsMail, OpsSettings, SetupStep } from "../../worker/contract";
 import { type CopyLimits, PRODUCTS, type Plan, usualOf } from "../../worker/guard-words";
-import { LIST } from "../../worker/website";
 import { api, useAct, useData } from "../api";
 import { FIRST, PER, WORDS, amount, withPlan } from "../limit-words";
-import { Button, Icon, Loaded, Page, UnderHead, Wrong, focusIt, useTell } from "../ui";
+import { Button, Icon, Id, Loaded, Page, UnderHead, Wrong, focusIt, useTell } from "../ui";
 import { OneWay, setWay, wayOf } from "./alerts";
 import { PlanForm } from "./limits";
 import { JoinList } from "./list";
@@ -13,8 +12,7 @@ import { RunByForm } from "./system";
 
 /* "Set up this copy": what the owner of a new copy sees first on the desk. Each step has the form of its setting, so nothing here is a second place to learn. */
 
-const STEPS: SetupStep[] = ["plan", "mail", "who", ...(LIST.open ? (["list"] as const) : [])];
-const TITLES: Record<SetupStep, string> = { plan: "Your Cloudflare plan", mail: "Emails to you", who: "Who runs this copy", list: "News from ScoreRoost" };
+const TITLES: Record<SetupStep, string> = { login: "Sign in with Cloudflare", plan: "Your Cloudflare plan", mail: "Emails to you", who: "Who runs this copy", list: "News from ScoreRoost" };
 
 export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; reload: () => Promise<void> }) {
   const limits = useData<OpsLimits>("/api/ops/limits");
@@ -24,10 +22,11 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
   const now = way ?? (alerts.data && wayOf(alerts.data.rules));
   const tell = useTell();
   const first = useRef(step); // The keyboard goes along only after a press here.
-  const at = STEPS.indexOf(step);
+  const { steps } = it;
+  const at = steps.indexOf(step);
   /** Saves which step comes next, with what the last one asks. */
   const go = async (more: object = {}) => {
-    const next = STEPS[at + 1] ?? "done";
+    const next = steps[at + 1] ?? "done";
     await api("/api/ops/settings", { method: "PATCH", body: { ...more, first_setup: next } });
     await Promise.all([reload(), limits.reload(), settings.reload()]);
     if (next !== "done") return;
@@ -39,7 +38,8 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
     if (way) await setWay(way, alerts.data?.rules);
     await go();
   };
-  const said: Record<SetupStep, string | undefined> = {
+  const said: Record<SetupStep, ReactNode> = {
+    login: <>Skipped. You can <a href="/docs/your-own-copy#button-login">turn it on later</a>.</>,
     plan: limits.data && `${limits.data.settings.plan === "paid" ? "Workers Paid" : "Workers Free"}. You can change it under Spending limits.`,
     mail: it.mail.state === "works" ? now === "desk" ? "Email works. Alerts are only on the desk." : `Email works. Alerts go to ${it.alert_to ?? it.owner}.` : now === "desk" ? "Alerts are only on the desk." : "Skipped. It waits under “Needs you” until email works.",
     who: settings.data && (settings.data.run_by ? `${settings.data.run_by}. You can change it in the settings.` : "Skipped. You can name yourself in the settings."),
@@ -47,10 +47,10 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
   };
   return (
     <UnderHead value={null}>
-      <Page title="Set up this copy" about={`${LIST.open ? "Four" : "Three"} short steps. You can skip any of them and change everything later.`}>
+      <Page title="Set up this copy" about={`${["Three", "Four", "Five"][steps.length - 3]} short steps. You can skip any of them and change everything later.`}>
         <ol className="steps">
-          {STEPS.map((name, i) => {
-            const done = i < at && !(name === "mail" && it.mail.state !== "works") && !(name === "who" && !settings.data?.run_by);
+          {steps.map((name, i) => {
+            const done = i < at && name !== "login" && !(name === "mail" && it.mail.state !== "works") && !(name === "who" && !settings.data?.run_by);
             return (
               <li key={name} className={done ? "done" : i === at ? "" : "later"} aria-current={i === at ? "step" : undefined}>
                 {done && <Icon name="check-circle" />}
@@ -58,7 +58,9 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
                 {i < at && <p className="quiet small long">{said[name]}</p>}
                 {i === at && (
                   <div className="stack">
-                    {name === "plan" ? (
+                    {name === "login" ? (
+                      <LoginStep owner={it.owner}><Skip go={go} /></LoginStep>
+                    ) : name === "plan" ? (
                       <Loaded from={limits} height="26rem">{(data) => <PlanStep data={data} go={go} />}</Loaded>
                     ) : name === "mail" ? (
                       <>
@@ -73,7 +75,7 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
                     ) : name === "list" ? (
                       <JoinList skip={<Skip go={go} />} onward={<Skip go={go} main />} />
                     ) : (
-                      <Loaded from={settings} height="26rem">{(now) => <RunByForm now={now} change={go} yes={STEPS[at + 1] ? "Save and go on" : "Save and finish"} skip={<Skip go={go} />} />}</Loaded>
+                      <Loaded from={settings} height="26rem">{(now) => <RunByForm now={now} change={go} yes={steps[at + 1] ? "Save and go on" : "Save and finish"} skip={<Skip go={go} />} />}</Loaded>
                     )}
                   </div>
                 )}
@@ -96,6 +98,22 @@ function Skip({ go, main }: { go: () => Promise<void>; main?: boolean }) {
     </>
   );
 }
+
+/** Cloudflare's login needs a rule in the account of the person, and only they can make it. The next build finds it: scripts/button.ts. */
+const LoginStep = ({ owner, children }: { owner: string; children: ReactNode }) => (
+  <>
+    <p className="quiet">Your setup password worked once. After these two steps you sign in with your Cloudflare login, and you need no password here.</p>
+    <p>First, open the applications of Zero Trust at Cloudflare. Create a self-hosted one with a public hostname, and use these values:</p>
+    <dl className="asks">
+      <div><dt>Address</dt><dd><Id what="the address">{location.host}</Id></dd></div>
+      <div><dt>Path</dt><dd><Id what="the path">auth/cloudflare</Id><p className="quiet small">Without this path, Cloudflare blocks your games too.</p></dd></div>
+      <div><dt>Policy</dt><dd>Allow, for the email <Id what="the email address">{owner}</Id></dd></div>
+    </dl>
+    <p>Then, in your repo, commit a small change, such as a space in <code>README.md</code>. The new build finds the application and turns the login on.</p>
+    <p className="quiet small">The first time, Cloudflare asks for a team name, a plan and a payment method. Its free plan covers 50 people in your whole account. <a href="/docs/your-own-copy#button-login">All the steps</a></p>
+    <div className="row"><a className="button main" href="https://dash.cloudflare.com/?to=/:account/one/access-controls/apps" target="_blank" rel="noreferrer">Open Cloudflare</a>{children}</div>
+  </>
+);
 
 function PlanStep({ data, go }: { data: OpsLimits; go: () => Promise<void> }) {
   const save = async (next: CopyLimits) => void (await api("/api/ops/limits", { method: "PUT", body: next }));

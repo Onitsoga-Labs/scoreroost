@@ -41,7 +41,7 @@ export function SignIn() {
   const next = ownPage(query.get("next"));
   const door = useData<Door>("/api/door");
   const [open, setOpen] = useState(0);
-  const [spare, setSpare] = useState<boolean>(); // With Cloudflare's login: whether the person has a code. False once they came back from there.
+  const [spare, setSpare] = useState<boolean>(); // With Cloudflare's login: whether the person takes the way for when it does not work. False once they came back from there.
   const [own, setOwn] = useState(false); // With our codes: whether the owner uses the setup password, for the day on which no code arrives.
   const trouble = error ? (Object.hasOwn(STOPPED, error) ? STOPPED[error]! : EXPIRED) : door.data?.cloudflare?.team === null && REASONS.login_not_set_up;
   useEffect(() => void (document.title = "Sign in | ScoreRoost"), []);
@@ -59,16 +59,19 @@ export function SignIn() {
       <Loaded from={through ? { ...door, data: undefined } : door} height="29rem">
         {({ ready, cloudflare, setup }) => {
           const title = agent ? "Sign in to let your agent in" : "Sign in";
+          /** The way in when Cloudflare's login does not work. */
+          const password = !!setup;
           const then = agent ? "Your agent's question comes next." : next.startsWith("/app") ? "Your apps come next." : "Your page comes next.";
           return cloudflare && !spare ? (
             <ByCloudflare
               {...cloudflare}
               title={title}
-              about={`${cloudflare.team ? "Cloudflare asks who you are." : "Only a code works at the moment."} ${then}`}
+              about={`${cloudflare.team ? "Cloudflare asks who you are." : `Only ${password ? "the setup password" : "a code"} works at the moment.`} ${then}`}
               to={`/auth/cloudflare?${question(new URLSearchParams(query)).oauth_query ?? new URLSearchParams({ next })}`}
               out={query.has("out")}
               back={spare === false}
-              onCode={() => setSpare(true)}
+              onSpare={() => setSpare(true)}
+              spare={password ? "Use the setup password" : "I have a code"}
             />
           ) : setup && (own || !ready) ? (
             <BySetup state={setup} next={next} title={title} then={then} onOpen={setOpen} back={cloudflare ? "Sign in with Cloudflare" : ready ? "Sign in with a code" : undefined} onBack={() => (setSpare(false), setOwn(false))} />
@@ -92,7 +95,7 @@ export function SignIn() {
 }
 
 /** Cloudflare asks who somebody is, on its own page. A link, and nothing here opens it by itself: a sign-out or a refusal must end on this page. */
-const ByCloudflare = ({ team, title, about, to, out, back, onCode }: CloudflareLogin & { title: string; about: string; to: string; out: boolean; back: boolean; onCode: () => void }) => (
+const ByCloudflare = ({ team, title, about, to, out, back, spare, onSpare }: CloudflareLogin & { title: string; about: string; to: string; out: boolean; back: boolean; spare: string; onSpare: () => void }) => (
   <div className="way">
     <div className="upper">
       <div className="stack tight">
@@ -109,12 +112,12 @@ const ByCloudflare = ({ team, title, about, to, out, back, onCode }: CloudflareL
     {team && <a className="button main" href={to}>Continue with Cloudflare</a>}
     <div className="stack tight">
       <p className="quiet small">{team && "No code from Cloudflare? Then whoever runs this copy has to let your address in first. "}We keep your email address for your login. No password, no name.</p>
-      <div className="row"><Button kind="plain" onClick={onCode}>I have a code</Button></div>
+      <div className="row"><Button kind="plain" onClick={onSpare}>{spare}</Button></div>
     </div>
   </div>
 );
 
-/** Where the owner of a copy finds the two values that they typed when they made it. The docs have their names, and this page links there: the script of a page holds no name of a setting. */
+/** Where the owner of a copy finds the two values that let them in. The docs have their names, and this page links there: the script of a page holds no name of a setting. */
 const AT_CLOUDFLARE = "Workers & Pages > your Worker > Settings > Variables and Secrets";
 const SETUP: Record<Exclude<Door["setup"], undefined | "open">, string> = {
   no_owner: `This copy has no owner yet. If it is yours, open Cloudflare, go to ${AT_CLOUDFLARE}, and add your email address and a setup password.`,
@@ -151,7 +154,7 @@ function BySetup({ state, next, title, then, onOpen, back: usual, onBack }: { st
         <div className="upper">
           <div className="stack tight">
             <h1>{title}</h1>
-            <p className="quiet">Type the two values that you gave Cloudflare when you made this copy.</p>
+            <p className="quiet">Type the email address of your Cloudflare login, and the setup password that you made up for this copy.</p>
           </div>
           <Field label="Email address" type="email" name="email" autoComplete="email" spellCheck={false} autoFocus readOnly={enter.busy} value={email} wrong={missing.email} onChange={(typed) => (setEmail(typed), setMissing({}), enter.clear())} />
           <Field label="Setup password" type="password" name="password" autoComplete="off" spellCheck={false} readOnly={enter.busy} value={password} wrong={missing.password ?? enter.problem?.message} onChange={(typed) => (setPassword(typed), setMissing({}), enter.clear())} />

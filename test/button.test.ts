@@ -23,7 +23,9 @@ const no = (status: number, code: number, message = "no") => Response.json({ suc
 type Database = { uuid: string; name: string; jurisdiction?: string; tables: "none" | "begun" | "ours" | "others" }; // begun: only our first migration ran.
 
 class Cloud {
-  secrets: string[] | undefined = ["OPS_ROOT_EMAIL", "SETUP_PASSWORD"]; // The form gave them to the Worker. Undefined: there is no Worker.
+  secrets: string[] | undefined = ["SETUP_PASSWORD"]; // The form gave it to the Worker. Undefined: there is no Worker.
+  /** Whom the token of the build belongs to. Undefined: it may not say it. */
+  user: string | undefined = "ann@studio.example";
   databases: Database[] = [];
   /** The name, where it is, and what it holds. */
   buckets: { name: string; eu: boolean; files: number }[] = [];
@@ -64,7 +66,7 @@ class Cloud {
   }
   /** What the settings of the live copy name, as Cloudflare lists it. */
   get uses(): object[] {
-    return [...(this.live?.d1_databases ?? []).map((one: any) => ({ type: "d1", name: one.binding, id: one.database_id })), ...(this.live?.r2_buckets ?? []).map((one: any) => ({ type: "r2_bucket", name: one.binding, bucket_name: one.bucket_name })), { type: "secret_text", name: "PLAYER_HASH_KEY" }];
+    return [...(this.live?.d1_databases ?? []).map((one: any) => ({ type: "d1", name: one.binding, id: one.database_id })), ...(this.live?.r2_buckets ?? []).map((one: any) => ({ type: "r2_bucket", name: one.binding, bucket_name: one.bucket_name })), { type: "secret_text", name: "PLAYER_HASH_KEY" }, ...Object.entries(this.live?.vars ?? {}).map(([name, text]) => ({ type: "plain_text", name, text }))];
   }
   private async api(path: string, init: RequestInit): Promise<Response> {
     const headers = new Headers(init.headers);
@@ -74,6 +76,8 @@ class Cloud {
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     const eu = headers.get("cf-r2-jurisdiction") === "eu";
     if (body) this.did.push(path);
+    if (path === "/client/v4/user") return this.user ? json({ id: "1", email: this.user }) : no(403, 9109);
+    if (path === "workers/subdomain" && init.method === "PUT") this.subdomain = body.subdomain;
     if (path === "workers/subdomain") return this.subdomain ? json({ subdomain: this.subdomain }) : no(404, 10007);
     if (path === `workers/scripts/${this.worker}/secrets`) return this.secrets ? json(this.secrets.map((name) => ({ name, type: "secret_text" }))) : no(404, 10007);
     if (path === "workers/scripts") return json(["scoreroost", ...Object.keys(this.others)].map((id) => ({ id })));
@@ -135,7 +139,7 @@ class Cloud {
       }
       const name = new Headers(init.headers).get("Host");
       this.asked.push(name ? `${host} as ${name}` : host);
-      if (pathname === "/auth/cloudflare" && this.guard) return new Response(null, { status: 302, headers: { Location: `https://${TEAM}/cdn-cgi/access/login/${host}?kid=${this.guard}` } });
+      if (pathname === "/auth/cloudflare" && this.guard) return new Response(null, { status: 302, headers: { Location: `https://${TEAM}/cdn-cgi/access/login/${name ?? host}?kid=${this.guard}` } });
       if (this.shut && OPEN.includes(pathname)) return new Response(null, { status: 302 });
       return pathname === "/health" && this.sick-- > 0 ? new Response("error code: 1101", { status: 500 }) : Response.json({ ok: true });
     },
@@ -151,7 +155,7 @@ class Cloud {
     const stopped = await deploy(this.hands, this.env).then(() => undefined, (error: Error) => (error instanceof Stop ? error.message : Promise.reject(error)));
     // Whatever happens: no secret is in the log or stays in a file.
     const log = [...this.said, stopped].join("\n");
-    for (const secret of [TOKEN, ...Object.values(this.sent ?? {}).filter((value) => value.length > 30)]) expect(log).not.toContain(secret);
+    for (const secret of [TOKEN, ...Object.values(this.sent ?? {}).filter((value) => value.length > 30), this.user ?? TOKEN]) expect(log).not.toContain(secret);
     expect(this.files.get(SECRETS) ?? "").toBe("");
     return stopped;
   }
@@ -170,11 +174,11 @@ describe("the first build after the button", () => {
     expect(await cloud.run()).toBeUndefined();
     expect(cloud.databases).toMatchObject([{ name: "scoreroost-db", jurisdiction: "eu" }]);
     expect(cloud.buckets.map(({ name, eu }) => [name, eu])).toEqual([["scoreroost-backups", true], ["scoreroost-files", true]]);
-    expect(Object.keys(cloud.sent!)).toEqual(["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET"]);
-    for (const key of Object.values(cloud.sent!)) expect(key).toMatch(/^[\w-]{43}$/);
+    expect(Object.keys(cloud.sent!)).toEqual(["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET", "OPS_ROOT_EMAIL"]);
+    for (const key of Object.values(cloud.sent!).slice(0, 3)) expect(key).toMatch(/^[\w-]{43}$/);
     expect(cloud.live).toMatchObject({ name: "scoreroost", account_id: ACCOUNT, workers_dev: true, vars: { AUTH_ORIGIN: SITE, MCP_URL: `${SITE}/mcp`, SIGN_IN: "codes" }, d1_databases: [{ database_id: cloud.databases[0]!.uuid }], secrets: { required: ["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET", "OPS_ROOT_EMAIL"] } });
     expect(cloud.did.slice(-4)).toEqual([`${SITE} scripts/site.tsx`, `${SITE} build`, "d1 migrations", "deploy --secrets-file"]);
-    expect(cloud.said.join("\n")).toContain(`Sign in at ${SITE}/signin with the email address and the setup password`);
+    expect(cloud.said.join("\n")).toContain(`Sign in at ${SITE}/signin with the email address of the owner and the setup password`);
   });
 
   it("names everything after the project, and never uses a store outside the EU", async () => {
@@ -228,11 +232,12 @@ describe("the first build after the button", () => {
       expect(await cloud.run()).toContain(`${what} belongs to the Worker scoreroost-one.`);
       expect(deployed()).toBe(false);
     };
-    await refused("The database scoreroost-db");
-    cloud.databases = [];
     await refused("The bucket scoreroost-backups");
     cloud.buckets.shift();
     await refused("The bucket scoreroost-files");
+    cloud.buckets = [];
+    await refused("The database scoreroost-db");
+    cloud.databases = [];
     cloud.buckets = [];
     expect(await cloud.run()).toBeUndefined();
   });
@@ -254,11 +259,31 @@ describe("the first build after the button", () => {
     expect(await cloud.run()).toBeUndefined();
   });
 
+  it("makes whoever pressed the button the owner, and never takes the place of an owner who is there", async () => {
+    expect(await cloud.run()).toBeUndefined();
+    expect(cloud.sent!.OPS_ROOT_EMAIL).toBe("ann@studio.example");
+    expect(cloud.said.join("\n")).toContain("The owner of this copy is a...@studio.example");
+    // The token of an account can become a colleague's.
+    cloud.user = "ben@studio.example";
+    expect(await cloud.run()).toBeUndefined();
+    expect(cloud.sent).toEqual({});
+    cloud = new Cloud();
+    cloud.secrets!.push("OPS_ROOT_EMAIL");
+    expect(await cloud.run()).toBeUndefined();
+    expect(cloud.sent).not.toHaveProperty("OPS_ROOT_EMAIL");
+    expect(cloud.said.join("\n")).not.toContain("The owner of this copy is");
+  });
+
   it("deploys without an owner and says what is missing, and takes what the form gave to the build", async () => {
-    cloud.secrets = undefined;
+    cloud.secrets = cloud.user = undefined;
     expect(await cloud.run()).toBeUndefined();
     expect(cloud.live.secrets.required).toEqual(["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET"]);
     expect(cloud.said.join("\n")).toContain("add OPS_ROOT_EMAIL and SETUP_PASSWORD as secrets");
+
+    cloud = new Cloud();
+    cloud.secrets = [];
+    expect(await cloud.run()).toBeUndefined();
+    expect(cloud.said.join("\n")).toContain("add SETUP_PASSWORD as secrets");
 
     cloud = new Cloud();
     cloud.secrets = [];
@@ -364,25 +389,89 @@ describe("the settings of the person", () => {
     expect(await said("scores.example.com")).toContain("does not know the Worker scoreroost yet");
   });
 
-  it("turn on Cloudflare's login with what its own redirect says, and only when it is there", async () => {
-    cloud.settings({ SIGN_IN: "cloudflare" });
-    expect(await cloud.run()).toContain(`Cloudflare does not guard ${SITE}/auth/cloudflare`);
+  const AUD = "a".repeat(64);
+  const guarded = { SIGN_IN: "cloudflare", ACCESS_TEAM: TEAM, ACCESS_AUD: AUD };
+
+  it("turn on Cloudflare's login with what its own redirect says, as soon as it is there", async () => {
+    expect(await cloud.run()).toBeUndefined();
+    expect(cloud.live.vars).toMatchObject({ SIGN_IN: "codes", ACCESS_TEAM: "", ACCESS_AUD: "" });
+    expect(cloud.said.join("\n")).toMatch(/setup password that you gave Cloudflare[^]*Cloudflare's login is off/);
+    cloud.guard = AUD;
+    expect(await cloud.run()).toBeUndefined();
+    expect(cloud.live.vars).toMatchObject(guarded);
+    // The first build finds it too, and then nobody needs the password.
+    cloud = new Cloud();
+    Object.assign(cloud, { guard: AUD, secrets: [] });
+    expect(await cloud.run()).toBeUndefined();
+    expect(cloud.live.vars).toMatchObject(guarded);
+    expect(cloud.said.join("\n")).toContain(`Sign in with Cloudflare at ${SITE}/signin`);
+    expect(cloud.said.join("\n")).not.toMatch(/setup password|Nobody can sign in/);
+    // An application for the whole address is not the login of this copy, and never becomes it.
+    cloud = new Cloud();
+    Object.assign(cloud, { guard: AUD, shut: true });
+    expect(await cloud.run()).toContain("Games and agents cannot reach this copy.");
     expect(deployed()).toBe(false);
+    // Somebody who wants the codes.
+    cloud = new Cloud();
+    cloud.guard = AUD;
+    cloud.settings({ SIGN_IN: "codes" });
+    expect(await cloud.run()).toBeUndefined();
+    expect(cloud.live.vars).toMatchObject({ SIGN_IN: "codes", ACCESS_AUD: "" });
     cloud.settings({ SIGN_IN: "Cloudflare" });
     expect(await cloud.run()).toContain('SIGN_IN in wrangler.jsonc is "codes" or "cloudflare"');
+  });
+
+  it("never go from Cloudflare's login back to codes by themselves", async () => {
     cloud.settings({ SIGN_IN: "cloudflare" });
-    cloud.guard = "a".repeat(64);
+    expect(await cloud.run()).toContain(`Cloudflare does not guard ${SITE}/auth/cloudflare. Nothing was deployed.`);
+    expect(deployed()).toBe(false);
+    cloud.settings({});
+    cloud.guard = AUD;
     expect(await cloud.run()).toBeUndefined();
-    expect(cloud.live.vars).toMatchObject({ SIGN_IN: "cloudflare", ACCESS_TEAM: TEAM, ACCESS_AUD: "a".repeat(64) });
+    cloud.guard = undefined;
+    expect(await cloud.run()).toContain("Nothing was deployed.");
+    expect(deployed()).toBe(false);
+  });
+
+  it("find the login of a new domain after the deploy, and ask nothing there before", async () => {
+    const fresh = (more: object, vars = {}) => {
+      cloud = new Cloud();
+      cloud.settings({ CUSTOM_DOMAIN: "scores.example.com", ...vars });
+      // Whoever asks before the deploy finds nothing.
+      Object.assign(cloud, { ...more, dns: ["104.16.0.1"] });
+      const { fetch, wrangler } = cloud.hands;
+      let there = false;
+      cloud.hands.fetch = async (address, init) => (expect(there || new URL(address).host === "api.cloudflare.com", address).toBe(true), fetch(address, init));
+      cloud.hands.wrangler = async (args, how) => ((there ||= args[0] === "deploy"), wrangler(args, how));
+      return cloud.run();
+    };
+    expect(await fresh({ guard: AUD })).toBeUndefined();
+    expect(cloud.did.filter((what) => what.startsWith("deploy"))).toHaveLength(2);
+    expect(cloud.live.vars).toMatchObject(guarded);
+    expect(cloud.said.join("\n")).toContain("Sign in with Cloudflare at https://scores.example.com/signin");
+    expect(await fresh({})).toBeUndefined();
+    expect(cloud.did.filter((what) => what.startsWith("deploy"))).toHaveLength(1);
+    expect(cloud.live.vars).toMatchObject({ SIGN_IN: "codes" });
+    // Who asked for it gets no codes in its place, and hears what is missing.
+    expect(await fresh({}, { SIGN_IN: "cloudflare" })).toContain("does not guard https://scores.example.com/auth/cloudflare. So nobody can sign in that way yet.");
+    expect(cloud.live.vars).toMatchObject({ SIGN_IN: "cloudflare", ACCESS_AUD: "" });
   });
 });
 
 it("says what to do about an account that is not ready", async () => {
+  // An address on workers.dev it takes by itself, and never another one in the place of one that is there.
   cloud.subdomain = undefined;
-  expect(await cloud.run()).toContain(`https://dash.cloudflare.com/${ACCOUNT}/workers/subdomain`);
+  cloud.dns = ["104.16.0.1"];
+  expect(await cloud.run()).toBeUndefined();
+  const { subdomain } = cloud;
+  expect(subdomain).toMatch(/^scoreroost-[0-9a-f]{8}$/);
+  expect(cloud.live.vars.AUTH_ORIGIN).toBe(`https://scoreroost.${subdomain}.workers.dev`);
+  expect(await cloud.run()).toBeUndefined();
+  expect([cloud.subdomain, cloud.did]).toEqual([subdomain, expect.not.arrayContaining(["workers/subdomain"])]);
   cloud = new Cloud();
   cloud.fails = (what) => (what.includes("r2/") ? no(403, 10042, "Please enable R2") : undefined);
   expect(await cloud.run()).toContain(`https://dash.cloudflare.com/${ACCOUNT}/r2/overview`);
+  expect(cloud.databases).toEqual([]); // Nothing is left behind.
   cloud.fails = (what) => (what.includes("d1/") ? no(403, 10000, `no right for ${TOKEN}`) : undefined);
   expect(await cloud.run()).toContain("It needs D1");
   cloud = new Cloud();
@@ -397,6 +486,12 @@ it("waits for a new address, and never calls a copy with an error a good one", a
   cloud.sick = 1000;
   expect(await cloud.run()).toContain(`${SITE}/health does not answer as it should`);
   expect(cloud.said.join("\n")).not.toContain("Your copy runs");
+  // The next build finds an owner and no longer knows who it is, so a red one says it too.
+  expect(cloud.said.join("\n")).not.toContain("The owner of this copy is");
+  cloud = new Cloud();
+  cloud.sick = 1000;
+  expect(await cloud.run()).toContain("does not answer as it should");
+  expect(cloud.said.join("\n")).toContain("The owner of this copy is a...@studio.example");
 });
 
 it("does nothing outside a build of Cloudflare", async () => {
@@ -410,6 +505,8 @@ it("has its own part in the docs, with every value that a person writes", () => 
   const part = page.slice(page.indexOf('id="button"'), page.indexOf('id="people"'));
   for (const word of ["OPS_ROOT_EMAIL", "SETUP_PASSWORD", "MAIL_FROM", "SIGN_IN", "CUSTOM_DOMAIN", "AUTO_UPDATE", GUARDED.slice(1), "Update ScoreRoost", `${SHORTEST} characters`]) expect(part).toContain(word);
   expect(updateWorkflow("https://github.com/example/scoreroost")).toContain("name: Update ScoreRoost");
+  // What Cloudflare's Free plan has room for: 5 in an account.
+  expect(part).toContain(`Your copy uses ${ours.triggers.crons.length}, so other Workers in the account can use ${5 - ours.triggers.crons.length} at most`);
   // Without a public repo there is no button, so nobody reads about one.
   if (!BUTTON) expect(renderToStaticMarkup(ownCopy.body)).not.toMatch(/button|SETUP_PASSWORD/i);
 });

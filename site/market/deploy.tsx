@@ -64,15 +64,17 @@ export const deployBody = (button: string) => (
       <div className="split">
         <div>
           <h2>What you'll need</h2>
-          <p>With these three ready, you can do the rest in your browser.</p>
+          <p>Turn on R2 before you start. The deploy button does the rest: it creates the database, the storage, the keys and the address of your copy.</p>
           <p className="bill">
             Cloudflare may bill you for what your copy uses. Your copy starts with limits at the amounts that Cloudflare gives for free or includes in the paid plan. Only requests to the databases start higher on the paid plan. You can change each limit. Here's <a href="/docs/cost">what it can cost, and what a limit can't stop</a>.
           </p>
         </div>
         <dl className="lines">
           <div>
-            <dt>A Cloudflare account</dt>
-            <dd>Turn on R2, Cloudflare's file storage, from its page in the dashboard.</dd>
+            <dt>A Cloudflare account with R2 on</dt>
+            <dd>
+              R2 is Cloudflare's file storage. <a href="https://dash.cloudflare.com/?to=/:account/r2/overview">Turn it on in your dashboard</a>. Cloudflare asks for a payment method, even if you stay within the free amount.
+            </dd>
           </div>
           <div>
             <dt>A GitHub account</dt>
@@ -80,7 +82,7 @@ export const deployBody = (button: string) => (
           </div>
           <div>
             <dt>A password for the first sign-in</dt>
-            <dd>Pick one with at least 12 characters. It works once, together with your email address.</dd>
+            <dd>Pick one with at least 12 characters. It works once, together with the email address of your Cloudflare login.</dd>
           </div>
         </dl>
       </div>
@@ -90,16 +92,18 @@ export const deployBody = (button: string) => (
       <h2>Five steps to your own copy</h2>
       <ol className="five">
         <li>
+          <b>Turn on R2</b>
+          <p>
+            It's <a href="https://dash.cloudflare.com/?to=/:account/r2/overview">one page in your Cloudflare dashboard</a>, and you do it once.
+          </p>
+        </li>
+        <li>
           <b>Click Deploy to Cloudflare</b>
-          <p>Sign in, and Cloudflare copies the code into your new repo.</p>
+          <p>Sign in and connect GitHub. Cloudflare copies the code into your new repo.</p>
         </li>
         <li>
-          <b>Name your copy</b>
-          <p>The name becomes the start of your copy's URL. You can leave the other names alone.</p>
-        </li>
-        <li>
-          <b>Enter your email and password</b>
-          <p>Use the password you picked. You'll sign in with this email address, as the owner of the copy.</p>
+          <b>Pick a name and a password</b>
+          <p>The name becomes the start of your copy's URL. You can leave everything else in the form as it is.</p>
         </li>
         <li>
           <b>Find your URL in the build log</b>
@@ -107,7 +111,7 @@ export const deployBody = (button: string) => (
         </li>
         <li>
           <b>Open your copy</b>
-          <p>Sign in, add your game and create your first leaderboard.</p>
+          <p>Sign in with the email address of your Cloudflare login and your password. Then add your game.</p>
         </li>
       </ol>
     </section>
@@ -117,7 +121,7 @@ export const deployBody = (button: string) => (
         <div>
           <h2>What you'll see in your Cloudflare dashboard</h2>
           <p>
-            Your copy uses four things. If Cloudflare's form created a database or a bucket outside the EU, your copy makes its own in the EU, and you can delete the empty one. Here's <a href="/your-cloud">what each part stores, and for how long</a>.
+            Your copy uses four things, and its first build creates them. Here's <a href="/your-cloud">what each part stores, and for how long</a>.
           </p>
           <p>{ABOUT.eu}</p>
         </div>

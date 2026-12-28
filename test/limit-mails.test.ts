@@ -823,6 +823,17 @@ describe("the first setup", () => {
     expect(await step()).toBeNull();
   });
 
+  it("begins with Cloudflare's login in a copy from the deploy button, until that is on", async () => {
+    Object.assign(env, { SETUP_PASSWORD: "a made-up password" });
+    expect((await desk<OpsMail>("/mail")).body).toMatchObject({ first_setup: "login", steps: ["login", "plan", "mail", "who", ...(LIST.open ? ["list"] : [])] });
+    env.SIGN_IN = "cloudflare";
+    expect(await step()).toBe("plan");
+    env.SIGN_IN = "codes";
+    await go("plan"); // Skipped.
+    expect(await step()).toBe("plan");
+    delete (env as { SETUP_PASSWORD?: string }).SETUP_PASSWORD;
+  });
+
   it("shows a saved step `list` while the list is open, and treats it as done while it is closed", async () => {
     await go("list");
     expect(await step()).toBe(LIST.open ? "list" : null);

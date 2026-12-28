@@ -1,6 +1,6 @@
 {
   "name": "scoreroost",
-  "version": "1.242.0",
+  "version": "1.243.0",
   "private": true,
   "type": "module",
   "dependencies": {
@@ -41,11 +41,8 @@
   },
   "cloudflare": {
     "bindings": {
-      "OPS_ROOT_EMAIL": {
-        "description": "Your email address. You sign in with it, and it becomes the owner of the copy."
-      },
       "SETUP_PASSWORD": {
-        "description": "Make up a password for your first sign-in, with 12 characters or more. It works once."
+        "description": "**First turn on [R2](https://dash.cloudflare.com/?to=/:account/r2/overview) in this account, or the build stops.** Then make up a password for your first sign-in, with 12 characters or more, and write it down. It works once, with the email address of your Cloudflare login."
       }
     }
   }

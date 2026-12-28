@@ -80,6 +80,12 @@ it("says that the settings are wrong, and leaves only the code", () => {
     expect(html).toContain("I have a code");
     for (const text of ["Cloudflare asks who you are", "No code from Cloudflare"]) expect(html).not.toContain(text);
   }
+  // A copy from the deploy button sends no code, so its spare way has its own name.
+  for (const more of [{}, { cloudflare: { team: null } }]) {
+    const html = page("", door({ setup: "open", ...more }));
+    expect(html).toContain("Use the setup password");
+    expect(html).not.toMatch(/I have a code|Only a code/);
+  }
 });
 
 it("takes any word in the address for a refusal, also one that every object knows", () => {

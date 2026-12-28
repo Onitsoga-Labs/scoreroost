@@ -1,4 +1,5 @@
 /* /deploy: first light. What a person needs, what they do and what they get. */
+.words .go ~ p { margin-top: var(--s-4); }
 .open { min-height: min(calc(100svh - var(--bar-high)), 52rem); display: flex; flex-direction: column; justify-content: space-between; }
 .open h1 { max-width: 10em; font-size: clamp(2.9rem, 7.2vw, 7.5rem); line-height: 0.92; }
 .wait { max-width: 48ch; margin-top: var(--s-4); color: var(--ink); font-size: var(--t-4); }
