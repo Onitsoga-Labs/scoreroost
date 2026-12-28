@@ -1,17 +1,18 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
-import type { Rewards, SavedRewards, SegmentLine, Segments } from "../worker/contract";
+import type { PlayerList, Rewards, SameName, SavedRewards, SegmentLine, Segments } from "../worker/contract";
 import { MOST_SEGMENTS } from "../worker/numbers";
 import { Words, useApp } from "./app";
 import { api, useAct, useCheck, useData } from "./api";
 import { ExportButton } from "./copies";
 import { Rules } from "./boards";
+import { Lines, MADE_UP } from "./players";
 import { Need } from "./privacy";
 import { useNames } from "./reward-kit";
 import { Conditions, complete, unwritten } from "./rule-form";
-import { Gone, SaveRow, arrive } from "./shared";
+import { Gone, SaveRow, arrive, usePaged } from "./shared";
 import { type When as Condition, fromCondition, namesOfPlayer, toCondition } from "./setup-form";
-import { Button, Empty, Go, Loaded, Page, Sign, State, When, Wrong, count, useTell } from "./ui";
+import { Button, Empty, Field, Go, Loaded, Page, Sign, State, When, Wrong, count, useTell } from "./ui";
 
 /* Player segments: groups of players by a condition. Everybody in the studio sees how many are in one. Who they are is for whoever may take data out. */
 
@@ -72,6 +73,16 @@ export function SegmentList() {
   );
 }
 
+function Size({ of: { size, players, counted_at } }: { of: Pick<Segments["segments"][number], "size" | "players" | "counted_at"> }) {
+  const { app } = useApp();
+  if (size === null) return <p className="quiet">Not counted yet</p>;
+  return (
+    <p>
+      <b className="mono">{count(size)}</b> of {count(players ?? size)} {players === 1 ? "player" : "players"}, <span className="quiet">counted <When time={counted_at} ahead={app.ahead} /></span>
+    </p>
+  );
+}
+
 function Line({ one: { segment, title, reads, off, size, players, counted_at }, change }: { one: Segments["segments"][number]; change: boolean }) {
   const { app, at } = useApp();
   const place = useLocation();
@@ -83,15 +94,10 @@ function Line({ one: { segment, title, reads, off, size, players, counted_at }, 
         <p className="quiet small long"><Words>{reads}</Words></p>
         {off ? (
           <State is="none" icon="minus-circle">off</State>
-        ) : size === null ? (
-          <p className="quiet">Not counted yet</p>
-        ) : (
-          <p>
-            <b className="mono">{count(size)}</b> of {count(players ?? size)} {players === 1 ? "player" : "players"}, <span className="quiet">counted <When time={counted_at} ahead={app.ahead} /></span>
-          </p>
-        )}
+        ) : <Size of={{ size, players, counted_at }} />}
       </div>
       <div className="row">
+        {app.may.clear && !off && <Go to={`${segment}/players`} icon="users">Players<span className="sr"> in {title}</span></Go>}
         {change && <Go to={segment}>Change<span className="sr"> {title}</span></Go>}
         {app.may.clear && !off && (
           <ExportButton href={`${at}/segments/${segment}/csv`}>
@@ -104,6 +110,79 @@ function Line({ one: { segment, title, reads, off, size, players, counted_at }, 
 }
 
 const None = ({ text }: { text: string }) => <Gone title="Player segments" text={text} to={`/app/${useApp().app.id}/players/segments`} label="See the segments" />;
+
+/** Who is in one now: the lines of the Players page, and its search. */
+export function SegmentPlayers() {
+  const { key } = useParams();
+  const { app, at } = useApp();
+  const list = useData<Segments>(app.may.clear ? `${at}/segments` : null);
+  if (!app.may.clear) return <None text={`Only an owner or an admin of ${app.workspace.name} can see who is in a segment.`} />;
+  return (
+    <Loaded from={list} height="60vh">
+      {({ segments }) => {
+        const one = segments.find(({ segment }) => segment === key);
+        if (!one) return <None text="This app has no segment with that key." />;
+        if (one.off) return <None text="This segment is off, so nobody is in it." />;
+        return <Members key={key} one={one} />;
+      }}
+    </Loaded>
+  );
+}
+
+function Members({ one }: { one: Segments["segments"][number] }) {
+  const { app, at } = useApp();
+  const path = `${at}/segments/${one.segment}`;
+  const pages = usePaged((from) => `${path}/players${from ? `?${new URLSearchParams({ from })}` : ""}`, ({ players }: PlayerList) => players, ({ player }) => player);
+  const [text, setText] = useState("");
+  const [said, setSaid] = useState<SameName & { of: string }>();
+  const form = useRef<HTMLFormElement>(null);
+  const find = useAct(async (player: string) => setSaid({ ...(await api<SameName>(`${path}/find`, { method: "POST", body: { player } })), of: player }));
+  const found = said?.of === text.trim() ? said : undefined; // Once the person types on, the answer is about another text.
+  const type = (next: string) => (setText(next), find.clear());
+  return (
+    <Page
+      logo={<Sign of="players" />}
+      title={one.title}
+      about={<Words>{one.reads}</Words>}
+      action={<Go to={`/app/${app.id}/players/segments#segment-${one.segment}`} icon="arrow-left">Player segments</Go>}
+    >
+      <div className="stack wide">
+        <Size of={one} />
+        <form ref={form} className="ask p-seek" onSubmit={(e) => (e.preventDefault(), text.trim() && find.act(text.trim()))}>
+          <Field label="Player id or name" className="mono" value={text} onChange={type} readOnly={find.busy} autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search" />
+          <Button type="submit" icon="magnifying-glass" {...find.button} disabled={!text.trim()}>Find</Button>
+        </form>
+        {find.problem && <Wrong>{find.problem.message}</Wrong>}
+        {found ? (
+          <div className="stack">
+            <p className="quiet" role="status">
+              {found.more ? "More than 50 players of this app have this name, so this list can miss some. Add the number of the name, such as Ann#7310."
+              : !found.same_name.length ? `Nobody in this segment has this id or public name. ${MADE_UP}`
+              : found.same_name.length === 1 ? "This player is in the segment."
+              : `${count(found.same_name.length)} players in this segment have this name.`}
+            </p>
+            <Lines list={found.same_name} />
+            <div><Button onClick={() => (type(""), form.current!.querySelector("input")!.focus())}>Show everyone</Button></div>
+          </div>
+        ) : (
+          <Loaded from={pages.first} height="18rem">
+            {(data) => {
+              const players = pages.list(data);
+              return (
+                <div className="stack">
+                  {!players.length && <p className="quiet" role="status">{pages.from(data) ? "Nobody yet among the newest players. Press Show more to look at older ones." : "Nobody is in this segment now."}</p>}
+                  <Lines list={players} rows={pages.rows} />
+                  {pages.foot(data)}
+                  <p className="quiet small">The newest players come first. This list is worked out when you open it, so it can differ from the last count. Players who said no to segments aren't in it.</p>
+                </div>
+              );
+            }}
+          </Loaded>
+        )}
+      </div>
+    </Page>
+  );
+}
 
 export function EditSegment() {
   const { key } = useParams();

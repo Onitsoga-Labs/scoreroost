@@ -3528,7 +3528,7 @@ Call \`count_segments\`, or \`POST {api}/v1/segments/count\` with \`{}\` and the
 
 ## Get the players
 
-Only your server can list who is in a segment. An owner or an admin can also save the list as a file in the app. An agent never sees it.
+Your server can list who is in a segment. An owner or an admin can also see the players in the app, or save the list as a file. An agent never sees it.
 
 \`\`\`js
 const ids = [];

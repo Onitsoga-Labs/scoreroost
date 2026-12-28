@@ -242,7 +242,7 @@ export const ownCopyBody = (button: string) => (
     <p>Everyone keeps their account and studios, because both ways identify people by email address. When you switch to Cloudflare's login, list all of them in the setup, because only people in its policy can sign in that way.</p>
 
     <p>
-      One cookie keeps a person signed in, for up to 7 days. Tell people who runs the copy: in Settings on the owner's page, <code>/ops</code>, enter a name, a contact and the address of your privacy notice. The sign-in page and every email then show them. If other people keep their players in your copy, you need a data agreement with them.
+      One cookie keeps a person signed in, for up to 7 days. Tell people who runs the copy: in Settings on the owner's page, <code>/ops</code>, enter a name, a contact and the address of your privacy notice. The sign-in page, the account page and the emails to people who sign in here then show them. Emails to players don't. If other people keep their players in your copy, you need a data agreement with them.
     </p>
     <p>This is a first text for the notice to the people who sign in. Fill in the square brackets.</p>
     <Code what="Your privacy notice" prose>{lineOf("team_login").notice!}</Code>

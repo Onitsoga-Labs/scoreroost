@@ -186,6 +186,23 @@ export function segmentPage(store: Store, key: string, after: number, now: numbe
   return { segment: key, players: members!.map(({ player, last_day }) => ({ player, last_day })), next: nextOf(players, most) };
 }
 
+const STEP = 500;
+/** The members for our page, who came last first, by their numbers. It ends with `limit` of them, or after `most` players were looked at: then `next` is set, and a page can be short or empty. */
+export function newestMembers(store: Store, key: string, limit: number, now: number, from = Number.MAX_SAFE_INTEGER, most = PIECE): Refusal | { numbers: number[]; next: number | null } {
+  const setup = rulesOf(store);
+  const segment = setup.segments.find((one) => one.key === key);
+  if (!segment) return { refused: "unknown_segment" };
+  const numbers: number[] = [];
+  let next: number | null = segment.off ? null : from;
+  for (let looked = 0; next !== null && looked < most && numbers.length < limit; looked += STEP) {
+    const players = store.all<Player>(`SELECT ${PLAYER} FROM player WHERE number < ? ORDER BY number DESC LIMIT ?`, next, STEP).reverse();
+    next = players.length === STEP ? players[0]!.number : null;
+    numbers.push(...membersOf(store, setup, [segment], players, now)[0]!.map(({ number }) => number).reverse());
+  }
+  if (numbers.length > limit) next = numbers[limit - 1]!;
+  return { numbers: numbers.slice(0, limit), next };
+}
+
 /* ---- A player's no ---- */
 
 /** Saves the choice of one player. The same choice again writes nothing. A no is also one to A/B tests, and takes the player out of what they counted. Call it only inside `store.change`. */

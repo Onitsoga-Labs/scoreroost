@@ -3,6 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appObject } from "../worker/app-object";
 import { read } from "../worker/app-object/custom";
+import { segmentPlayers } from "../worker/app-object/person";
 import { type Count, countOn, segmentPage, segmentsOf, startCount } from "../worker/app-object/segment";
 import { rulesOf } from "../worker/app-object/setup";
 import { DAY, dateOf } from "../worker/app-object/store";
@@ -231,6 +232,18 @@ describe("who is in one", () => {
         from = page.next;
       }
       expect([seen.length, new Set(seen).size]).toEqual([truth.n, truth.n]);
+      // Our page walks from the newest, and gets the same players.
+      const shown: string[] = [];
+      for (let from: number | undefined | null; from !== null; ) {
+        const page = segmentPlayers(store, "rich", 1000, now, from);
+        if ("refused" in page) throw new Error(page.refused);
+        expect(page.players.length).toBeLessThanOrEqual(1000);
+        shown.push(...page.players.map(({ player }) => player));
+        from = page.next === null ? null : Number(page.next);
+      }
+      expect(shown).toEqual(seen.toReversed());
+      expect(segmentPlayers(store, "none", 50, now)).toEqual({ players: [], next: "7001" }); // 5,000 looked at, and nobody.
+      expect(segmentPlayers(store, "gone", 50, now)).toEqual({ refused: "unknown_segment" });
     });
     // Over the API a page is a piece, also an empty one, and `next` is what the next call sends.
     const first = await v1(made, "GET", "/segments/none/players");
@@ -548,7 +561,7 @@ describe("who may", () => {
 
     // Another studio finds no app.
     expect((await other.use("count_segments", { app })).body.error).toBe("no_app");
-    for (const [method, path] of [["GET", ""], ["POST", "/count"], ["GET", "/rich/csv"]] as const) expect((await page(guest, method, `/${app}/segments${path}`, method === "POST" ? {} : undefined)).status).toBe(404);
+    for (const [method, path] of [["GET", ""], ["POST", "/count"], ["GET", "/rich/csv"], ["GET", "/rich/players"], ["POST", "/rich/find"]] as const) expect((await page(guest, method, `/${app}/segments${path}`, method === "POST" ? {} : undefined)).status).toBe(404);
     const stranger = await newApp("stranger");
     expect(await v1(stranger, "GET", "/segments/rich/players")).toMatchObject({ status: 404, body: { error: "unknown_segment" } });
     expect((await v1(stranger, "PUT", "/players/u_2/segments", { on: false })).body.error).toBe("no_player");
@@ -562,13 +575,32 @@ describe("who may", () => {
       expect(list.text).not.toContain("u_1");
       expect((await page(guest, "POST", `/${app}/segments/count`, {})).status, name).toBe(mayCount);
       expect((await page(guest, "GET", `/${app}/segments/rich/csv`)).status, name).toBe(mayTake);
+      expect((await page(guest, "GET", `/${app}/segments/rich/players`)).status, name).toBe(mayTake);
+      expect((await page(guest, "POST", `/${app}/segments/rich/find`, { player: "u_2" })).status, name).toBe(mayTake);
     }
+    // The page has who is in it now, by name too, and nobody else.
+    expect((await page(owner, "POST", `/${app}/setup`, { names: true })).status).toBe(200);
+    for (const [player, name] of [["u_2", "Wrenna"], ["poor", "WRENNA"]] as const) expect(await appObject(env, row).look(player, undefined, Date.now(), room(100_000), name)).toMatchObject({ ok: true });
+    const who = async (path: string, player?: string) => (await page(owner, player ? "POST" : "GET", `/${app}/segments/rich/${path}`, player ? { player } : undefined)).body;
+    expect(await who("players")).toMatchObject({ players: [{ player: "u_2", label: "Wrenna" }, { player: "=u_1" }], next: null });
+    expect((await who("players?limit=1")).players).toHaveLength(1);
+    expect(await who("find", "wrenna")).toMatchObject({ same_name: [{ player: "u_2" }], more: false });
+    // Somebody outside the segment whose id is that name doesn't hide the member who has it.
+    expect(await appObject(env, row).look("Wrenna", undefined, Date.now(), room(100_000), "Larkin")).toMatchObject({ ok: true });
+    expect(await who("find", "Wrenna")).toMatchObject({ same_name: [{ player: "u_2" }], more: false });
+    for (const nobody of ["poor", "Larkin"]) expect(await who("find", nobody)).toEqual({ same_name: [], more: false });
+    expect((await page(owner, "POST", `/${app}/segments/rich/find`, { player: "a@b.test" })).status).toBe(400);
+    expect((await page(owner, "GET", `/${app}/segments/gone/players`)).body.error).toBe("unknown_segment");
+    expect((await page(owner, "POST", `/${app}/segments/gone/find`, { player: "u_2" })).body.error).toBe("unknown_segment");
+    await appObject(env, row).chooseSegments("u_2", false, room(100_000));
+    expect([await who("players"), await who("find", "u_2")]).toMatchObject([{ players: [{ player: "=u_1" }] }, { same_name: [] }]);
+    await appObject(env, row).chooseSegments("u_2", true, room(100_000));
     const file = await page(owner, "GET", `/${app}/segments/rich/csv`);
     expect(file.type).toBe("text/csv; charset=utf-8");
     expect(file.text).toBe(`player,last_day\n'=u_1,${dateOf(Date.now())}\nu_2,${dateOf(Date.now())}\n`);
     expect((await page(owner, "GET", `/${app}/segments/gone/csv`)).body.error).toBe("unknown_segment");
     const { results } = await env.DB.prepare("SELECT what FROM trail WHERE app = ? AND (what LIKE 'segment%' OR what LIKE 'setup%') ORDER BY id").bind(app).all<{ what: string }>();
-    expect(results.map(({ what }) => what)).toEqual(["setup.save +currency:coins +segment:rich", "segment.file rich", "segment.file rich"]);
+    expect(results.map(({ what }) => what)).toEqual(["setup.save +currency:coins +segment:rich", "segment.file rich", "setup.save ~names", "segment.file rich"]);
     // Once a value names a segment, a member and their agent change nothing about who gets it.
     expect((await page(owner, "POST", `/${app}/setup`, { config: [{ key: "shop", value: "open", for: [{ segment: "rich", value: "vip" }] }] })).body.saved).toBe(true);
     await role("member");

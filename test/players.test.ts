@@ -12,12 +12,14 @@ import { importEntries } from "../worker/app-object/import";
 import { mergePlayers } from "../worker/app-object/merge";
 import { makeCode, useCode } from "../worker/app-object/move";
 import { queue, saveEndpoint } from "../worker/app-object/outbox";
-import { copyOf, placesOf, removeEntry } from "../worker/app-object/person";
+import { playerFor } from "../worker/app-object/player";
+import { copyOf, countPlayers, newestPlayers, placesOf, removeEntry } from "../worker/app-object/person";
 import { readProgress } from "../worker/app-object/progress";
 import { startRun } from "../worker/app-object/run";
 import { stepOf } from "../worker/app-object/schema";
 import { type SentEvent, countEvent, countLook } from "../worker/app-object/score";
 import { saveSetup } from "../worker/app-object/setup";
+import { putSignIn } from "../worker/app-object/sign-ins";
 import { DAY, type Store } from "../worker/app-object/store";
 import { joinTeam, saveTeam } from "../worker/app-object/team";
 import { publicTop, publicView, top, view } from "../worker/app-object/view";
@@ -1002,4 +1004,35 @@ describe("the calls", () => {
     expect(eventSchema.safeParse(sent).success).toBe(true);
     expect(eventSchema.safeParse({ ...sent, guest: 1 }).success).toBe(false);
   });
+});
+
+describe("the list of the newest players", () => {
+  it("has who only signed in, and says how each one came", () =>
+    inside("newest", (store) => {
+      boards(store, { key: "best" });
+      playerFor(store, "server", NOW - DAY);
+      playerFor(store, "guest", NOW, "guest");
+      const google = playerFor(store, "google", NOW, "signed in", "google")!;
+      const both = playerFor(store, "both", NOW, "signed in", "google")!;
+      putSignIn(store, both, "a", "apple", NOW);
+      putSignIn(store, both, "b", "email", NOW + 1);
+      const { players, ...rest } = newestPlayers(store, 50, NOW);
+      expect(rest).toEqual({ counts: { total: 4, new_today: 3 }, next: null });
+      expect(players.map(({ player, guest, signs_in_with }) => [player, guest, signs_in_with])).toEqual([["both", undefined, ["apple", "email"]], ["google", undefined, ["google"]], ["guest", true, undefined], ["server", undefined, undefined]]);
+      const further = newestPlayers(store, 50, NOW, google);
+      expect([further.players.map(({ player }) => player), further.counts]).toEqual([["guest", "server"], undefined]); // A count reads far more than a page.
+      expect(countPlayers(store, NOW + DAY)).toEqual({ total: 4, new_today: 0 });
+    }));
+
+  it("shows no last day with an event for a player who was only imported", () =>
+    inside("only imported", (store) => {
+      playerFor(store, "old", NOW);
+      store.all("UPDATE player SET loaded = '2026-12-22', last_day = '2026-11-30'"); // As loadedDay leaves it.
+      const days = () => [newestPlayers(store, 50, NOW).players[0]!.last_day, placesOf(store, "old")!.last_day];
+      expect(days()).toEqual([null, null]);
+      store.all("UPDATE player SET last_day = '2026-12-22'");
+      expect(days()).toEqual(["2026-12-22", "2026-12-22"]);
+    }));
+
+  it("counts nobody in an app without players", () => inside("nobody yet", (store) => expect(newestPlayers(store, 50, NOW)).toEqual({ counts: { total: 0, new_today: 0 }, players: [], next: null })));
 });

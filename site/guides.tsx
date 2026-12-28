@@ -1518,7 +1518,7 @@ const names: Page = {
 
       <h2 id="same">When two players want the same name</h2>
       <p>
-        Names that look the same count as the same, such as Ann, ANN and A_n_n. <code>number</code> in the settings says what happens then:
+        Names that look the same count as the same, such as Ann, ANN and A_n_n. The Players page of your app finds a player by name, with or without the number. If several share a name, you get a list of up to 50 to pick from. <code>number</code> in the settings says what happens when a name is taken:
       </p>
       <ul className="points">
         <li>

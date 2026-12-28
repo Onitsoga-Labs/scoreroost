@@ -46,10 +46,10 @@ import { type NewsHow, endNews, listNews, publicNews, saveNews, setSoon, takeNew
 import { type Connect, closeAll, closePlayers, connect, countOnline, isConnected, isOnline, keyTag, say } from "./app-object/online";
 import { periodOf } from "./app-object/period";
 import { AT_ONCE, SHARES, checkState, checksNames, checksOf, failedOf, firstName, letPass, noPauses, ownWording, pausesAfter, saveFailed, settleLook, startSweep, takeLooks } from "./app-object/name-check";
-import { decideName, allRefused, keepNames, namesOn, playerNamed, putNamesBack, reportName, reportedNames } from "./app-object/player";
+import { decideName, allRefused, keepNames, namesOn, putNamesBack, reportName, reportedNames } from "./app-object/player";
 import { countUnusual, listUnusual, markFine } from "./app-object/unusual";
 import { addSigningKey, answerProof, countProofs, endSigningKey, listProofs, proofsOn, readProof, signingKeyOf, signingKeys } from "./app-object/waiting";
-import { copyOf, eventsForFile, lastEvent, lastEvents, placesOf, removeEntry, withPlaces } from "./app-object/person";
+import { copyOf, countPlayers, eventsForFile, lastEvent, lastEvents, newestPlayers, placesOf, playersNamed, removeEntry, segmentPlayers, segmentPlayersNamed, withPlaces } from "./app-object/person";
 import { giveGoal, pointsLines, readPlayer, readProgress, readPublicProgress, removeGoal } from "./app-object/progress";
 import { play } from "./app-object/play";
 import { replay } from "./app-object/replay";
@@ -1756,10 +1756,20 @@ export class AppObject extends DurableObject<Env> {
     return placesOf(this.store, id, running ? this.store.now() : undefined, creation);
   }
 
-  /** The id of the player with this name and number, such as Ann#7310. For the search on our pages. */
-  playerNamed(text: string) {
+  /** For the search on our pages: app-object/person.ts. */
+  playersNamed(text: string) {
     this.store.call();
-    return playerNamed(this.store, text);
+    return playersNamed(this.store, text);
+  }
+
+  players(limit: number, from?: number) {
+    this.store.call();
+    return newestPlayers(this.store, limit, this.store.now(), from);
+  }
+
+  playerCounts() {
+    this.store.call();
+    return countPlayers(this.store, this.store.now());
   }
 
   /** A page of a player's ledger: app-object/progress.ts. */
@@ -1880,6 +1890,17 @@ export class AppObject extends DurableObject<Env> {
   segmentPage(key: string, from: number) {
     this.store.call();
     return segmentPage(this.store, key, from, this.store.now());
+  }
+
+  /** Who is in one, for our page. It looks at 5,000 players at most, and the Worker asks again, so that events get in between. */
+  segmentPlayers(key: string, limit: number, from?: number) {
+    this.store.call();
+    return segmentPlayers(this.store, key, limit, this.store.now(), from);
+  }
+
+  segmentPlayersNamed(key: string, text: string) {
+    this.store.call();
+    return segmentPlayersNamed(this.store, key, text, this.store.now());
   }
 
   /** A player's yes or no to all of them. */

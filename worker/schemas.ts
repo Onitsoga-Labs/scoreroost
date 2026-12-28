@@ -1199,6 +1199,8 @@ export const startRun = z.strictObject({ player: playerId, board: boardKey });
 export const teamInput = z.strictObject({ name: z.string().nullable().optional(), country: nameCountry }); // As a player's name: worker/player-name.ts has the rules.
 export const memberInput = z.strictObject({ role: z.enum(["leader", "member"]).optional() });
 export const teamsPage = z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(100), from: z.string().regex(/^\d{1,16}$/, "Send the `next` of the page before.").transform(Number).optional() });
+/** The same for the players, a screen at a time. */
+export const playersPage = teamsPage.extend({ limit: z.coerce.number().int().min(1).max(100).default(50) });
 export const hiddenFrom = z.strictObject({ from: z.enum(["nobody", "public", "everyone"]) });
 /** The same from the developer's server, which can also pass on what the player said about themself. */
 export const hiddenBy = hiddenFrom

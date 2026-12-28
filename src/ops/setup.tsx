@@ -11,7 +11,7 @@ import { RunByForm } from "./system";
 
 /* "Set up this copy": what the owner of a new copy sees first on the desk. Each step has the form of its setting, so nothing here is a second place to learn. */
 
-const TITLES: Record<SetupStep, string> = { login: "Sign in with Cloudflare", plan: "Your Cloudflare plan", mail: "Emails to you", who: "Who runs this copy", list: "News from ScoreRoost" };
+const TITLES: Record<SetupStep, string> = { login: "Sign in with Cloudflare", plan: "Your Cloudflare plan", mail: "Emails to you", who: "Your name and contact", list: "News from ScoreRoost" };
 
 export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; reload: () => Promise<void> }) {
   const limits = useData<OpsLimits>("/api/ops/limits");
@@ -33,7 +33,7 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
     login: <>Skipped. You can <a href="/docs/your-own-copy#button-login">turn it on later</a>.</>,
     plan: limits.data && `${limits.data.settings.plan === "paid" ? "Workers Paid" : "Workers Free"}. You can change it under Spending limits.`,
     mail: it.mail.state === "works" ? `Email works. Alerts go to ${it.alert_to ?? it.owner}.` : "Skipped. It waits under “Needs you” until email works.",
-    who: settings.data && (settings.data.run_by ? `${settings.data.run_by}. You can change it in the settings.` : "Skipped. You can name yourself in the settings."),
+    who: settings.data && (settings.data.run_by ? `${settings.data.run_by}. You can change it in the settings.` : "Skipped. You can add it later in the settings."),
     list: undefined,
   };
   return (

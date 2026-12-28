@@ -237,7 +237,16 @@ export type TeamInfo = TeamList["teams"][number] & { no_name?: true; name_report
 
 /** A name that the developer or the AI check refused, and until when the player or the team cannot have it again. */
 export type RefusedName = { name: string; until: string };
-/** POST /api/apps/:app/players/find { player } → PlayerInfo, or 404 no_player. `player` is an id, or a name with its number, such as Ann#7310. The same with /copy gives the whole copy as a file. */
+/**
+ * GET /api/apps/:app/players?from → PlayerList: everybody, who came last first, also a player without an event. `counts` is on the first page only: `total` stops at 10,000, and `new_today` counts those we first heard of today, also by a name alone, by the app's clock in UTC.
+ * GET …/segments/:segment/players?from → PlayerList without `counts`: who is in the player segment now, for whoever may `clear`. A page can be short or empty while `next` is set. POST …/segments/:segment/find { player } → SameName with who of them is in it, also none. 404 unknown_segment.
+ * POST …/players/find with a name that several players have → SameName, 50 at most.
+ */
+export type PlayerLine = Pick<PlayerInfo, "player" | "handle" | "name" | "tag" | "label" | "first_event_at" | "last_day" | "guest" | "made_by_game" | "signed_in"> & { signs_in_with?: Provider[] };
+export type PlayerList = { counts?: { total: number; new_today: number }; players: PlayerLine[]; next: string | null };
+export type SameName = { same_name: PlayerLine[]; more: boolean };
+
+/** POST /api/apps/:app/players/find { player } → PlayerInfo, or 404 no_player. `player` is an id, or a public name, such as Ann or Ann#7310. An id wins, and a name that several have gives SameName. The same with /copy gives the whole copy as a file. */
 export type PlayerInfo = {
   player: string;
   handle: string;

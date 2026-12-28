@@ -156,7 +156,7 @@ function serve(who: Connection) {
     "get_status",
     {
       title: "Show what exists",
-      does: "Call this first. It names the one studio that this connection reaches. Without `app` it lists the apps. With `app` it shows the boards, streaks, currencies, goals, counters, rules, leagues, player segments and items and the keys of live config, how many items players own (a stack counts once, and it counts to 10,000), how often gift codes were used and still can be, the secret keys, the public keys, the webhooks with their last messages, today's events, how many unusual scores wait for a person on each board, how many scores wait for the developer's server on each board, how many creations of players are shown, wait or were reported, how many tournaments are open, run, ended or were cancelled and why, with the number of players in those that are open or run, how many signing keys the game can use, how many news for players are live or a draft, in `social` how many invites to play were sent today, invite links are open, new players of the last 30 days were confirmed and players are in each kind of group (each count stops at 10,000), whether scores go to Steam, how many purchases came and were refunded today and whether Google's key for them works, how many crashes are open, the counts and the result of each A/B test, what each way to sign players in still needs, and the next step. In a test app those ways are `ready` without the ids of Google, Apple and the others, because it takes only made-up sign-ins.",
+      does: "Call this first. It names the one studio that this connection reaches. Without `app` it lists the apps. With `app` it shows the boards, streaks, currencies, goals, counters, rules, leagues, player segments and items and the keys of live config, how many items players own (a stack counts once, and it counts to 10,000), how often gift codes were used and still can be, the secret keys, the public keys, the webhooks with their last messages, in `players` how many players there are, also those without an event, and how many of them are new today, also by a name alone (it counts the newest 10,000), today's events and how many players had one, how many unusual scores wait for a person on each board, how many scores wait for the developer's server on each board, how many creations of players are shown, wait or were reported, how many tournaments are open, run, ended or were cancelled and why, with the number of players in those that are open or run, how many signing keys the game can use, how many news for players are live or a draft, in `social` how many invites to play were sent today, invite links are open, new players of the last 30 days were confirmed and players are in each kind of group (each count stops at 10,000), whether scores go to Steam, how many purchases came and were refunded today and whether Google's key for them works, how many crashes are open, the counts and the result of each A/B test, what each way to sign players in still needs, and the next step. In a test app those ways are `ready` without the ids of Google, Apple and the others, because it takes only made-up sign-ins.",
       input: z.strictObject({ app: app.optional() }),
     },
     async ({ app: id }) => {
@@ -171,7 +171,7 @@ function serve(who: Connection) {
         });
       }
       return inApp(id, async (app, object) => {
-        const [keys, publicKeys, { boards, today, last, feedback, purchases, crashes }, has, hooks, steam, unusual, signing, waiting, { items_owned, gift_codes }, googleKey, social, { experiments }, built, cups, test] = await Promise.all([
+        const [keys, publicKeys, { boards, today, last, feedback, purchases, crashes }, has, hooks, steam, unusual, signing, waiting, { items_owned, gift_codes }, googleKey, social, { experiments }, built, cups, players, test] = await Promise.all([
           keysOf(env.DB, app),
           publicKeysOf(env.DB, app),
           object.status(app.room),
@@ -187,6 +187,7 @@ function serve(who: Connection) {
           object.experiments(),
           object.creationCounts(),
           object.cupCounts(),
+          object.playerCounts(),
           app.test_of ? null : env.DB.prepare("SELECT id FROM app WHERE test_of = ? AND status <> 'deleting'").bind(app.id).first<{ id: string }>(),
         ]);
         const { streaks, currencies, goals, counters, rules, leagues, segments = [], config = [] } = has;
@@ -232,6 +233,7 @@ function serve(who: Connection) {
           }),
           keys: live.map(({ name, prefix, kind, created, last_used, revoked }) => ({ name, prefix, kind, created: when(created), last_used: when(last_used), ...(revoked && { stops: when(revoked) }) })),
           public_keys: publicKeys.filter(({ revoked }) => revoked === null).map(({ key, name, origins, created }) => ({ key, name, origins, created: when(created) })),
+          players, // How many there are, also those without an event. Never who.
           today, // `used`: percent of the app's own limit for scores and changes. get_limits has all of them.
           last_event: last,
           // How many wait, and nothing of what they say: a player could write orders for an agent there.

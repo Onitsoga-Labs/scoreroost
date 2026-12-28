@@ -544,9 +544,9 @@ function ForOthers({ children }: { children: ReactNode }) {
 
 type Changes = (to: Change, said?: string) => Promise<void>;
 
-/** Who runs this copy. The sign-in page, the account pages and the mails show it. */
+/** Who runs this copy. The sign-in page, the account pages and the mails show it. An owner who is alone tells nobody, so nothing is missing then. */
 const RunBy = ({ now, change }: { now: OpsSettings; change: Changes }) => (
-  <Part sign="owner" title="Who runs this copy" side={now.run_by && now.run_by_contact && now.run_by_notice ? <State is="good">named</State> : <State is="warn">{now.run_by ? "not complete" : "not named yet"}</State>}>
+  <Part sign="owner" title="Your name and contact" side={now.run_by && now.run_by_contact && now.run_by_notice ? <State is="good">complete</State> : <State is={now.alone ? "none" : "warn"}>{now.run_by ? "not complete" : "no name yet"}</State>}>
     <RunByForm now={now} change={change} />
   </Part>
 );
@@ -563,14 +563,15 @@ export function RunByForm({ now, change, yes, skip }: { now: OpsSettings; change
   };
   const same = (Object.keys(to) as (keyof typeof to)[]).every((key) => to[key] === now[key]);
   const stray = !to.run_by && !!(to.run_by_contact || to.run_by_notice);
-  const save = useAct(() => change(to, to.run_by ? "Everybody who signs in sees it now." : "Nobody is named now."));
+  const save = useAct(() => change(to, to.run_by ? "Saved. The sign-in page shows it now." : "The sign-in page shows no name now."));
   return (
     <>
-      <p className="quiet">People give this copy their email address, so tell them who keeps it. The sign-in page, accounts and mails show this. If other people have a studio here, you need a privacy notice for them. If other people keep their players here, you need a data agreement with them.</p>
+      <p className="quiet">People see this when they sign in and in the emails they get from ScoreRoost, so they know who runs it. Enter one name for all your studios. It doesn't show in your games.</p>
+      <p className="quiet">{now.alone ? "You're the only one who signs in here, so you can leave this empty until you add someone." : "Other people sign in here, so link a privacy notice that says what you keep about them. If they run games of their own here, you also need a data processing agreement with them, because you store their players' data."}</p>
       <form className="stack" onSubmit={(e) => (e.preventDefault(), (yes ? !!to.run_by : !same) && !stray && !wrong.contact && !wrong.notice && save.act())}>
-        <Field label="Name" hint="You or your company." value={name} onChange={setName} maxLength={120} autoComplete="organization" wrong={stray ? "Write a name too, or nobody sees the rest." : undefined} />
-        <Field label="Contact" hint="An email address or an https page. Everybody can read it." value={contact} onChange={setContact} maxLength={254} autoComplete="off" spellCheck={false} wrong={wrong.contact} />
-        <Field label="Address of your privacy notice" inputMode="url" value={notice} onChange={setNotice} maxLength={300} autoComplete="off" spellCheck={false} placeholder="https://studio.example/privacy" wrong={wrong.notice} />
+        <Field label="Name" hint="Your own name or your company's." value={name} onChange={setName} maxLength={120} autoComplete="organization" wrong={stray ? "Write a name too, or nobody sees the rest." : undefined} />
+        <Field label="Contact (optional)" hint="Where people can reach you: an email address, or a page that starts with https://. Anyone who opens the sign-in page can see it." value={contact} onChange={setContact} maxLength={254} autoComplete="off" spellCheck={false} wrong={wrong.contact} />
+        <Field label="Link to your privacy notice (optional)" inputMode="url" value={notice} onChange={setNotice} maxLength={300} autoComplete="off" spellCheck={false} placeholder="https://studio.example/privacy" wrong={wrong.notice} />
         <div className="row">
           <Button type="submit" kind={yes ? "main" : undefined} {...save.button} disabled={(yes ? !to.run_by : same) || stray || !!wrong.contact || !!wrong.notice}>{yes ?? "Save"}</Button>
           {skip}

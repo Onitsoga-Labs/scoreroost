@@ -9,8 +9,8 @@ import { erase } from "../worker/app-object/erase";
 import { exportPart, restorePart } from "../worker/app-object/export";
 import { hidePlayer } from "../worker/app-object/hidden";
 import { mergePlayers } from "../worker/app-object/merge";
-import { copyOf, placesOf } from "../worker/app-object/person";
-import { decideName, drawTag, playerFor, playerNamed, readName, setName } from "../worker/app-object/player";
+import { copyOf, placesOf, playersNamed } from "../worker/app-object/person";
+import { decideName, drawTag, playerFor, readName, setName } from "../worker/app-object/player";
 import { countEvent, countLook } from "../worker/app-object/score";
 import { readSetup, saveSetup } from "../worker/app-object/setup";
 import { DAY, type Store } from "../worker/app-object/store";
@@ -119,8 +119,15 @@ describe("the number", () => {
       expect(shows(store, "a")).toBe("Ann");
       expect(placesOf(store, "b")).toMatchObject({ name: "ANN", tag: row(store, "b").name_tag, label: `ANN#${row(store, "b").name_tag}` });
       // The search of our pages: name and number, in any spelling.
-      expect(playerNamed(store, `ann#${row(store, "b").name_tag}`)).toBe("b");
-      for (const text of ["ann", "ann#1", "bob#1234", "#1234"]) expect(playerNamed(store, text)).toBeNull();
+      const who = (text: string) => playersNamed(store, text).same_name.map(({ player }) => player);
+      expect(who(`ann#${row(store, "b").name_tag}`)).toEqual(["b"]);
+      expect(who(" aNN ")).toEqual(["a", "b"]); // Without the number, everybody who has it. The first Ann shows none.
+      for (const text of ["bob", "ann#1", "ann#1234567", "bob#1234", "#1234", "", "-"]) expect(who(text), text).toEqual([]);
+      // As a phone types it, and as a player wrote it in a mail: a name is stored without the joiner and with one kind of apostrophe.
+      names(store, { characters: "marks" });
+      say(store, "c", "O'Neil");
+      say(store, "d", "\u0645\u06cc\u200c\u0631\u0648\u0645");
+      expect([who("O\u2019Neil"), who("\u0645\u06cc\u200c\u0631\u0648\u0645")]).toEqual([["c"], ["d"]]);
     }));
 
   it("shows for a name that looks like one of our made-up names, and with `never` nobody gets one", () =>

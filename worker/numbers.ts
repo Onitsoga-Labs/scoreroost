@@ -179,3 +179,5 @@ export const TOURNAMENTS = {
 };
 /** Why a person corrects who won a match. Only the list of changes has it, without the match or a player. */
 export const FIX_REASONS = { result: "The wrong result was sent", rules: "A player broke the rules", broke: "The game or the connection broke", other: "Another reason" } as const;
+/** So many players are counted, and no more: a count reads a row for each. */
+export const MOST_PLAYERS = 10_000;

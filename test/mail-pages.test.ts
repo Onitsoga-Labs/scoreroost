@@ -49,6 +49,11 @@ it("opens a new copy with the step that comes next, each with a way past it", ()
   for (const text of ["Send a test mail", "Skip for now", "owner@studio.example"]) expect(step, text).toContain(text);
   const who = html(Home, {}, mail({ first_setup: "who" }));
   for (const text of [LIST.open ? "Save and go on" : "Save and finish", "Skip for now", "Skipped. It waits under"]) expect(who, text).toContain(text);
+  // It says where the name shows, that it is one for all studios, and what other people here change.
+  for (const text of ["Your name and contact", "when they sign in", "one name for all your studios", "data processing agreement"]) expect(who, text).toContain(text);
+  answers["/api/ops/settings"] = { ...(answers["/api/ops/settings"] as object), alone: true };
+  const alone = html(Home, {}, mail({ first_setup: "who" }));
+  for (const [text, there] of [["until you add someone", true], ["data processing agreement", false]] as const) expect(alone.includes(text), text).toBe(there);
   expect(html(Home, {}, mail({ first_setup: "who", mail: now("works") }))).not.toContain("Skipped.");
   for (const page of [plan, step, who]) expect(page.match(/aria-current="step"/g)).toHaveLength(1);
   expect(html(Home)).not.toContain("Set up this copy");

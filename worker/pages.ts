@@ -16,7 +16,7 @@ import { hasModel, tryWords } from "./clef";
 import { ownWords, testTry } from "./clef-words";
 import { type App, WHOLE_KEY, addKey, appsFor, changeApp, createApp, createTestApp, keysOf, opensUp, revokeKey, rotateKey, shut, trail, whyNoApp } from "./apps";
 import { halfRestored, pieces } from "./backup";
-import type { AppInfo, AppLimits, AppLine, Apps, CupOfPlayer, CupPage, CupRooms, Cups, CreationCounts, CreationList, CreationOpened, CrashInfo, Crashes, Experiments, FeedbackDone, FeedbackList, Found, GiftCodes, ItemLog, ItemOwners, ItemUse, ItemsPage, KeyUses, LeagueGroup, ListingPage, NameChecks, NewsList, PlaceLine, PlayerAccounts, PlayerCodes, PlayerExperiments, PlayerInfo, PlayerItems, PlayerProgress, PlayerSocial, ProfilePage, PublicKeyLine, PurchasesOfApp, PurchasesOfPlayer, PushPage, RefusedNames, RemovedMade, ReportedNames, Rewards, RoomList, RoomPage, Rooms, Segments, SigningKeyLine, SigningKeys, SocialCounts, Stats, SteamLeaderboards, SteamSync, TeamInfo, TeamList, TeamTop, Top, Unusual, Waiting, WebhookLine, WordingTried, Webhooks } from "./contract";
+import type { AppInfo, AppLimits, AppLine, Apps, CupOfPlayer, CupPage, CupRooms, Cups, CreationCounts, CreationList, CreationOpened, CrashInfo, Crashes, Experiments, FeedbackDone, FeedbackList, Found, GiftCodes, ItemLog, ItemOwners, ItemUse, ItemsPage, KeyUses, LeagueGroup, ListingPage, NameChecks, NewsList, PlaceLine, PlayerAccounts, PlayerCodes, PlayerExperiments, PlayerInfo, PlayerItems, PlayerList, PlayerProgress, PlayerSocial, ProfilePage, PublicKeyLine, PurchasesOfApp, PurchasesOfPlayer, PushPage, RefusedNames, RemovedMade, ReportedNames, Rewards, RoomList, RoomPage, Rooms, SameName, Segments, SigningKeyLine, SigningKeys, SocialCounts, Stats, SteamLeaderboards, SteamSync, TeamInfo, TeamList, TeamTop, Top, Unusual, Waiting, WebhookLine, WordingTried, Webhooks } from "./contract";
 import { file, sendLines } from "./copies";
 import { noteChange } from "./changes";
 import { deleteCreation } from "./creations";
@@ -41,7 +41,7 @@ import { playerAccounts } from "./player-mail";
 import { previewOf, previewed } from "./play-page";
 import { madeForChildren, profilePage, saveProfile, saveScreenshots } from "./profile";
 import { PUBLIC_KEY, addPublicKey, changePublicKey, publicKeysOf, revokePublicKey } from "./public-keys";
-import { actionDays, boardKey, boardPart, creationCode, creationDecision, creationQueue, creationStop, cupFix, cupReady, editionId, editionPart, crashId, crashList, crashMark, codeBatch, eventKey, feedbackAnswer, feedbackId, feedbackPart, partsPicked, forward, goalGift, goneSteamApp, hiddenFrom, itemChange, itemLogPart, leagueKey, madeBetween, moreCodes, messageId, messageSend, moveCode, newsInput, decisionOn, nothingSent, onlyNamesOff, origins, period, periodsPart, ofCreation, oneSigningKey, oneWebhook, play, playerId, points, pointsPart, profile, proofId, pushTest, replayChecks, restriction, ruleKey, screenshots, saveBoards, saveSlot, sendAgain, setup, simulate, statsPart, streakChange, takeOff, teamsPage, totalSet, webhook, looks, wordingTry, roomAnswer, roomId, roomRecordPart, roomsPart } from "./schemas";
+import { actionDays, boardKey, boardPart, creationCode, creationDecision, creationQueue, creationStop, cupFix, cupReady, editionId, editionPart, crashId, crashList, crashMark, codeBatch, eventKey, feedbackAnswer, feedbackId, feedbackPart, partsPicked, forward, goalGift, goneSteamApp, hiddenFrom, itemChange, itemLogPart, leagueKey, madeBetween, moreCodes, messageId, messageSend, moveCode, newsInput, decisionOn, nothingSent, onlyNamesOff, origins, period, periodsPart, ofCreation, oneSigningKey, oneWebhook, play, playerId, points, pointsPart, profile, proofId, pushTest, replayChecks, restriction, ruleKey, screenshots, saveBoards, saveSlot, sendAgain, setup, simulate, statsPart, streakChange, takeOff, playersPage, teamsPage, totalSet, webhook, looks, wordingTry, roomAnswer, roomId, roomRecordPart, roomsPart } from "./schemas";
 import { settings } from "./settings";
 import { letGoOfSteam, steamAppFor, steamKeyOf, steamWaits } from "./sign-in-ids";
 import { leaderboardsOf } from "./steam";
@@ -423,19 +423,26 @@ pages.post("/:app/teams/name", can("manage"), live, small, async (c) => {
 
 const who = z.strictObject({ player: playerId });
 
-/** An id, or a name with its number. Both are in the body, as every id is. */
-const whoOrName = z.strictObject({ player: playerId.or(z.string().regex(/^.{1,40}#\d{4,9}$/u)) });
+/** An id, or a public name with or without its number. Both are in the body, as every id is. No name has one of the characters that are left out, so an email address is refused. */
+const whoOrName = z.strictObject({ player: playerId.or(z.string().regex(/^[^@.:/\r\n]{1,40}$/u)) });
+
+pages.get("/:app/players", can("read"), async (c) => {
+  const asked = read(c, playersPage, c.req.query());
+  return "no" in asked ? asked.no : c.json((await object(c).players(asked.ok.limit, asked.ok.from)) satisfies PlayerList);
+});
 
 pages.post("/:app/players/find", can("read"), small, async (c) => {
   const asked = await body(c, whoOrName);
   if ("no" in asked) return asked.no;
   const app = object(c);
-  // An id, or a name with its number, such as Ann#7310. An id wins.
-  const named = async () => {
-    const id = await app.playerNamed(asked.ok.player);
-    return id === null ? null : app.places(id);
-  };
-  const found = (await app.places(asked.ok.player)) ?? (await named());
+  // An id, or a name such as Ann or Ann#7310. An id wins.
+  let found = await app.places(asked.ok.player);
+  if (!found) {
+    const named = await app.playersNamed(asked.ok.player);
+    const [one, other] = named.same_name;
+    if (other) return c.json(named satisfies SameName);
+    found = one ? await app.places(one.player) : null;
+  }
   if (!found) return refuse(c, "no_player");
   // The messages stand beside what the engine says of the player, for our page only.
   const wrote = readsMessages(c) ? await app.listFeedback({ id: found.player }) : null;
@@ -1003,6 +1010,32 @@ pages.get("/:app/segments", can("read"), async (c) => c.json((await object(c).se
 pages.post("/:app/segments/count", can("boards"), live, small, async (c) => {
   const asked = await body(c, nothingSent);
   return "no" in asked ? asked.no : answer(c, await countSegments(c.env, c.var.app));
+});
+
+const PIECES = 20; // shortcut: 100,000 players in one request. In a larger app, a segment of people who came long ago takes some presses on "Show more" first. Then walk from the oldest too.
+pages.get("/:app/segments/:segment/players", can("clear"), async (c) => {
+  const key = read(c, ruleKey, c.req.param("segment"));
+  if ("no" in key) return key.no;
+  const asked = read(c, playersPage, c.req.query());
+  if ("no" in asked) return asked.no;
+  let { from } = asked.ok;
+  const players: PlayerList["players"] = [];
+  for (let piece = 1; ; piece++) {
+    const said = await object(c).segmentPlayers(key.ok, asked.ok.limit - players.length, from);
+    if ("refused" in said) return refuse(c, said.refused);
+    players.push(...said.players);
+    if (said.next === null || players.length === asked.ok.limit || piece === PIECES) return c.json({ players, next: said.next } satisfies PlayerList);
+    from = Number(said.next);
+  }
+});
+
+pages.post("/:app/segments/:segment/find", can("clear"), small, async (c) => {
+  const key = read(c, ruleKey, c.req.param("segment"));
+  if ("no" in key) return key.no;
+  const asked = await body(c, whoOrName);
+  if ("no" in asked) return asked.no;
+  const said = await object(c).segmentPlayersNamed(key.ok, asked.ok.player);
+  return "refused" in said ? refuse(c, said.refused) : c.json(said satisfies SameName);
 });
 
 pages.get("/:app/segments/:segment/csv", can("clear"), fresh, async (c) => {

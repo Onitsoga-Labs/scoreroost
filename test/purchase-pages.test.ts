@@ -251,12 +251,19 @@ describe("the form of a product", () => {
 
 it("says after a deletion that marks of purchases stay", async () => {
   const { ClosedPlayers } = (await Object.values(import.meta.glob("../src/players.tsx"))[0]!()) as Record<string, any>;
-  answer = ({ url }) => (url.endsWith("/find") ? { player: "u_1" } : { deleted: true, purchase_marks: 2 });
+  const same = { same_name: [{ player: "u_1", label: "Ann" }, { player: "u_2", label: "Ann#7310" }], more: false };
+  answer = ({ url }) => (url.endsWith("/find") ? same : { deleted: true, purchase_marks: 2 });
   const view = show<any>(() => ClosedPlayers({ at: "/api/apps/a1", studio: "w" }));
-  input(view.out, "Player id").onChange("u_1");
+  input(view.out, "Player id or name").onChange("Ann");
   await settle();
   one(view.out, "form").props.onSubmit({ preventDefault: () => {} });
   await settle();
+  // A name that two have: the person picks, and nothing can be deleted before.
+  expect(words(view.out)).toContain("2 players have this name");
+  expect(words(view.out)).not.toContain("Delete the player");
+  all(view.out, ({ props }) => typeof props.onClick === "function")[0]!.props.onClick();
+  await settle();
+  expect(words(view.out)).toContain("Nobody has this id, but this player has the name: Ann");
   button(view.out, "Delete the player").onClick();
   await settle();
   one(view.out, "Ask").props.onYes();

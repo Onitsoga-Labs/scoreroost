@@ -35,7 +35,7 @@ export function AccountPage() {
             <dl className="asks">
               <div><dt><Sign of="email" />Email address</dt><dd className="mono">{email}</dd></div>
               <div><dt><Sign of="dates" />Member since</dt><dd><When time={created} /></dd></div>
-              {by && <div><dt><Sign of="desk" />Who runs this copy</dt><dd>{by.name} <span className="quiet small"><WaysTo {...by} /></span></dd></div>}
+              {by && <div><dt><Sign of="desk" />Run by</dt><dd>{by.name} <span className="quiet small"><WaysTo {...by} /></span></dd></div>}
             </dl>
             {may_change_email && <NewEmail now={email} fresh={fresh} onChanged={account.reload} />}
             {studios.length > 0 && (

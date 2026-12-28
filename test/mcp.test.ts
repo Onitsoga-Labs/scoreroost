@@ -134,6 +134,7 @@ it("goes from nothing to a counted score with one agent, and says each next step
     api: `${SITE}/v1`,
     boards: [{ key: "daily", locked: true }],
     keys: [{ name: "live server", prefix, kind: "full", last_used: expect.any(String) }],
+    players: { total: 2, new_today: 2 },
     today: { events: 6, players: 2, used: null, refused: { closed: 1, unknown_board: 2, too_old: 1 } },
   });
   expect((await ann.use("save_boards", { app: app.app, boards: [{ ...daily, mode: "best" }] })).body).toMatchObject({ error: "board_in_use", board: "daily", fields: ["mode"] });

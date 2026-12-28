@@ -1,5 +1,8 @@
 import { boardFor, listBoards } from "./board";
-import type { PlayerInfo } from "../contract";
+import type { PlayerInfo, PlayerLine, PlayerList, SameName } from "../contract";
+import { formOf, sameName } from "../player-name";
+import { MOST_PLAYERS } from "../numbers";
+import type { Provider } from "../schemas";
 import { creationIn, creationPeriod, openCreation, periodOfCode } from "./creations";
 import { removeEntries } from "./erase";
 import { feedbackOf } from "./feedback";
@@ -9,9 +12,10 @@ import { messagesAbout } from "./outbox";
 import { lives } from "./parts";
 import { passkeyAsksOf, passkeysOf } from "./passkey";
 import { periodOf } from "./period";
-import { allNumbered, atHome, nameChecks, nameCountry, named } from "./player";
-import { segmentsOf } from "./segment";
+import { type NameRow, allNumbered, atHome, nameChecks, nameCountry, named } from "./player";
+import { newestMembers, segmentsOf } from "./segment";
 import { rulesOf, timesOf } from "./setup";
+import { rowsOf } from "./sign-ins";
 import { warningsOf } from "./timer";
 import { PLAYER, type Player, madeHow, playerLine, signedInWith } from "./export";
 import { ledgerOf } from "./progress";
@@ -88,6 +92,79 @@ const segmentTitles = (store: Store, player: number) => {
   return segmentsOf(store, setup, setup.segments, player, store.now()).map(({ title }) => title);
 };
 
+type LineRow = NameRow & { number: number; external_id: string; created: number; last_day: string | null; loaded: string | null; guest: number; device: number; provider: Provider | null };
+const LINE = "number, external_id, handle, name, name_tag, name_late, created, last_day, loaded, guest, device, provider";
+/** The last day with an event. An import gives a player a day before it that is none (`loadedDay`), and nothing tells it from a real one of that time, so no day before the import is shown. */
+const eventDay = ({ last_day, loaded }: Pick<LineRow, "last_day" | "loaded">) => (last_day !== null && loaded !== null && last_day < loaded ? null : last_day);
+
+function linesOf(store: Store, rows: LineRow[]): PlayerLine[] {
+  const all = allNumbered(store, rows);
+  return rows.map((row) => {
+    const joined = rowsOf(store, row.number).map(({ provider }) => provider); // With a row there, the first sign-in is one of them or gone.
+    const ways = joined.length ? joined : row.provider ? [row.provider] : [];
+    return {
+      player: row.external_id,
+      handle: row.handle,
+      ...named(row, all),
+      first_event_at: iso(row.created),
+      last_day: eventDay(row),
+      ...(row.guest ? { guest: true as const } : {}),
+      ...madeHow(row.device),
+      ...(ways.length && { signs_in_with: [...new Set(ways)] }),
+    };
+  });
+}
+
+/** How many players there are, and how many of them we first heard of since midnight UTC, also by a name alone. It reads the newest 10,000 and no more, so that nobody pays for a count of millions of rows. */
+export const countPlayers = (store: Store, now: number) =>
+  store.all<{ total: number; new_today: number }>(
+    `SELECT count(*) AS total, ifnull(sum(created >= ?), 0) AS new_today FROM (SELECT created FROM player ORDER BY number DESC LIMIT ${MOST_PLAYERS})`,
+    now - (now % DAY),
+  )[0]!;
+
+/** Everybody, who came last first, also a player without an event. `from`: the `next` of the page before. Only the first page counts, because a count reads far more rows than a page. */
+export function newestPlayers(store: Store, limit: number, now: number, from?: number): PlayerList {
+  const rows = store.all<LineRow>(`SELECT ${LINE} FROM player WHERE number < ? ORDER BY number DESC LIMIT ?`, from ?? Number.MAX_SAFE_INTEGER, limit);
+  return { ...(from === undefined && { counts: countPlayers(store, now) }), players: linesOf(store, rows), next: rows.length === limit ? String(rows.at(-1)!.number) : null };
+}
+
+const SAME_NAME = 50; // One screen. With its number, a name leads to one player.
+/** Two statements, so that each one is a walk of the index: thousands of players can have one name. */
+function rowsNamed(store: Store, text: string) {
+  const [, name, tag] = /^(.+?)(?:#(\d{4,9}))?$/u.exec(formOf(text)) ?? [];
+  const key = sameName(name ?? "");
+  if (!key) return [];
+  if (tag !== undefined) return store.all<LineRow>(`SELECT ${LINE} FROM player WHERE name_key = ? AND name_tag = ?`, key, Number(tag));
+  return store.all<LineRow>(`SELECT ${LINE} FROM player WHERE name_key = ? ORDER BY name_tag LIMIT ?`, key, SAME_NAME + 1);
+}
+const sameNamed = (store: Store, rows: LineRow[], more: boolean): SameName => ({ same_name: linesOf(store, rows.sort((a, b) => a.number - b.number)), more });
+
+/** Who has this name, in any spelling, such as Ann. With its number, such as Ann#7310, one player at most. Of these, the first to come is the first in the list. */
+export function playersNamed(store: Store, text: string): SameName {
+  const rows = rowsNamed(store, text);
+  return sameNamed(store, rows.slice(0, SAME_NAME), rows.length > SAME_NAME);
+}
+
+/** The players in a segment, in the lines of the list of all players. */
+export function segmentPlayers(store: Store, key: string, limit: number, now: number, from?: number): Refusal | PlayerList {
+  const said = newestMembers(store, key, limit, now, from);
+  if ("refused" in said) return said;
+  const rows = store.all<LineRow>(`SELECT ${LINE} FROM player WHERE number IN (SELECT value FROM json_each(?)) ORDER BY number DESC`, JSON.stringify(said.numbers));
+  return { players: linesOf(store, rows), next: said.next === null ? null : String(said.next) };
+}
+
+/** The same search as for all players, by an id or a name, and only who is in the segment now. An id wins when its player is in it. */
+export function segmentPlayersNamed(store: Store, key: string, text: string, now: number): Refusal | SameName {
+  const setup = rulesOf(store);
+  const segment = setup.segments.find((one) => one.key === key);
+  if (!segment) return { refused: "unknown_segment" };
+  const inIt = ({ number }: LineRow) => segmentsOf(store, setup, [segment], number, now).length > 0;
+  const byId = store.all<LineRow>(`SELECT ${LINE} FROM player WHERE external_id = ?`, text).filter(inIt);
+  if (byId.length) return sameNamed(store, byId, false);
+  const rows = rowsNamed(store, text);
+  return sameNamed(store, rows.slice(0, SAME_NAME).filter(inIt), rows.length > SAME_NAME);
+}
+
 const ENTRIES = 50; // shortcut: a place costs a sum over the tallies, so only the newest entries. Page them when a developer asks for older ones.
 
 /**
@@ -121,7 +198,7 @@ export function placesOf(store: Store, id: string, now?: number, creation?: stri
     ...(player.no_feedback ? { no_feedback: true as const } : {}),
     ...(player.no_creations ? { no_creations: true as const } : {}),
     first_event_at: iso(player.created),
-    last_day: player.last_day,
+    last_day: eventDay(player),
     ...(player.guest ? { guest: true as const } : {}),
     ...(player.hidden_dev ? { hidden: HIDDEN[player.hidden_dev]! } : {}),
     ...(player.hidden_self ? { hidden_by_player: true as const } : {}),

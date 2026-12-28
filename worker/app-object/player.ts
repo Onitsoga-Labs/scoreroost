@@ -475,12 +475,6 @@ export function reportName(store: Store, handle: string, name: string, budget: R
   else if (!overBudget(store, budget, now)) store.change(now, mark);
 }
 
-/** One lookup in the index. Null when nobody has this name with this number. */
-export function playerNamed(store: Store, text: string) {
-  const [, name, tag] = /^(.+)#(\d{4,9})$/u.exec(text.trim()) ?? [];
-  return name === undefined ? null : (store.all<{ id: string }>("SELECT external_id AS id FROM player WHERE name_key = ? AND name_tag = ?", sameName(name), Number(tag))[0]?.id ?? null);
-}
-
 /**
  * The names of players and teams that a person or the AI check refused, the newest first, so that a mistake can be found and allowed. 50 at most, and `more` says that there are others.
  * Not those of who has no name at all: `allow` needs that to end first.

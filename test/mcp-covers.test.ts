@@ -62,6 +62,7 @@ const APPS: Record<string, string> = {
   "POST /:app/steam/again": "save_app",
   "POST /:app/setup": "save_setup",
   "POST /:app/segments/count": "count_segments",
+  "POST /:app/segments/:segment/find": "-player",
   "POST /:app/counters": "set_counter",
   "POST /:app/simulate": "simulate",
   "POST /:app/play": "play",

@@ -64,6 +64,7 @@ const SendMessage = page(() => import("./message-forms").then((file) => file.Sen
 const Creations = page(() => import("./creations").then((file) => file.Creations));
 const OneCreation = page(() => import("./creations").then((file) => file.OneCreation));
 const EditSegment = page(() => import("./segments").then((file) => file.EditSegment));
+const SegmentPlayers = page(() => import("./segments").then((file) => file.SegmentPlayers));
 const SegmentList = page(() => import("./segments").then((file) => file.SegmentList));
 const EditReward = page(() => import("./rewards").then((file) => file.EditReward));
 const NewReward = page(() => import("./rewards").then((file) => file.NewReward));
@@ -173,6 +174,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="players/segments" element={<SegmentList />} />
                   <Route path="players/segments/+new" element={<EditSegment />} />
                   <Route path="players/segments/:key" element={<EditSegment />} />
+                  <Route path="players/segments/:key/players" element={<SegmentPlayers />} />
                   <Route path="feedback" element={<Feedback />} />
                   <Route path="purchases" element={<Purchases />} />
                   <Route path="purchases/+new" element={<EditProduct />} />

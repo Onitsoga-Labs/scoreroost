@@ -197,7 +197,7 @@ export const yourData: Page = {
       </p>
 
       <h2 id="segment-csv">Export the players in a segment as CSV</h2>
-      <p>In your copy, an owner or an admin can save who is in a player segment as a file. Players who said no to segments aren't in it.</p>
+      <p>In your copy, an owner or an admin can see who is in a player segment, search it by name, and save it as a file. Players who said no to segments aren't in it.</p>
       <Code what="away-2026-12-22.csv">{`player,last_day
 u_1001,2026-12-06
 u_1002,2026-12-01`}</Code>

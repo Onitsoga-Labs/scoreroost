@@ -106,6 +106,7 @@ const ROUTES: [method: string, path: string, right: Right, body?: object][] = [
   ["GET", "/:app/teams", "read"],
   ["POST", "/:app/teams/find", "read", { team: "foxes" }],
   ["POST", "/:app/teams/name", "manage", { team: "foxes", decision: "stop" }],
+  ["GET", "/:app/players", "read"],
   ["POST", "/:app/players/find", "read", { player: "player-one" }],
   ["POST", "/:app/players/copy", "clear", { player: "player-one" }],
   // Rooms. The word :room is no id of one, so each of these stops there for whoever may.
@@ -196,6 +197,8 @@ const ROUTES: [method: string, path: string, right: Right, body?: object][] = [
   ["POST", "/:app/counters", "manage", { counter: "pot", set: 5 }],
   ["GET", "/:app/segments", "read"],
   ["POST", "/:app/segments/count", "boards", {}],
+  ["GET", "/:app/segments/:segment/players", "clear"],
+  ["POST", "/:app/segments/:segment/find", "clear", { player: "player-one" }],
   ["GET", "/:app/segments/:segment/csv", "clear"],
   ["GET", "/:app/setup", "read"],
   ["GET", "/:app/purchases", "read"],
@@ -651,7 +654,10 @@ describe("boards, players, events and keys", () => {
     for (const query of ["?from=1", "?limit=5", "?period=yesterday"]) expect((await api(ann, "GET", `/${app.id}/boards/daily/top${query}`)).status, query).toBe(400);
     for (const bad of [{}, { player: "a@b.test" }, { player: "p", limit: 1 }]) expect((await api(ann, "POST", `/${app.id}/boards/daily/find`, bad)).status).toBe(400);
     // A refused value never comes back.
-    expect((await api(ann, "POST", `/${app.id}/players/find`, { player: "a@b.test" })).text).not.toContain("a@b.test");
+    for (const player of ["a@b.test", "Ann a@b.test", "192.168.0.1#1234"]) {
+      const said = await api(ann, "POST", `/${app.id}/players/find`, { player });
+      expect([said.status, said.text.includes(player)], player).toEqual([400, false]);
+    }
   });
 
   it("finds a player with the place of each entry, and gives a copy without the id in the file name", async () => {
@@ -1507,7 +1513,20 @@ describe("player names, and boards that the game sends to", () => {
     expect([name, tag >= 1000]).toEqual(["Kestrel", true]);
     // The search takes the name with its number too, in any spelling, and another app's search finds nobody.
     expect((await api(ann, "POST", `${at}/find`, { player: `KESTREL#${tag}` })).body.player).toBe("p-named");
-    expect((await api(ann, "POST", `${at}/find`, { player: "Kestrel" })).status).toBe(404);
+    // One player alone with a name is found without the number, and with a second one both come.
+    expect((await api(ann, "POST", `${at}/find`, { player: "kestrel" })).body.player).toBe("p-named");
+    expect((await v1(app.key, "PUT", "/players/p-quiet", { name: "KESTREL", occurred_at: now() })).status).toBe(200);
+    expect((await api(ann, "POST", `${at}/find`, { player: "kestrel" })).body).toEqual({
+      same_name: [expect.objectContaining({ player: "p-named", label: "Kestrel" }), expect.objectContaining({ player: "p-quiet", label: expect.stringMatching(/^KESTREL#\d+$/) })],
+      more: false,
+    });
+    // The list has the one without an event too, and who came last is first.
+    const { players, next, ...counts } = (await api(ann, "GET", at)).body;
+    expect([players.map((one: { player: string }) => one.player), next, counts]).toEqual([["p-quiet", "p-bare", "p-named"], null, { counts: { total: 3, new_today: 3 } }]);
+    expect(players[0]).toMatchObject({ name: "KESTREL", last_day: null });
+    const one = (await api(ann, "GET", `${at}?limit=2`)).body;
+    expect((await api(ann, "GET", `${at}?limit=2&from=${one.next}`)).body).toMatchObject({ players: [{ player: "p-named" }], next: null });
+    await api(ann, "POST", `${at}/delete`, { player: "p-quiet" });
     const other = await newApp(ann, "Not named", false);
     expect((await api(ann, "POST", `/${other.id}/players/find`, { player: `Kestrel#${tag}` })).status).toBe(404);
     const top = (await api(ann, "GET", `/${app.id}/boards/best/top`)).body.list;
