@@ -5,7 +5,7 @@ import type { Role } from "./gate";
 import type { CopyLimits, Known, Per, Plan, Product } from "./guard-words";
 import type { NEEDED, SHOTS } from "./listing-words";
 import type { looksOf } from "./looks";
-import type { BoardInput, FeedbackInput, BoardSettings, Gift, Shown, CounterInput, CurrencyInput, GoalInput, LadderInput, TournamentInput, LeagueInput, NameSettings, RoomKindInput, ProductInput, PushSetting, RuleInput, SegmentInput, SignInNow, StreakInput, Json, Provider, TemplateInput, profile, purchaseSettings, GameVersions } from "./schemas";
+import type { BoardInput, FeedbackInput, BoardSettings, Gift, Shown, CounterInput, CurrencyInput, GoalInput, LadderInput, TournamentInput, LeagueInput, NameSettings, RoomKindInput, ProductInput, PushSetting, RuleInput, SegmentInput, SignInNow, StreakInput, Json, Provider, Way, TemplateInput, profile, purchaseSettings, GameVersions } from "./schemas";
 import type { Texts } from "./texts";
 import type { SecretKind } from "./which-key";
 import type { CreationReason } from "./numbers";
@@ -244,10 +244,12 @@ export type RefusedName = { name: string; until: string };
  * GET …/segments/:segment/players?from → PlayerList without `counts`: who is in the player segment now, for whoever may `clear`. A page can be short or empty while `next` is set. POST …/segments/:segment/find { player } or { name } → PlayersFound with who of them is in it, also none. 404 unknown_segment.
  * POST …/players/find { name } → PlayersFound: whose name begins so, in any spelling, and first who has exactly this one. 50 at most, also none. With its number, such as Ann#7310, one at most.
  * With `source=`, such as `ios` or `windows/steam`, the list of everybody and that of a segment have only who played there, and `counts` counts those. `sources`: every source that a player of the app has, for the filter, on the first page of both only. Not together with `played`.
+ * With `signed_in=`, `yes`, `no` or a way such as `play_games`, both lists have only those. It goes together with `source`, and not with `played`. A page can then be short or empty while `next` is set. `counts` never goes by it: `signed_in` and `not_signed_in` are the two parts of `total`. `ways`: with what the newest 10,000 players of the app sign in, for the filter, on the first page only.
+ * `signs_in_with`: a sign-in of ours, and what the developer's server said (`signed_in_with`). Without it the player did not sign in, as far as we know. `old_id`: nobody has the id that was searched, but this one player had it before they signed in.
  */
-export type PlayerLine = Pick<PlayerInfo, "player" | "handle" | "name" | "tag" | "label" | "first_event_at" | "last_day" | "guest" | "made_by_game" | "signed_in" | "sources"> & { signs_in_with?: Provider[] };
-export type PlayerList = { counts?: { total: number; new_today: number }; day?: { day: string; players: number | null }; sources?: Source[]; players: PlayerLine[]; next: string | null };
-export type PlayersFound = { players: PlayerLine[]; more: boolean };
+export type PlayerLine = Pick<PlayerInfo, "player" | "handle" | "name" | "tag" | "label" | "first_event_at" | "last_day" | "guest" | "made_by_game" | "signed_in" | "sources"> & { signs_in_with?: Way[] };
+export type PlayerList = { counts?: { total: number; new_today: number; signed_in: number; not_signed_in: number }; day?: { day: string; players: number | null }; sources?: Source[]; ways?: Way[]; players: PlayerLine[]; next: string | null };
+export type PlayersFound = { players: PlayerLine[]; more: boolean; old_id?: true };
 
 /** Where somebody plays: a platform, and the store when one was named. `source` has both, such as `ios` or `windows/steam`. */
 export type Source = { source: string; platform: string; store: string | null };
@@ -281,6 +283,8 @@ export type PlayerInfo = {
   restricted_since?: string | null; // The developer only keeps them since then: nothing new about them is taken.
   segments?: string[]; // The titles of the player segments that they are in now.
   sources?: PlayerSource[]; // Where they play, the last one first. Not there when nothing named a platform.
+  said_sign_ins?: { signed_in_with: Way; since: string }[]; // How they signed in, as the developer's server said it, the oldest first. No sign-in of ours, and it opens nothing.
+  without_sign_in_until?: string; // They played without a sign-in until then.
   first_event_at: string;
   last_day: string | null;
   guest?: true;

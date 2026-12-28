@@ -1,8 +1,7 @@
 import { boardFor, listBoards } from "./board";
 import type { PlayerInfo, PlayerLine, PlayerList, PlayersFound, EventLine } from "../contract";
 import { formOf, sameName } from "../player-name";
-import { MOST_PLAYERS } from "../numbers";
-import type { Provider } from "../schemas";
+import type { Provider, SignedInBy } from "../schemas";
 import { creationIn, creationPeriod, openCreation, periodOfCode } from "./creations";
 import { removeEntries } from "./erase";
 import { feedbackOf } from "./feedback";
@@ -15,7 +14,6 @@ import { periodOf } from "./period";
 import { type NameRow, allNumbered, atHome, nameChecks, nameCountry, named } from "./player";
 import { newestMembers, segmentsOf, walkBack } from "./segment";
 import { rulesOf, timesOf } from "./setup";
-import { rowsOf } from "./sign-ins";
 import { warningsOf } from "./timer";
 import { PLAYER, type Player, madeHow, playerLine, signedInWith } from "./export";
 import { ledgerOf } from "./progress";
@@ -31,6 +29,7 @@ import { marksOf } from "./unusual";
 import { proofsOf } from "./waiting";
 import { removeRecent } from "./window";
 import { standing } from "./view";
+import { countPlayers, nowOf, only, toldOf, waysHere, waysOf } from "./ways";
 
 /** All that we hold about one player, for a player who asks for a copy. Null when we hold nothing. `byGame`: a game fetches it. */
 export function copyOf(store: Store, id: string, byGame = false) {
@@ -101,9 +100,8 @@ const eventDay = ({ last_day, loaded }: Pick<LineRow, "last_day" | "loaded">) =>
 function linesOf(store: Store, rows: LineRow[]): PlayerLine[] {
   const all = allNumbered(store, rows);
   const sources = sourcesOf(store, rows.map(({ number }) => number));
+  const ways = waysOf(store, rows);
   return rows.map((row) => {
-    const joined = rowsOf(store, row.number).map(({ provider }) => provider); // With a row there, the first sign-in is one of them or gone.
-    const ways = joined.length ? joined : row.provider ? [row.provider] : [];
     return {
       player: row.external_id,
       handle: row.handle,
@@ -112,28 +110,26 @@ function linesOf(store: Store, rows: LineRow[]): PlayerLine[] {
       last_day: eventDay(row),
       ...(row.guest ? { guest: true as const } : {}),
       ...madeHow(row.device),
-      ...(ways.length && { signs_in_with: [...new Set(ways)] }),
+      ...(ways.has(row.number) && { signs_in_with: ways.get(row.number)! }),
       ...(sources.has(row.number) && { sources: sources.get(row.number)! }),
     };
   });
 }
 
-/** How many players there are, or on one source, and how many of them we first heard of since midnight UTC, also by a name alone. It reads the newest 10,000 and no more, so that nobody pays for a count of millions of rows. */
-export const countPlayers = (store: Store, now: number, source?: string) =>
-  store.all<{ total: number; new_today: number }>(
-    `SELECT count(*) AS total, ifnull(sum(created >= ?), 0) AS new_today FROM (SELECT created FROM player ${source === undefined ? `ORDER BY number DESC LIMIT ${MOST_PLAYERS}` : `WHERE number IN (${ON_SOURCE})`})`,
-    now - (now % DAY),
-    ...(source === undefined ? [] : [asked(store, source), Number.MAX_SAFE_INTEGER, MOST_PLAYERS]),
-  )[0]!;
-
-/** Everybody, who came last first, also a player without an event. `from`: the `next` of the page before. `source`: only who played there. Only the first page counts, because a count reads far more rows than a page, and names the sources for the filter. */
-export function newestPlayers(store: Store, limit: number, now: number, from?: number, source?: string): PlayerList {
+/**
+ * Everybody, who came last first, also a player without an event. `from`: the `next` of the page before. `source`: only who played there. `signedIn`: only who signed in, or did not, or with one way.
+ * Only the first page counts, because a count reads far more rows than a page, and names the sources and the ways for the filters. With `signedIn` it looks at a piece of the players only, so a page can be short: `walkBack`.
+ */
+export function newestPlayers(store: Store, limit: number, now: number, from?: number, source?: string, signedIn?: SignedInBy): PlayerList {
+  const first = from === undefined && { counts: countPlayers(store, now, source), ...filtersOf(store) };
+  if (signedIn !== undefined) return { ...first, ...pageOf(store, walkBack(store, limit, from, (players) => only(store, players, signedIn), source)) };
   const below = from ?? Number.MAX_SAFE_INTEGER;
   const rows = source === undefined
     ? store.all<LineRow>(`SELECT ${LINE} FROM player WHERE number < ? ORDER BY number DESC LIMIT ?`, below, limit)
     : store.all<LineRow>(`SELECT ${LINE} FROM player WHERE number IN (${ON_SOURCE}) ORDER BY number DESC`, asked(store, source), below, limit);
-  return { ...(from === undefined && { counts: countPlayers(store, now, source), sources: sourcesHere(store) }), players: linesOf(store, rows), next: rows.length === limit ? String(rows.at(-1)!.number) : null };
+  return { ...first, players: linesOf(store, rows), next: rows.length === limit ? String(rows.at(-1)!.number) : null };
 }
+const filtersOf = (store: Store) => ({ sources: sourcesHere(store), ways: waysHere(store) });
 
 const FOUND = 50; // One screen. More letters, or the number of a name, lead to fewer.
 /** Behind every text that begins with it, so a search by the beginning is a walk of the index. */
@@ -158,13 +154,16 @@ function rowsFound(store: Store, by: "name" | "player", text: string) {
 /** The players that a search of our pages finds. */
 export function findPlayers(store: Store, by: "name" | "player", text: string): PlayersFound {
   const rows = rowsFound(store, by, text);
+  // Nobody has this id now, but somebody had it before they signed in. That one comes before all whose id only begins so.
+  const since = by === "player" && rows[0]?.external_id !== text ? nowOf(store, text) : undefined;
+  if (since !== undefined) return { players: linesOf(store, store.all<LineRow>(`SELECT ${LINE} FROM player WHERE number = ?`, since)), more: false, old_id: true };
   return { players: linesOf(store, rows.slice(0, FOUND)), more: rows.length > FOUND };
 }
 
 /** The players in a segment, in the lines of the list of all players. */
-export function segmentPlayers(store: Store, key: string, limit: number, now: number, from?: number, source?: string): Refusal | PlayerList {
-  const said = newestMembers(store, key, limit, now, from, source);
-  return "refused" in said ? said : { ...(from === undefined && { sources: sourcesHere(store) }), ...pageOf(store, said) };
+export function segmentPlayers(store: Store, key: string, limit: number, now: number, from?: number, source?: string, signedIn?: SignedInBy): Refusal | PlayerList {
+  const said = newestMembers(store, key, limit, now, from, source, signedIn);
+  return "refused" in said ? said : { ...(from === undefined && filtersOf(store)), ...pageOf(store, said) };
 }
 /** Who played today, by the app's clock, who came last first. `day` is on the first page only: the day has counted some who are not in the list, because they were deleted or became one with another player since. */
 export function playersOfToday(store: Store, limit: number, now: number, from?: number): PlayerList {
@@ -235,7 +234,7 @@ export function placesOf(store: Store, id: string, now?: number, creation?: stri
     ...(player.hidden_self ? { hidden_by_player: true as const } : {}),
     ...(player.studio ? { studio: true as const } : {}),
     ...madeHow(player.device),
-    ...(now === undefined && signedInWith(store, player)),
+    ...(now === undefined && { ...signedInWith(store, player), ...toldOf(store, player.number) }),
     ...(team && { team }),
     ...(sources && { sources }),
     ...(saves.length && { saves }), // Without what is in them.

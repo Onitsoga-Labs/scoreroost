@@ -34,6 +34,8 @@ export default defineConfig({
     globalSetup: ["./test/node.ts"],
     // The files share one runtime. In parallel, another project of ours lost files in the middle of a run and still read "passed".
     fileParallelism: false,
+    // With this cache, each file after the first gets all code of the files before in one message, and the runtime stops at 32 MB. Every file then fails with "Worker exited unexpectedly".
+    fsModuleCache: false,
     // Without this line, a late log from a Durable Object can keep the run open for ever.
     disableConsoleIntercept: true,
     // GitHub's machine is much slower than ours. The usual 5 seconds stopped sound tests there, and 30 did too. A test that was stopped goes on beside the next one and breaks it.

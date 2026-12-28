@@ -123,7 +123,7 @@ it("goes from nothing to a counted score with one agent, and says each next step
   // A look is no event but counts as one, so it has a line, and no line names the player.
   expect((await v1(key, "PUT", "/players/p1", { look: { avatar: 2 }, occurred_at: new Date().toISOString() })).status).toBe(200);
   const [look] = (await ann.use("list_events", { app: app.app })).body.events;
-  expect(look).toEqual({ received_at: expect.any(String), call: "look", did: "set a player's look or name" });
+  expect(look).toEqual({ received_at: expect.any(String), call: "look", did: "set a player's look, name, platform or sign-in, or said they opened the game" });
   expect((await ann.use("list_events", { app: app.app, refused: true })).body.events[0]).toEqual(old);
   expect((await ann.use("read_board", { app: app.app, board: "dayli" })).body).toEqual({ error: "unknown_board", message: "This app has no board with this key. It has `daily`.", board: "dayli" });
   const daily1 = (await ann.use("read_board", { app: app.app, board: "daily" })).body;

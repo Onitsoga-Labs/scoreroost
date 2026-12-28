@@ -13,6 +13,7 @@ players.post("/players/:id/merge", small, async (c) => {
   if ("no" in body) return body.no;
   const key = keyOf(c);
   if ("no" in key) return key.no;
+  if (c.var.app.children) body.ok.signed_in_with = undefined; // Nothing there says how a player signed in: consent.ts.
   const said = await object(c).merge(id.ok, body.ok, key.ok, c.var.app.room);
   if (!("hash" in said) || said.hash === undefined) return answer(c, said);
   // The guest goes on the second deleted list too. The same call again writes it again, in case it did not arrive.

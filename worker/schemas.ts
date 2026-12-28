@@ -199,10 +199,11 @@ export const event = z.strictObject({
 }).refine((event) => event.scores || event.actions?.length, { message: "An event needs `scores` or `actions`." }).refine(storeOfPlatform, NO_PLATFORM);
 
 export const lookChange = z
-  .strictObject({ look: small.optional(), name, country: nameCountry, by_player: z.boolean().default(false), occurred_at: moment, ...playedOn }) // `by_player`: the player chose the name in the game, so the wait between two changes counts.
+  .strictObject({ look: small.optional(), name, country: nameCountry, by_player: z.boolean().default(false), occurred_at: moment, ...playedOn, signed_in_with: z.lazy(() => signedInWith), opened: z.literal(true).optional(), guest: z.literal(true).optional() }) // `by_player`: the player chose the name in the game, so the wait between two changes counts.
   .refine(storeOfPlatform, NO_PLATFORM)
-  .refine((sent) => sent.look !== undefined || sent.name !== undefined || sent.platform !== undefined, "Send `look`, `name` or `platform`.")
-  .refine((sent) => !sent.by_player || sent.name !== undefined, { path: ["by_player"], message: "`by_player` says who chose the `name`, so send one." });
+  .refine((sent) => sent.look !== undefined || sent.name !== undefined || sent.platform !== undefined || sent.signed_in_with !== undefined || sent.opened, "Send `look`, `name`, `platform`, `signed_in_with` or `opened`.")
+  .refine((sent) => !sent.by_player || sent.name !== undefined, { path: ["by_player"], message: "`by_player` says who chose the `name`, so send one." })
+  .refine((sent) => !sent.guest || sent.opened, { path: ["guest"], message: "`guest` goes together with `opened`." });
 /** The player's own name, from a game. Null takes it away. With `check` nothing is saved. */
 export const gameName = z.strictObject({ name: z.string().max(200).nullable(), check: z.boolean().default(false) });
 /** The developer's answer to one player's name: worker/app-object/player.ts. */
@@ -1192,7 +1193,7 @@ export const progressPart = z.strictObject({ utc_offset: z.coerce.number().int()
 
 /** `keep`: whose totals and counts stand where both have one. `any`: the one who goes away may be no guest: worker/app-object/merge.ts. */
 export const mergeGuest = z
-  .strictObject({ guest: playerId, add: z.boolean().default(false), keep: z.enum(["player", "guest"]).optional(), saves: z.enum(["player", "guest"]).optional(), any: z.boolean().default(false) })
+  .strictObject({ guest: playerId, add: z.boolean().default(false), keep: z.enum(["player", "guest"]).optional(), saves: z.enum(["player", "guest"]).optional(), any: z.boolean().default(false), signed_in_with: z.lazy(() => signedInWith) })
   .refine((sent) => !(sent.add && sent.keep), { path: ["keep"], message: "Send `add: true` or `keep`, not both." });
 export const moveCode = z.strictObject({ kind: z.enum(["move", "recovery"]).default("move") });
 export const typedCode = z.strictObject({ code: z.string().min(8).max(40).transform((text) => text.toUpperCase().replace(/[\s-]/g, "")) });
@@ -1215,10 +1216,10 @@ export const startRun = z.strictObject({ player: playerId, board: boardKey });
 export const teamInput = z.strictObject({ name: z.string().nullable().optional(), country: nameCountry }); // As a player's name: worker/player-name.ts has the rules.
 export const memberInput = z.strictObject({ role: z.enum(["leader", "member"]).optional() });
 export const teamsPage = z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(100), from: z.string().regex(/^\d{1,16}$/, "Send the `next` of the page before.").transform(Number).optional() });
-/** The same for the players, a screen at a time. `source`: only who played there. */
-export const playersPage = teamsPage.extend({ limit: z.coerce.number().int().min(1).max(100).default(50), source: source.optional() });
+/** The same for the players, a screen at a time. `source`: only who played there. `signed_in`: only who signed in, who did not, or who did it in one way. */
+export const playersPage = teamsPage.extend({ limit: z.coerce.number().int().min(1).max(100).default(50), source: source.optional(), signed_in: z.lazy(() => signedInBy.optional()) });
 /** `played`: only who played today. Without a source: "today" and "on iOS" would not mean today on iOS. */
-export const playersAsked = playersPage.extend({ played: z.literal("today").optional() }).refine(({ played, source }) => !played || !source, { path: ["source"], message: "Send `source` without `played`." });
+export const playersAsked = playersPage.extend({ played: z.literal("today").optional() }).refine(({ played, source }) => !played || !source, { path: ["source"], message: "Send `source` without `played`." }).refine(({ played, signed_in }) => !played || !signed_in, { path: ["signed_in"], message: "Send `signed_in` without `played`." });
 export const hiddenFrom = z.strictObject({ from: z.enum(["nobody", "public", "everyone"]) });
 /** The same from the developer's server, which can also pass on what the player said about themself. */
 export const hiddenBy = hiddenFrom
@@ -1333,6 +1334,14 @@ export const proofAnswer = z.strictObject({ ok: z.boolean() });
 
 export const provider = z.enum(["google", "apple", "game_center", "play_games", "steam", "email"]);
 export type Provider = z.output<typeof provider>;
+/** How a player signed in, as a list shows it. `other`: a login of the developer's own. */
+export const way = z.enum([...provider.options, "other"]);
+export type Way = z.output<typeof way>;
+/** As the developer's server says it. Null: they did not, or not any more. */
+const signedInWith = way.nullable().optional();
+/** The filter of a list of players. */
+const signedInBy = z.enum(["yes", "no", ...way.options]);
+export type SignedInBy = z.output<typeof signedInBy>;
 /** `for`: the player wants to delete the account. That also passes where nobody can sign in any more. */
 const purpose = z.literal("delete").optional();
 export const startSignIn = z.strictObject({ provider, for: purpose });

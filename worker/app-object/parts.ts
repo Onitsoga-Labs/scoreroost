@@ -23,6 +23,7 @@ import { sourcesLife } from "./sources";
 import { type Refused, type Rules, type Saved, type TurnedOff, rulesOf } from "./setup";
 import { DAY, type Store } from "./store";
 import { tournamentLife } from "./tournament";
+import { waysLife } from "./ways";
 
 /** The settings of the parts as they are stored. Each is a row of `extra` with kind `part`, so an event reads them with the rest of the setup. */
 export type Parts = {
@@ -114,8 +115,8 @@ export type PartLife = {
   /** One piece of it, without an await, in changes of its own. Says how much it did. `room` is null when nobody knows what the app may use. */
   work?(store: Store, now: number, room: Room | null): number;
 };
-/** How two players become one. `fresh`: the one who stays was not there before. `bought`: what the side that gives way still has of its purchases. */
-export type Joins = { add?: boolean; keep?: "player" | "guest"; fresh: boolean; bought: Gave };
+/** How two players become one. `fresh`: the one who stays was not there before. `unsigned`: the guest had no sign-in. `bought`: what the side that gives way still has of its purchases. */
+export type Joins = { add?: boolean; keep?: "player" | "guest"; fresh: boolean; unsigned: boolean; bought: Gave };
 
 /** A function, because these files import each other. Items stands before Purchases, and the inbox before what rings. */
 export const lives = (): PartLife[] => [
@@ -137,6 +138,7 @@ export const lives = (): PartLife[] => [
   experimentLife,
   creationsLife,
   sourcesLife,
+  waysLife,
 ];
 
 /** Asks every part about a save. */

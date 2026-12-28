@@ -26,8 +26,10 @@ import { joinRows, offsetIn, rowOf, warn, writeRow } from "./streak";
 import { joinTeams, removeParts } from "./team";
 import { dropStale, moveMarks } from "./unusual";
 import { moveProofs } from "./waiting";
+import { saySignedIn, waysOf } from "./ways";
 import { fits, inWindow, putRecent, removeRecent } from "./window";
 import type { Room } from "../guard";
+import type { Way } from "../schemas";
 
 /**
  * Puts what a guest has into another player, in one change, and removes the guest. The guest's id goes on the deleted list.
@@ -36,25 +38,26 @@ import type { Room } from "../guard";
  * Boards, streaks and leagues follow their own rules, whatever is sent. With `any` the one who goes away may be no guest.
  */
 
-export type MergeInput = { guest: string; add: boolean; keep?: "player" | "guest"; saves?: "player" | "guest"; any?: boolean };
+export type MergeInput = { guest: string; add: boolean; keep?: "player" | "guest"; saves?: "player" | "guest"; any?: boolean; signed_in_with?: Way | null };
 /** `hash` and `at` are for the deleted list in D1. They are not part of an answer. */
 export type Merged = (Refusal & { issues?: object[]; slots?: string[] }) | { duplicate: boolean; hash?: string; at?: number };
 
-type Player = { number: number; handle: string; created: number; guest: number; hidden_dev: number; hidden_self: number; studio: number; look_json: string | null; look_at: number | null; last_day: string | null; loaded: string | null; name: string | null; name_at: number | null; name_key: string | null; name_tag: number | null; name_late: number; name_changed: number | null; name_free: number; no_name: number; name_reported: number; no_feedback: number; no_segments: number; restricted: number | null };
-const find = (store: Store, id: string) => store.all<Player>("SELECT number, handle, created, guest, hidden_dev, hidden_self, studio, look_json, look_at, last_day, loaded, name, name_at, name_key, name_tag, name_late, name_changed, name_free, no_name, name_reported, no_feedback, no_segments, restricted FROM player WHERE external_id = ?", id)[0];
+type Player = { number: number; handle: string; created: number; guest: number; provider: string | null; hidden_dev: number; hidden_self: number; studio: number; look_json: string | null; look_at: number | null; last_day: string | null; loaded: string | null; name: string | null; name_at: number | null; name_key: string | null; name_tag: number | null; name_late: number; name_changed: number | null; name_free: number; no_name: number; name_reported: number; no_feedback: number; no_segments: number; restricted: number | null };
+const find = (store: Store, id: string) => store.all<Player>("SELECT number, handle, created, guest, provider, hidden_dev, hidden_self, studio, look_json, look_at, last_day, loaded, name, name_at, name_key, name_tag, name_late, name_changed, name_free, no_name, name_reported, no_feedback, no_segments, restricted FROM player WHERE external_id = ?", id)[0];
 
 export function mergePlayers(store: Store, id: string, sent: MergeInput, key: string, budget: Room, now: number): Merged {
   return oneCall(store, { call: "merge", player: id }, budget, now, () => decide(store, id, sent, key, now));
 }
 
-/** What `merged` keeps of the choice, so that a restore makes the same one again. `fresh` is what a restore cannot see: whether the player was new then. */
-export type How = Pick<MergeInput, "add" | "keep" | "saves"> & { fresh?: boolean };
+/** What `merged` keeps of the choice, so that a restore makes the same one again. `fresh` and `unsigned` are what a restore cannot see: whether the player was new then, and whether the guest had no sign-in. */
+export type How = Pick<MergeInput, "add" | "keep" | "saves" | "signed_in_with"> & Was;
+export type Was = { fresh?: boolean; unsigned?: boolean };
 
 /**
  * Call it only inside `store.change`. `here`: the number of the player who takes the guest in, for one who was deleted and came back: an older guest is no reason to keep them away.
  * `wasFresh`: only a restore says it, because by then the player is there in any case.
  */
-export function decide(store: Store, id: string, { guest: guestId, add, keep, saves = keep, any }: MergeInput, key: string, now: number, here?: number, wasFresh?: boolean): Merged {
+export function decide(store: Store, id: string, { guest: guestId, add, keep, saves = keep, any, signed_in_with }: MergeInput, key: string, now: number, here?: number, was: Was = {}): Merged {
   if (guestId === id) return { refused: "bad_request", issues: [{ field: "guest", message: "Name the guest, not the player that they go to." }] };
   const hash = store.hash(guestId);
   const old = find(store, id);
@@ -110,8 +113,9 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   // As with passkeys. Game Center can't come along, and that stops no merge: moveSignIns.
   if (any && old && signInsApart(store, guestId, id)?.refused === "too_many_sign_ins") return { refused: "too_many_sign_ins" };
   // One who had nothing, or was not there.
-  const fresh = wasFresh ?? (!old || (here !== undefined && !any));
-  const how: Joins = { add, keep, fresh, bought: boughtLeft(store, keep === "guest" && old ? old.number : guest.number) };
+  const fresh = was.fresh ?? (!old || (here !== undefined && !any));
+  const unsigned = was.unsigned ?? !waysOf(store, [guest]).size;
+  const how: Joins = { add, keep, fresh, unsigned, bought: boughtLeft(store, keep === "guest" && old ? old.number : guest.number) };
   for (const life of lives()) {
     const no = life.clash?.(store, guest.number, old?.number ?? null, how);
     if (no) return no;
@@ -214,6 +218,7 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   joinNoes(store, guest.number, number);
   if (guest.no_segments) setChoice(store, number, false, now); // A no on either side wins. Before `last_day` moves, because A/B tests count by it.
   for (const life of lives()) life.merge?.(store, guest.number, number, now, how);
+  if (signed_in_with !== undefined) saySignedIn(store, number, signed_in_with, now);
 
   if (guest.look_json !== null) setLook(store, number, JSON.parse(guest.look_json), guest.look_at!);
   moveName(store, guest.number, number);
@@ -239,7 +244,7 @@ export function decide(store: Store, id: string, { guest: guestId, add, keep, sa
   if (any) moveSignIns(store, guestId, id, now); // Only then: a guest has none.
 
   // For a restore of a copy from before this. A restore itself writes none: the lines of then come back by themselves.
-  if (!store.quiet) store.all("INSERT INTO merged (hash, at, player, into_hash, born, how_json) VALUES (?, ?, ?, ?, ?, ?)", hash, now, number, store.hash(id), guest.created, JSON.stringify({ add, keep, saves, fresh } satisfies How));
+  if (!store.quiet) store.all("INSERT INTO merged (hash, at, player, into_hash, born, how_json) VALUES (?, ?, ?, ?, ?, ?)", hash, now, number, store.hash(id), guest.created, JSON.stringify({ add, keep, saves, fresh, unsigned, signed_in_with } satisfies How));
   store.all("UPDATE merged SET player = ? WHERE player = ?", number, guest.number); // Whom the guest had taken in is the player's now.
   // What is left of the guest, and their codes for moving: a code of a guest must not open an account.
   remove(store, [{ number: guest.number, id: guestId }], true);

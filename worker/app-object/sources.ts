@@ -11,7 +11,7 @@ import { DAY, type Store, addActions, dateOf, numberOf } from "./store";
  * Where players play, for the numbers of the developer: a platform, and the store when one was named. Such as `ios` or `windows/steam`.
  * It is only what an event, a look or a game says. We never work it out, and we don't read it from the header Game-Version.
  * A player on two of them counts in both. The numbers of the whole app stay in `usage_day`, where they count once.
- * An app made for children has none of it. The gates leave it out there, and the mark below stops a call that came through them before the profile said so.
+ * An app made for children has none of it, and nothing of what a server said about a sign-in: ways.ts. The gates leave it out there, and the mark below stops a call that came through them before the profile said so.
  */
 
 /** In the app itself, because only here a save of the profile and an event come one after the other. `on`: made for children. `ends`: no longer, and the old rows are still going. */
@@ -30,8 +30,9 @@ export function setChildren(store: Store, on: boolean, rows: number, now: number
 export function dropSources(store: Store, rows: number, now: number) {
   if (!noSources(store)) return false;
   const most = Math.max(0, Math.min(PIECE, Math.floor((rows / 2 - store.today(now).rows_written) / ROWS)));
-  const gone = store.all("DELETE FROM player_source WHERE (player, source) IN (SELECT player, source FROM player_source LIMIT ?) RETURNING 1", most).length;
-  if (store.kv.get(NO_SOURCES) === "ends" && !store.all("SELECT 1 FROM player_source LIMIT 1").length) store.kv.delete(NO_SOURCES);
+  const sources = store.all("DELETE FROM player_source WHERE (player, source) IN (SELECT player, source FROM player_source LIMIT ?) RETURNING 1", most).length;
+  const gone = sources + store.all("DELETE FROM said_sign_in WHERE (player, way) IN (SELECT player, way FROM said_sign_in LIMIT ?) RETURNING 1", most - sources).length;
+  if (store.kv.get(NO_SOURCES) === "ends" && !store.all("SELECT 1 FROM player_source UNION ALL SELECT 1 FROM said_sign_in LIMIT 1").length) store.kv.delete(NO_SOURCES);
   return gone === PIECE;
 }
 
@@ -39,15 +40,19 @@ export function dropSources(store: Store, rows: number, now: number) {
 export const noteSource = (store: Store, player: number, source: string, now: number) =>
   void (noSources(store) || store.all("INSERT INTO player_source (player, source, first_day) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", player, source, dateOf(now)));
 
+/** Whether a player's row for a source is there, and with `day` whether they were there on that day. */
+export const hasSource = (store: Store, player: number, source: string, day: string | null) =>
+  noSources(store) || store.all("SELECT 1 FROM player_source WHERE player = ?1 AND source = ?2 AND (?3 IS NULL OR last_day = ?3)", player, source, day).length > 0;
+
 /**
  * Whether today is the day of a player's first event ever, also when that one named another source or none. `before` as in `countSource`.
- * No row says it, and one would cost a write. A new player has nothing from before 7 days ago, because no event is older, and an event of these days left its key.
+ * No row says it, and one would cost a write. A new player has nothing from before 7 days ago, because no event is older, and an event of these days left its key. An open leaves none, and one that named a source left its day there.
  * shortcut: somebody who only signed in, or got a look, more than 7 days before their first event counts as known. So does somebody who had points, an item or a message before this day and no event. Off by one on that day only. Store the day on the player when that shows.
  */
 function isFirstDay(store: Store, player: number, before: string | null, now: number) {
   if (before !== dateOf(now)) return before === null;
   const midnight = now - (now % DAY);
-  return store.all("SELECT 1 FROM player WHERE number = ?1 AND loaded IS NULL AND created >= ?2 AND NOT EXISTS (SELECT 1 FROM event_key WHERE player = ?1 AND received < ?3)", player, midnight - 7 * DAY, midnight).length > 0;
+  return store.all("SELECT 1 FROM player WHERE number = ?1 AND loaded IS NULL AND created >= ?2 AND NOT EXISTS (SELECT 1 FROM event_key WHERE player = ?1 AND received < ?3) AND NOT EXISTS (SELECT 1 FROM player_source WHERE player = ?1 AND last_day IS NOT NULL AND first_day < ?4)", player, midnight - 7 * DAY, midnight, dateOf(now)).length > 0;
 }
 
 /**

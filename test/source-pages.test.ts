@@ -141,9 +141,9 @@ describe("the lists of players", () => {
       if (url.pathname.endsWith("/events")) return { events: [] };
       const of = url.searchParams.get("source");
       const sources = named.map((name) => source(name));
-      if (of === "web") return { sources, counts: { total: 0, new_today: 0 }, players: [], next: null };
+      if (of === "web") return { sources, ways: [], counts: { total: 0, new_today: 0, signed_in: 0, not_signed_in: 0 }, players: [], next: null };
       if (url.searchParams.has("from")) return { players: [player("older")], next: null };
-      return { sources, counts: { total: 2, new_today: 1 }, players: of ? [player("bob", of)] : lines, next: of ? null : next };
+      return { sources, ways: [], counts: { total: 2, new_today: 1, signed_in: 0, not_signed_in: 2 }, players: of ? [player("bob", of)] : lines, next: of ? null : next };
     };
   };
 
@@ -194,5 +194,54 @@ describe("the lists of players", () => {
     const { PlaysOn } = await page("players");
     const sources = [{ ...source("windows/steam"), first_day: "2026-12-20", last_day: "2026-12-22" }, { ...source("ios"), first_day: "2026-12-21", last_day: null }];
     expect(all(show<any>(() => PlaysOn({ sources })).out, ({ props }) => props?.className === "row").map((line) => words(line))).toEqual([expect.stringMatching(/Windows, Steam\s*last on\s*2026-12-22/), expect.stringMatching(/iOS\s*no event there yet/)]);
+  });
+});
+
+describe("the lists by who signed in", () => {
+  const ways = (tree: unknown): any => named(inside(one(tree, "SignedInPick")).out, "Pick")[0]?.props ?? null;
+  const line = (id: string, ...by: string[]) => ({ ...player(id), ...(by.length && { signs_in_with: by }) });
+  const COUNTS = { total: 2, new_today: 1, signed_in: 1, not_signed_in: 1 };
+  /** What the sign of a line says, with the sign itself pressed out. */
+  const said = (item: Element) => named(item, "SignedIn").map((sign) => words(inside(sign).out).trim());
+
+  it("say it on each line, count both, and ask the server for one kind", async () => {
+    answer = (url) => {
+      const by = url.searchParams.get("signed_in");
+      const all = [line("ann", "play_games", "email"), line("bob")];
+      return { sources: [], ways: ["play_games", "email"], counts: COUNTS, players: by === "steam" ? [] : by ? [all[0]] : all, next: null };
+    };
+    const { NewestList } = await page("players");
+    const view = show<any>(() => NewestList({ typed: "", today: false }));
+    await settle();
+    expect(ways(view.out).options.map(({ label }: { label: string }) => label)).toEqual(["Everybody", "Not signed in", "Signed in", "With Google Play", "With email"]);
+    const items = all(inside(named(loaded(view.out), "Lines")[0]!).out, ({ type }) => type === "li");
+    expect(items.map(said)).toEqual([["Signed in with Google Play and email"], ["Not signed in"]]);
+    expect(words(loaded(view.out))).toMatch(/2\s*players\s*in this app\s*\.\s*1\s*signed in and\s*1\s*did not/);
+    expect(words(loaded(view.out))).toContain("send signed_in_with");
+    ways(view.out).onChange("play_games");
+    await settle();
+    expect(urls.at(-1)).toBe("/players?signed_in=play_games");
+    expect(words(loaded(view.out))).not.toContain("send signed_in_with"); // Everybody here did.
+    ways(view.out).onChange("steam");
+    await settle();
+    expect(words(loaded(view.out))).toContain("This app has no player who signed in with Steam.");
+    expect(ways(view.out).options.map(({ value }: { value: string }) => value)).toContain("steam"); // Or nobody could take it back.
+  });
+
+  it("have no such filter while nobody signed in, and none for today", async () => {
+    answer = () => ({ sources: [], ways: [], counts: { ...COUNTS, signed_in: 0, not_signed_in: 2 }, players: [line("bob")], next: null });
+    const { NewestList } = await page("players");
+    const view = show<any>(() => NewestList({ typed: "", today: false }));
+    await settle();
+    expect(ways(view.out)).toBeNull();
+    const today = show<any>(() => NewestList({ typed: "", today: true }));
+    await settle();
+    expect(named(today.out, "SignedInPick")).toEqual([]);
+  });
+
+  it("lead to a page that says how the server told it, and since when", async () => {
+    const { SaidSignIns } = await page("players");
+    const { out } = show<any>(() => SaidSignIns({ list: [{ signed_in_with: "play_games", since: "2026-12-28T09:00:00.000Z" }] }));
+    expect(words(out)).toMatch(/Signed in at your server\s*With\s*Google Play\s*since\s*2026-12-28/);
   });
 });

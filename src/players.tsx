@@ -7,7 +7,7 @@ import type { BoardLine, EventLine, Found, NameDecided, NameKept, PlayerInfo, Pl
 import { EMPTY_MADE_DAYS } from "../worker/end-dates";
 import { partsOf } from "../worker/listing-words";
 import { MOST_PLAYERS } from "../worker/numbers";
-import { Words, useApp, why } from "./app";
+import { Words, short, useApp, why } from "./app";
 import { api, download, useAct, useData } from "./api";
 import { useHashId } from "./boards";
 import { Did, FROM_SERVER, MOST_KEPT, codesOf, fixOf, kindsOf, sentByGame, sinceMidnight, testDay } from "./events";
@@ -22,12 +22,12 @@ import { gapOf, shares } from "./places";
 import { type Entry, goesToo, lasting, listAt, momentIn, periodWords, splitEntries, teamAt, toMinute, windowWords } from "./player-place";
 import { TestsOf } from "./player-tests";
 import { EndSecrets, Hide, MoveCode, Progress, Restrict, useUndone } from "./progress";
-import type { Provider } from "../worker/schemas";
+import type { Provider, SignedInBy, Way } from "../worker/schemas";
 import { SIGN, type Thing } from "./signs";
 import { RatingsOf } from "./ratings";
 import { TournamentsOf } from "./tournaments";
 import { useApps } from "./shell";
-import { SourcePick, sourceName, usePaged, usePost, useSources } from "./shared";
+import { OWN_LOGIN, SignedIn, SignedInPick, SourcePick, WAYS, sourceName, usePaged, usePost, useSources, useWays, wanted as peopleIn } from "./shared";
 import { SocialOf } from "./social";
 import { useOtherApps } from "./studio";
 import { Ask, Button, Code, Empty, Field, Go, Icon, Id, Loaded, Named, Page, Part, Pick, Signed, Stage, State, Switch, Trouble, When, Wire, Wrong, count, inKb, focusIt, goTo, useTell } from "./ui";
@@ -80,7 +80,9 @@ export function Players() {
     setNamed(undefined);
     if (wanted.by === "player") return open(wanted.text);
     const said = await api<PlayersFound>(`${at}/players/find`, { method: "POST", body: bodyOf(wanted) });
-    if (said.players.length === 1) return open(said.players[0]!.player);
+    // Only the whole name opens its player. A beginning can be somebody else's, also when it fits only one.
+    const [one] = said.players;
+    if (said.players.length === 1 && [one!.name, `${one!.name}#${one!.tag}`].some((name) => name?.toLowerCase() === wanted.text.toLowerCase())) return open(one!.player);
     setNamed({ ...said, of: wanted.text });
     if (asked) go("#");
   });
@@ -212,22 +214,22 @@ export function ClosedPlayers({ at, studio }: { at: string; studio: string }) {
 /** For a search that found nobody. */
 export const MADE_UP = "A made-up name, such as Quiet Heron 42, can't be searched, so use the ID.";
 /** For a search that found somebody. */
-const foundWords = ({ players, more }: PlayersFound, by: Typed["by"]) => (more ? `These are the first ${count(players.length)}. Type more ${by === "name" ? "of the name" : "of the ID"} to see fewer.` : players.length === 1 ? "One player fits. Is it the right one?" : `${count(players.length)} players fit. Pick one.`);
+const foundWords = ({ players, more, old_id }: PlayersFound, by: Typed["by"]) => (old_id ? (players[0]!.signs_in_with ? "This ID belongs to somebody who signed in since." : "This ID became one with this player.") : more ? `These are the first ${count(players.length)}. Type more ${by === "name" ? "of the name" : "of the ID"} to see fewer.` : players.length === 1 ? "One player fits. Is it the right one?" : `${count(players.length)} players fit. Pick one.`);
 
-/** Players as links to their page: the name that others see, the id of the developer, how each one came, and where they play. */
+/** Players as links to their page: the name that others see, the id of the developer, whether each one signed in, and where they play. */
 export function Lines({ list, rows }: { list: PlayerLine[]; rows?: Ref<HTMLUListElement> }) {
   const { app } = useApp();
   return (
     <ul className="p-seen" ref={rows}>
-      {list.map(({ player, name, tag, label, first_event_at, last_day, signs_in_with: ways, made_by_game, guest, sources }) => (
+      {list.map(({ player, name, tag, label, first_event_at, last_day, signs_in_with: ways, sources }) => (
         <li key={player}>
           <Link to={`/app/${app.id}/players#${encodeURIComponent(player)}`}>
             <b>{name ? <Named name={name} tag={tag} label={label} /> : label}</b>
             <span className="mono small">{player}</span>
             <span className="quiet small">
               <span>first seen <When time={first_event_at} ahead={app.ahead} /></span>
-              <span>{last_day ? <>last event <span className="mono">{last_day}</span></> : "no event yet"}</span>
-              {ways ? ways.map((way) => <Signed key={way} of={PROVIDER[way][1]}>{PROVIDER[way][0]}</Signed>) : (made_by_game || guest) && <Signed of="guest">Guest</Signed>}
+              <span>{last_day ? <>last active <span className="mono">{last_day}</span></> : "not active yet"}</span>
+              <SignedIn ways={ways} />
               {sources?.map((one) => <Signed key={one.source} of="app">{sourceName(one)}</Signed>)}
             </span>
           </Link>
@@ -237,8 +239,8 @@ export function Lines({ list, rows }: { list: PlayerLine[]; rows?: Ref<HTMLUList
   );
 }
 
-/** The address of a list of players: of today only, for one platform or store, and from one line on. */
-export const playersAt = (path: string, asked: { played?: string; source?: string; from?: string }) => {
+/** The address of a list of players: of today only, for one platform or store, for who signed in or did not, and from one line on. */
+export const playersAt = (path: string, asked: { played?: string; source?: string; signed_in?: string; from?: string }) => {
   const query = new URLSearchParams(Object.entries(asked).filter(([, value]) => value)).toString();
   return query ? `${path}?${query}` : path;
 };
@@ -257,16 +259,25 @@ function Newest({ typed }: { typed: string }) {
 export function NewestList({ typed, today }: { typed: string; today: boolean }) {
   const { app, at } = useApp();
   const [source, setSource] = useState("");
-  const pages = usePaged((from) => playersAt(`${at}/players`, { played: today ? "today" : "", source, from }), ({ players }: PlayerList) => players, ({ player }) => player);
+  const [by, setBy] = useState<SignedInBy | "">("");
+  const pages = usePaged((from) => playersAt(`${at}/players`, { played: today ? "today" : "", source, signed_in: by, from }), ({ players }: PlayerList) => players, ({ player }) => player);
   const sources = useSources(pages.first.data);
+  const ways = useWays(pages.first.data);
   return (
     <>
       {/* Not for today: a source says where somebody ever played, and the two together would read as "today on iOS". */}
+      {!today && <SignedInPick ways={ways} value={by} onChange={setBy} />}
       {!today && <SourcePick sources={sources} least={2} value={source} onChange={setSource} />}
       <Loaded from={pages.first} height="18rem">
         {(data) => {
           const all = pages.list(data);
-          if (!all.length && source) return <p className="quiet" role="status">No player has played on {sourceName(partsOf(source))}.</p>;
+          if (!all.length && (by || source))
+            return (
+              <div className="stack">
+                <p className="quiet" role="status">{pages.from(data) ? "Nobody yet among the newest players. Press Show more to look at older ones." : by ? `This app has no player ${peopleIn(by, source)}.` : `No player has played on ${sourceName(partsOf(source))}.`}</p>
+                {pages.foot(data)}
+              </div>
+            );
           if (!all.length && !today) return <p className="quiet">No player yet. The first one shows up here when they sign in, choose a name or get a score.</p>;
           const wanted = typed.toLowerCase();
           const list = all.filter(({ player, name, tag, label }) => [player, label, ...(name ? [`${name}#${tag}`] : [])].some((text) => text.toLowerCase().includes(wanted)));
@@ -275,10 +286,11 @@ export function NewestList({ typed, today }: { typed: string; today: boolean }) 
               {data.day && <PlayedToday {...data.day} here={all.length} more={pages.from(data) !== null} />}
               <p className="quiet" role="status">
                 {!list.length && all.length ? "Nobody in this part of the list fits. Press Find to search every player."
-                : data.counts && <>{data.counts.total < MOST_PLAYERS ? count(data.counts.total) : `${count(MOST_PLAYERS)} or more`} {data.counts.total === 1 ? "player" : "players"} {source ? `on ${sourceName(partsOf(source))}` : "in this app"}. {count(data.counts.new_today)} {source && "of them "}new today{app.ahead ? ", by the app's clock" : ""}.</>}
+                : data.counts && <>{data.counts.total < MOST_PLAYERS ? count(data.counts.total) : `${count(MOST_PLAYERS)} or more`} {data.counts.total === 1 ? "player" : "players"} {source ? `on ${sourceName(partsOf(source))}` : "in this app"}. {data.counts.total >= MOST_PLAYERS && "Of the newest, "}{count(data.counts.signed_in)} signed in and {count(data.counts.not_signed_in)} did not. {count(data.counts.new_today)} {source && "of them "}new today{app.ahead ? ", by the app's clock" : ""}.</>}
               </p>
               <Lines list={list} rows={pages.rows} />
               {pages.foot(data)}
+              {all.some(({ signs_in_with }) => !signs_in_with) && <p className="quiet small">{OWN_LOGIN}</p>}
             </>
           );
         }}
@@ -686,8 +698,8 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
     );
   if (several)
     return (
-      <Part sign="players" title={`IDs that start with “${id}”`}>
-        <p role="status">Nobody has exactly this ID. {foundWords(several, "player")}</p>
+      <Part sign="players" title={several.old_id ? "An older ID" : `IDs that start with “${id}”`}>
+        <p role="status">{!several.old_id && "Nobody has exactly this ID. "}{foundWords(several, "player")}</p>
         <Lines list={several.players} />
       </Part>
     );
@@ -695,7 +707,7 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
     return <Loaded from={find} height="26rem">{() => null}</Loaded>;
 
   const made = !!player.made_by_game;
-  const ways = [...new Set(player.sign_ins?.map(({ provider }) => provider) ?? (player.signed_in_with ? [player.signed_in_with] : []))];
+  const ways: Way[] = [...new Set([...(player.sign_ins?.map(({ provider }) => provider) ?? (player.signed_in_with ? [player.signed_in_with] : [])), ...(player.said_sign_ins ?? []).map((one) => one.signed_in_with)])];
   const { current, others } = splitEntries(player.entries, app.boards, Date.now() + (app.ahead ?? 0));
   return (
     <>
@@ -704,21 +716,19 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
         className="p-who"
         title={player.name ? <Named name={player.name} tag={player.tag} label={player.label} /> : <span className="called">{player.label}</span>}
         side={
-          (player.guest || player.hidden || player.hidden_by_player || player.restricted_since || player.no_name || player.waiting_name || player.no_feedback || player.no_creations || player.no_segments || made || ways.length > 0) && (
-            <span className="row">
-              {made && <State is="none" icon="user-circle">Made by the game</State>}
-              {ways.length > 0 && <span className="row p-ways"><span className="quiet">Signed in with</span>{ways.map((way) => <Signed key={way} of={PROVIDER[way][1]}>{way === "email" ? "a code by email" : PROVIDER[way][0]}</Signed>)}</span>}
-              {player.no_name && <State is="none" icon="prohibit">names stopped</State>}
-              {player.waiting_name && <State is="wait">a name waits for the check</State>}
-              {player.no_feedback && <State is="none" icon="prohibit">messages stopped</State>}
-              {player.no_creations && <State is="none" icon="prohibit">creations stopped</State>}
-              {player.no_segments && <State is="none" icon="prohibit">said no to segments and tests</State>}
-              {player.restricted_since && <State is="none" icon="lock-simple">only kept, since {player.restricted_since.slice(0, 10)}</State>}
-              {player.guest && !made && <State is="none" icon="ghost">guest</State>}
-              {player.hidden && <State is="none" icon="eye-slash">hidden by you from {player.hidden === "public" ? "the public" : "everyone"}</State>}
-              {player.hidden_by_player && <State is="none" icon="eye-slash">hidden by the player</State>}
-            </span>
-          )
+          <span className="row">
+            <SignedIn ways={ways} />
+            {made && <State is="none" icon="user-circle">Made by the game</State>}
+            {player.no_name && <State is="none" icon="prohibit">names stopped</State>}
+            {player.waiting_name && <State is="wait">a name waits for the check</State>}
+            {player.no_feedback && <State is="none" icon="prohibit">messages stopped</State>}
+            {player.no_creations && <State is="none" icon="prohibit">creations stopped</State>}
+            {player.no_segments && <State is="none" icon="prohibit">said no to segments and tests</State>}
+            {player.restricted_since && <State is="none" icon="lock-simple">only kept, since {player.restricted_since.slice(0, 10)}</State>}
+            {player.guest && !made && <State is="none" icon="ghost">guest</State>}
+            {player.hidden && <State is="none" icon="eye-slash">hidden by you from {player.hidden === "public" ? "the public" : "everyone"}</State>}
+            {player.hidden_by_player && <State is="none" icon="eye-slash">hidden by the player</State>}
+          </span>
         }
       >
         <p className="sr" role="status">The player is here.</p>
@@ -726,7 +736,9 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
         <dl className="facts small-facts">
           <div><dt>Player ID</dt><dd className="p-id"><Id what="player ID">{player.player}</Id></dd></div>
           <div><dt>First seen</dt><dd><When time={player.first_event_at} ahead={app.ahead} /></dd></div>
-          <div><dt>Last day with an event</dt><dd className="mono">{player.last_day ?? "none yet"}</dd></div>
+          <div><dt>Last day active</dt><dd className="mono">{player.last_day ?? "none yet"}</dd></div>
+          {player.said_sign_ins && <SaidSignIns list={player.said_sign_ins} />}
+          {player.without_sign_in_until && <div><dt>Before the sign-in</dt><dd>Played without signing in until {short(player.without_sign_in_until)}</dd></div>}
           {player.sources && <PlaysOn sources={player.sources} />}
           {player.team && <div><dt>Team</dt><dd><Link className="mono long" to={teamAt(app.id, player.team.team)}>{player.team.team}</Link>{player.team.role === "leader" && ", as a leader"}</dd></div>}
           {player.segments && <div><dt>In the player segments</dt><dd className="long">{player.segments.join(", ")}</dd></div>}
@@ -841,6 +853,21 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
 
 
 const PROVIDER: Record<Provider, [name: string, sign: Thing]> = { google: ["Google", "google"], apple: ["Apple", "apple"], game_center: ["Game Center", "apple"], play_games: ["Google Play Games", "google"], steam: ["Steam", "steam"], email: ["A code by email", "email"] };
+
+/** How the player signed in, as the developer's server said it. */
+export const SaidSignIns = ({ list }: { list: NonNullable<PlayerInfo["said_sign_ins"]> }) => (
+  <div>
+    <dt>Signed in at your server</dt>
+    <dd>
+      {list.map(({ signed_in_with: way, since }) => (
+        <span key={way} className="row">
+          <Signed of={WAYS[way][1]}>With {WAYS[way][0]}</Signed>
+          <span className="quiet small">since <span className="mono">{since.slice(0, 10)}</span></span>
+        </span>
+      ))}
+    </dd>
+  </div>
+);
 
 /** Each platform and store where a player plays, the last one first. */
 export const PlaysOn = ({ sources }: { sources: NonNullable<PlayerInfo["sources"]> }) => (

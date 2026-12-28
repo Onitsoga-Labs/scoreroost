@@ -49,7 +49,7 @@ import { AT_ONCE, SHARES, checkState, checksNames, checksOf, failedOf, firstName
 import { decideName, allRefused, keepName, keepNames, namesOn, putNamesBack, reportName, reportedNames } from "./app-object/player";
 import { countUnusual, listUnusual, markFine } from "./app-object/unusual";
 import { addSigningKey, answerProof, countProofs, endSigningKey, listProofs, proofsOn, readProof, signingKeyOf, signingKeys } from "./app-object/waiting";
-import { copyOf, countPlayers, eventsForFile, lastEvent, lastEvents, newestPlayers, placesOf, findPlayers, removeEntry, segmentPlayers, findInSegment, withPlaces, playersOfToday } from "./app-object/person";
+import { copyOf, eventsForFile, lastEvent, lastEvents, newestPlayers, placesOf, findPlayers, removeEntry, segmentPlayers, findInSegment, withPlaces, playersOfToday } from "./app-object/person";
 import { giveGoal, pointsLines, readPlayer, readProgress, readPublicProgress, removeGoal } from "./app-object/progress";
 import { play } from "./app-object/play";
 import { replay } from "./app-object/replay";
@@ -64,13 +64,14 @@ import { appOfDevice, sendPush, testPush } from "./app-object/push-send";
 import * as finds from "./app-object/find-match";
 import { NO_SOURCES, noSources, setChildren } from "./app-object/sources";
 import * as standIns from "./app-object/stand-ins";
+import { countPlayers } from "./app-object/ways";
 import * as rooms from "./app-object/rooms";
 import * as cups from "./app-object/tournament";
 import { socialCounts, socialOf } from "./app-object/social";
 import { type KeptSteam, type SteamTask, connectSteam, disconnectSteam, hasLeft, keepSteam, leaveSteam, planSteam, putSteamBack, removalsDue, sendSteamAgain, settleSteam, steamAppOf, steamDue, steamLeaves, steamNews, steamNow, steamTold, stepSteam, valueOf, wakeSteam } from "./app-object/steam";
 import { type StreakChange, changeStreak } from "./app-object/streak";
 import { countCall, dayOfLog } from "./app-object/log";
-import { AHEAD, type Refusal, countEvent, countLook, overBudget, type SentEvent } from "./app-object/score";
+import { AHEAD, type Refusal, countEvent, countLook, overBudget, type SentEvent, type Told } from "./app-object/score";
 import { describeRules, dropPicture, endMarksNow, forgetRefills, noticeAt, picturesNamed, picturesSaved, readSetup, rulesOf, saveSetup } from "./app-object/setup";
 import { type SaveOf, clearSaves, deleteSave, fullSaves, listSaves, putSave, readSave, saveToDelete, savesWait, toldFull } from "./app-object/saves";
 import { simulate } from "./app-object/simulate";
@@ -92,7 +93,7 @@ import { connectSteamApp, letGoOfSteam, signInIdsOf, steamForAlarm, steamOff } f
 import type { SteamAccount } from "./steam-deleted";
 import { WAIT as STEAM_WAIT, isPaused, removeScore, setScore, unlock } from "./steam";
 import { report } from "./report";
-import { type BoardInput, type CodeBatchInput, type CrashMark, type CreationChange, type CreationDecision, type CreationQueue, type CreationsPart, type CupResult, type FeedbackInput, type FeedbackPart, type GameCrash, type ImportBatch, type ImportProgress, type MessageSend, type NameDecision, type NewsInput, type PlayerMessage, type PushChoice, type PushDevice, type NewCreation, type newPasskey, onlyNamesOff, type passkeyAnswer, type passkeySite, type RoomResult, type Play, type PointsPart, type SaveInput, type Setup, type Shown, type Simulate } from "./schemas";
+import { type BoardInput, type CodeBatchInput, type CrashMark, type CreationChange, type CreationDecision, type CreationQueue, type CreationsPart, type CupResult, type FeedbackInput, type FeedbackPart, type GameCrash, type ImportBatch, type ImportProgress, type MessageSend, type NameDecision, type NewsInput, type PlayerMessage, type PushChoice, type PushDevice, type NewCreation, type newPasskey, onlyNamesOff, type passkeyAnswer, type passkeySite, type RoomResult, type Play, type PointsPart, type SaveInput, type Setup, type Shown, type SignedInBy, type Simulate } from "./schemas";
 import { MOST_AHEAD_DAYS, ONLINE } from "./numbers";
 import { settings } from "./settings";
 import { type Away, gate, receive, setStudio, studioApps, picturesOf, studioFrom } from "./studio";
@@ -200,9 +201,9 @@ export class AppObject extends DurableObject<Env> {
     }, budget);
   }
 
-  /** A player's look, name or source, without a result. A `name` of null takes the name away. */
-  async look(id: string, look: Small | undefined, at: number, budget: Room, name?: string | null, byPlayer = false, country?: string | null, source?: string) {
-    return this.#spend(budget, () => countLook(this.store, id, look, at, budget, this.store.now(), name, byPlayer, country, source));
+  /** A player's look, name or source, how they signed in, or that they opened the game, without a result. A `name` of null takes the name away. */
+  async look(id: string, look: Small | undefined, at: number, budget: Room, name?: string | null, byPlayer = false, country?: string | null, told?: Told) {
+    return this.#spend(budget, () => countLook(this.store, id, look, at, budget, this.store.now(), name, byPlayer, country, told));
   }
 
   /* Player names: app-object/player.ts. A name comes with an event or with `look`, or from the player in a game. */
@@ -1796,9 +1797,10 @@ export class AppObject extends DurableObject<Env> {
     return findPlayers(this.store, by, text);
   }
 
-  players(limit: number, from?: number, source?: string) {
+  /** With `signedIn` it looks at 5,000 players at most, as `segmentPlayers`. */
+  players(limit: number, from?: number, source?: string, signedIn?: SignedInBy) {
     this.store.call();
-    return newestPlayers(this.store, limit, this.store.now(), from, source);
+    return newestPlayers(this.store, limit, this.store.now(), from, source, signedIn);
   }
 
   playersOfToday(limit: number, from?: number) {
@@ -1934,9 +1936,9 @@ export class AppObject extends DurableObject<Env> {
   }
 
   /** Who is in one, for our page. It looks at 5,000 players at most, and the Worker asks again, so that events get in between. */
-  segmentPlayers(key: string, limit: number, from?: number, source?: string) {
+  segmentPlayers(key: string, limit: number, from?: number, source?: string, signedIn?: SignedInBy) {
     this.store.call();
-    return segmentPlayers(this.store, key, limit, this.store.now(), from, source);
+    return segmentPlayers(this.store, key, limit, this.store.now(), from, source, signedIn);
   }
 
   findInSegment(key: string, by: "name" | "player", text: string) {

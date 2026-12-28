@@ -165,7 +165,7 @@ describe("each feature on the list", () => {
 
   // The connection with Steam is no setting. It is refused in both orders in test/steam-sync.test.ts.
   it("has a way here, or is refused where it is called", () => {
-    expect([...Object.keys(TURNS), "opens", "sources", "sign_in", "steam_sync"].sort()).toEqual(FEATURES.filter((name) => lineOf(name).children).sort());
+    expect([...Object.keys(TURNS), "opens", "sources", "signed_in_with", "opened", "sign_in", "steam_sync"].sort()).toEqual(FEATURES.filter((name) => lineOf(name).children).sort());
   });
 
   for (const [name, turn] of Object.entries(TURNS))
@@ -260,7 +260,7 @@ describe("the answer", () => {
 describe("the texts", () => {
   it("say what is refused, for each feature that is in the list", async () => {
     expect(childrenInWords()).toContain("cannot use unique visitors, actions from or for another game, marks on unusual scores, score proofs, player segments, public names of players or teams, AI checks of names, the player's country in AI checks of names, player feedback, friends, online status, scores on another game platform, AI checks of messages, AI checks of texts or pictures, game saves, codes by email, the sign-in page, boards, streaks or achievements that count what the game itself sends, push messages, news by push, play invites, invite links, groups, numbers on player cards, recent players, worn items that others see, the check of purchases at Apple or Google, live rooms, matches with strangers, teams that others play against, tournaments, crash reports, A/B tests or creations that players share.");
-    expect(childrenInWords()).toContain("takes no opens that the game sends, sign-in for players and no platform or store of a player.");
+    expect(childrenInWords()).toContain("takes no opens that the game sends, sign-in for players, platform or store of a player, record of a sign-in at your own server and no players who only opened the game.");
     expect(featureWords(["feedback"])).toBe("player feedback");
   });
 });

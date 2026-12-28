@@ -103,8 +103,8 @@ v1.use(async (c, next) => {
 /** What the address says: the query, and the names in the path, which win. */
 const given = (c: Context) => ({ ...c.req.query(), ...c.req.param() });
 
-/** In an app made for children nothing says where a player plays, as in worker/public.ts. The rest of the call counts, so that no score is lost: worker/consent.ts. */
-const withSource = <Sent extends { platform?: string; store?: string }>({ children }: App, sent: Sent): Sent => (children ? { ...sent, platform: undefined, store: undefined } : sent);
+/** In an app made for children nothing says where a player plays or how they signed in, as in worker/public.ts. The rest of the call counts, so that no score is lost: worker/consent.ts. */
+const withSource = <Sent extends { platform?: string; store?: string; signed_in_with?: string | null }>({ children }: App, sent: Sent): Sent => (children ? { ...sent, platform: undefined, store: undefined, signed_in_with: undefined } : sent);
 
 v1.post("/events", upTo(16 * 1024), async (c) => {
   const body = read(c, oneEvent, await json(c));
@@ -239,15 +239,17 @@ v1.put("/players/:id", small, async (c) => {
   if ("no" in id) return id.no;
   const sent = await json(c);
   // To take a name away and nothing else is a player's right. Everything else waits as all other calls do.
-  if (!sent || typeof sent !== "object" || !("name" in sent) || sent.name !== null || "look" in sent) {
+  if (!sent || typeof sent !== "object" || !("name" in sent) || sent.name !== null || ["look", "signed_in_with", "opened"].some((more) => more in sent)) {
     const stop = full(c.var.app, { writes: true, stranger: false });
     const closed = noYes(c) ?? (stop && refuse(c, "over_budget", { product: stop.product, level: stop.level }));
     if (closed) return closed;
   }
   const body = read(c, lookChange, sent);
   if ("no" in body) return body.no;
-  const { look, name, country, by_player, occurred_at, platform, store } = withSource(c.var.app, body.ok);
-  return answer(c, await object(c).look(id.ok, look, occurred_at, c.var.app.room, name, by_player, country, platform && sourceOf({ platform, store })));
+  const { look, name, country, by_player, occurred_at, platform, store, signed_in_with, opened, guest } = withSource(c.var.app, body.ok);
+  // As for an open that a game sends: it is only there to count somebody. So nothing of the call is saved.
+  if (opened && c.var.app.children) return refuse(c, "not_for_children", { features: ["opened"] });
+  return answer(c, await object(c).look(id.ok, look, occurred_at, c.var.app.room, name, by_player, country, { source: platform && sourceOf({ platform, store }), signed_in_with, opened, guest }));
 });
 
 v1.delete("/players/:id", async (c) => {

@@ -516,8 +516,8 @@ describe("the lists of players", () => {
       expect(ids(await page(`${list}?source=ios&limit=2&from=${first.body.next}`)), list).toEqual(["ann"]);
       for (const wrong of ["amiga", "ios/", "steam", "windows/steam/x", ""]) expect((await page(`${list}?source=${wrong}`)).status, wrong).toBe(400);
     }
-    expect((await page("/players?source=ios")).body.counts).toEqual({ total: 3, new_today: 3 });
-    expect(all.body.counts).toEqual({ total: 6, new_today: 6 });
+    expect((await page("/players?source=ios")).body.counts).toEqual({ total: 3, new_today: 3, signed_in: 0, not_signed_in: 3 });
+    expect(all.body.counts).toEqual({ total: 6, new_today: 6, signed_in: 0, not_signed_in: 6 });
     // The filter comes with the first page, also with what only a look named, and not with a further one.
     await v1(made, "PUT", "/players/dan", { platform: "xbox", occurred_at: NOON });
     for (const list of ["/players", "/players?source=ios", "/segments/all/players", "/segments/none/players"]) expect((await page(list)).body.sources, list).toEqual(["ios", "web", "windows/steam", "xbox"].map(partsOf));

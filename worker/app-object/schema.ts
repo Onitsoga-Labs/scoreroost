@@ -1155,6 +1155,22 @@ const LATER = `
     actions_json TEXT NOT NULL,
     PRIMARY KEY (day, source)
   ) STRICT, WITHOUT ROWID;
+
+  -- How a player signed in at the developer's server, as that said it: ways.ts. It opens nothing, and only lists and filters read it.
+  CREATE TABLE IF NOT EXISTS said_sign_in (
+    player INTEGER,
+    way TEXT,
+    since INTEGER NOT NULL, -- When the server said it first.
+    PRIMARY KEY (player, way)
+  ) STRICT, WITHOUT ROWID;
+
+  -- The ids that players had before they signed in, so that a search by one finds who has it all now.
+  CREATE TABLE IF NOT EXISTS former_id (
+    hash TEXT PRIMARY KEY, -- As in the table deleted. We never keep the id itself.
+    player INTEGER NOT NULL,
+    until INTEGER NOT NULL -- When they gave it up, so until then they played without a sign-in.
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS former_id_player ON former_id (player);
 `;
 
 /** Makes all tables in one transaction when the object has none yet. */

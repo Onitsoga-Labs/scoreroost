@@ -2,6 +2,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 import type { PlayerList, PlayersFound, Rewards, SavedRewards, SegmentLine, Segments } from "../worker/contract";
 import { partsOf } from "../worker/listing-words";
+import type { SignedInBy } from "../worker/schemas";
 import { MOST_SEGMENTS } from "../worker/numbers";
 import { Words, useApp } from "./app";
 import { api, useAct, useCheck, useData } from "./api";
@@ -11,7 +12,7 @@ import { Lines, MADE_UP, Seek, type Typed, bodyOf, playersAt } from "./players";
 import { Need } from "./privacy";
 import { useNames } from "./reward-kit";
 import { Conditions, complete, unwritten } from "./rule-form";
-import { Gone, SaveRow, SourcePick, arrive, sourceName, usePaged, useSources } from "./shared";
+import { Gone, SaveRow, SignedInPick, SourcePick, arrive, sourceName, usePaged, useSources, useWays, wanted } from "./shared";
 import { type When as Condition, fromCondition, namesOfPlayer, toCondition } from "./setup-form";
 import { Button, Empty, Go, Loaded, Page, Sign, State, When, Wrong, count, useTell } from "./ui";
 
@@ -134,8 +135,10 @@ function Members({ one }: { one: Segments["segments"][number] }) {
   const { app, at } = useApp();
   const path = `${at}/segments/${one.segment}`;
   const [source, setSource] = useState("");
-  const pages = usePaged((from) => playersAt(`${path}/players`, { source, from }), ({ players }: PlayerList) => players, ({ player }) => player);
+  const [by, setBy] = useState<SignedInBy | "">("");
+  const pages = usePaged((from) => playersAt(`${path}/players`, { source, signed_in: by, from }), ({ players }: PlayerList) => players, ({ player }) => player);
   const sources = useSources(pages.first.data);
+  const ways = useWays(pages.first.data);
   const [typed, setTyped] = useState<Typed>({ by: "name", text: "" });
   const [found, setFound] = useState<PlayersFound>();
   const box = useRef<HTMLDivElement>(null);
@@ -165,13 +168,14 @@ function Members({ one }: { one: Segments["segments"][number] }) {
           </div>
         ) : (
           <>
+            <SignedInPick ways={ways} value={by} onChange={setBy} />
             <SourcePick sources={sources} least={2} value={source} onChange={setSource} />
             <Loaded from={pages.first} height="18rem">
               {(data) => {
                 const players = pages.list(data);
                 return (
                   <div className="stack">
-                    {!players.length && <p className="quiet" role="status">{pages.from(data) ? "Nobody yet among the newest players. Press Show more to look at older ones." : source ? `Nobody in this segment has played on ${sourceName(partsOf(source))}.` : "Nobody is in this segment now."}</p>}
+                    {!players.length && <p className="quiet" role="status">{pages.from(data) ? "Nobody yet among the newest players. Press Show more to look at older ones." : by ? `This segment has no player ${wanted(by, source)}.` : source ? `Nobody in this segment has played on ${sourceName(partsOf(source))}.` : "Nobody is in this segment now."}</p>}
                     <Lines list={players} rows={pages.rows} />
                     {pages.foot(data)}
                     <p className="quiet small">The newest players come first. This list is worked out when you open it, so it can differ from the last count. Players who said no to segments aren't in it.</p>

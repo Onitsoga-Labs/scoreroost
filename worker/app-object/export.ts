@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { APP_TABLES } from "../end-dates";
-import { type Provider, board as boardInput, moment, provider, source, WEBHOOK_EVENTS } from "../schemas";
+import { type Provider, board as boardInput, moment, provider, source, way, WEBHOOK_EVENTS } from "../schemas";
 import { type FlowSpot, flowLines } from "./currency";
 import { type Board, type Row as BoardRow, boardFor, read as readBoard, saveBoards } from "./board";
 import { dropLostSegments } from "./config";
@@ -323,7 +323,7 @@ const values = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()
 const count = z.int().min(0);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
 const side = z.enum(["player", "guest"]).optional();
-const how = z.strictObject({ add: z.boolean(), keep: side, saves: side, fresh: z.boolean().optional() });
+const how = z.strictObject({ add: z.boolean(), keep: side, saves: side, fresh: z.boolean().optional(), unsigned: z.boolean().optional(), signed_in_with: way.nullable().optional() });
 export const line = z.union([
   z.strictObject({ board: boardInput }),
   z.strictObject({
@@ -438,7 +438,7 @@ function sweep(store: Store) {
  * Runs a merge again that happened after the copy was made, by the same choice and as at its moment, so that a player who signed in since keeps what they did as a guest. It is the merge itself, so nothing here has to follow its rules.
  * Nobody hears of it: they did when it happened. A total that would be counted against the player's choice is never added. When neither try fits, the guest goes with the sweep.
  */
-function joinAgain(store: Store, { guest, player, how: { fresh, ...how }, at }: { guest: string; player: string; how: How; at: number }, now: number) {
+function joinAgain(store: Store, { guest, player, how: { fresh, unsigned, ...how }, at }: { guest: string; player: string; how: How; at: number }, now: number) {
   const [who] = store.all<{ number: number; restricted: number | null }>("SELECT number, restricted FROM player WHERE external_id = ?", player);
   if (!who || !numberOf(store, guest)) return; // Deleted since, or done by an earlier piece.
   const key = `merge ${store.hash(guest).slice(0, 32)}`;
@@ -447,7 +447,7 @@ function joinAgain(store: Store, { guest, player, how: { fresh, ...how }, at }: 
   if (who.restricted !== null) restrict(null);
   store.quiet = true;
   try {
-    const run = (how: How) => decide(store, player, { guest, ...how }, key, Math.min(at, now), who.number, fresh);
+    const run = (how: How) => decide(store, player, { guest, ...how }, key, Math.min(at, now), who.number, { fresh, unsigned });
     if ("refused" in run(how)) run({ add: false, keep: "player", saves: "player" });
   } finally {
     store.quiet = false;

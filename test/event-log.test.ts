@@ -219,7 +219,7 @@ describe("who played today", () => {
 
 it("has a sentence for each call, and says how many an import had", () => {
   for (const call of Object.keys(CALLS) as (keyof typeof CALLS)[]) expect(`${callDid(call, 2)} ${callWanted(call)}`, call).not.toMatch(/[{}]/);
-  expect([callDid("import_results", 1500), callDid("import_players"), callDid("look")]).toEqual(["imported 1,500 results", "imported the progress of 1 player", "set a player's look or name"]);
+  expect([callDid("import_results", 1500), callDid("import_players"), callDid("look")]).toEqual(["imported 1,500 results", "imported the progress of 1 player", "set a player's look, name, platform or sign-in, or said they opened the game"]);
 });
 
 it("has decided for each 404 whether it is a refusal", () => {

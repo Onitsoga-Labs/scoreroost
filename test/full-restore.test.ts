@@ -67,7 +67,7 @@ const NUMBERS: Record<string, Record<string, "player" | "board" | "rule" | "mech
   player: { number: "player" }, entry: { player: "player", board: "board" }, recent: { player: "player", board: "board" }, waiting_score: { player: "player", board: "board" }, tally: { board: "board" }, tally_tie: { board: "board" }, event_key: { player: "player" },
   streak: { player: "player", rule: "rule" }, balance: { player: "player", rule: "rule" }, ledger: { player: "player", rule: "rule" }, flow: { rule: "rule" }, progress: { player: "player", rule: "rule" }, shared: { rule: "rule" }, rare: { rule: "rule" },
   counter: { player: "player", counter: "mechanic" }, ran: { player: "player", rule: "mechanic" }, trial: { rule: "mechanic" }, seat: { player: "player", league: "mechanic" }, rank: { player: "player", league: "mechanic" },
-  segment_size: { segment: "extra" }, save: { player: "player" }, run: { player: "player", board: "board" }, move_code: { player: "player" }, player_code: { player: "player" }, player_source: { player: "player" }, bond: { player: "player", other: "player" }, joined_sign_in: { player: "player" },
+  segment_size: { segment: "extra" }, save: { player: "player" }, run: { player: "player", board: "board" }, move_code: { player: "player" }, player_code: { player: "player" }, player_source: { player: "player" }, said_sign_in: { player: "player" }, former_id: { player: "player" }, bond: { player: "player", other: "player" }, joined_sign_in: { player: "player" },
   creation: { player: "player" }, creation_mark: { player: "player" }, cup: { tournament: "extra" }, cup_player: { player: "player" }, cup_match: { a: "player", b: "player" },
   purchase: { player: "player", product: "extra" }, inbox: { player: "player" }, told: { player: "player" }, news_taken: { player: "player" }, passkey: { player: "player" }, passkey_ask: { player: "player" }, merged: { player: "player" }, steam_player: { player: "player" }, feedback: { player: "player" }, name_check: { number: "player" },
   owned: { player: "player", item: "extra" }, owned_log: { player: "player", item: "extra" }, code_once: { batch: "batch" }, code_used: { player: "player", batch: "batch" },
@@ -251,6 +251,7 @@ async function fill({ app, secret, actor }: Everything) {
   const all = "ann bob cat dan eve fay gus hal ivy joe kim lea moe nan oli pam quin rex vic xia".split(" ");
   for (const [i, id] of all.entries()) await plays(app, id, i % 8 + 1, { segment: i % 2 ? "PT" : "ES", ...(i % 5 === 0 && { guest: true }) });
   for (const [id, name] of [["ann", "Annie"], ["bob", "Bobby"], ["nan", "Nanny"], ["dan", "Danny"]] as const) await well(object.look(id, undefined, Date.now(), LOTS, name));
+  for (const [id, way] of [["kim", "other"], ["lea", "google"], ["rex", "play_games"]] as const) await well(object.look(id, undefined, Date.now(), LOTS, undefined, false, null, { signed_in_with: way, opened: true }));
   await well(object.decideName("dan", "refuse", LOTS, "Danny"));
   await well(object.decideName("hal", "stop", LOTS));
   await well(object.saveSetup(setupSchema.parse({ checks: { names: true } }), LOTS));
@@ -523,6 +524,8 @@ const ANSWERS: Record<string, Answer> = {
   open_day: TODAY,
   source_day: TODAY,
   player_source: ["is that of the copy, so where they played since is not known", (copy) => copy],
+  said_sign_in: COPY,
+  former_id: COPY,
   visitor_day: TODAY,
   deleted: TODAY,
   streak: COPY,
@@ -830,6 +833,7 @@ const ELSEWHERE: Record<string, Answer> = {
   rule: changed("unlocks nothing at Steam", (row) => { const { steam: _, ...rest } = settingsOf(row); return { ...row, settings_json: rest }; }),
   mechanic: off("is read by nobody, and sends to no other app", (row) => ({ ..."public" in settingsOf(row) && { public: false }, ...row.key === "send" && { off: true } })),
   extra: off("sorts nobody. The texts for players and the settings of the newer parts are those of the copy", ({ kind }) => (kind === "segment" ? { off: true } : {})),
+  former_id: ["stays behind: the file has no hash", () => []],
   invite_link: COPY,
   grouped: changed("without the day of the choice", (row) => ({ ...row, day: 0 }), ["player", "kind"]),
   endpoint: changed("sends nothing", (row) => ({ ...row, off: Date.now() })),
@@ -916,7 +920,7 @@ const IN_THE_COPY: Record<string, string> = {
   inbox: "inbox", told: "message_choices", news_taken: "news_gifts", play_invite: "play_invites", invite_link: "invite_links", referral: "came_by_link", grouped: "groups", met: "recent_players", owned: "items", owned_log: "items_log", code_used: "gift_codes", purchase: "purchases",
   merged: "players_merged", room_seat: "rooms", search: "waiting", stand_in: "stand_ins", rating: "ratings", experiment_done: "experiments", creation: "creations", creation_mark: "creation_marks",
   timer: "- when a streak ends, which the streak says", outbox: "- what waits for the developer's server: the goals and the rest say it", name_check: "- the name that waits, which stands beside the name",
-  player_source: "sources", receiver: "push_devices", push: "- what waits to ring, which the inbox and the rest say", cup_player: "tournaments", cup_match: "- the matches of a player stand in `tournaments`",
+  player_source: "sources", said_sign_in: "said_sign_ins", former_id: "- until when they played without a sign-in, which `without_sign_in_until` says", receiver: "push_devices", push: "- what waits to ring, which the inbox and the rest say", cup_player: "tournaments", cup_match: "- the matches of a player stand in `tournaments`",
 };
 /** What two players who have everything don't bring into one: a merge ends it. */
 const ENDS_WITH_A_MERGE = ["play_invite", "player_code"];

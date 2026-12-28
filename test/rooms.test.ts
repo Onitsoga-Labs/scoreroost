@@ -727,7 +727,7 @@ it("counts a match as a sign of life, also after a merge and a restore", async (
   await inApp(copy, (store) => store.change(store.now(), () => {
     expect(roomsLife.shapes!.some((shape) => shape.safeParse(lines[0]).success)).toBe(true);
     expect(roomsLife.restore!(store, lines[0], store.now())).toBe(true);
-    roomsLife.merge!(store, numberOf(store, "ann"), numberOf(store, "bob"), store.now(), { fresh: false, bought: {} as never });
+    roomsLife.merge!(store, numberOf(store, "ann"), numberOf(store, "bob"), store.now(), { fresh: false, unsigned: false, bought: {} as never });
     expect(store.all("SELECT DISTINCT played_day AS day FROM player")).toEqual([{ day: today }]);
   }));
 });

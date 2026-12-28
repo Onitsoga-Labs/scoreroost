@@ -1,4 +1,4 @@
-import type { BoardSettings } from "../schemas";
+import type { BoardSettings, Way } from "../schemas";
 import { type Board, boardFor } from "./board";
 import type { Stop } from "../contract";
 import type { FeedbackWhy } from "../feedback";
@@ -23,13 +23,14 @@ import { rulesOf } from "./setup";
 import { sourceOf } from "../listing-words";
 import { MOST, windowOf } from "./day";
 import { markSteam } from "./steam";
-import { DAY, type Small, type Store, hiddenFromAll, numberOf } from "./store";
-import { countSource, noteSource } from "./sources";
+import { DAY, type Small, type Store, dateOf, hiddenFromAll, numberOf } from "./store";
+import { countSource, hasSource, noteSource } from "./sources";
 import { countForTeam, joinedBy } from "./team";
 import { countForCups } from "./tournament";
 import { periodTimer } from "./timer";
 import { markUnusual } from "./unusual";
 import { gameMisses, wait } from "./waiting";
+import { isSaid, saySignedIn } from "./ways";
 import { putRecent } from "./window";
 import type { Room } from "../guard";
 
@@ -139,12 +140,16 @@ export function countAnswer(store: Store, answer: Exclude<Answer, { duplicate: t
 
 /**
  * Sets a player's look, name or source without a result. It counts as one event. A refused name refuses all of it. `byPlayer`: the player chose the name.
+ * With `opened` the player is here today, as with an event, but it moves no streak, no goal and no board. The same again on that day writes nothing and is no event.
  * To take a name away and nothing else is a right of the player: no budget stops it, and a player whom the developer only keeps has it too. It makes no player.
  */
-export function countLook(store: Store, id: string, look: Small | undefined, at: number, budget: Room, now: number, name?: string | null, byPlayer = false, country: unknown = null, source?: string): Refusal | { ok: true; name?: NameSaid } {
-  const [there] = name === null && !look ? store.all<{ number: number; restricted: number | null }>("SELECT number, restricted FROM player WHERE external_id = ?", id) : [];
+export function countLook(store: Store, id: string, look: Small | undefined, at: number, budget: Room, now: number, name?: string | null, byPlayer = false, country: unknown = null, told: Told = {}): Refusal | { ok: true; name?: NameSaid } {
+  const { source, signed_in_with, opened } = told;
+  if (look === undefined && name === undefined && (opened || signed_in_with !== undefined) && !wrongTime(at, now) && isKnown(store, id, told, now)) return { ok: true };
+  const onlyTakes = name === null && !look && !opened && signed_in_with === undefined;
+  const [there] = onlyTakes ? store.all<{ number: number; restricted: number | null }>("SELECT number, restricted FROM player WHERE external_id = ?", id) : [];
   const takes = there && hasOwnName(store, there.number) ? there.number : undefined;
-  if (name === null && !look && (!there || (takes === undefined && (there.restricted !== null || store.today(now).rows_written >= budget.rows)))) return { ok: true, name: { result: "same" } };
+  if (onlyTakes && (!there || (takes === undefined && (there.restricted !== null || store.today(now).rows_written >= budget.rows)))) return { ok: true, name: { result: "same" } };
   return (
     (takes === undefined ? overBudget(store, budget, now) : null) ??
     store.change(now, (): Refusal | { ok: true; name?: NameSaid } => {
@@ -163,11 +168,39 @@ export function countLook(store: Store, id: string, look: Small | undefined, at:
       const player = takes ?? playerFor(store, id, at);
       if (player === null) return said({ refused: whyNone(store, id) });
       if (look) setLook(store, player, look, at);
-      if (source !== undefined && (look || name !== null)) noteSource(store, player, source, now); // The right to take a name away notes nothing.
+      if (signed_in_with !== undefined) saySignedIn(store, player, signed_in_with, now);
+      if (opened) {
+        if (told.guest) markGuest(store, player, true, "", now);
+        const before = seen(store, player, now);
+        if (source !== undefined) countSource(store, player, source, before, [], now);
+        if (store.extras && rulesOf(store).experiments.length) countIn(store, { number: player, id }, { player: id, key: "", at: now }, before, [], now);
+      } else if (source !== undefined && (look || name !== null || signed_in_with !== undefined)) noteSource(store, player, source, now); // The right to take a name away notes nothing.
       return said({ ok: true, ...(read && { name: setName(store, player, read.name, at, byPlayer, country) }) });
     })
   );
 }
+
+/** What the server says of a player beside a look and a name. `opened`: they opened the game, and with `guest` as somebody without an account. */
+export type Told = { source?: string; signed_in_with?: Way | null; opened?: boolean; guest?: true };
+/** Whether all of it is here already, so that a game can say it at each start. */
+function isKnown(store: Store, id: string, { source, signed_in_with, opened, guest }: Told, now: number) {
+  const [player] = store.all<{ number: number; last_day: string | null; restricted: number | null }>("SELECT number, last_day, restricted FROM player WHERE external_id = ?", id);
+  if (!player || player.restricted !== null) return false;
+  if (opened && player.last_day !== dateOf(now)) return false;
+  if (signed_in_with !== undefined && !isSaid(store, player.number, signed_in_with)) return false;
+  if (guest && store.all(`SELECT 1 FROM player WHERE number = ?2 AND guest <> ?1 ${NEW}`, 1, player.number, now - 7 * DAY, "").length) return false;
+  return source === undefined || hasSource(store, player.number, source, opened ? dateOf(now) : null);
+}
+
+/**
+ * A player that is new, by number ?2: no event yet but the one with the key ?4, and no imported entry. ?3 is 7 days ago.
+ * Who only opened the game has a last day and no key of an event. The keys go after 8 days, so that holds for a player of the last 7.
+ * Who has a passkey, or came with Google or Apple, has signed in, also before their first event.
+ */
+const NEW = "AND device <> 2 AND (last_day IS NULL OR (loaded IS NULL AND created >= ?3 AND NOT EXISTS (SELECT 1 FROM event_key WHERE player = ?2 AND key <> ?4))) AND NOT EXISTS (SELECT 1 FROM entry WHERE player = ?2) AND NOT EXISTS (SELECT 1 FROM passkey WHERE player = ?2) AND NOT EXISTS (SELECT 1 FROM joined_sign_in WHERE player = ?2) AND NOT EXISTS (SELECT 1 FROM said_sign_in WHERE player = ?2)";
+/** `true` marks a player that is new as a guest, and changes nobody else. `false` takes the mark away. */
+const markGuest = (store: Store, player: number, guest: boolean, key: string, now: number) =>
+  void store.all(`UPDATE player SET guest = ?1 WHERE number = ?2 AND guest <> ?1 ${guest ? NEW : ""}`, Number(guest), player, ...(guest ? [now - 7 * DAY, key] : []));
 
 /** What a board needs from a result and did not get. */
 export function unfit({ mode, ties }: BoardSettings, sent: Result) {
@@ -218,10 +251,7 @@ export function decide(store: Store, event: SentEvent, now: number): Answer {
   store.all("INSERT INTO event_key (player, key, received) VALUES (?, ?, ?)", player, event.key, now);
   // Their no to player segments, before the rules of this event ask who is in one.
   if (event.segments === false) setChoice(store, player, false, now);
-  // `guest: true` marks a player that is new: no event yet, and no imported entry. So it comes before `seen`. `false` takes the mark away.
-  // Who has a passkey, or came with Google or Apple, has signed in, also before their first event.
-  const fresh = event.guest ? "AND device <> 2 AND last_day IS NULL AND NOT EXISTS (SELECT 1 FROM entry WHERE player = ?2) AND NOT EXISTS (SELECT 1 FROM passkey WHERE player = ?2) AND NOT EXISTS (SELECT 1 FROM joined_sign_in WHERE player = ?2)" : "";
-  if (event.guest !== undefined) store.all(`UPDATE player SET guest = ?1 WHERE number = ?2 AND guest <> ?1 ${fresh}`, Number(event.guest), player);
+  if (event.guest !== undefined) markGuest(store, player, event.guest, event.key, now); // Before `seen`.
   const before = seen(store, player, now);
   // The same actions as `usage_day` counts: `countEvent`.
   if (event.platform !== undefined) countSource(store, player, sourceOf({ platform: event.platform, store: event.store }), before, event.by_game || event.from !== undefined ? [] : (event.actions ?? []), now);

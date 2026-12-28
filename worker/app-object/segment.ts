@@ -1,4 +1,4 @@
-import { type SegmentInput, type Side, sidesOf } from "../schemas";
+import { type SegmentInput, type Side, type SignedInBy, sidesOf } from "../schemas";
 import { counterAt } from "./counter";
 import { countOut, countSeen } from "./experiment";
 import { levelOf } from "./level";
@@ -11,6 +11,7 @@ import { HOUR } from "./day";
 import { DAY, type Store, iso } from "./store";
 import { ON_SOURCE, asked } from "./sources";
 import { rowIn, standingOf } from "./streak";
+import { only } from "./ways";
 import type { Room } from "../guard";
 import { LADDER } from "../numbers";
 
@@ -21,8 +22,8 @@ import { LADDER } from "../numbers";
  */
 
 export type Segment = SegmentInput & { id: number };
-type Player = { number: number; player: string; created: number; last_day: string | null; guest: number; no_segments: number; restricted: number | null };
-const PLAYER = "number, external_id AS player, created, last_day, guest, no_segments, restricted";
+type Player = { number: number; player: string; created: number; last_day: string | null; guest: number; provider: string | null; no_segments: number; restricted: number | null };
+const PLAYER = "number, external_id AS player, created, last_day, guest, provider, no_segments, restricted";
 
 /** So many players are looked at in one call. Events get in between two of them. */
 export const PIECE = 5000;
@@ -203,11 +204,11 @@ export function walkBack(store: Store, limit: number, from: number | undefined, 
   return { numbers: numbers.slice(0, limit), next };
 }
 /** The members for our page. */
-export function newestMembers(store: Store, key: string, limit: number, now: number, from?: number, source?: string): Refusal | { numbers: number[]; next: number | null } {
+export function newestMembers(store: Store, key: string, limit: number, now: number, from?: number, source?: string, signedIn?: SignedInBy): Refusal | { numbers: number[]; next: number | null } {
   const setup = rulesOf(store);
   const segment = setup.segments.find((one) => one.key === key);
   if (!segment) return { refused: "unknown_segment" };
-  return segment.off ? { numbers: [], next: null } : walkBack(store, limit, from, (players) => membersOf(store, setup, [segment], players, now)[0]!, source);
+  return segment.off ? { numbers: [], next: null } : walkBack(store, limit, from, (players) => only(store, membersOf(store, setup, [segment], players, now)[0]!, signedIn), source);
 }
 
 /* ---- A player's no ---- */

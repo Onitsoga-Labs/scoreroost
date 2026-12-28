@@ -13,7 +13,8 @@ import { mergePlayers } from "../worker/app-object/merge";
 import { makeCode, useCode } from "../worker/app-object/move";
 import { queue, saveEndpoint } from "../worker/app-object/outbox";
 import { playerFor } from "../worker/app-object/player";
-import { copyOf, countPlayers, newestPlayers, placesOf, removeEntry } from "../worker/app-object/person";
+import { countPlayers } from "../worker/app-object/ways";
+import { copyOf, newestPlayers, placesOf, removeEntry } from "../worker/app-object/person";
 import { readProgress } from "../worker/app-object/progress";
 import { startRun } from "../worker/app-object/run";
 import { stepOf } from "../worker/app-object/schema";
@@ -1017,11 +1018,11 @@ describe("the list of the newest players", () => {
       putSignIn(store, both, "a", "apple", NOW);
       putSignIn(store, both, "b", "email", NOW + 1);
       const { players, ...rest } = newestPlayers(store, 50, NOW);
-      expect(rest).toEqual({ counts: { total: 4, new_today: 3 }, sources: [], next: null });
+      expect(rest).toEqual({ counts: { total: 4, new_today: 3, signed_in: 2, not_signed_in: 2 }, sources: [], ways: ["google", "apple", "email"], next: null });
       expect(players.map(({ player, guest, signs_in_with }) => [player, guest, signs_in_with])).toEqual([["both", undefined, ["apple", "email"]], ["google", undefined, ["google"]], ["guest", true, undefined], ["server", undefined, undefined]]);
       const further = newestPlayers(store, 50, NOW, google);
       expect([further.players.map(({ player }) => player), further.counts]).toEqual([["guest", "server"], undefined]); // A count reads far more than a page.
-      expect(countPlayers(store, NOW + DAY)).toEqual({ total: 4, new_today: 0 });
+      expect(countPlayers(store, NOW + DAY)).toEqual({ total: 4, new_today: 0, signed_in: 2, not_signed_in: 2 });
     }));
 
   it("shows no last day with an event for a player who was only imported", () =>
@@ -1034,5 +1035,5 @@ describe("the list of the newest players", () => {
       expect(days()).toEqual(["2026-12-22", "2026-12-22"]);
     }));
 
-  it("counts nobody in an app without players", () => inside("nobody yet", (store) => expect(newestPlayers(store, 50, NOW)).toEqual({ counts: { total: 0, new_today: 0 }, sources: [], players: [], next: null })));
+  it("counts nobody in an app without players", () => inside("nobody yet", (store) => expect(newestPlayers(store, 50, NOW)).toEqual({ counts: { total: 0, new_today: 0, signed_in: 0, not_signed_in: 0 }, sources: [], ways: [], players: [], next: null })));
 });

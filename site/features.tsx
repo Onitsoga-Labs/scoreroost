@@ -3,7 +3,7 @@ import type { z } from "zod";
 import { MOST_WEBHOOKS } from "../worker/app-object/outbox";
 import { currencyInWords, goalInWords, guestInWords, streakInWords } from "../worker/app-object/setup";
 import { childrenInWords, forAdults } from "../worker/children";
-import { ABOUT, type Feature } from "../worker/consent";
+import { ABOUT, type Feature, needLine } from "../worker/consent";
 import { ICONS } from "../worker/icons";
 import { MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, SHOTS, STATUSES } from "../worker/listing-words";
 import { DEFAULT_ICONS, MOST_PICTURES } from "../worker/looks";
@@ -896,6 +896,31 @@ const guests: Page = {
         <li>
           {guestInWords(EXAMPLE_GUEST_DAYS)} You can set <code>guest_days</code> from {GUEST_DAYS.minimum} to {GUEST_DAYS.maximum}.
         </li>
+      </ul>
+
+      <h2 id="signed-in">See who signed in</h2>
+      <p>
+        The Players page shows each player as signed in or not, and you can filter the list by it. ScoreRoost knows this for <a href="/docs/sign-in">its own sign-in</a>. If players sign in at your own server, send <code>signed_in_with</code>, or they show as not signed in.
+      </p>
+      <Json what="POST /v1/players/u_1001/merge">{{ guest: "guest_7f3c", signed_in_with: "play_games" }}</Json>
+      <ul className="points">
+        <li>For a player you don't merge, <Ref id="set-look">send it with this call</Ref>. It is one of <T>{s.way.options.map((one) => `\`${one}\``).join(", ")}</T>. <code>other</code> is a login of your own, and <code>null</code> takes it back.</li>
+        <li>It only changes what your lists show. It signs nobody in.</li>
+        <li>After a merge, a search by the guest's ID finds the player who signed in.</li>
+        <li><T>{needLine("signed_in_with")}</T> In an app made for children, it isn't stored.</li>
+      </ul>
+
+      <h2 id="opened">Count players before their first score</h2>
+      <p>
+        Without this, a player shows up with their first event. Send <code>opened: true</code> when they open the game, and they are on the Players page and count as active that day.
+      </p>
+      <Json what="PUT /v1/players/guest_7f3c">{{ opened: true, guest: true, occurred_at: "2026-12-22T18:05:00Z", platform: "android", store: "google_play" }}</Json>
+      <ul className="points">
+        <li>Send <code>guest: true</code> with it while the player has no account in your game. Then you can merge them when they sign in.</li>
+        <li>You can send it at every start. The second one of a day changes nothing, unless it names something new.</li>
+        <li>It moves no streak, achievement or board.</li>
+        <li>From then on, today is the player's last day. If you use <code>player.days_away</code>, send it after the first event of the day.</li>
+        <li><T>{needLine("opened")}</T> In an app made for children, you get <Err of="not_for_children" />.</li>
       </ul>
 
       <h2 id="move">Move a player to a new device with a code</h2>

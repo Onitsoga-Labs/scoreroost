@@ -95,7 +95,7 @@ it("makes each number of today a link to its list for today, also of a reason wi
   const draw = (app: object) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/"] }, createElement(AppContext, { value: { app } }, createElement(Today, { events, day: "2026-12-22", wire: [], onShow: () => {} }))));
   const html = draw(app);
   for (const to of ["events?day=today", "players?played=today", "events?day=today&amp;show=refused", "events?day=today&amp;show=refused&amp;why=over_budget", "events?day=today&amp;show=refused&amp;why=bad_name"]) expect(html, to).toContain(`href="/${to}"`);
-  expect(html).toContain("The last one was a call to set a player&#x27;s look or name.");
+  expect(html).toContain("The last one was a call to set a player&#x27;s look, name, platform or sign-in, or say they opened the game.");
   expect(html).toContain("See why");
   expect(draw({ ...app, today: { events: 0, players: 0, refused: {}, last_line: 9 } })).toContain("No event yet today.");
 });

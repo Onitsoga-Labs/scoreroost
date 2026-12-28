@@ -242,7 +242,7 @@ describe("who is in one", () => {
         from = page.next === null ? null : Number(page.next);
       }
       expect(shown).toEqual(seen.toReversed());
-      expect(segmentPlayers(store, "none", 50, now)).toEqual({ sources: [], players: [], next: "7001" }); // 5,000 looked at, and nobody.
+      expect(segmentPlayers(store, "none", 50, now)).toEqual({ sources: [], ways: [], players: [], next: "7001" }); // 5,000 looked at, and nobody.
       expect(segmentPlayers(store, "gone", 50, now)).toEqual({ refused: "unknown_segment" });
     });
     // Over the API a page is a piece, also an empty one, and `next` is what the next call sends.

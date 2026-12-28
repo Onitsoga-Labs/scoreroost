@@ -11,7 +11,7 @@ import { DEFAULT_ICONS, GROW, SHOWS } from "./looks";
 import { MESSAGE_LIMITS, MOST_BEFORE, MOST_LANGUAGES, MOST_NAMES, type On, TRIGGER, USUAL } from "./messages";
 import { askFirst, openLines } from "./open-lines";
 import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, MATCHMAKING, ROOMS, ROWS, RULES, SIGNING_KEYS, UNUSUAL, WORDING, STAND_INS, SETUP_BYTES } from "./numbers";
-import { NAMES, PLAYER_NAMES, WEBHOOK_EVENTS, publicOpen } from "./schemas";
+import { NAMES, PLAYER_NAMES, WEBHOOK_EVENTS, publicOpen, way } from "./schemas";
 import { storeLine } from "./store-rules";
 import { TEMPLATES } from "./templates";
 import { callsFor, needsKey } from "./which-key";
@@ -1371,7 +1371,12 @@ ${"```"}
 - A player who has no guest mark is merged away only with \`any: true\`. Use it only when this browser has just proved both accounts. With it, a wrong id removes a real player for good, and the usual mistake is to swap the two ids.
 - With \`any: true\` their passkeys move to the player you keep. If the two have more than 10 together, you get \`too_many_passkeys\`.
 - A game with no accounts can give a guest a sign-in with a passkey: read the guide \`profiles\`.
-- A guest who keeps their id and only gets an account: send \`guest: false\` once.
+- A guest who keeps their id and only gets an account: send \`signed_in_with\` with \`PUT {api}/v1/players/:id\`, or \`guest: false\` once in an event.
+- With your own sign-in, send \`signed_in_with\` in the merge, or with \`PUT {api}/v1/players/:id\`. Without it the Players page shows these players as not signed in. It is one of ${way.options.map((one) => `\`${one}\``).join(", ")}. \`other\` is a login of your own, and \`null\` takes it back. It opens no account.
+- ${needLine("signed_in_with")} In an app made for children it isn't stored.
+- To see players who never signed in and have no score yet, send \`{ "opened": true, "occurred_at": … }\` with \`PUT {api}/v1/players/:id\`, and \`platform\` if you know it. They then count as active today. Add \`"guest": true\` for a player without an account, or you can't merge them later without \`any: true\`. The second one of a day writes nothing. No streak, goal or board moves.
+- ${needLine("opened")} In an app made for children it is refused.
+- After \`opened\`, today is the player's last day. So send it after the first event of the day if a rule or a segment uses \`player.days_away\`.
 - An inactive guest is deleted after \`guest_days\`, 90 by default. \`save_setup\` takes 7 to 730.
 - Any other inactive player is deleted after \`quiet_days\`, 730 by default. An import counts as activity, and so do a match, a tournament, a purchase and an item that the player buys, uses or wears. \`save_setup\` takes 30 to 730, and a guest never stays longer than that.
 
@@ -3453,6 +3458,7 @@ Send \`platform\` with what the game sends anyway, and \`store\` if you know it.
 \`\`\`
 
 - \`POST {api}/v1/events\`, each line of a batch, \`PUT {api}/v1/players/:id\` and the scores and actions that a game sends itself take both. So do opens.
+- To count a player on a platform before their first event, send \`opened: true\` with it: guide \`guests\`.
 - \`platform\` is one of ${codes({ ...PLATFORMS, other: "Other" })}. \`store\` is one of ${codes(STORES)}. A store without a platform is refused.
 - A player on two of them counts in both, and once in the totals. An event without \`platform\` counts only in the totals.
 - ScoreRoost doesn't guess either one, and doesn't take them from the \`Game-Version\` header.

@@ -1,9 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Source } from "../worker/contract";
 import { PLATFORMS, STORES, partsOf } from "../worker/listing-words";
+import type { SignedInBy, Way } from "../worker/schemas";
 import { type Problem, api, useAct, useData } from "./api";
 import { light, useRows } from "./motion";
-import { Button, Field, Go, Page, Pick, Trouble, Wrong, addTo, keepAtTop } from "./ui";
+import type { Thing } from "./signs";
+import { Button, Field, Go, Page, Pick, Signed, Trouble, Wrong, addTo, keepAtTop } from "./ui";
 
 /* What several pages of an app do in the same way. */
 
@@ -61,11 +63,39 @@ export const SourcePick = ({ sources, least, value, onChange }: { sources: Sourc
   );
 
 /** The sources for the filter of a list or of the numbers, as its last answer had them. They stay while another one loads, or the filter would go from under the finger. */
-export function useSources(data?: { sources?: Source[] }) {
-  const last = useRef<Source[]>([]);
-  if (data?.sources) last.current = data.sources;
+export const useSources = (data?: { sources?: Source[] }) => useLast(data?.sources);
+/** And the ways to sign in. */
+export const useWays = (data?: { ways?: Way[] }) => useLast(data?.ways);
+function useLast<T>(list?: T[]) {
+  const last = useRef<T[]>([]);
+  if (list) last.current = list;
   return last.current;
 }
+
+/** What a player signs in with: how a sentence names it after "Signed in with", and its sign. */
+export const WAYS: Record<Way, [name: string, sign: Thing]> = { google: ["Google", "google"], apple: ["Apple", "apple"], game_center: ["Game Center", "apple"], play_games: ["Google Play", "google"], steam: ["Steam", "steam"], email: ["email", "email"], other: ["your own login", "signIn"] };
+/** "Not signed in", or "Signed in with Google Play", with all of them in one. */
+export const SignedIn = ({ ways = [] }: { ways?: Way[] }) => (ways.length ? <Signed of={WAYS[ways[0]!][1]}>Signed in with {new Intl.ListFormat("en-GB").format(ways.map((way) => WAYS[way][0]))}</Signed> : <Signed of="guest">Not signed in</Signed>);
+/** The filter for who signed in, and how. An empty value is everybody. Without anybody who did, it has nothing to tell apart. */
+export const SignedInPick = ({ ways, value, onChange }: { ways: Way[]; value: SignedInBy | ""; onChange: (value: SignedInBy | "") => void }) =>
+  !ways.length && !value ? null : (
+    <Pick<SignedInBy | "">
+      label="Who signed in"
+      hideLabel
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: "", label: "Everybody" },
+        { value: "no", label: "Not signed in" },
+        { value: "yes", label: "Signed in" },
+        ...[...ways, ...(value && value !== "yes" && value !== "no" && !ways.includes(value) ? [value] : [])].map((way) => ({ value: way, label: `With ${WAYS[way][0]}` })),
+      ]}
+    />
+  );
+/** The end of a sentence about a list with both filters: who isn't in it. */
+export const wanted = (by: SignedInBy | "", source: string) =>
+  `${by === "no" ? "without a sign-in " : by === "yes" ? "who signed in " : by ? `who signed in with ${WAYS[by][0]} ` : ""}${source ? `on ${sourceName(partsOf(source))}` : ""}`.trim();
+export const OWN_LOGIN = "If players sign in at your own server, send signed_in_with from there. Until then we show them as not signed in.";
 
 const KEY = Symbol("row");
 let made = 0;

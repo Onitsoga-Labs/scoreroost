@@ -72,6 +72,8 @@ const SAYS_NOTHING = {
   unusual: "a mark stands only beside an entry, and that one says it",
   recent: "what an entry is worked out from, and that one says it",
   player_source: "where they played, which says nothing of what they did there",
+  said_sign_in: "how they signed in, which says nothing of what they did there",
+  former_id: "an id that they had before",
   event_key: "only that an event came: what it gave is in the others",
   ledger: "explains a balance, and that is there too",
   ran: "how often a rule ran",

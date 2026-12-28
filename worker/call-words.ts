@@ -3,7 +3,7 @@
  * The log of events keeps the word on the left. The pages and the agent's tools show the sentence.
  */
 export const CALLS = {
-  look: ["set a player's look or name", "set a player's look or name"],
+  look: ["set a player's look, name, platform or sign-in, or said they opened the game", "set a player's look, name, platform or sign-in, or say they opened the game"],
   merge: ["merged two players", "merge two players"],
   points: ["gave a player points", "give a player points"],
   spend: ["took points from a player", "take points from a player"],

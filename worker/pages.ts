@@ -432,8 +432,8 @@ const askedBy = (asked: z.output<typeof idOrName>) => ("name" in asked ? (["name
 pages.get("/:app/players", can("read"), async (c) => {
   const asked = read(c, playersAsked, c.req.query());
   if ("no" in asked) return asked.no;
-  const { played, limit, from, source } = asked.ok;
-  if (!played) return c.json((await object(c).players(limit, from, source)) satisfies PlayerList);
+  const { played, limit, from, source, signed_in } = asked.ok;
+  if (!played) return c.json((await inPieces<never>(limit, from, (limit, from) => object(c).players(limit, from, source, signed_in))) satisfies PlayerList);
   const said = await inPieces<never>(limit, from, (limit, from) => object(c).playersOfToday(limit, from));
   // The counts go by the real day, and the players of a test app by its own clock.
   return c.json({ ...said, ...(said.day && c.var.app.test_of !== null && { day: { ...said.day, players: null } }) } satisfies PlayerList);
@@ -1044,7 +1044,7 @@ pages.get("/:app/segments/:segment/players", can("clear"), async (c) => {
   if ("no" in key) return key.no;
   const asked = read(c, playersPage, c.req.query());
   if ("no" in asked) return asked.no;
-  const said = await inPieces(asked.ok.limit, asked.ok.from, (limit, from) => object(c).segmentPlayers(key.ok, limit, from, asked.ok.source));
+  const said = await inPieces(asked.ok.limit, asked.ok.from, (limit, from) => object(c).segmentPlayers(key.ok, limit, from, asked.ok.source, asked.ok.signed_in));
   return "refused" in said ? refuse(c, said.refused) : c.json(said satisfies PlayerList);
 });
 

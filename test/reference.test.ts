@@ -2685,6 +2685,7 @@ describe("the refusals of the reference", () => {
         not_signed_in: () => look(made, EXAMPLE_NOW, "pl_nobody"),
         names_off: () => naming(made, "u_1", "Ann"),
         name_stopped: () => naming(named, "u_1", "Ann"),
+        not_for_children: async () => look(await young("young-look"), EXAMPLE_NOW, "u_1", { opened: true, occurred_at: EXAMPLE_NOW }),
         bad_name: () => naming(named, "u_2", "Ann Lee"),
         player_name_taken: async () => {
           expect((await send(named, "POST", "/v1/setup", { names: { number: "never" } })).status).toBe(200);
