@@ -7,7 +7,7 @@ Parameters
 
 Licensor: Onitsoga Labs, Inc.
 
-Licensed Work: ScoreRoost v1.258, (c) 2026 Onitsoga Labs, Inc.
+Licensed Work: ScoreRoost v1.259, (c) 2026 Onitsoga Labs, Inc.
 The Licensed Work does not include files that carry a license of their own, or
 the work that THIRD-PARTY.md names. That work stays under its own terms. Each
 published version is a separate Licensed Work.
@@ -198,8 +198,9 @@ By sending a Contribution, the Contributor agrees to these terms:
 
    1. No payment. A Contribution is given for free. The Licensor owes the
       Contributor no payment for it, now or later. That covers wages, fees,
-      royalties, a share of income or ownership, and the refund of costs. It
-      stays so when the Licensor earns money with the Licensed Work, with the
+      royalties, a share of income or ownership, the refund of costs, and a
+      bounty or a reward, also for the report of a security hole. It stays so
+      when the Licensor earns money with the Licensed Work, with the
       Contribution or with a commercial license.
 
    2. The rights of the Licensor. The Contributor keeps the ownership of the
@@ -217,7 +218,8 @@ By sending a Contribution, the Contributor agrees to these terms:
 
    4. No other claim. The Licensor does not have to use, keep or credit a
       Contribution. Sending one creates no employment, no partnership and no
-      share in the Licensed Work or in the Licensor.
+      share in the Licensed Work or in the Licensor. Section 9 counts for the
+      Contributor too.
 
    5. Exceptions in writing only. Only an agreement that the Licensor signed
       before the work started can promise payment for it. A comment, a label
@@ -229,42 +231,72 @@ section applies as far as that law allows.
 9. No warranty and no liability
 
 This section is for everybody who uses, copies, changes or passes on the
-Licensed Work. It adds to what the License says about warranties, and limits
-none of the rights that the License gives. Whoever uses the right in section 1
-accepts it.
+Licensed Work, and for every Contributor. It adds to what the License says
+about warranties, and limits none of the rights that the License gives.
+Whoever uses the right in section 1 accepts it.
 
    1. As it is. The Licensed Work comes as it is, with all its faults. It can
-      stop working or lose data at any time, and parts of it may never have
-      been tried outside the Licensor's own tests. The Licensor does not
-      promise that it works, is secure or free of errors, fits a purpose, or
-      meets a law or the rules of a store, a platform or a provider. The
-      Licensor owes nobody support, fixes, updates or warnings.
+      stop working or lose data at any time, also after an update, or because
+      a provider, a store or a platform changed or ended something. Parts of
+      it may never have been tried outside the Licensor's own tests. The
+      Licensor does not promise that it works, is secure or free of errors,
+      fits a purpose, is free of the rights of others, or meets a law or the
+      rules of a store, a platform or a provider. The documentation, the
+      Licensor's website and its messages describe the Licensed Work. They are
+      no warranty and no promise of a result. The Licensor owes nobody
+      support, fixes, updates or warnings.
 
    2. Your choice and Your risk. Nobody has to use the Licensed Work. You
       decide if it suits You, test it before real players use it, and keep
-      Your own backups. You run it in Your own account, and are responsible
-      for that account and its bills, for Your products, and for Your players
-      and their data.
+      Your own backups. An update is Your choice, also when You let it install
+      itself. You run it in Your own account, and are responsible for that
+      account and its bills, for Your products, for Your players of any age
+      and their data, for what they write, build, buy or win, and for what You
+      promise a Client. When a player, a Client, an authority or anybody else
+      makes a claim because of Your copy or Your products, You deal with it,
+      and not the Licensor.
 
    3. No liability. As far as the law allows, the Licensor is not liable to
       You for any loss or damage that comes from the Licensed Work or its
       documentation, from using them or from not being able to use them. That
-      covers direct and indirect damage, such as lost data, scores, players
-      or earnings, downtime, a breach of security, bills of a provider, fines,
-      and claims that players or others make against You. It counts for every
-      legal ground, such as contract or negligence, and also when the Licensor
-      knew that the damage could happen.
+      covers direct and indirect damage, such as lost data, scores, players or
+      earnings, downtime, a breach of security, bills of a provider, wrong
+      results, prizes, purchases or refunds, fines, and claims that players or
+      others make against You. It counts for every cause, such as an update, a
+      backup, a restore, a spending limit, a warning or a check by an AI model
+      that failed. It counts for every legal ground, such as contract or
+      negligence, and also when the Licensor knew that the damage could
+      happen.
 
-   4. The people behind it. Points 1 to 3 protect the owners, directors and
-      employees of the Licensor, and every Contributor, in the same way.
+   4. No money without a paid license. As far as the law allows, the Licensor
+      owes no money for anything that comes from the Licensed Work, a
+      Contribution or the Licensor's website to anybody who does not have a
+      commercial license from it that is paid and running when the damage
+      arises. The amount is zero, for every reason and on every legal ground.
+      That counts for everybody who uses the Licensed Work for free or sets it
+      up for others, for Contributors, for people who report a problem or a
+      security hole, for visitors of that website, for players, and for
+      whoever makes a claim through one of them. A license that somebody buys,
+      renews or pays later changes nothing for the time before.
 
-   5. What a law does not allow. Some laws do not let anybody exclude a
-      certain liability, such as for damage done on purpose. There, this
-      section applies as far as that law allows, and the rest of it stays.
+   5. The people behind it. Points 1 to 4 protect everybody who works or
+      worked for the Licensor or on the Licensed Work in the same way, paid or
+      not: its owners, directors, employees, helpers and affiliates, every
+      Contributor, and whoever takes over the Licensed Work. Each of them can
+      rely on this section.
 
-   6. Exceptions in writing only. Only an agreement that the Licensor signed,
+   6. What a law does not allow. Some laws do not let anybody exclude a
+      certain liability, such as for damage done on purpose or by gross
+      negligence, for fraud, for injury to a person, or under a product
+      liability law. Where such a law applies, this section applies as far as
+      that law allows and as close to its words as possible, and the rest of
+      it stays.
+
+   7. Exceptions in writing only. Only an agreement that the Licensor signed,
       such as a commercial license, can promise more, and only to the customer
       who is named in it.
+
+   8. It stays. This section goes on when Your rights under the License end.
 
 Terms
 

@@ -500,7 +500,7 @@ describe("everything else", () => {
 describe("the words", () => {
   it("say who pays, that nothing stops and when a version opens, and leave the price to the answer by mail", () => {
     const html = renderToStaticMarkup(terms);
-    for (const text of ["earned less than $100,000 in the last 12 months", "Business Source License 1.1", "Your game stays yours", "90 days to get a license", "Nothing stops working.", "last 30 days", "30 days after the end", "Four years after a version comes out", "free for everybody", "earned $100,000 or more, you need a commercial license once you use it in production", "servers or accounts that you provide", `within ${RENEW_DAYS} days`, "examples/LICENSE"]) expect(html).toContain(text);
-    expect(html).not.toMatch(/\$(?!100,000\b)|@|open.source/i);
+    for (const text of ["earned less than $100,000 in the last 12 months", "Business Source License 1.1", "Your game stays yours", "90 days to get a license", "Nothing stops working.", "last 30 days", "30 days after the end", "Four years after a version comes out", "free for everybody", "earned $100,000 or more, you need a commercial license once you use it in production", "servers or accounts that you provide", `within ${RENEW_DAYS} days`, "examples/LICENSE", "as far as the law allows, we owe you no money"]) expect(html).toContain(text);
+    expect(html).not.toMatch(/\$(?!100,000\b)|@|open.source|a quarter of|3 months/i); // What a customer could get from us stays private.
   });
 });

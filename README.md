@@ -297,7 +297,7 @@ Every feature is in this repo, and none is locked. Open what you're curious abou
 
 Switch on one thing first: [R2, Cloudflare's file storage](https://dash.cloudflare.com/?to=/:account/r2/overview). Your copy keeps its backups and files there. Cloudflare asks for a payment method when you turn it on, even if you stay within the free amount.
 
-The rest is done for you: the database, the buckets, the keys and an address on workers.dev. Cloudflare may bill you for what your copy uses, and the spending limits are there from the start.
+The rest is done for you: the database, the buckets, the keys and an address on workers.dev. Cloudflare may bill you for what your copy uses, and the spending limits are there from the start. They can't stop every cost.
 
 The copy also gets a binding to Workers AI. It sends nothing there until somebody turns on an AI check. Push to phones and Macs needs keys from your own Apple and Google accounts, and checks of Google Play purchases need a key from Google. All of this is off until you set it up.
 
@@ -369,7 +369,7 @@ node examples/read-board.mjs
 
 ## Fresh out of the egg
 
-**ScoreRoost is young, and this is v1.258.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. No game uses a copy yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
+**ScoreRoost is young, and this is v1.259.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. No game uses a copy yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
 
 ## Built in the open
 
@@ -408,7 +408,7 @@ bun run check
 
 ScoreRoost is source available under the [Business Source License 1.1](LICENSE), with our own terms at its top. Small studios use it for free, even in games they sell, and [this page](https://scoreroost.com/docs/license) explains it in plain words. Each version becomes free software under the GPL four years after it came out. The license file decides, not this summary.
 
-It comes as it is, without a warranty. You run your copy at your own risk, and as far as the law allows, we're not liable for what happens with it. Try it with a test game before real players use it.
+It comes as it is, without a warranty. You run your copy at your own risk, and as far as the law allows, we're not liable for what happens with it and owe you no money for it. Try it with a test game before real players use it.
 
 The files in `examples/` are under the [MIT License](examples/LICENSE). Fonts, icons and other work that we did not make keep their own terms: [THIRD-PARTY.md](THIRD-PARTY.md).
 

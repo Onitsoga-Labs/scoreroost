@@ -66,6 +66,7 @@ export const contact: Show = {
               ScoreRoost is made by <Known fact="name" />, <Known fact="address" />, <Known fact="country" />. You can send us a letter there too.
             </p>
             <p>If your question is about a game that someone else makes, ask them. They run their own copy, and we can't see its players or scores.</p>
+            <p>We're glad about every bug, security problem or idea you tell us about, but we don't pay for them.</p>
           </div>
           <Form />
         </div>

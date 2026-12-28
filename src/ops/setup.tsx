@@ -122,7 +122,7 @@ function Gives({ settings, plan }: { settings: CopyLimits; plan: Plan }) {
           return <div key={product}><dt>{WORDS[product].name}</dt><dd>{n === null ? "no limit" : `${amount(product, n)}${PER[PRODUCTS[product].per[plan]]}`}</dd></div>;
         })}
       </dl>
-      <p className="quiet small">ScoreRoost refuses new scores and calls before it passes one of them. You can change every number later, under Spending limits.</p>
+      <p className="quiet small">ScoreRoost refuses new scores and calls close to one of them, but it <a href="/docs/cost#not">can't stop every cost</a>. You can change every number later, under Spending limits.</p>
     </div>
   );
 }

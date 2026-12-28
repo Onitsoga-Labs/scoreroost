@@ -6,9 +6,11 @@ Bug reports and ideas are welcome. Open an issue and tell us what you did, what 
 
 ## Nobody gets paid for a contribution
 
-Whatever you send us, such as code, a translation, a bug report or an idea, is a gift to the project. We don't pay for it, now or later, even if ScoreRoost earns money with it. You keep your own work, and you give us the right to use it in every version and under every license, including one that we sell.
+Whatever you send us, such as code, a translation, a test, a bug report, a security report or an idea, is a gift to the project. We don't pay for it, now or later, even if ScoreRoost earns money with it. You keep your own work, and you give us the right to use it in every version and under every license, including one that we sell.
 
 Section 8 of the [license](LICENSE) has the exact terms, and you agree to them when you send something. Only an agreement that we signed before the work started can change that. A bounty that somebody else puts on an issue isn't from us.
+
+As far as the law allows, we also owe you no money for anything that goes wrong while you try ScoreRoost or work on it. That's in section 9.
 
 ## Code
 
