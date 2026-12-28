@@ -59,7 +59,7 @@ if (written.size) throw new Error(`Give ${[...written.keys()].join(" and ")} a p
 export const PAGES: Page[] = groups.flatMap(([, pages]) => pages);
 
 
-/** For an address that has nothing: the assets of Cloudflare send this file with status 404 (wrangler.jsonc). */
+/** For an address that has nothing: the assets of Cloudflare send this file with status 404 (wrangler.app.jsonc). */
 const MISSING: Page = {
   path: "/404",
   nav: "Page not found",

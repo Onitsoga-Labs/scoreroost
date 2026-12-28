@@ -27,7 +27,7 @@ export const deployBody = (button: string) => (
               <p>
                 ScoreRoost is source available. It's free if your whole studio earned less than {FREE_UNDER} in the last 12 months. If it earned {FREE_UNDER} or more, you need a <a href="/docs/license">commercial license</a> to use it in production.
               </p>
-              <p>Nobody has set up a copy on a real Cloudflare account yet, only on a simulated one. Start with a test game.</p>
+              <p>The deploy button has worked on a real Cloudflare account. No game uses a copy yet, so start with a test game.</p>
             </>
           ) : (
             <>

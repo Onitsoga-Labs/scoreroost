@@ -16,7 +16,7 @@ const plain = tables.filter((name) => !/[_A-Z]/.test(name));
 /** The settings of a wrangler.jsonc, without its notes and without a comma that nothing follows. */
 export const readJsonc = (text: string) => JSON.parse(text.replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[\s\S]*?\*\//g, "$1").replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, "$1"));
 
-/** The names of bindings, classes, settings and secrets in the text of wrangler.jsonc, and the ids of our account and database. Not the names of the buckets: the page about an own copy says them. */
+/** The names of bindings, classes, settings and secrets in the text of wrangler.app.jsonc, and the ids of our account and database. Not the names of the buckets: the page about an own copy says them. */
 export function namesOf(jsonc: string): string[] {
   const config = readJsonc(jsonc);
   const bindings = [config.assets, ...config.d1_databases, ...config.durable_objects.bindings, ...config.r2_buckets].map((b) => b.binding ?? b.name);
@@ -41,7 +41,7 @@ const ALLOWED: { file: RegExp; word: string; why: string }[] = [
   { file: /\/docs\/your-data\.(html|md)$/, word: "PLAYER_HASH_KEY", why: "And which line they keep with their export, to know their signed-in players again on another server." },
   ...["code_batch", "news_taken"].map((word) => ({ file: /\/docs\/(your-data\.(html|md)|search\.json)$/, word, why: "Two kinds of line in a file of a studio have the name of their table, and whoever reads the file needs it." })),
   { file: /\/docs\/(cost\.(html|md)|search\.json)$/, word: "Durable Objects", why: "Whoever runs a copy finds this name on the bill and beside the second spending limit." },
-  ...["OPS_ROOT_EMAIL", "AUTH_ORIGIN", "MAIL_FROM", "PLAYER_MAIL_FROM", "SIGN_IN", "AUTO_UPDATE"].map((word) => ({ file: /\/docs\/(your-own-copy\.(html|md)|search\.json)$/, word, why: "Whoever has a copy from the deploy button writes this one at Cloudflare or in wrangler.jsonc." })),
+  ...["OPS_ROOT_EMAIL", "MAIL_FROM", "PLAYER_MAIL_FROM", "SIGN_IN"].map((word) => ({ file: /\/docs\/(your-own-copy\.(html|md)|search\.json)$/, word, why: "Whoever has a copy from the deploy button writes this one at Cloudflare or in wrangler.jsonc." })),
   { file: /./, word: "stand_in", why: "The API has a field and a webhook with the name of this table." },
 ];
 
@@ -69,7 +69,7 @@ export function scanBuild(file: string, text: string, names: string[] = []): str
 
 if (import.meta.main) {
   const { readdirSync, readFileSync, statSync } = await import("node:fs");
-  const names = namesOf(readFileSync("wrangler.jsonc", "utf8"));
+  const names = namesOf(readFileSync("wrangler.app.jsonc", "utf8"));
   const folder = process.argv[2] ?? "dist/client";
   const files = (readdirSync(folder, { recursive: true }) as string[]).map((f) => `${folder}/${f}`).filter((f) => statSync(f).isFile() && !NOT_SERVED.test(f));
   // Fonts and pictures are not text, but their names still count.

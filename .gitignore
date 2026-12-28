@@ -10,7 +10,7 @@ dist/
 /install.json*
 /wrangler.install.json*
 .claude/settings.local.json
-# Generated from wrangler.jsonc by `bun run types`.
+# Generated from wrangler.app.jsonc by `bun run types`.
 worker-configuration.d.ts
 # Written by `bun scripts/site.tsx` before each build.
 /public/docs.js

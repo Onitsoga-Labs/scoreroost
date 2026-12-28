@@ -19,7 +19,7 @@ const files = build(undefined, true);
 const read = (all: Record<string, unknown>) => Object.values(all)[0] as string;
 const redirects = read(import.meta.glob("../public/_redirect[s]", { query: "?raw", import: "default", eager: true }));
 const main = read(import.meta.glob("../src/main.ts[x]", { query: "?raw", import: "default", eager: true }));
-const wrangler = read(import.meta.glob("../wrangler.json[c]", { query: "?raw", import: "default", eager: true }));
+const wrangler = read(import.meta.glob("../wrangler.app.json[c]", { query: "?raw", import: "default", eager: true }));
 const vite = read(import.meta.glob("../vite.config.t[s]", { query: "?raw", import: "default", eager: true }));
 
 const decode = (text: string) => text.replace(/&(amp|lt|gt|quot|#x27);/g, (_, name: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', "#x27": "'" })[name]!);

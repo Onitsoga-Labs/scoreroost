@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { namesOf, scanBuild } from "../scripts/scan-build";
 
-const names = namesOf(Object.values(import.meta.glob<string>("../wrangler.jsonc", { query: "?raw", import: "default", eager: true }))[0]!);
+const names = namesOf(Object.values(import.meta.glob<string>("../wrangler.app.jsonc", { query: "?raw", import: "default", eager: true }))[0]!);
 
 it("names the table, the binding and the file that a page gives away", () => {
   expect(scanBuild("a.html", "<p>ok</p>\n<p>We write to ops_audit.</p>")).toEqual(["a.html:2  table name: ops_audit"]);

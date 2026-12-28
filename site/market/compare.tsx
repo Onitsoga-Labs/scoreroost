@@ -20,7 +20,7 @@ type Key = "playfab" | "lootlocker" | "nakama" | "colyseus" | "trophy";
 
 /** What ScoreRoost doesn't have, and on which pages it's said. One sentence on each line: when a thing is built, its line goes. */
 const LACKS: [on: Key[], says: string][] = [
-  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no test on a real Cloudflare account yet, only on a simulated one."],
+  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has been deployed to a real Cloudflare account, but no game uses it yet."],
   [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no hosted version, so you deploy and update it yourself."],
   [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no official SDK for any engine or language."],
   [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no support plan or uptime promise."],

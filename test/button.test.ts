@@ -1,8 +1,8 @@
 import { env } from "cloudflare:workers";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, inject, it } from "vitest";
-import { type Repo, deploy, kept, update, updateLink, updateWorkflow } from "../scripts/button";
-import { BUILT, CONFIG, GUARDED, type Hands, OPEN, SECRETS, Stop } from "../scripts/install";
+import { type Repo, deploy, update, updateLink, updateWorkflow } from "../scripts/button";
+import { BASE, BUILT, CONFIG, GUARDED, type Hands, OPEN, SECRETS, Stop } from "../scripts/install";
 import { readJsonc } from "../scripts/scan-build";
 import { ownCopy, ownCopyBody } from "../site/own-copy";
 import { SHORTEST } from "../worker/setup-password";
@@ -11,9 +11,9 @@ import type { Nights } from "./node";
 
 /* A copy from Cloudflare's deploy button: scripts/button.ts. Cloudflare is pretended, and nothing here reaches it. The SQL runs in a real D1 with our tables. */
 
-const raw = Object.values(import.meta.glob<string>("../wrangler.jsonc", { query: "?raw", import: "default", eager: true }))[0]!;
+const raw = Object.values(import.meta.glob<string>("../wrangler.app.jsonc", { query: "?raw", import: "default", eager: true }))[0]!;
 const { routes: _routes, ...rest } = readJsonc(raw); // Our domain. A copy never gets it.
-const ours = { ...rest, workers_dev: true } as any;
+const ours = { ...rest, account_id: undefined, workers_dev: true, vars: {} } as any;
 const ACCOUNT = "1".repeat(32);
 const TOKEN = "a-made-up-build-token";
 const SITE = "https://scoreroost.someone.workers.dev";
@@ -32,6 +32,8 @@ class Cloud {
   subdomain: string | undefined = "someone";
   guard?: string;
   shut = false;
+  /** The Worker or "dns" that holds a domain. */
+  domains: Record<string, string> = {};
   /** Lets a call of the API or a command fail. */
   fails?: (what: string) => Response | true | undefined;
   files = new Map<string, string>();
@@ -47,10 +49,10 @@ class Cloud {
   constructor() {
     this.settings({});
   }
+  get worker() { return this.env.WRANGLER_CI_OVERRIDE_NAME ?? "scoreroost"; }
   /** What stands in the repo of the person after the form wrote into it. */
-  settings({ vars, ...more }: Record<string, any>) {
-    const db = this.databases[0];
-    this.files.set("wrangler.jsonc", JSON.stringify({ ...ours, account_id: undefined, name: "scoreroost", d1_databases: [{ ...ours.d1_databases[0], database_name: "scoreroost-db", database_id: db?.uuid }], ...more, vars: { ...vars } }));
+  settings(vars: Record<string, string>) {
+    this.files.set(BASE, JSON.stringify(ours)).set("wrangler.jsonc", JSON.stringify({ name: "scoreroost", vars: { AUTO_UPDATE: "off", CUSTOM_DOMAIN: "none", ...vars } }));
   }
   database(more: Partial<Database> = {}) {
     const one: Database = { uuid: crypto.randomUUID(), name: "scoreroost-db", jurisdiction: "eu", tables: "none", ...more };
@@ -70,10 +72,17 @@ class Cloud {
     const eu = headers.get("cf-r2-jurisdiction") === "eu";
     if (body) this.did.push(path);
     if (path === "workers/subdomain") return this.subdomain ? json({ subdomain: this.subdomain }) : no(404, 10007);
-    if (path === "workers/scripts/scoreroost/secrets") return this.secrets ? json(this.secrets.map((name) => ({ name, type: "secret_text" }))) : no(404, 10007);
+    if (path === `workers/scripts/${this.worker}/secrets`) return this.secrets ? json(this.secrets.map((name) => ({ name, type: "secret_text" }))) : no(404, 10007);
     if (path === "workers/scripts") return json(["scoreroost", ...Object.keys(this.others)].map((id) => ({ id })));
     const [, worker] = /^workers\/scripts\/([\w-]+)\/settings$/.exec(path) ?? [];
     if (worker) return json({ bindings: worker === "scoreroost" ? this.uses : this.others[worker] });
+    if (path.endsWith("/domains/changeset?replace_state=true")) {
+      if (!this.secrets) return no(404, 10007);
+      const [{ hostname }] = body;
+      const by = this.domains[hostname];
+      return json({ added: by ? [] : [{ hostname }], removed: [], updated: by && by !== "dns" ? [{ id: hostname, hostname, modified: by !== "scoreroost" }] : [], conflicting: by === "dns" ? [{ hostname }] : [] });
+    }
+    if (path.startsWith("workers/domains/records/")) return json({ service: this.domains[path.split("/").at(-1)!] });
     if (path === "d1/database") return json(this.database(body));
     const [, which, query] = /^d1\/database\/([^/]+)(\/query)?$/.exec(path) ?? [];
     if (which) {
@@ -159,45 +168,30 @@ describe("the first build after the button", () => {
     expect(cloud.said.join("\n")).toContain(`Sign in at ${SITE}/signin with the email address and the setup password`);
   });
 
-  it("takes what the form made when it is in the EU, and makes its own when it is not", async () => {
-    const elsewhere = cloud.database({ jurisdiction: undefined });
-    cloud.settings({});
-    cloud.buckets = [{ name: "scoreroost-backups", eu: false, files: 0 }, { name: "scoreroost-files", eu: true, files: 0 }];
+  it("names everything after the project, and never uses a store outside the EU", async () => {
+    cloud.env.WRANGLER_CI_OVERRIDE_NAME = "my-scores";
     expect(await cloud.run()).toBeUndefined();
-    expect(things()).toEqual(["scoreroost-db-eu", "scoreroost-backups-eu", "scoreroost-files"]);
-    expect(elsewhere.tables).toBe("none");
-    expect(cloud.said.join("\n")).toContain("You can delete it.");
-    // The next build finds the same ones, though the file still names the others.
-    expect(await cloud.run()).toBeUndefined();
-    expect(things()).toEqual(["scoreroost-db-eu", "scoreroost-backups-eu", "scoreroost-files"]);
-    expect(cloud.databases).toHaveLength(2);
-    expect(cloud.buckets).toHaveLength(3);
-  });
+    expect(things()).toEqual(["my-scores-db", "my-scores-backups", "my-scores-files"]);
 
-  it("uses the database of the EU that the form made", async () => {
-    const made = cloud.database({ name: "another-name" });
-    cloud.settings({ d1_databases: [{ ...ours.d1_databases[0], database_name: "another-name", database_id: made.uuid }] });
+    cloud = new Cloud();
+    cloud.env.WRANGLER_CI_OVERRIDE_NAME = "a".repeat(63);
     expect(await cloud.run()).toBeUndefined();
-    expect(cloud.live.d1_databases[0]).toMatchObject({ database_name: "another-name", database_id: made.uuid });
-    expect(cloud.databases).toHaveLength(1);
-  });
+    for (const name of things()) expect(name.length).toBeLessThanOrEqual(63);
 
-  it("takes another database when the person writes another name, though the id of the first one stands beside it", async () => {
-    const other = cloud.database({ tables: "others" });
-    const at = (name: string) => cloud.settings({ d1_databases: [{ ...ours.d1_databases[0], database_name: name, database_id: other.uuid }] });
-    at("scoreroost-db");
-    expect(await cloud.run()).toContain('Write another "database_name"');
-    at("my-own-scores");
-    expect(await cloud.run()).toBeUndefined();
-    expect(cloud.live.d1_databases[0]).toMatchObject({ database_name: "my-own-scores", database_id: cloud.databases[1]!.uuid });
-    expect(other.tables).toBe("others");
+    cloud = new Cloud();
+    const db = cloud.database({ jurisdiction: undefined });
+    expect(await cloud.run()).toContain("The database scoreroost-db is not in the EU");
+    db.jurisdiction = "eu";
+    cloud.buckets = [{ name: "scoreroost-files", eu: false, files: 0 }];
+    expect(await cloud.run()).toContain("The bucket scoreroost-files is not in the EU");
+    expect(deployed()).toBe(false);
   });
 
   it("changes nothing when the database of the copy that runs is not in the EU", async () => {
     expect(await cloud.run()).toBeUndefined();
     cloud.databases[0]!.jurisdiction = undefined;
     cloud.did = [];
-    expect(await cloud.run()).toMatch(/^The database scoreroost-db of this copy is not in the EU, and it cannot be moved\. Nothing was deployed/);
+    expect(await cloud.run()).toMatch(/^The database scoreroost-db is not in the EU, and it cannot be moved\. Nothing was deployed/);
     expect(cloud.did).toEqual([]);
     expect(cloud.databases).toHaveLength(1);
   });
@@ -221,19 +215,17 @@ describe("the first build after the button", () => {
     const theirs = cloud.database({ tables: "ours" });
     cloud.buckets = ["scoreroost-backups", "scoreroost-files"].map((name) => ({ name, eu: true, files: 0 }));
     cloud.others = { "scoreroost-one": [{ type: "d1", name: "DB", database_id: theirs.uuid }, ...cloud.buckets.map(({ name }) => ({ type: "r2_bucket", name, bucket_name: name }))] };
-    const named = (db: string, ...buckets: string[]) => cloud.settings({ d1_databases: [{ ...ours.d1_databases[0], database_name: db }], r2_buckets: ours.r2_buckets.map((one: object, i: number) => ({ ...one, bucket_name: buckets[i] })) });
     const refused = async (what: string) => {
       expect(await cloud.run()).toContain(`${what} belongs to the Worker scoreroost-one.`);
       expect(deployed()).toBe(false);
     };
     await refused("The database scoreroost-db");
-    named("two-db", "scoreroost-backups", "scoreroost-files");
+    cloud.databases = [];
     await refused("The bucket scoreroost-backups");
-    named("two-db", "two-backups", "scoreroost-files");
+    cloud.buckets.shift();
     await refused("The bucket scoreroost-files");
-    named("two-db", "two-backups", "two-files");
+    cloud.buckets = [];
     expect(await cloud.run()).toBeUndefined();
-    expect(things()).toEqual(["two-db", "two-backups", "two-files"]);
   });
 
   it("leaves alone what is in use: a database with people, one of something else, and a bucket with files", async () => {
@@ -289,30 +281,11 @@ describe("each later build", () => {
     }
   });
 
-  it("keeps its stores when others with the names of the file turn up, until the person writes another name", async () => {
-    // The first copy had to make its own, and the empty ones of the form are deleted since. Then a second copy took their names.
-    cloud = new Cloud();
-    cloud.database({ jurisdiction: undefined });
-    cloud.settings({});
-    cloud.buckets = ["scoreroost-backups", "scoreroost-files"].map((name) => ({ name, eu: false, files: 0 }));
+  it("keeps the stores that it has, also under another name", async () => {
+    cloud.databases[0]!.name = "renamed";
+    cloud.database({ tables: "ours" }); // Somebody made another one with the usual name.
     expect(await cloud.run()).toBeUndefined();
-    const mine = ["scoreroost-db-eu", "scoreroost-backups-eu", "scoreroost-files-eu"];
-    expect(things()).toEqual(mine);
-    cloud.databases.shift();
-    const theirs = cloud.database({ tables: "ours" });
-    cloud.buckets = cloud.buckets.map((one) => ({ ...one, eu: true }));
-    cloud.others = { other: [{ type: "d1", name: "DB", id: theirs.uuid }, { type: "r2_bucket", name: "BACKUPS", bucket_name: "scoreroost-backups" }] };
-    expect(await cloud.run()).toBeUndefined();
-    expect(things()).toEqual(mine);
-    // Its own database is gone: the one of the other copy does not take its place.
-    const [own] = cloud.databases.splice(0, 1);
-    expect(await cloud.run()).toContain("The database scoreroost-db belongs to the Worker other.");
-    cloud.databases.unshift(own!);
-    // A name that the person writes counts, such as that of a restored database.
-    const restored = cloud.database({ name: "restored", tables: "ours" });
-    cloud.settings({ d1_databases: [{ ...ours.d1_databases[0], database_name: "restored", database_id: own!.uuid }] });
-    expect(await cloud.run()).toBeUndefined();
-    expect(cloud.live.d1_databases[0]).toMatchObject({ database_name: "restored", database_id: restored.uuid });
+    expect(things()).toEqual(["renamed", "scoreroost-backups", "scoreroost-files"]);
   });
 
   it("never puts an empty database or bucket in the place of one that is gone", async () => {
@@ -334,24 +307,46 @@ describe("each later build", () => {
 });
 
 describe("the settings of the person", () => {
-  it("give the copy a domain of its own, and refuse half an address", async () => {
-    cloud.settings({ vars: { AUTH_ORIGIN: "https://scores.example.com", MAIL_FROM: "codes@example.com", PLAYER_MAIL_FROM: "code@play.example" } });
+  it("give the copy a domain of its own, and the address on workers.dev without one", async () => {
+    cloud.settings({ CUSTOM_DOMAIN: " Scores.example.com ", MAIL_FROM: "codes@example.com", PLAYER_MAIL_FROM: "code@play.example" });
     cloud.subdomain = undefined;
     expect(await cloud.run()).toBeUndefined();
-    expect(cloud.live.vars).toMatchObject({ AUTH_ORIGIN: "https://scores.example.com", MCP_URL: "https://scores.example.com/mcp", MAIL_FROM: "codes@example.com", PLAYER_MAIL_FROM: "code@play.example" });
-    for (const wrong of ["scores.example.com", "http://scores.example.com", "https://scores.example.com/"]) {
-      cloud.settings({ vars: { AUTH_ORIGIN: wrong } });
-      expect(await cloud.run(), wrong).toContain("AUTH_ORIGIN");
+    expect(cloud.live).toMatchObject({ workers_dev: false, routes: [{ pattern: "scores.example.com", custom_domain: true }], vars: { AUTH_ORIGIN: "https://scores.example.com", MCP_URL: "https://scores.example.com/mcp", MAIL_FROM: "codes@example.com", PLAYER_MAIL_FROM: "code@play.example" } });
+    expect(cloud.live.vars).not.toHaveProperty("CUSTOM_DOMAIN");
+    // The next build finds it with this copy.
+    cloud.domains = { "scores.example.com": "scoreroost" };
+    expect(await cloud.run()).toBeUndefined();
+    for (const none of ["none", "None", ""]) {
+      cloud = new Cloud();
+      cloud.settings({ CUSTOM_DOMAIN: none });
+      expect(await cloud.run()).toBeUndefined();
+      expect(cloud.live).toMatchObject({ workers_dev: true, vars: { AUTH_ORIGIN: SITE } });
+      expect(cloud.live).not.toHaveProperty("routes");
     }
   });
 
+  it("never take a domain from something else, and leave nothing behind when it is wrong", async () => {
+    const said = async (domain: string) => {
+      cloud.settings({ CUSTOM_DOMAIN: domain });
+      const stopped = await cloud.run();
+      expect([deployed(), cloud.databases, cloud.buckets]).toEqual([false, [], []]);
+      return stopped;
+    };
+    for (const wrong of ["https://scores.example.com", "scores", "scores.example.com/", "x.workers.dev"]) expect(await said(wrong), wrong).toContain("CUSTOM_DOMAIN");
+    cloud.domains = { "shop.example.com": "shop", "www.example.com": "dns" };
+    expect(await said("shop.example.com")).toContain("shop.example.com belongs to the Worker shop.");
+    expect(await said("www.example.com")).toContain("has a DNS record already");
+    cloud.secrets = undefined;
+    expect(await said("scores.example.com")).toContain("does not know the Worker scoreroost yet");
+  });
+
   it("turn on Cloudflare's login with what its own redirect says, and only when it is there", async () => {
-    cloud.settings({ vars: { SIGN_IN: "cloudflare" } });
+    cloud.settings({ SIGN_IN: "cloudflare" });
     expect(await cloud.run()).toContain(`Cloudflare does not guard ${SITE}/auth/cloudflare`);
     expect(deployed()).toBe(false);
-    cloud.settings({ vars: { SIGN_IN: "Cloudflare" } });
+    cloud.settings({ SIGN_IN: "Cloudflare" });
     expect(await cloud.run()).toContain('SIGN_IN in wrangler.jsonc is "codes" or "cloudflare"');
-    cloud.settings({ vars: { SIGN_IN: "cloudflare" } });
+    cloud.settings({ SIGN_IN: "cloudflare" });
     cloud.guard = "a".repeat(64);
     expect(await cloud.run()).toBeUndefined();
     expect(cloud.live.vars).toMatchObject({ SIGN_IN: "cloudflare", ACCESS_TEAM: TEAM, ACCESS_AUD: "a".repeat(64) });
@@ -361,6 +356,7 @@ describe("the settings of the person", () => {
 it("says what to do about an account that is not ready", async () => {
   cloud.subdomain = undefined;
   expect(await cloud.run()).toContain(`https://dash.cloudflare.com/${ACCOUNT}/workers/subdomain`);
+  cloud = new Cloud();
   cloud.fails = (what) => (what.includes("r2/") ? no(403, 10042, "Please enable R2") : undefined);
   expect(await cloud.run()).toContain(`https://dash.cloudflare.com/${ACCOUNT}/r2/overview`);
   cloud.fails = (what) => (what.includes("d1/") ? no(403, 10000, `no right for ${TOKEN}`) : undefined);
@@ -388,7 +384,7 @@ it("does nothing outside a build of Cloudflare", async () => {
 it("has its own part in the docs, with every value that a person writes", () => {
   const page = renderToStaticMarkup(ownCopyBody("https://deploy.example.com"));
   const part = page.slice(page.indexOf('id="button"'), page.indexOf('id="people"'));
-  for (const word of ["OPS_ROOT_EMAIL", "SETUP_PASSWORD", "MAIL_FROM", "SIGN_IN", "AUTH_ORIGIN", GUARDED.slice(1), "Update ScoreRoost", `${SHORTEST} characters`]) expect(part).toContain(word);
+  for (const word of ["OPS_ROOT_EMAIL", "SETUP_PASSWORD", "MAIL_FROM", "SIGN_IN", "CUSTOM_DOMAIN", "AUTO_UPDATE", GUARDED.slice(1), "Update ScoreRoost", `${SHORTEST} characters`]) expect(part).toContain(word);
   expect(updateWorkflow("https://github.com/example/scoreroost")).toContain("name: Update ScoreRoost");
   // Without a public repo there is no button, so nobody reads about one.
   if (!BUTTON) expect(renderToStaticMarkup(ownCopy.body)).not.toMatch(/button|SETUP_PASSWORD/i);
@@ -397,25 +393,6 @@ it("has its own part in the docs, with every value that a person writes", () => 
 describe("new versions", () => {
   const REPO = "https://github.com/example/scoreroost";
   const at = (url: string, workflow?: string) => ({ read: (file: string) => (file === ".git/config" ? `[remote "origin"]\n\turl = ${url}\n\tfetch = x\n` : workflow) });
-
-  it("keep the names and the settings of the copy, and every note of the new file", () => {
-    const before = JSON.stringify({ name: "my-scores", d1_databases: [{ binding: "DB", database_name: "mine", database_id: "11111111-1111-4111-8111-111111111111" }], r2_buckets: [{ binding: "FILES", bucket_name: "p$&" }, { binding: "BACKUPS", bucket_name: "b-1" }], vars: { AUTH_ORIGIN: "https://scores.example.com", MCP_URL: "x", MAIL_FROM: "a@example.com", PLAYER_MAIL_FROM: "code@play.example", SIGN_IN: "cloudflare", OTHER: "y" }, compatibility_date: "2020-01-01" });
-    const text = kept(raw, before);
-    const [now, fresh] = [readJsonc(text), readJsonc(raw)];
-    expect(now).toEqual({
-      ...fresh,
-      name: "my-scores",
-      d1_databases: [{ ...fresh.d1_databases[0], database_name: "mine", database_id: "11111111-1111-4111-8111-111111111111" }],
-      r2_buckets: [{ ...fresh.r2_buckets[0], bucket_name: "b-1" }, { ...fresh.r2_buckets[1], bucket_name: "p$&" }],
-      vars: { ...fresh.vars, AUTH_ORIGIN: "https://scores.example.com", MAIL_FROM: "a@example.com", PLAYER_MAIL_FROM: "code@play.example", SIGN_IN: "cloudflare" },
-    });
-    expect(text.split("\n")).toHaveLength(raw.split("\n").length);
-    expect(kept(raw, raw)).toBe(raw);
-    // The public file names no account. A build that cannot tell which one it is in asks the person to add theirs.
-    const open = raw.replace(/^.*"account_id".*\n/m, "");
-    expect(readJsonc(kept(open, JSON.stringify({ account_id: ACCOUNT })))).toEqual({ ...readJsonc(open), account_id: ACCOUNT });
-    expect(kept(open, JSON.stringify({ account_id: "no id" }))).toBe(open);
-  });
 
   it("come through a file that the person adds once, and the link to it holds no token", () => {
     const link = new URL(updateLink(at(`https://x-access-token:${TOKEN}@github.com/me/my-scores.git`), "main", REPO)!);
@@ -450,22 +427,19 @@ describe("new versions", () => {
   });
 
   /** Runs an update against a pretended repo. */
-  async function night({ was = "1.237.0", now = "1.240.0", event = "schedule", changed = "", before = raw, build = ["success"] as (string | undefined)[], new: fresh = raw } = {}) {
+  async function night({ was = "1.237.0", now = "1.240.0", event = "schedule", changed = "", build = ["success"] as (string | undefined)[] } = {}) {
     const [did, said]: [string[], string[]] = [[], []];
     const repo: Repo = {
       git(...args) {
         const line = args.join(" ");
         if (args.includes("commit") || args[0] === "push" || args[0] === "add") did.push(args.includes("commit") ? args.at(-1)! : args[0]!);
         if (line === "show HEAD:package.json") return JSON.stringify({ version: was });
-        if (line === "show HEAD:wrangler.jsonc") return before;
-        if (line === "show first:wrangler.jsonc") return raw;
         if (args[0] === "rev-list") return "first\n";
-        if (line.startsWith("diff --name-only first HEAD")) return changed;
+        if (line.startsWith("diff --name-only first HEAD")) return line.includes(":!wrangler.jsonc") ? changed : `wrangler.jsonc\n${changed}`;
         return line.startsWith("diff --cached") ? (now === was ? "" : "package.json\n") : "";
       },
-      fresh: (file) => (file === "package.json" ? JSON.stringify({ version: now }) : fresh),
+      fresh: () => JSON.stringify({ version: now }),
       replace: () => void did.push("replace"),
-      write: (file, text) => void did.push(`write ${file} ${readJsonc(text).name}`),
       say: (line) => void said.push(line),
       wait: async () => {},
       fetch: async () => {
@@ -479,11 +453,10 @@ describe("new versions", () => {
     });
     return { did, said: said.join("\n") };
   }
-  const mine = raw.replace(/"name": "[^"]*"/, '"name": "my-scores"');
 
   it("go in at night with the settings of the copy, and wait for the build", async () => {
-    const { did, said } = await night({ before: mine, build: [undefined, "", "success"] });
-    expect(did).toEqual(["replace", "write wrangler.jsonc my-scores", "add", "Update ScoreRoost to v1.240", "push"]);
+    const { did, said } = await night({ build: [undefined, "", "success"] });
+    expect(did).toEqual(["replace", "add", "Update ScoreRoost to v1.240", "push"]);
     expect(said).toContain("your copy runs it");
     expect(said).not.toContain(TOKEN);
   });
@@ -494,7 +467,6 @@ describe("new versions", () => {
       [{ was: "2.10.0", now: "2.9.0" }, "This copy is newer"],
       [{ now: "2.0.0" }, "STOP v2.000 is a big one"],
       [{ changed: "src/app.tsx\nworker/api.ts\n" }, "STOP You changed src/app.tsx, worker/api.ts, and"],
-      [{ before: mine.replace('"name"', '"placement": { "mode": "smart" },\n  "name"') }, "STOP You changed wrangler.jsonc, and"],
     ] as const) {
       const { did, said } = await night(how);
       expect([did, said]).toEqual([[], expect.stringContaining(why)]);

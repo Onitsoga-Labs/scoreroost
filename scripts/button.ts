@@ -5,19 +5,21 @@
  *   bun scripts/button.ts               builds, brings the database up to date and deploys
  *   bun scripts/button.ts update <dir>  brings this version into the repo of a copy in that folder. The workflow of that repo runs it
  *
- * The form of Cloudflare asks for names, makes a database and buckets, and writes both into wrangler.jsonc. Nothing says that it makes them in the EU, and a place cannot be changed later. So this looks, and makes its own where one is elsewhere.
+ * The form of Cloudflare reads wrangler.jsonc, and makes each database and bucket that stands there, anywhere in the world. So none stands there: the first build makes them in the EU, with the name of the project in front. The rest of the settings is in wrangler.app.jsonc.
  * It makes the three keys of the copy when the Worker has none, and never replaces one. No line of the log holds a secret.
  */
 import { join } from "node:path";
-import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { REPO } from "../worker/website";
-import { APPLICATIONS, API, CONFIG, GUARDED, type Hands, SECRETS, Stop, answering, buildFor, guardOf, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
+import { APPLICATIONS, API, BASE, CONFIG, GUARDED, type Hands, SECRETS, Stop, answering, buildFor, domainName, guardOf, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
 import { readJsonc } from "./scan-build";
 import { shown } from "./version";
 
+/** The stores have the name of the project, and that cannot change later. */
+const ANOTHER = "If you do not need what is in it, delete it and start a new build. Otherwise delete this Worker and its repo, and press the button again with another project name.";
 /** Cloudflare refuses "Retry build" for the first build of the button, and that is the one that meets a missing right or R2 turned off. */
 const AGAIN = "commit a small change in your repo, such as a space in README.md, and Cloudflare builds it again";
+/** The settings of the person. An update leaves this file alone. */
 const SETTINGS = "wrangler.jsonc";
 /** What the person types in the form of Cloudflare. .dev.vars.example names both. */
 const TYPED = ["OPS_ROOT_EMAIL", "SETUP_PASSWORD"] as const;
@@ -25,9 +27,10 @@ const KEYS = ["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET"] as c
 
 const workerName = z.string().regex(/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/);
 const accountId = z.string().regex(/^[0-9a-f]{32}$/);
-const thingName = z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/);
 const database = z.object({ uuid: z.uuid(), name: z.string(), jurisdiction: z.string().nullish() });
 const bindings = z.object({ bindings: z.array(z.object({ name: z.string(), type: z.string(), id: z.string().optional(), database_id: z.string().optional(), bucket_name: z.string().optional() })) });
+/** Where a domain would go: the ones that another Worker or a DNS record of the person holds. */
+const changes = z.object({ updated: z.array(z.object({ id: z.string(), modified: z.boolean().optional() })), conflicting: z.array(z.unknown()) });
 type Env = Record<string, string | undefined>;
 
 /** Cloudflare's API with the token of the build. Undefined for a thing that is not there. */
@@ -58,16 +61,34 @@ async function accountOf(hands: Hands, env: Env, own: unknown) {
 /** Deploys the copy, and says how to get in. */
 export async function deploy(hands: Hands, env: Env) {
   if (!env.WORKERS_CI) stop("This is the deploy command for the builds of Cloudflare. On your own computer, run `bun run setup`.");
-  const ours = readJsonc(hands.read(SETTINGS) ?? stop(`${SETTINGS} is gone. Put it back and commit it.`));
-  const name = workerName.safeParse(env.WRANGLER_CI_OVERRIDE_NAME || ours.name).data ?? stop(`"name" in ${SETTINGS} is no name for a Worker.`);
-  const account = await accountOf(hands, env, ours.account_id);
+  const [typed, ours] = [SETTINGS, BASE].map((file) => readJsonc(hands.read(file) ?? stop(`${file} is gone. Put it back and commit it.`)));
+  const name = workerName.safeParse(env.WRANGLER_CI_OVERRIDE_NAME || typed.name).data ?? stop(`"name" in ${SETTINGS} is no name for a Worker.`);
+  const account = await accountOf(hands, env, typed.account_id);
   const call = cloudflare(hands, account, env.CLOUDFLARE_API_TOKEN ?? stop("This build has no CLOUDFLARE_API_TOKEN. Choose an API token under Settings > Build of the Worker."));
 
   // Without this answer nothing goes on: new keys in place of the old ones would end every sign-in, and the deleted lists would no longer know a player.
   const secrets = ((await call("The secrets of the Worker", `workers/scripts/${name}/secrets`, z.array(z.object({ name: z.string() })), { none: [10007] })) ?? []).map((one) => one.name);
   const first = !secrets.includes("PLAYER_HASH_KEY");
 
-  /* Whose stores are whose: each Worker names the ones that it uses. A name alone does not say it, because two copies can start with the same names, and an empty store looks free. */
+  /* The address. It comes before the stores, so that a wrong domain leaves nothing behind. */
+  // AUTO_UPDATE is for the workflow in the repo, and the Worker never reads it.
+  const { AUTO_UPDATE = "off", CUSTOM_DOMAIN = "", ...vars } = { MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "codes", ...typed.vars } as Record<string, string>;
+  const wish = CUSTOM_DOMAIN.trim().toLowerCase();
+  const domain = ["", "none"].includes(wish) ? undefined : (domainName.safeParse(wish).data ?? stop(`CUSTOM_DOMAIN in ${SETTINGS} must be a domain and nothing else, such as scores.example.com. Without one, write "none".`));
+  if (domain) {
+    // In a build Wrangler would take the domain from another Worker, or replace the DNS record of a website, without a question.
+    const plan = await call(`The domain ${domain}`, `workers/scripts/${name}/domains/changeset?replace_state=true`, changes, { body: [{ hostname: domain }], none: [10007] });
+    if (!plan) return stop(`Cloudflare does not know the Worker ${name} yet, so it cannot get the domain ${domain}. Set CUSTOM_DOMAIN in ${SETTINGS} to "none" and commit it. After that build, set it to the domain.`);
+    if (plan.conflicting.length) stop(`${domain} has a DNS record already, so something else may use it. Nothing was changed. Write another CUSTOM_DOMAIN into ${SETTINGS} and commit it, or delete that record in Cloudflare first.`);
+    for (const { id, modified } of plan.updated) {
+      const service = modified && (await call(`The domain ${domain}`, `workers/domains/records/${encodeURIComponent(id)}`, z.object({ service: z.string() })))!.service;
+      if (service && service !== name) stop(`${domain} belongs to the Worker ${service}. Nothing was changed. Write another CUSTOM_DOMAIN into ${SETTINGS} and commit it.`);
+    }
+  }
+  const part = !domain && (await call("The address", "workers/subdomain", z.object({ subdomain: z.string().regex(/^[a-z0-9-]+$/) }), { none: [10007] }))?.subdomain;
+  const site = domain ? `https://${domain}` : part ? `https://${name}.${part}.workers.dev` : stop(`This account has no address on workers.dev yet. Open https://dash.cloudflare.com/${account}/workers/subdomain and choose one, then ${AGAIN}.`);
+
+  /* Whose stores are whose: each Worker names the ones that it uses. A name alone does not say it, because an empty store looks free. */
   const storesOf = async (worker: string) => {
     const has = await call(`The settings of the Worker ${worker}`, `workers/scripts/${encodeURIComponent(worker)}/settings`, bindings, { none: [10007] });
     return new Map(has?.bindings.flatMap((one) => { const store = one.type === "d1" ? (one.database_id ?? one.id) : one.type === "r2_bucket" && one.bucket_name; return store ? [[one.name, store] as const] : []; }));
@@ -75,77 +96,59 @@ export async function deploy(hands: Hands, env: Env) {
   const live = first ? new Map<string, string>() : await storesOf(name);
   let others: Map<string, string> | undefined;
   /** Stops when another Worker of the account uses this store. Asked only about a store that this copy does not have yet. */
-  const mustBeFree = async (what: string, store: string, setting: string) => {
+  const mustBeFree = async (what: string, store: string) => {
     if (!others) {
       others = new Map();
       const workers = ((await call("The Workers of the account", "workers/scripts", z.array(z.object({ id: z.string() })))) ?? []).map(({ id }) => id).filter((id) => id !== name);
       // An account has 500 Workers at most, and its API takes 1,200 calls in five minutes.
       for (let i = 0; i < workers.length; i += 20) await Promise.all(workers.slice(i, i + 20).map(async (id) => { for (const used of (await storesOf(id)).values()) others!.set(used, id); }));
     }
-    if (others.has(store)) stop(`${what} belongs to the Worker ${others.get(store)}. So it stays as it is. Write another ${setting} into ${SETTINGS} and commit it. A second copy needs a name of its own for the database and for each bucket.`);
+    if (others.has(store)) stop(`${what} belongs to the Worker ${others.get(store)}. So it stays as it is. ${ANOTHER}`);
   };
-  const taken = (what: string, setting: string): never =>
-    stop(`${what} is in use, and this copy is new. So it stays as it is. Write another ${setting} into ${SETTINGS} and commit it. If it belongs to an earlier copy of yours, add the PLAYER_HASH_KEY, the PLAYER_SECRET_KEY and the BETTER_AUTH_SECRET of that one to the secrets of this Worker instead.`);
-  const gone = (what: string): never => stop(`${what} is gone, and this copy had one. Nothing was deployed, because an empty one in its place would hide that. Put the right name into ${SETTINGS}.`);
+  const taken = (what: string): never =>
+    stop(`${what} is in use, and this copy is new. So it stays as it is. ${ANOTHER} If it belongs to an earlier copy of yours, add the PLAYER_HASH_KEY, the PLAYER_SECRET_KEY and the BETTER_AUTH_SECRET of that one to the secrets of this Worker instead, then ${AGAIN}.`);
+  const gone = (what: string): never => stop(`${what} is gone, and this copy had one. Nothing was deployed, because an empty one in its place would hide that.`);
+  const elsewhere = (what: string): never => stop(`${what} is not in the EU, and it cannot be moved. Nothing was deployed. ${ANOTHER}`);
+  /** The name of a store: that of the project and what it is for. 63 letters is the most for a bucket. */
+  const called = (what: string) => `${name.slice(0, 50)}-${what}`;
 
   /* The database. */
   const db = await (async () => {
-    const { database_id, database_name } = ours.d1_databases[0] as { database_id?: string; database_name?: unknown };
-    const wanted = thingName.safeParse(database_name).data ?? stop(`"database_name" in ${SETTINGS} is no name for a database.`);
-    const find = (which: string) => call("The database", `d1/database/${which}`, database, { none: [7404] });
-    const spare = `${wanted.slice(0, 60)}-eu`;
-    // What a running copy has stays, until the person writes another name.
-    const held = live.has("DB") ? await find(live.get("DB")!) : undefined;
-    if (held && [wanted, spare].includes(held.name)) {
-      if (held.jurisdiction !== "eu") stop(`The database ${held.name} of this copy is not in the EU, and it cannot be moved. Nothing was deployed, and the copy that runs stays as it was. Save what is in it first: the settings of each studio have "Export the studio". Then write another "database_name" into ${SETTINGS}. This copy starts empty in that one.`);
-      return held;
+    const [held, wanted] = [live.get("DB"), called("db")];
+    // What a running copy has stays, also when somebody gave it another name.
+    const there = await call("The database", `d1/database/${held ?? wanted}`, database, { none: [7404] });
+    if (there) {
+      if (there.jurisdiction !== "eu") elsewhere(`The database ${there.name}`);
+      if (!held) await mustBeFree(`The database ${there.name}`, there.uuid);
+      return there;
     }
-    // The form wrote both. A person who then chooses another one changes the name only, so the name decides.
-    const byId = z.uuid().safeParse(database_id).success ? await find(database_id!) : undefined;
-    const given = byId?.name === wanted ? byId : await find(wanted);
-    const there = given?.jurisdiction === "eu" ? given : await find(spare);
-    if (there && there.jurisdiction !== "eu") stop(`The database ${there.name} is not in the EU. Write another "database_name" into ${SETTINGS} and commit it.`);
-    if (there) return mustBeFree(`The database ${there.name}`, there.uuid, '"database_name"').then(() => there);
     if (!first) return gone(`The database ${wanted}`);
-    const made = given ? spare : wanted;
-    hands.say(`Making the database ${made} in the EU.${given ? ` ${wanted} is elsewhere, so this copy leaves it empty. You can delete it.` : ""}`);
-    return (await call("The new database", "d1/database", database, { body: { name: made, jurisdiction: "eu" } }))!;
+    hands.say(`Making the database ${wanted} in the EU.`);
+    return (await call("The new database", "d1/database", database, { body: { name: wanted, jurisdiction: "eu" } }))!;
   })();
   const ask = async (sql: string, none: number[] = []) => (await call("The database", `d1/database/${db.uuid}/query`, z.array(z.object({ results: z.array(z.record(z.string(), z.unknown())) })), { body: { sql }, none }))?.[0]?.results[0];
   if (first && (await ask("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite%' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name NOT LIKE 'd1\\_%' ESCAPE '\\'"))?.n !== 0) {
     // A build that stopped half-way leaves some of our tables, and nobody in them. 7500: the table is not there.
     const [begun, people, studios] = [await ask("SELECT name FROM d1_migrations ORDER BY id LIMIT 1", [7500]), await ask('SELECT count(*) AS n FROM "user"', [7500]), await ask("SELECT count(*) AS n FROM workspace", [7500])];
-    if (begun?.name !== "0001_start.sql" || people?.n || studios?.n) taken(`The database ${db.name}`, '"database_name"');
+    if (begun?.name !== "0001_start.sql" || people?.n || studios?.n) taken(`The database ${db.name}`);
   }
 
   /* The buckets. */
   const buckets: { bucket_name: string }[] = [];
-  for (const bucket of ours.r2_buckets as { binding: string; bucket_name: unknown }[]) {
-    const wanted = thingName.safeParse(bucket.bucket_name).data ?? stop(`"bucket_name" of ${bucket.binding} in ${SETTINGS} is no name for a bucket.`);
-    const spare = `${wanted.slice(0, 60)}-eu`;
-    const find = async (which: string) => (await call("The bucket", `r2/buckets/${which}`, z.object({ name: z.string() }), { eu: true, none: [10006] }))?.name;
-    const make = async (which: string) => (await call("The new bucket", "r2/buckets", z.object({ name: z.string() }), { eu: true, body: { name: which }, none: [10004] }))?.name;
+  for (const bucket of ours.r2_buckets as { binding: string }[]) {
     const held = live.get(bucket.binding);
-    let there = held && [wanted, spare].includes(held) ? await find(held) : ((await find(wanted)) ?? (await find(spare)));
-    if (there) {
-      if (there !== held) await mustBeFree(`The bucket ${there}`, there, `"bucket_name" for ${bucket.binding}`);
-      if (first && (await call("The bucket", `r2/buckets/${there}/objects?per_page=1`, z.array(z.unknown()), { eu: true }))!.length) taken(`The bucket ${there}`, `"bucket_name" for ${bucket.binding}`);
+    const wanted = held ?? called(bucket.binding.toLowerCase());
+    if (await call("The bucket", `r2/buckets/${wanted}`, z.object({ name: z.string() }), { eu: true, none: [10006] })) {
+      if (!held) await mustBeFree(`The bucket ${wanted}`, wanted);
+      if (first && (await call("The bucket", `r2/buckets/${wanted}/objects?per_page=1`, z.array(z.unknown()), { eu: true }))!.length) taken(`The bucket ${wanted}`);
     } else {
-      if (!first) gone(`The bucket ${held ?? wanted}`);
-      // 10004: there is one of this name, and it is not in the EU.
-      there = (await make(wanted)) ?? (await make(spare)) ?? stop(`The bucket ${wanted} was not made, because the name is taken. Write another "bucket_name" for ${bucket.binding} into ${SETTINGS} and commit it.`);
-      hands.say(`Made the bucket ${there} in the EU.`);
+      if (!first) gone(`The bucket ${wanted}`);
+      hands.say(`Making the bucket ${wanted} in the EU.`);
+      // 10004: there is one of this name, and the call above did not see it in the EU.
+      if (!(await call("The new bucket", "r2/buckets", z.object({ name: z.string() }), { eu: true, body: { name: wanted }, none: [10004] }))) elsewhere(`The bucket ${wanted}`);
     }
-    buckets.push({ ...bucket, bucket_name: there });
+    buckets.push({ ...bucket, bucket_name: wanted });
   }
-
-  /* The address. */
-  // AUTO_UPDATE is for the workflow in the repo, and the Worker never reads it.
-  const { AUTO_UPDATE = "off", ...vars } = { MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "codes", ...ours.vars } as Record<string, string>;
-  const own = vars.AUTH_ORIGIN;
-  if (own && !(URL.canParse(own) && new URL(own).origin === own && own.startsWith("https://"))) stop(`AUTH_ORIGIN in ${SETTINGS} must be the whole address of your copy and nothing after it, such as https://scores.example.com.`);
-  const part = !own && (await call("The address", "workers/subdomain", z.object({ subdomain: z.string().regex(/^[a-z0-9-]+$/) }), { none: [10007] }))?.subdomain;
-  const site = own ? own : part ? `https://${name}.${part}.workers.dev` : stop(`This account has no address on workers.dev yet. Open https://dash.cloudflare.com/${account}/workers/subdomain and choose one, then ${AGAIN}.`);
 
   /* Cloudflare's login. The team and the audience stand in its own redirect, so nobody has to copy them. */
   const access = { ACCESS_TEAM: "", ACCESS_AUD: "" };
@@ -165,6 +168,8 @@ export async function deploy(hands: Hands, env: Env) {
     ...ours,
     name,
     account_id: account,
+    workers_dev: !domain,
+    ...(domain && { routes: [{ pattern: domain, custom_domain: true }] }),
     d1_databases: [{ ...ours.d1_databases[0], database_name: db.name, database_id: db.uuid, jurisdiction: "eu" }],
     r2_buckets: buckets.map((bucket) => ({ ...bucket, jurisdiction: "eu" })),
     vars: { ...vars, AUTH_ORIGIN: site, MCP_URL: `${site}/mcp`, ...access },
@@ -186,7 +191,7 @@ export async function deploy(hands: Hands, env: Env) {
     if (hands.read(SECRETS)) hands.write(SECRETS, ""); // The build may keep files for the next one.
   }
 
-  const { shut, runs } = await answering(hands, site);
+  const { shut, runs } = await answering(hands, site, domain ? 100 : 40); // A new domain first gets its certificate.
   if (shut) shutOut(hands, name, site, shut, AGAIN);
   // The build is red then, and nobody takes a copy that answers with errors for a good one.
   if (!runs) stop(`The copy is deployed, and ${site}/health does not answer as it should. A new address can need some minutes, so open that page first. If it says "ok": true, your copy runs, and you can sign in at ${site}/signin. If not, look for the error in Cloudflare, under Workers & Pages > ${name} > Observability.`);
@@ -211,7 +216,7 @@ const WAITS_DAYS = 2;
 /** What AUTO_UPDATE may say to turn updates on. Everything else is off. */
 const YES = "on|yes|true";
 /** What an update may overwrite without a word: we ask people to put a space into the README to start a build. */
-const FREE = [":!.github", ":!README.md"];
+const FREE = [":!.github", `:!${SETTINGS}`, ":!README.md"];
 
 /**
  * What the person adds to their repo once. GitHub lets no workflow change a workflow, so this one stays as it is for years. It holds as little as it can: the steps are `update` in the newest version.
@@ -260,9 +265,8 @@ export type Repo = Pick<Hands, "fetch" | "say" | "wait"> & {
   git(...args: string[]): string;
   /** A file of the new version. */
   fresh(file: string): string;
-  /** Puts the files of the new version in place of the old ones. The .github folder belongs to the person. */
+  /** Puts the files of the new version in place of the old ones. The .github folder and the settings belong to the person. */
   replace(): void;
-  write(file: string, text: string): void;
 };
 const partsOf = (json: string) => z.object({ version: z.string().regex(/^\d+\.\d+\.\d+$/) }).parse(JSON.parse(json)).version.split(".").map(Number) as [number, number, number];
 
@@ -270,7 +274,6 @@ const partsOf = (json: string) => z.object({ version: z.string().regex(/^\d+\.\d
 export async function update(repo: Repo, env: Env) {
   const { git, say } = repo;
   const [now, was] = [partsOf(repo.fresh("package.json")), partsOf(git("show", "HEAD:package.json"))];
-  const before = git("show", `HEAD:${SETTINGS}`);
   const version = shown(now.join("."));
   const step = now.map((part, i) => part - was[i]!).find((part) => part !== 0) ?? 0;
   if (step < 0) return say(`This copy is newer than ${version}. Nothing to do.`);
@@ -280,13 +283,10 @@ export async function update(repo: Repo, env: Env) {
     if (now[0] > was[0]) stop(`${version} is a big one, and it can need something from you. Nothing was changed. Read what is new at ${REPO}, then start it yourself. ${byHand}`);
     // The first commit is that of Cloudflare's form.
     const since = git("log", "-1", "--format=%H", "--fixed-strings", `--author=<${BY}>`).trim() || git("rev-list", "--max-parents=0", "HEAD").trim().split("\n").at(-1)!;
-    const changed = git("diff", "--name-only", since, "HEAD", "--", ".", ...FREE, `:!${SETTINGS}`).trim().split("\n").filter(Boolean);
-    // Only what `kept` takes along survives.
-    if (!isDeepStrictEqual(readJsonc(kept(git("show", `${since}:${SETTINGS}`), before)), readJsonc(before))) changed.push(SETTINGS);
+    const changed = git("diff", "--name-only", since, "HEAD", "--", ".", ...FREE).trim().split("\n").filter(Boolean);
     if (changed.length) stop(`You changed ${changed.slice(0, 5).join(", ")}${changed.length > 5 ? ` and ${changed.length - 5} more` : ""}, and an update would overwrite that. So ${version} was not put in. If you don't need the change, start the update yourself. ${byHand}`);
   }
   repo.replace();
-  repo.write(SETTINGS, kept(repo.fresh(SETTINGS), before));
   git("add", "-A");
   if (!git("diff", "--cached", "--name-only").trim()) return say(`This copy has the newest version, ${version}.`);
   git("-c", "user.name=ScoreRoost update", "-c", `user.email=${BY}`, "commit", "-qm", `Update ScoreRoost to ${version}`);
@@ -310,7 +310,7 @@ export async function update(repo: Repo, env: Env) {
 
 /** The repo of a copy in this folder, with this code as the new version. */
 export async function repoIn(folder: string, hands: Hands): Promise<Repo> {
-  const [{ execFileSync }, { cpSync, writeFileSync }] = await Promise.all([import("node:child_process"), import("node:fs")]);
+  const [{ execFileSync }, { cpSync }] = await Promise.all([import("node:child_process"), import("node:fs")]);
   const root = join(import.meta.dirname, "..");
   const git = (cwd: string) => (...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 1e8, stdio: ["ignore", "pipe", "inherit"] });
   const [own, ours] = [git(folder), git(root)];
@@ -319,10 +319,9 @@ export async function repoIn(folder: string, hands: Hands): Promise<Repo> {
     git: own,
     fresh: (file) => hands.read(file) ?? stop(`${file} is not in the new version.`),
     replace() {
-      own("rm", "-rq", "--", ".", ":!.github");
-      for (const file of ours("ls-files", "-z", "--", ".", ":!.github").split("\0").filter(Boolean)) cpSync(join(root, file), join(folder, file));
+      own("rm", "-rq", "--", ".", ":!.github", `:!${SETTINGS}`);
+      for (const file of ours("ls-files", "-z", "--", ".", ":!.github", `:!${SETTINGS}`).split("\0").filter(Boolean)) cpSync(join(root, file), join(folder, file));
     },
-    write: (file, text) => writeFileSync(join(folder, file), text),
   };
 }
 
@@ -332,24 +331,6 @@ export function updateLink(hands: Pick<Hands, "read">, branch = "main", repo: st
   const own = /^\s*url = (?:https:\/\/(?:[^@/\s]*@)?github\.com\/|git@github\.com:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?\s*$/m.exec(hands.read(".git/config") ?? "")?.[1];
   if (!repo || !own || repo.endsWith(`/${own}`) || hands.read(WORKFLOW) !== undefined) return undefined;
   return `https://github.com/${own}/new/${branch.split("/").map(encodeURIComponent).join("/")}?${new URLSearchParams({ filename: WORKFLOW, value: updateWorkflow(repo) })}`;
-}
-
-/** The new wrangler.jsonc with the values of this copy from the old one. Its notes stay, because only the values change. */
-export function kept(fresh: string, before: string) {
-  const old = readJsonc(before);
-  let text = fresh;
-  const put = (where: RegExp, value: unknown) => {
-    if (typeof value === "string") text = text.replace(where, (_, front: string) => front + JSON.stringify(value));
-  };
-  put(/^(\s*"name": )"[^"]*"/m, old.name);
-  // The public file never has this line. `accountOf` asks some people to add it, and without it their next build would stop.
-  const own = accountId.safeParse(old.account_id);
-  if (own.success && !readJsonc(fresh).account_id) text = text.replace(/^\s*"name": .*\n/m, (line) => `${line}  "account_id": "${own.data}",\n`);
-  for (const key of ["database_name", "database_id"]) put(new RegExp(`("${key}": )"[^"]*"`), old.d1_databases?.[0]?.[key]);
-  for (const { binding, bucket_name } of old.r2_buckets ?? []) if (/^\w+$/.test(binding)) put(new RegExp(`("binding": "${binding}", "bucket_name": )"[^"]*"`), bucket_name);
-  // In the public copy these stand behind two slashes until somebody uses one.
-  for (const key of ["AUTO_UPDATE", "AUTH_ORIGIN", "MAIL_FROM", "PLAYER_MAIL_FROM", "SIGN_IN"]) put(new RegExp(`(?:// )?("${key}": )"[^"]*"`), old.vars?.[key]);
-  return text;
 }
 
 if (import.meta.main) {

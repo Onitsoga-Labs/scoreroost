@@ -159,7 +159,7 @@ it("gives the code of the desk to the owner only", async () => {
   const mine = await owner.open("/assets/ops-a1B2.js", {});
   expect([mine.status, mine.headers.get("Content-Type"), mine.headers.get("Cache-Control"), await mine.text()]).toEqual([200, "text/javascript", "no-store", "desk"]);
   // Without these two, the file is served before the Worker sees the request, or its code is in a public file.
-  const config = Object.values(import.meta.glob<string>(["../wrangler.jsonc", "../vite.config.ts"], { query: "?raw", import: "default", eager: true })).join("\n");
+  const config = Object.values(import.meta.glob<string>(["../wrangler.app.jsonc", "../vite.config.ts"], { query: "?raw", import: "default", eager: true })).join("\n");
   expect(/"run_worker_first": \[(.*)\]/.exec(config)![1]).toContain('"/assets/ops-*"');
   expect(/plugins: \[(.*)\]/.exec(config)![1]).toContain("deskAlone");
 });

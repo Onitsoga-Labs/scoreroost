@@ -15,7 +15,7 @@ import { type Payer, reserveNeurons, settleNeurons } from "./guard";
  */
 export type NoVerdict = "full" | "spent" | "busy" | "odd" | "broken";
 
-/** A copy has no model when its owner took the binding `ai` out of wrangler.jsonc. */
+/** A copy has no model when its owner took the binding `ai` out of wrangler.app.jsonc. */
 export const hasModel = (env: Env) => !!env.AI;
 
 /** What is asked, how much it can cost at most, and how to read the answer. */

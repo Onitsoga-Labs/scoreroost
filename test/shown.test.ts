@@ -295,7 +295,7 @@ describe("the embed", () => {
     const file = Object.values(import.meta.glob<string>("../public/_header*", { query: "?raw", import: "default", eager: true }))[0]!;
     expect(file).toMatch(/^\/\*\n {2}Content-Security-Policy:.*frame-ancestors 'none'\n(.*\n)* {2}X-Frame-Options: DENY/m);
     expect(file).not.toContain("/embed");
-    const wrangler = Object.values(import.meta.glob<string>("../wrangler.jsonc", { query: "?raw", import: "default", eager: true }))[0]!;
+    const wrangler = Object.values(import.meta.glob<string>("../wrangler.app.jsonc", { query: "?raw", import: "default", eager: true }))[0]!;
     for (const path of ['"/embed/*"', '"/card/*"']) expect(wrangler).toMatch(new RegExp(`"run_worker_first": \\[.*${path.replace(/[*/]/g, "\\$&")}`));
   });
 

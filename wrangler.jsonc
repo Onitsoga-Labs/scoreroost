@@ -1,72 +1,16 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
+  // The settings of a copy from the deploy button. This file is yours: an update never changes it.
+  // Everything else about the Worker is in wrangler.app.jsonc. The first build names the database and the storage after your project, and makes them in the EU.
   "name": "scoreroost",
   "main": "./worker/index.ts",
   "compatibility_date": "2026-12-15",
-  // The second one lets a webhook reach a game that is a Worker beside this one. Without it Cloudflare refuses the call (error 1042).
-  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
-  "workers_dev": true,
-  "preview_urls": false,
-  "observability": {
-    "enabled": true,
-    // The URL can hold a player's id, so its query never goes into a log.
-    "redact_query_string": true,
-    "traces": { "enabled": false },
-    // Off: Cloudflare's own line for each request keeps the caller's IP address, and the URL, which can hold a player's id. We store no player's IP address.
-    "logs": { "invocation_logs": false }
-  },
-  "assets": {
-    "binding": "ASSETS",
-    // An address without a file gets 404.html. public/_redirects names the pages of the app.
-    "not_found_handling": "404-page",
-    "run_worker_first": ["/api", "/api/*", "/auth", "/auth/*", "/mcp", "/mcp/*", "/.well-known/*", "/v1", "/v1/*", "/health", "/health/*", "/embed/*", "/b/*", "/card/*", "/play/*", "/i/*", "/picture/*", "/apps", "/apps/*", "/assets/ops-*"]
-  },
-  "d1_databases": [{ "binding": "DB", "database_name": "scoreroost-db", "database_id": "00000000-0000-0000-0000-000000000000", "jurisdiction": "eu", "migrations_dir": "migrations" }],
-  "durable_objects": {
-    "bindings": [
-      { "name": "APPS", "class_name": "AppObject" },
-      { "name": "ROOMS", "class_name": "LiveRoom" }, // Live matches: worker/live.ts.
-      { "name": "MATCHMAKING", "class_name": "MatchLine" } // Who waits for one.
-    ]
-  },
-  "r2_buckets": [
-    { "binding": "BACKUPS", "bucket_name": "scoreroost-backups", "jurisdiction": "eu" },
-    { "binding": "FILES", "bucket_name": "scoreroost-files", "jurisdiction": "eu" } // Files of studios, such as logos and icons: worker/pictures.ts. Apart from the backups.
-  ],
-  "ai": { "binding": "AI" }, // Workers AI, for the AI checks: worker/clef.ts. Nothing asks it until somebody turns a check on.
-  "send_email": [{ "name": "EMAIL" }], // worker/mail.ts. On this machine the text of a mail goes to a file, and the log names it.
-  "version_metadata": { "binding": "CF_VERSION_METADATA" }, // The id of the deploy, for the errors on the desk: worker/report.ts.
-  "triggers": { "crons": ["15 3 * * *", "30 3-8 * * *", "7 * * * *"] }, // Each job names one of these in worker/jobs.ts.
-  // Counts for a minute in Cloudflare's memory, at each of its places. Nothing is stored.
-  // Two Workers of one account that use the same number share the count. So the numbers are unusual ones: a copy stands beside other Workers.
-  "ratelimits": [
-    { "name": "LIMIT_MCP", "namespace_id": "50773101", "simple": { "limit": 120, "period": 60 } }, // Some agents say hello before each call, so this is about 60 calls. The writing calls of one person on our pages have a count here too: worker/api.ts.
-    { "name": "LIMIT_OPEN", "namespace_id": "50773102", "simple": { "limit": 30, "period": 60 } }, // For what is dear, by address: sign-ins, codes, new players. Not higher for new players, though a phone network puts many behind one address: with the usual spending limits of a paid copy an app opens about 950 places an hour for new guests (worker/app-object/made.ts). One address could take them all in half an hour, and with 300 a minute in 3 minutes.
-    { "name": "LIMIT_PUBLIC", "namespace_id": "50773103", "simple": { "limit": 1200, "period": 60 } }, // For each app: once for visitors, once for sign-ins with a passkey, once for the options of those. Only for reads that the cache does not answer.
-    { "name": "LIMIT_PLAYERS", "namespace_id": "50773108", "simple": { "limit": 30000, "period": 60 } }, // For each app: once for all reads with a player token, once for the scores, run codes and tokens of its games. High, because at a launch all players come at once. LIMIT_PLAYER and LIMIT_VISITOR hold back a single one, and worker/guard.ts the bill.
-    { "name": "LIMIT_PLAYER", "namespace_id": "50773104", "simple": { "limit": 60, "period": 60 } }, // For each player with a token. Also the list of apps that one person reads on our pages.
-    { "name": "LIMIT_VISITOR", "namespace_id": "50773106", "simple": { "limit": 300, "period": 60 } }, // For each visitor and app: once without a token, once for reads with one, once for what a game sends. So one of them cannot use up LIMIT_PUBLIC, and many guests of one address not LIMIT_PLAYERS. The same for the pictures that one visitor asks for, and for what one person reads on our pages. And for the news of purchases that Apple sends.
-    { "name": "LIMIT_MOVE", "namespace_id": "50773105", "simple": { "limit": 60, "period": 60 } }, // Tries of a move code, for each app.
-    { "name": "LIMIT_STEAM", "namespace_id": "50773107", "simple": { "limit": 5, "period": 60 } } // For each visitor and Steam app, while Steam refuses many tickets: worker/calls/sign-in.ts.
-  ],
-  // The settings of a copy from the deploy button. To use one, take the two slashes in front of it away, write your value and commit the file.
-  // For `bun run setup` they stand in install.json, and for this machine in .dev.vars.
+  // To use a setting with two slashes in front, take them away, write your value and commit the file.
   "vars": {
     "AUTO_UPDATE": "off", // "on": new versions go in by themselves at night. Careful: one could break your copy while nobody watches.
-    // "AUTH_ORIGIN": "https://scores.example.com", // The address, on a domain that you gave the Worker in the dashboard. Without this line it is the one on workers.dev.
+    "CUSTOM_DOMAIN": "none", // Such as scores.example.com, on a domain that is in this Cloudflare account. "none": the address on workers.dev.
     // "MAIL_FROM": "codes@example.com", // The sender of the sign-in codes, on a domain with Email Sending. Sending to any address also needs the paid Workers plan.
     // "PLAYER_MAIL_FROM": "code@example.com", // Another sender for the codes that players of your games get. Without this line it is the one above.
     // "SIGN_IN": "cloudflare", // Cloudflare's login in place of our codes. First make its application, for the path auth/cloudflare.
-  },
-  // Only names here. `wrangler secret put` sets a value, and .dev.vars holds the local ones.
-  // PLAYER_HASH_KEY must never change: the deleted lists could no longer recognise a player.
-  // PLAYER_SECRET_KEY seals the secrets that games hold for their players. It can be replaced after a leak: docs/RESTORE.md.
-  // OPS_ROOT_EMAIL is the one address that may open /ops.
-  "secrets": { "required": ["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET", "OPS_ROOT_EMAIL"] },
-  "exports": {
-    "AppObject": { "type": "durable-object", "storage": "sqlite" },
-    "LiveRoom": { "type": "durable-object", "storage": "sqlite" },
-    "MatchLine": { "type": "durable-object", "storage": "sqlite" },
-    "PublicBoards": { "type": "worker", "cache": { "enabled": true } } // Only this entry point is cached. worker/public.ts checks the key before it.
   }
 }

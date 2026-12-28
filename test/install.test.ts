@@ -10,7 +10,7 @@ import { Person, SITE, worker } from "./agent";
 
 /* A copy in somebody's own account: scripts/install.ts. Wrangler is pretended, so nothing here reaches Cloudflare. What it answers has the form of Wrangler 4.176.0. */
 
-const ours = Object.values(import.meta.glob<string>("../wrangler.jsonc", { query: "?raw", import: "default", eager: true }))[0]!;
+const ours = Object.values(import.meta.glob<string>("../wrangler.app.jsonc", { query: "?raw", import: "default", eager: true }))[0]!;
 const [ONE, TWO] = ["1".repeat(32), "2".repeat(32)];
 const OWNER = "me@example.com";
 
@@ -31,7 +31,7 @@ class World {
   databases = new Map<string, { uuid: string; tables: boolean; elsewhere?: boolean }>();
   buckets = new Set<string>();
   rows: string[] = [];
-  files = new Map<string, string>([["wrangler.jsonc", ours]]);
+  files = new Map<string, string>([["wrangler.app.jsonc", ours]]);
   /** Every settings file that it wrote. */
   settings = new Set<string>();
   said: string[] = [];

@@ -6,7 +6,7 @@ export default defineConfig({
   define: { __APP_VERSION__: '"dev"' }, // In a build it is the real one: vite.config.ts.
   plugins: [
     cloudflareTest(async () => ({
-      wrangler: { configPath: "./wrangler.jsonc" },
+      wrangler: { configPath: "./wrangler.app.jsonc" },
       remoteBindings: false,
       miniflare: {
         // No test reaches outside. Only the program beside the tests answers, on this machine: test/node.ts. Every other address gets an error.

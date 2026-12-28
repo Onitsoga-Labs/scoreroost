@@ -3921,7 +3921,7 @@ describe("the webhook code of the guide", () => {
 });
 
 describe("the limits of the reference", () => {
-  const raw = import.meta.glob<string>("../wrangler.jsonc", { query: "?raw", import: "default", eager: true })["../wrangler.jsonc"]!;
+  const raw = import.meta.glob<string>("../wrangler.app.jsonc", { query: "?raw", import: "default", eager: true })["../wrangler.app.jsonc"]!;
   const count = (table: string, app: string) => env.DB.prepare(`SELECT count(*) AS n FROM ${table} WHERE app = ? AND revoked IS NULL`).bind(app).first<number>("n");
 
   it("are the ones that the code keeps", async () => {
@@ -3980,7 +3980,7 @@ describe("the limits of the reference", () => {
     expect(await lines()).toBe(3);
   });
 
-  it("has the rate limits and the addresses of wrangler.jsonc, and the other values of the code", () => {
+  it("has the rate limits and the addresses of wrangler.app.jsonc, and the other values of the code", () => {
     const rate = (name: string) => new RegExp(`"${name}".*?"limit": (\\d+), "period": 60 `).exec(raw)?.[1];
     expect(rate("LIMIT_PUBLIC")).toBe(`${LIMITS.publicReadsAMinute}`);
     expect(rate("LIMIT_PLAYERS")).toBe(`${LIMITS.playerCallsAMinute}`);

@@ -9,7 +9,7 @@
  * Three files of its own, which git leaves alone and only their owner can read:
  *   install.json            what it knows about this copy, and what it made. No secret
  *   secrets.env             the keys and the address of the owner. Made once, and never replaced by itself. To change one, change its line and run the setup
- *   wrangler.install.json   wrangler.jsonc with install.json on top. Written again before each command
+ *   wrangler.install.json   wrangler.app.jsonc with install.json on top. Written again before each command
  *
  * It never uses a Worker, a database, a bucket or an application of Cloudflare Access that it did not make. Its name goes into install.json right before it is made, so that a run that was cut off knows it again.
  */
@@ -23,6 +23,8 @@ import { readJsonc } from "./scan-build";
 export const INSTALL = "install.json";
 export const SECRETS = "secrets.env";
 export const CONFIG = "wrangler.install.json"; // vite.config.ts knows the name too.
+/** The settings of the Worker, without what belongs to one account. */
+export const BASE = "wrangler.app.jsonc";
 /** What goes along with one deploy, and empty after it. As JSON, because Wrangler lets the shell and a .env file replace the values of any other form. */
 export const SENDING = ".wrangler/secrets.json";
 /** Where the Cloudflare plugin of Vite says which settings belong to the build. */
@@ -99,7 +101,6 @@ export const NOT_KNOWN = "https://not-known-yet.invalid";
 /** The settings of the copy: ours, with everything that belongs to one account from install.json. Before it has a name they name no Worker, database or bucket, because Wrangler refuses the whole file for one wrong name. */
 export function merged(jsonc: string, install: Install) {
   const { routes: _, ...ours } = readJsonc(jsonc); // The domain in our settings is ours.
-  const { AUTO_UPDATE: __, ...vars } = ours.vars; // For copies from the deploy button: here `update` is a command.
   const { name, domain, aud } = install;
   const guarded = install.sign_in === "cloudflare" && !!aud;
   const site = siteOf(install) ?? NOT_KNOWN;
@@ -111,7 +112,7 @@ export function merged(jsonc: string, install: Install) {
     ...(domain && { routes: [{ pattern: domain, custom_domain: true }] }),
     d1_databases: name ? [{ ...ours.d1_databases[0], database_name: `${name}-db`, database_id: install.made[`database ${name}-db`] || undefined }] : [],
     r2_buckets: name ? ours.r2_buckets.map((bucket: { binding: string }) => ({ ...bucket, bucket_name: `${name}-${bucket.binding.toLowerCase()}` })) : [],
-    vars: { ...vars, AUTH_ORIGIN: site, MCP_URL: `${site}/mcp`, MAIL_FROM: install.from ?? "", PLAYER_MAIL_FROM: install.player_from ?? "", SIGN_IN: guarded ? "cloudflare" : "codes", ACCESS_TEAM: (guarded && install.team) || "", ACCESS_AUD: guarded ? aud : "" },
+    vars: { AUTH_ORIGIN: site, MCP_URL: `${site}/mcp`, MAIL_FROM: install.from ?? "", PLAYER_MAIL_FROM: install.player_from ?? "", SIGN_IN: guarded ? "cloudflare" : "codes", ACCESS_TEAM: (guarded && install.team) || "", ACCESS_AUD: guarded ? aud : "" },
   };
 }
 
@@ -197,9 +198,9 @@ async function look(hands: Hands, site: string) {
   for (const [i, res] of answers.entries()) if (res && ((res.status >= 300 && res.status < 400) || (res.status === 403 && /\b1050\b/.test(await res.text())))) shut ??= OPEN[i];
   return { answers, shut };
 }
-/** Waits up to 2 minutes until the copy answers that it is well, or a login stands in front of it. A new address needs a moment. */
-export async function answering(hands: Hands, site: string) {
-  for (let tries = 40; ; await hands.wait(3000)) {
+/** Waits, 2 minutes if nobody says otherwise, until the copy answers that it is well, or a login stands in front of it. A new address needs a moment. */
+export async function answering(hands: Hands, site: string, tries = 40) {
+  for (; ; await hands.wait(3000)) {
     const { answers, shut } = await look(hands, site);
     const runs = !shut && answers.every(Boolean) && z.object({ ok: z.literal(true) }).safeParse(await answers[0]!.json().catch(() => null)).success;
     if (shut || runs || !--tries) return { shut, runs };
@@ -286,7 +287,7 @@ class Copy {
   }
   failed = (what: string, ran: Ran, then = "Then run `bun run setup` again. It goes on from here.") => stop(`${what} Wrangler said: ${this.words(ran)} ${then}`);
 
-  settings = () => `${JSON.stringify(merged(this.hands.read("wrangler.jsonc") ?? stop("wrangler.jsonc is gone. Get the code again, then run `bun run setup`."), this.install), null, 2)}\n`;
+  settings = () => `${JSON.stringify(merged(this.hands.read(BASE) ?? stop(`${BASE} is gone. Get the code again, then run \`bun run setup\`.`), this.install), null, 2)}\n`;
 
   /** Wrangler with the settings of this copy. The account goes along, so that no command can land in another one. */
   wrangler(args: string[], show = false, config = CONFIG) {

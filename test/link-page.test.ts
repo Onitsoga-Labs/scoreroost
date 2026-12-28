@@ -13,7 +13,7 @@ import { LOTS } from "./social";
 
 /* The page of an invite link: worker/link-page.ts. All names and ids are made up. */
 
-const { "../public/link.css": STYLE, "../wrangler.jsonc": WRANGLER } = import.meta.glob<string>(["../public/link.css", "../wrangler.jsonc"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const { "../public/link.css": STYLE, "../wrangler.app.jsonc": WRANGLER } = import.meta.glob<string>(["../public/link.css", "../wrangler.app.jsonc"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 let n = 0;
 const send = async (path: string, init: RequestInit = {}, site = SITE) => {
   const ctx = createExecutionContext();

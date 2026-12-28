@@ -94,7 +94,7 @@ app.use("/api/*", async (c, next) => {
   await next();
 });
 
-// The code of the ops desk says how we run the service, so only the owner gets the file. wrangler.jsonc sends its address here first.
+// The code of the ops desk says how we run the service, so only the owner gets the file. wrangler.app.jsonc sends its address here first.
 app.get("/assets/:desk{ops-.+}", async (c) => {
   if (!(await hasDesk(c.req.raw))) return c.notFound();
   const file = await c.env.ASSETS.fetch(c.req.raw);

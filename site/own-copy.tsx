@@ -18,7 +18,7 @@ export const ownCopyBody = (button: string) => (
           <a href="#button">Deploy with the button</a> explains what to type there. To use the terminal instead, run this:
         </p>
         <Code what="Your terminal">{`git clone ${REPO}.git scoreroost\ncd scoreroost\nbun install\nbunx wrangler login\nbun run setup`}</Code>
-        <p>Nobody has set up a copy on a real Cloudflare account yet, only on a simulated one. Start with a test game.</p>
+        <p>The deploy button has worked on a real Cloudflare account. The setup command has only run against a simulated one, and no game uses a copy yet. Start with a test game.</p>
       </>
     )}
     {!button && (
@@ -91,9 +91,15 @@ export const ownCopyBody = (button: string) => (
         <h3>Set it up</h3>
         <ol className="steps">
           <li>Press the button and sign in to Cloudflare. It puts the code in a new repo of yours.</li>
-          <li>Choose a name for the Worker. Your address starts with it. You can keep the other names.</li>
+          <li>Choose a project name. Your Worker, your repo, your database and your storage are all named after it.</li>
           <li>
-            In <code>OPS_ROOT_EMAIL</code>, type your email address. In <code>SETUP_PASSWORD</code>, make up a password of 12 characters or more.
+            In <code>OPS_ROOT_EMAIL</code>, type your email address. In <code>SETUP_PASSWORD</code>, make up a password of 12 characters or more. You can't see it while you type, so write it down first.
+          </li>
+          <li>
+            Leave <code>CUSTOM_DOMAIN</code> at <code>none</code> to get an address on workers.dev. For an address of your own, type a subdomain such as <code>games.example.com</code>, without <code>https://</code>. Its domain must be in the same Cloudflare account.
+          </li>
+          <li>
+            Leave <code>AUTO_UPDATE</code> at <code>off</code>, or type <code>on</code> to install new versions at night. <a href="#auto-update">An automatic update can break your copy</a>, so read about it first.
           </li>
           <li>
             Turn off “Enable Preview builds”, because a copy doesn't use them. Leave “Protect with Cloudflare Access” off too. It can put a login in front of the whole copy, and then no game or player gets in. To use Cloudflare's login, <a href="#button-login">set it up after your first sign-in</a>.
@@ -118,7 +124,7 @@ export const ownCopyBody = (button: string) => (
         </p>
         <h3>Let other people in</h3>
         <p>
-          A new copy sends no email, so only you can sign in. To change that, open <code>wrangler.jsonc</code> in your repo. Under <code>vars</code> there are four settings that are commented out with two slashes. Remove the slashes, fill in your value and commit. Cloudflare then builds your copy again.
+          A new copy sends no email, so only you can sign in. To change that, open <code>wrangler.jsonc</code> in your repo. Under <code>vars</code> there are three settings that are commented out with two slashes. Remove the slashes, fill in your value and commit. Cloudflare then builds your copy again.
         </p>
         <table>
           <thead>
@@ -156,15 +162,13 @@ export const ownCopyBody = (button: string) => (
               </td>
               <td>Create its application with the steps below.</td>
             </tr>
-            <tr>
-              <td>
-                <code>AUTH_ORIGIN</code>
-              </td>
-              <td>Your copy uses this address instead of the one on workers.dev.</td>
-              <td>Add the domain to the Worker, under Settings, Domains & Routes.</td>
-            </tr>
           </tbody>
         </table>
+        <h3 id="button-domain">Use your own domain</h3>
+        <p>
+          You can also set the address later. In <code>wrangler.jsonc</code>, change <code>CUSTOM_DOMAIN</code> to your subdomain and commit. The build adds the DNS record and the certificate. It stops if the subdomain already has a DNS record or belongs to another Worker.
+        </p>
+        <p>The address on workers.dev then stops working, so choose the address before your game uses it.</p>
         <h3 id="button-login">Create the application for Cloudflare's login</h3>
         <ol className="steps">
           <li>In the Cloudflare dashboard, open Zero Trust, Access controls, Applications. Create a self-hosted application with a public hostname.</li>
@@ -179,15 +183,16 @@ export const ownCopyBody = (button: string) => (
         </ol>
         <p>If you change the application or the domain later, your copy needs a new build. Commit a small change in your repo to start one.</p>
         <h3>Where the data is stored</h3>
-        <p>Cloudflare's form has a location for the database and for each bucket. You can leave them as they are: a location there is a wish and doesn't guarantee the EU, so the first build checks. If the database or a bucket is somewhere else, the build creates another in the EU and names it in the log. You can delete the empty one.</p>
-        <p>Leave read replication off. It keeps extra copies of a database for faster reading, and ScoreRoost doesn't use them.</p>
-        <p>For a second copy in the same account, give its Worker, its database and both buckets different names.</p>
+        <p>
+          The first build creates the database and both buckets in the EU. They are named after your project: <code>my-scores</code> gets <code>my-scores-db</code>, <code>my-scores-backups</code> and <code>my-scores-files</code>. If one of these names is already in use in your account, the build stops and changes nothing.
+        </p>
+        <p>For a second copy in the same account, choose another project name.</p>
         <h3>Get new versions</h3>
         <p>
           The repo from the button can't update itself at first. With GitHub, the build log ends with a link that adds an update workflow. If the first log doesn't have the link, the next one does. Open it once and press Commit changes. After that, open Actions in your repo whenever you want to update, choose “Update ScoreRoost” and run it.
         </p>
         <p>
-          An update keeps the names, the four settings above and <code>AUTO_UPDATE</code> in <code>wrangler.jsonc</code>. It also keeps <code>account_id</code> if you added it. It overwrites any other change you made to the code.
+          An update never changes <code>wrangler.jsonc</code>, so your settings stay as they are. It overwrites any other change you made to the code.
         </p>
         <h3 id="auto-update">Automatic updates (off by default)</h3>
         <p>

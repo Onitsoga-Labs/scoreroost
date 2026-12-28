@@ -31,13 +31,13 @@ const deskAlone: Plugin = {
 /** Set by scripts/install.ts: the build is for a copy in somebody else's account, and takes the settings of that copy. */
 const isCopy = !!process.env.COPY_SITE;
 
-/** For this machine. Wrangler takes a value of .dev.vars only when wrangler.jsonc has its name, and the public copy has none of these there. */
+/** For this machine. Wrangler takes a value of .dev.vars only when wrangler.app.jsonc has its name, and the public copy has none of these there. */
 const LOCAL = { AUTH_ORIGIN: "", MCP_URL: "", MAIL_FROM: "", PLAYER_MAIL_FROM: "", SIGN_IN: "codes", ACCESS_TEAM: "", ACCESS_AUD: "", SETUP_PASSWORD: "" };
 
 // `remoteBindings: false`: the AI model has no local form, and `vite dev` must never ask the real one in our account.
 export default defineConfig(async ({ command }) => ({
   define: { __APP_VERSION__: JSON.stringify(shown((await versionHere()) ?? "dev")) }, // At the end of the rail, src/shell.tsx.
-  plugins: [appPages, deskAlone, react(), cloudflare(isCopy ? { configPath: "wrangler.install.json" } : command === "serve" ? { remoteBindings: false, config: ({ vars }) => ({ vars: { ...LOCAL, ...vars } }) } : {})],
+  plugins: [appPages, deskAlone, react(), cloudflare(isCopy ? { configPath: "wrangler.install.json" } : { configPath: "wrangler.app.jsonc", ...(command === "serve" && { remoteBindings: false, config: ({ vars }) => ({ vars: { ...LOCAL, ...vars } }) }) })],
   build: { license: { fileName: "licenses.txt" } }, // What the app is made of. Each licence asks for its text in every copy.
   server: { host: "127.0.0.1", port: 45599, strictPort: true },
 }));

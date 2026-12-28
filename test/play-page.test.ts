@@ -15,7 +15,7 @@ import { SITE, liveApp, madeStudio, secretFor } from "./agent";
 
 /* The sign-in page, with its own script in a page of stubs: every press goes through the real Worker. Google, Apple and the mail service are pretended. */
 
-const { "../public/play.js": SCRIPT, "../public/play.css": STYLE, "../wrangler.jsonc": WRANGLER } = import.meta.glob<string>(["../public/play.{js,css}", "../wrangler.jsonc"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+const { "../public/play.js": SCRIPT, "../public/play.css": STYLE, "../wrangler.app.jsonc": WRANGLER } = import.meta.glob<string>(["../public/play.{js,css}", "../wrangler.app.jsonc"], { query: "?raw", import: "default", eager: true }) as Record<string, string>;
 const GOOGLE = "123456789012-pageofthenest.apps.googleusercontent.com";
 const APPLE = "com.example.nest.page";
 const BACK = "https://game.example/signed-in?from=play";

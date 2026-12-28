@@ -1116,10 +1116,10 @@ describe("over HTTP", () => {
 
 describe("this machine", () => {
   it("never reaches a model: the settings of the dev server and of these tests say so", () => {
-    const files = import.meta.glob<string>(["../vite.config.ts", "../vitest.config.ts", "../wrangler.jsonc"], { query: "?raw", import: "default", eager: true });
-    expect(files["../vite.config.ts"]).toMatch(/command === "serve" \? \{ remoteBindings: false,/);
+    const files = import.meta.glob<string>(["../vite.config.ts", "../vitest.config.ts", "../wrangler.app.jsonc"], { query: "?raw", import: "default", eager: true });
+    expect(files["../vite.config.ts"]).toMatch(/command === "serve" && \{ remoteBindings: false,/);
     expect(files["../vitest.config.ts"]).toMatch(/remoteBindings: false/);
-    expect(files["../wrangler.jsonc"]).toContain('"ai": { "binding": "AI" }');
+    expect(files["../wrangler.app.jsonc"]).toContain('"ai": { "binding": "AI" }');
   });
 
   it("asks a model in one file only", () => {

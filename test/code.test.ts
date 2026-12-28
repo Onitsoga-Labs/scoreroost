@@ -558,7 +558,7 @@ describe("an agent and the security mails", () => {
   });
 });
 
-it("works on the address of this machine, with the settings of wrangler.jsonc and no sender", async () => {
+it("works on the address of this machine, with the settings of wrangler.app.jsonc and no sender", async () => {
   const ctx = createExecutionContext();
   const res = await app.fetch(new Request(`${SITE}/api/door`), { ...env, MAIL_FROM: "" }, ctx);
   await waitOnExecutionContext(ctx);

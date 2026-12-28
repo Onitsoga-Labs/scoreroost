@@ -10,7 +10,7 @@ import { CALLS } from "../worker/wire";
 import { madeStudio, secretFor } from "./agent";
 
 const restore = Object.values(import.meta.glob<string>("../docs/RESTORE.md", { query: "?raw", import: "default", eager: true }))[0]!;
-const WRANGLER = Object.values(import.meta.glob<string>("../wrangler.jsonc", { query: "?raw", import: "default", eager: true }))[0]!;
+const WRANGLER = Object.values(import.meta.glob<string>("../wrangler.app.jsonc", { query: "?raw", import: "default", eager: true }))[0]!;
 const DAY = 86_400_000;
 const T0 = Date.parse("2027-03-01T03:15:00Z");
 type Mail = { to: string; subject: string; text: string };
