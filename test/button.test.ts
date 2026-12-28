@@ -37,6 +37,8 @@ class Cloud {
   files = new Map<string, string>();
   said: string[] = [];
   did: string[] = [];
+  /** How many times the copy answers with an error before it is well. */
+  sick = 0;
   /** The secrets that went along with the last deploy, and its settings. */
   sent?: Record<string, string>;
   live?: any;
@@ -116,7 +118,8 @@ class Cloud {
       const { host, pathname, search } = new URL(address);
       if (host === "api.cloudflare.com") return this.api(`${pathname}${search}`.replace(`/client/v4/accounts/${ACCOUNT}/`, ""), init);
       if (pathname === "/auth/cloudflare" && this.guard) return new Response(null, { status: 302, headers: { Location: `https://${TEAM}/cdn-cgi/access/login/${host}?kid=${this.guard}` } });
-      return this.shut && OPEN.includes(pathname) ? new Response(null, { status: 302 }) : json({});
+      if (this.shut && OPEN.includes(pathname)) return new Response(null, { status: 302 });
+      return pathname === "/health" && this.sick-- > 0 ? new Response("error code: 1101", { status: 500 }) : Response.json({ ok: true });
     },
     ask: () => { throw new Error("Nobody is there to answer"); },
     hidden: () => { throw new Error("Nobody is there to answer"); },
@@ -365,6 +368,15 @@ it("says what to do about an account that is not ready", async () => {
   cloud = new Cloud();
   cloud.shut = true;
   expect(await cloud.run()).toContain("Games and agents cannot reach this copy.");
+});
+
+it("waits for a new address, and never calls a copy with an error a good one", async () => {
+  cloud.sick = 5;
+  expect(await cloud.run()).toBeUndefined();
+  expect(cloud.said.join("\n")).toContain(`Your copy runs at ${SITE}`);
+  cloud.sick = 1000;
+  expect(await cloud.run()).toContain(`${SITE}/health does not answer as it should`);
+  expect(cloud.said.join("\n")).not.toContain("Your copy runs");
 });
 
 it("does nothing outside a build of Cloudflare", async () => {

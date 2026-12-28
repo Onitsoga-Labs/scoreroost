@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { REPO } from "../worker/website";
-import { APPLICATIONS, API, CONFIG, GUARDED, type Hands, SECRETS, Stop, buildFor, guardOf, look, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
+import { APPLICATIONS, API, CONFIG, GUARDED, type Hands, SECRETS, Stop, answering, buildFor, guardOf, newSecret, plain, realHands, reply, shutOut, stop } from "./install";
 import { readJsonc } from "./scan-build";
 import { shown } from "./version";
 
@@ -186,8 +186,10 @@ export async function deploy(hands: Hands, env: Env) {
     if (hands.read(SECRETS)) hands.write(SECRETS, ""); // The build may keep files for the next one.
   }
 
-  const { shut } = await look(hands, site);
+  const { shut, runs } = await answering(hands, site);
   if (shut) shutOut(hands, name, site, shut, AGAIN);
+  // The build is red then, and nobody takes a copy that answers with errors for a good one.
+  if (!runs) stop(`The copy is deployed, and ${site}/health does not answer as it should. A new address can need some minutes, so open that page first. If it says "ok": true, your copy runs, and you can sign in at ${site}/signin. If not, look for the error in Cloudflare, under Workers & Pages > ${name} > Observability.`);
   hands.say(`\nYour copy runs at ${site}`);
   const missing = TYPED.filter((key) => !has(key) && (first || key === "OPS_ROOT_EMAIL"));
   if (missing.length) hands.say(`Nobody can sign in yet. Open Workers & Pages > ${name} > Settings > Variables and Secrets, and add ${missing.join(" and ")} as secrets. The page ${site}/docs/your-own-copy#button says what they are.`);

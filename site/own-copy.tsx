@@ -18,7 +18,7 @@ export const ownCopyBody = (button: string) => (
           <a href="#button">Deploy with the button</a> explains what to type there. To use the terminal instead, run this:
         </p>
         <Code what="Your terminal">{`git clone ${REPO}.git scoreroost\ncd scoreroost\nbun install\nbunx wrangler login\nbun run setup`}</Code>
-        <p>We haven't run the button or the setup on a real Cloudflare account yet, only against a simulated one. Start with a test game.</p>
+        <p>Nobody has set up a copy on a real Cloudflare account yet, only on a simulated one. Start with a test game.</p>
       </>
     )}
     {!button && (
@@ -95,6 +95,9 @@ export const ownCopyBody = (button: string) => (
           <li>
             In <code>OPS_ROOT_EMAIL</code>, type your email address. In <code>SETUP_PASSWORD</code>, make up a password of 12 characters or more.
           </li>
+          <li>
+            Turn off “Enable Preview builds”, because a copy doesn't use them. Leave “Protect with Cloudflare Access” off too. It can put a login in front of the whole copy, and then no game or player gets in. To use Cloudflare's login, <a href="#button-login">set it up after your first sign-in</a>.
+          </li>
           <li>Start the build and open its log. The last lines have the address of your copy.</li>
           <li>
             Open <code>/signin</code> at that address and type the same email address and password.
@@ -162,7 +165,7 @@ export const ownCopyBody = (button: string) => (
             </tr>
           </tbody>
         </table>
-        <h3>Create the application for Cloudflare's login</h3>
+        <h3 id="button-login">Create the application for Cloudflare's login</h3>
         <ol className="steps">
           <li>In the Cloudflare dashboard, open Zero Trust, Access controls, Applications. Create a self-hosted application with a public hostname.</li>
           <li>

@@ -12,8 +12,8 @@ const PARTS = [
   "tsc",
   "tsc -p src",
   "bun scripts/secret-scan.ts",
-  // The docs are written first, because vite copies public/ as it is. A dead link fails here. Then the build is scanned for what is private.
-  "bun scripts/site.tsx && bunx vite build && bun scripts/scan-build.ts",
+  // The docs are written first, because vite copies public/ as it is. A dead link fails here. Then the build is scanned for what is private, and started as Cloudflare starts it before a deploy.
+  "bun scripts/site.tsx && bunx vite build && bun scripts/scan-build.ts && bun scripts/starts.ts",
 ];
 
 // A test that meets midnight counts on two days. GitHub's machine needs about 10 minutes, so it waits when a day (in UTC) ends sooner.

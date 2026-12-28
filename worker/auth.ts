@@ -160,13 +160,15 @@ export const authOptions = (database: BetterAuthOptions["database"], config: Con
 // Wrangler checks that a secret has a name, not that it has a value. With an empty one, anybody could make our seals.
 for (const name of ["BETTER_AUTH_SECRET", "PLAYER_HASH_KEY", "PLAYER_SECRET_KEY"] as const) if ((env[name] ?? "").length < 32) throw new Error(`${name} needs 32 characters or more.`);
 
-/** The database of the request that runs, and not the one of the start, so that worker/meter.ts sees what a sign-in uses. */
-const DB = new Proxy(env.DB, {
-  get(_, name) {
-    const own = Reflect.get(env.DB, name) as unknown;
-    return typeof own === "function" ? own.bind(env.DB) : own;
-  },
-});
+/**
+ * The database of the request that runs, and not the one of the start, so that worker/meter.ts sees what a sign-in uses.
+ * Cloudflare starts the program once without any store before it takes a deploy, so nothing here may touch `env.DB` before a call: scripts/starts.ts.
+ */
+const DB = {
+  prepare: (query) => env.DB.prepare(query),
+  batch: (statements) => env.DB.batch(statements),
+  exec: (query) => env.DB.exec(query),
+} as D1Database;
 /** Built once, while the Worker starts. It costs about 14 ms, and a request on the free plan has 10. */
 export const auth = betterAuth(authOptions(DB, env));
 await auth.$context;

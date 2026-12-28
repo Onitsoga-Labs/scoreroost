@@ -191,11 +191,19 @@ export async function buildFor(hands: Hands, site: string, { name, account }: { 
 }
 
 /** What games and agents call: the answers, and the first address with a login in front of it. */
-export async function look(hands: Hands, site: string) {
+async function look(hands: Hands, site: string) {
   const answers = await Promise.all(OPEN.map((path) => hands.fetch(site + path)));
   let shut: string | undefined;
   for (const [i, res] of answers.entries()) if (res && ((res.status >= 300 && res.status < 400) || (res.status === 403 && /\b1050\b/.test(await res.text())))) shut ??= OPEN[i];
   return { answers, shut };
+}
+/** Waits up to 2 minutes until the copy answers that it is well, or a login stands in front of it. A new address needs a moment. */
+export async function answering(hands: Hands, site: string) {
+  for (let tries = 40; ; await hands.wait(3000)) {
+    const { answers, shut } = await look(hands, site);
+    const runs = !shut && answers.every(Boolean) && z.object({ ok: z.literal(true) }).safeParse(await answers[0]!.json().catch(() => null)).success;
+    if (shut || runs || !--tries) return { shut, runs };
+  }
 }
 export function shutOut(hands: Hands, name: string, site: string, shut: string, again: string): never {
   const { host } = new URL(site);
@@ -496,12 +504,9 @@ class Copy {
 
   /** Waits until the copy answers, and stops when a login stands in front of what games and agents call. */
   async openly(site: string) {
-    for (let tries = 20; ; await this.hands.wait(3000)) {
-      const { answers, shut } = await look(this.hands, site);
-      if (shut) shutOut(this.hands, this.install.name!, site, shut, AGAIN);
-      if (answers.every(Boolean) && z.object({ ok: z.literal(true) }).safeParse(await answers[0]!.json().catch(() => null)).success) return;
-      if (!--tries) stop(`The copy is deployed, and ${site}/health does not answer yet. A new address can need some minutes. Then run ${this.settings() === this.live ? `\`bun run code ${this.secrets()!.OPS_ROOT_EMAIL}\` to sign in.` : "`bun run setup` again. It goes on from here."}`);
-    }
+    const { shut, runs } = await answering(this.hands, site);
+    if (shut) shutOut(this.hands, this.install.name!, site, shut, AGAIN);
+    if (!runs) stop(`The copy is deployed, and ${site}/health does not answer yet. A new address can need some minutes. Then run ${this.settings() === this.live ? `\`bun run code ${this.secrets()!.OPS_ROOT_EMAIL}\` to sign in.` : "`bun run setup` again. It goes on from here."}`);
   }
 
   /** Who guards the one address now. Access needs some seconds to start. With `aud` only that application counts. */
