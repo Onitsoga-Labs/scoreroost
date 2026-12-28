@@ -223,6 +223,7 @@ The app stays closed and says "Loading a backup". Nothing is lost, as long as th
 1. Open Settings on `/ops` and turn off "Move studios each day" (`studio_moves`). Else the daily job at 03:15 UTC can delete a studio by an old date. Do not restore close to that time.
 2. Read Cloudflare's page "D1 Time Travel". It keeps 30 days on Workers Paid, 7 on Free.
 3. Ask the owner first. A restore replaces the whole database.
+   In a copy from the deploy button, give the secret `SETUP_PASSWORD` a new value first, or delete it. The database knows that the old one was used, and a restore can lose that.
    Right after it, and before 03:15 UTC, run `UPDATE last_sign_in SET warned = NULL`. The restore brings back the old warning of somebody who signed in after it, and the daily job `logins` would delete them. After this line everybody hears it again and has 30 days.
 4. After it, open Settings on `/ops` again and turn off "Move studios each day" once more. The restore also brought back the old setting.
 5. Revoke again each key that was revoked after that moment. Open each studio on `/ops` and look at “Player mail”. Turn it off again where it was turned off after that moment, and where the studio got a new owner.
@@ -246,7 +247,7 @@ The app stays closed and says "Loading a backup". Nothing is lost, as long as th
 
 The apps and their players are not in D1. Their objects stay. The control copy brings back who owns what.
 
-1. Make a new D1 database in the EU. Take the newest `database/<date>.json`.
+1. Make a new D1 database in the EU. Take the newest `database/<date>.json`. In a copy from the deploy button, also give the secret `SETUP_PASSWORD` a new value, or delete it: the new database does not know that the old one was used.
 2. Apply the migrations, then insert the rows in the order of the file.
 3. Set `user.name` to an empty text, because the table needs it.
 4. Skip `api_key`, `copy_key` and `agent_key`. A key cannot work without its hash. Keep the rows of `last_sign_in`: without them each login counts from the day that its account was made. The copy leaves out who was warned, so everybody hears it again before a login goes. Load the column `player_mail` of `workspace` as 0, because a yes can have been taken back after the copy. Turn it on again on `/ops` for each studio that you trust. Skip `play_games_client`, `steam_app` and `outside_key` too: their secrets and keys are not in the copy. The studio types them in again: the first two under “Players sign in with”, and in the third the keys of Apple and Google. A row of `outside_key` with the kind `web_push` has a key that we made. The studio makes a new one, and browsers have to register for messages again. An app that was connected with Steam finds no key then. It disconnects itself at its next try, and its scores stay on Steam.
@@ -280,7 +281,7 @@ Change one only when somebody else may know it, or when it is lost. It needs the
 
 | Secret | What stops at once | What you do |
 |---|---|---|
-| `BETTER_AUTH_SECRET` | All sign-ins, codes by email, player tokens, page cursors, score cards, and receipts of deletions. Each webhook gets a new secret. The marks in `barred` match nobody any more | Tell every developer with a webhook to read its new secret, before you change it if you can. Stop the people again who were kept out. For a person who is stopped now, lift the stop first. |
+| `BETTER_AUTH_SECRET` | All sign-ins, codes by email, player tokens, page cursors, score cards, and receipts of deletions. Each webhook gets a new secret. The marks in `barred` match nobody any more | Tell every developer with a webhook to read its new secret, before you change it if you can. In a copy from the deploy button, also give `SETUP_PASSWORD` a new value, or a used one works again. Stop the people again who were kept out. For a person who is stopped now, lift the stop first. |
 | `PLAYER_HASH_KEY` | The deleted lists: a late event or a restore can bring a deleted player back. The ids of players who sign in: each gets a new account. The sealed client secrets for Play Games and the sealed publisher keys for Steam. All signing keys of games: a build with an old one gets `signature_wrong` on a board with `signed` | Tell developers first: players who sign in lose what they have. Do not change it while a copy or a queue may still hold a deleted player: 60 days. If you must, remove all copies first |
 | `PLAYER_SECRET_KEY` | Every secret that a game holds for a player. A forged one stops too, because the old key opens nothing any more. A player who signed in signs in again and is the same player. A guest without a passkey or a recovery code is locked out for good | Change it after a leak. Tell developers first: a server can make a recovery code for a guest whom it knows. Ids, deleted lists, Play Games and Steam stay as they are |
 

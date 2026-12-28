@@ -274,6 +274,40 @@ describe("the settings", () => {
   });
 });
 
+it("ends the setup password of the copy, used or not, and a new one works", async () => {
+  const type = async (password: string) => (await new Person(env.OPS_ROOT_EMAIL, false).open("/auth/setup", { method: "POST", headers: { Origin: SITE, "Content-Type": "application/json" }, body: JSON.stringify({ password }) })).status;
+  try {
+    env.SETUP_PASSWORD = "never used";
+    // Somebody whom Cloudflare did not let in ends nothing.
+    expect((await arrive(new Person("eve@example.org", false), await token("eve@example.org", { by: "stranger" }))).error).toBeTruthy();
+    expect(await door()).toMatchObject({ setup: "open" });
+    for (let i = 0; i < 2; i++) expect((await enter(new Person("ann@example.com", false))).page).toBe("/app");
+    expect(await door()).toMatchObject({ setup: "used" });
+    expect(await type("never used")).toBe(400);
+    env.SETUP_PASSWORD = "for the day on which the login fails";
+    expect(await type(env.SETUP_PASSWORD)).toBe(200);
+  } finally {
+    delete env.SETUP_PASSWORD;
+  }
+});
+
+it("lets the person in when the setup password could not be ended, and ends it the next time", async () => {
+  env.SETUP_PASSWORD = "not ended yet";
+  await env.DB.prepare("CREATE TRIGGER no_end BEFORE INSERT ON verification WHEN NEW.id LIKE 'setup used %' BEGIN SELECT RAISE(ABORT, 'made up'); END").run();
+  try {
+    const ann = new Person("ann@example.com", false);
+    expect((await enter(ann)).page).toBe("/app");
+    expect(await me(ann)).toMatchObject({ email: "ann@example.com" });
+    expect(await door()).toMatchObject({ setup: "open" });
+    await env.DB.prepare("DROP TRIGGER no_end").run();
+    await enter(ann);
+    expect(await door()).toMatchObject({ setup: "used" });
+  } finally {
+    await env.DB.prepare("DROP TRIGGER IF EXISTS no_end").run();
+    delete env.SETUP_PASSWORD;
+  }
+});
+
 it("is no longer waited for once they came in, when an admin had added them", async () => {
   const owner = new Person(env.OPS_ROOT_EMAIL, false);
   await enter(owner);

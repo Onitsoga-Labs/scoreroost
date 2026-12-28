@@ -189,7 +189,7 @@ export async function deploy(hands: Hands, env: Env) {
   if (owner) added.OPS_ROOT_EMAIL = owner;
 
   // Cloudflare keeps the way back. Nobody should have to work out the minute from a log.
-  if (!first) hands.say(`If this version breaks the database ${db.name}, Cloudflare can take it back to ${new Date().toISOString()}: https://developers.cloudflare.com/d1/reference/time-travel/`);
+  if (!first) hands.say(`If this version breaks the database ${db.name}, Cloudflare can take it back to ${new Date().toISOString()}: https://developers.cloudflare.com/d1/reference/time-travel/. Give SETUP_PASSWORD a new value before you do that, because a used one can work again.`);
   /** Builds the copy and puts it online. */
   const send = async () => {
     const settings = {
@@ -240,7 +240,7 @@ export async function deploy(hands: Hands, env: Env) {
   const missing = TYPED.filter((key) => !has(key) && (key === "OPS_ROOT_EMAIL" || (first && !login)));
   if (missing.length) hands.say(`Nobody can sign in yet. Open ${at}, and add ${missing.join(" and ")} as secrets. The page ${site}/docs/your-own-copy#button says what they are.`);
   else if (login) hands.say(`Sign in with Cloudflare at ${site}/signin`);
-  else if (first) hands.say(`Sign in at ${site}/signin with the email address of the owner and the setup password that you gave Cloudflare. The password works once.`);
+  else if (first) hands.say(`Sign in at ${site}/signin with the setup password that you typed into Cloudflare's form. It works once.`);
   if (!login && vars.SIGN_IN !== "codes") hands.say(`Cloudflare's login is off, because Cloudflare does not guard ${site}${GUARDED}. How to turn it on: ${site}/docs/your-own-copy#button-login`);
   const link = updateLink(hands, env.WORKERS_CI_BRANCH);
   const auto = new RegExp(`^(?:${YES})$`, "i").test(AUTO_UPDATE);

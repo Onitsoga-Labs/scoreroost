@@ -120,19 +120,17 @@ const ByCloudflare = ({ team, title, about, to, out, back, spare, onSpare }: Clo
 /** Where the owner of a copy finds the two values that let them in. The docs have their names, and this page links there: the script of a page holds no name of a setting. */
 const AT_CLOUDFLARE = "Workers & Pages > your Worker > Settings > Variables and Secrets";
 const SETUP: Record<Exclude<Door["setup"], undefined | "open">, string> = {
-  no_owner: `This copy has no owner yet. If it is yours, open Cloudflare, go to ${AT_CLOUDFLARE}, and add your email address and a setup password.`,
-  short: `The setup password of this copy is too short to work. If it is yours, open Cloudflare, go to ${AT_CLOUDFLARE}, and set one with 12 characters or more.`,
-  used: `The setup password of this copy has done its one sign-in. If it is yours, open Cloudflare, go to ${AT_CLOUDFLARE}, and set a new one. It works once too.`,
+  no_owner: `This copy has no owner yet. If it is yours, open Cloudflare, go to ${AT_CLOUDFLARE}, and set your email address and a setup password.`,
+  used: `The setup password of this copy no longer works. It ends after one sign-in, and once Cloudflare’s login works. If this copy is yours, open Cloudflare, go to ${AT_CLOUDFLARE}, and set a new one.`,
 };
 
 /** The owner of a copy that came from Cloudflare's deploy button: worker/setup-password.ts. A copy that sends codes shows it only to somebody who asks. `back` names the usual way, if there is one. */
 function BySetup({ state, next, title, then, onOpen, back: usual, onBack }: { state: NonNullable<Door["setup"]>; next: string; title: string; then: string; onOpen: (open: number) => void; back?: string; onBack: () => void }) {
-  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [missing, setMissing] = useState<{ email?: string; password?: string }>({});
+  const [missing, setMissing] = useState<string>();
   const [through, setThrough] = useState(false);
   const enter = useAct(async () => {
-    const { url } = await api<{ url: string }>("/auth/setup", { method: "POST", body: { email: email.trim().toLowerCase(), password, ...question() } });
+    const { url } = await api<{ url: string }>("/auth/setup", { method: "POST", body: { password, ...question() } });
     setThrough(true);
     onOpen(IN);
     await leave("oauth_query" in question() ? url : next);
@@ -142,10 +140,9 @@ function BySetup({ state, next, title, then, onOpen, back: usual, onBack }: { st
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (enter.busy) return;
-    const wrong = { email: wrongAddress(email.trim().toLowerCase()) || undefined, password: password ? undefined : "Type the password." };
-    setMissing(wrong);
-    if (wrong.email || wrong.password) event.currentTarget.querySelectorAll("input")[wrong.email ? 0 : 1]!.focus();
-    else void enter.act();
+    if (password.trim()) return void enter.act();
+    setMissing("Type the password.");
+    event.currentTarget.querySelector("input")?.focus();
   };
   const back = usual && <div className="row"><Button kind="plain" onClick={onBack}>{usual}</Button></div>;
   return state === "open" ? (
@@ -154,10 +151,9 @@ function BySetup({ state, next, title, then, onOpen, back: usual, onBack }: { st
         <div className="upper">
           <div className="stack tight">
             <h1>{title}</h1>
-            <p className="quiet">Type the email address of your Cloudflare login, and the setup password that you made up for this copy.</p>
+            <p className="quiet">Type the setup password that you set at Cloudflare.</p>
           </div>
-          <Field label="Email address" type="email" name="email" autoComplete="email" spellCheck={false} autoFocus readOnly={enter.busy} value={email} wrong={missing.email} onChange={(typed) => (setEmail(typed), setMissing({}), enter.clear())} />
-          <Field label="Setup password" type="password" name="password" autoComplete="off" spellCheck={false} readOnly={enter.busy} value={password} wrong={missing.password ?? enter.problem?.message} onChange={(typed) => (setPassword(typed), setMissing({}), enter.clear())} />
+          <Field label="Setup password" type="password" name="password" autoComplete="off" spellCheck={false} autoFocus readOnly={enter.busy} value={password} wrong={missing ?? enter.problem?.message} onChange={(typed) => (setPassword(typed), setMissing(undefined), enter.clear())} />
         </div>
         <Button type="submit" kind="main" busy={enter.busy}>{enter.busy ? "Signing in" : "Sign in"}</Button>
         <div className="stack tight">

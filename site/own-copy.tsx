@@ -105,7 +105,7 @@ export const ownCopyBody = (button: string) => (
           <li>Press the button and sign in to Cloudflare. It puts the code in a new repo of yours.</li>
           <li>Choose a project name. Your Worker, your repo, your database and your storage are all named after it.</li>
           <li>
-            In <code>SETUP_PASSWORD</code>, make up a password of 12 characters or more. You can't see it while you type, so write it down first. It lets you in once.
+            In <code>SETUP_PASSWORD</code>, type any password. You need it for your first sign-in, and it stops working after that.
           </li>
           <li>
             Leave <code>CUSTOM_DOMAIN</code> at <code>none</code> to get an address on workers.dev. For an address of your own, type a subdomain such as <code>games.example.com</code>, without <code>https://</code>. Its domain must be in the same Cloudflare account.
@@ -118,7 +118,7 @@ export const ownCopyBody = (button: string) => (
           </li>
           <li>Start the build and open its log. The last lines have the address of your copy and how to sign in.</li>
           <li>
-            Open <code>/signin</code> at that address. Type the email address of your Cloudflare login and the password you made up.
+            Open <code>/signin</code> at that address and type your password. It signs you in as the <a href="#button-owner">owner of the copy</a>. Check on your account page that the email address is yours.
           </li>
           <li>
             Your copy then shows how to turn on <a href="#button-login">Cloudflare's login</a>, so you don't need the password again.
@@ -136,7 +136,7 @@ export const ownCopyBody = (button: string) => (
         </p>
         <h3 id="button-again">Sign in again with a password</h3>
         <p>
-          The setup password works once, and only for your address. To sign in again, open the Worker in the Cloudflare dashboard, then Settings, Variables and Secrets. Give <code>SETUP_PASSWORD</code> a new value and press Deploy. The new one also works once.
+          The setup password works once. It also stops working when someone first signs in with <a href="#button-login">Cloudflare's login</a>, even if you never used it. To sign in again, open the Worker in the Cloudflare dashboard, then Settings, Variables and Secrets. Give <code>SETUP_PASSWORD</code> a new value and press Deploy. The new one also works once.
         </p>
         <p>
           You can also use it when no code arrives or Cloudflare's login fails. Set a new value and open <code>/signin</code>. Then choose “Use the setup password”.

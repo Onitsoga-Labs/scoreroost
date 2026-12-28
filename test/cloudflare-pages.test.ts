@@ -39,13 +39,14 @@ it("has one way in, a code below it, and leads on to the page that was asked for
 
 it("asks for the setup password only in a copy that has one and sends no code", () => {
   const plain = { cloudflare: undefined };
-  expect(page("", door({ ...plain, setup: "open" }))).toMatch(/type="email".*type="password"/s);
+  expect(page("", door({ ...plain, setup: "open" }))).toContain('type="password"');
+  expect(page("", door({ ...plain, setup: "open" }))).not.toContain('type="email"');
   for (const more of [plain, { ...plain, ready: true, setup: "open" as const }, { setup: "open" as const }]) expect(page("", door(more))).not.toContain('type="password"');
   expect(way(page("", door({ setup: "open" })))).toBeTruthy();
   // A sender that does not work must not shut the owner out. Nobody else hears of the password once it was used.
   const mails = { ...plain, ready: true };
   expect([undefined, "used", "open"].map((setup) => page("", door({ ...mails, setup: setup as Door["setup"] })).includes("Use the setup password"))).toEqual([false, false, true]);
-  for (const setup of ["short", "used", "no_owner"] as const) {
+  for (const setup of ["used", "no_owner"] as const) {
     const html = page("", door({ ...plain, setup }));
     for (const text of ["Variables and Secrets", 'href="/docs/your-own-copy#button"']) expect(html, setup).toContain(text);
     expect(html, setup).not.toContain("<form");

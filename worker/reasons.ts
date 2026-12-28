@@ -329,7 +329,7 @@ export const REASONS = {
   no_mail_sender: "This copy has no sender address, so it cannot send any email.",
   wrong_code: "That code is wrong or no longer works. Use the newest one, or ask for a new one.",
   sign_up_closed: "This address has no login here. Ask whoever runs this copy to add you, and sign in again.",
-  wrong_setup: "The address or the password is wrong, or the password was already used.",
+  wrong_setup: "This password is wrong or no longer works.",
   setup_tries: "Too many tries with this password today. Set a new one at Cloudflare, and it works right away.",
   sign_in_expired: "That sign-in took too long. Start it again from your agent.",
   not_guarded: "Cloudflare does not guard this address, so it cannot say who you are. The person who runs this copy can set it up again with `bun run setup login`, or by following /docs/your-own-copy.",

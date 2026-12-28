@@ -825,12 +825,12 @@ export type CloudflareLogin = { team: string | null };
 /** Who runs this copy, for the sign-in page, the account page and the mails. `contact`: an email address or an https page. `notice`: the address of their privacy notice. Each can be empty but the name. */
 export type RunBy = { name: string; contact: string; notice: string };
 /** GET /api/door. `run_by`: missing until the desk names somebody. `cloudflare`: people sign in with Cloudflare, and no code goes out. `ready`: we can send a code. `setup`: the setup password of a copy from the deploy button. */
-export type Door = { ready: boolean; signed_in: boolean; run_by?: RunBy; cloudflare?: CloudflareLogin; setup?: "open" | "short" | "used" | "no_owner" };
+export type Door = { ready: boolean; signed_in: boolean; run_by?: RunBy; cloudflare?: CloudflareLogin; setup?: "open" | "used" | "no_owner" };
 /** GET /auth/puzzle. worker/puzzle.ts solves it, for one address. */
 export type Puzzle = { puzzle: string; bits: number };
 /** POST /auth/code { email, puzzle, guesses }. The same answer for every address. `throwaway`: its domain is on the list of temporary inboxes, so an account cannot move there: POST /api/account/email. */
 export type CodeSent = { sent: true; throwaway?: boolean };
-/* POST /auth/code/check { email, code, oauth_query? } → { url }. POST /auth/setup { email, password, oauth_query? } → { url }. */
+/* POST /auth/code/check { email, code, oauth_query? } → { url }. POST /auth/setup { password, oauth_query? } → { url }. */
 
 /* ---- The owner's desk: /api/ops. 404 for everybody else. Every write goes to the audit. ---- */
 

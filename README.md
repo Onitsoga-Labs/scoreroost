@@ -304,7 +304,7 @@ The copy also gets a binding to Workers AI. It sends nothing there until somebod
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Onitsoga-Labs/scoreroost)
 
-You also need a GitHub account, because Cloudflare puts the code into a repo of yours. In the form, choose a project name and make up a setup password of 12 characters or more. You can leave everything else as it is. When the build is done, its log names the address of your copy. Sign in there with the email address of your Cloudflare login and that password. It works once. After that you can turn on the sign-in with Cloudflare: your copy shows the two steps.
+You also need a GitHub account, because Cloudflare puts the code into a repo of yours. In the form, choose a project name and type any setup password. You can leave everything else as it is. When the build is done, its log names the address of your copy. Sign in there with that password. It works once. After that you can turn on the sign-in with Cloudflare: your copy shows the two steps.
 
 The page `/docs/your-own-copy` of your copy says how to let other people in, how to add a domain and how to get new versions.
 
@@ -368,7 +368,7 @@ node examples/read-board.mjs
 
 ## Fresh out of the egg
 
-**ScoreRoost is young, and this is v1.243.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. No game uses a copy yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
+**ScoreRoost is young, and this is v1.244.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. No game uses a copy yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
 
 ## Help out
 

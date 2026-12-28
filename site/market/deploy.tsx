@@ -82,7 +82,7 @@ export const deployBody = (button: string) => (
           </div>
           <div>
             <dt>A password for the first sign-in</dt>
-            <dd>Pick one with at least 12 characters. It works once, together with the email address of your Cloudflare login.</dd>
+            <dd>Any password will do. You type it into Cloudflare's form, and it works once.</dd>
           </div>
         </dl>
       </div>
@@ -111,7 +111,7 @@ export const deployBody = (button: string) => (
         </li>
         <li>
           <b>Open your copy</b>
-          <p>Sign in with the email address of your Cloudflare login and your password. Then add your game.</p>
+          <p>Sign in with your password. Then add your game.</p>
         </li>
       </ol>
     </section>

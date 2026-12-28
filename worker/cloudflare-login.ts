@@ -7,6 +7,7 @@ import { ownPage } from "./own-page";
 import { SKEW, readToken } from "./provider-token";
 import type { Reason } from "./reasons";
 import { report } from "./report";
+import { endSetup } from "./setup-password";
 
 /*
  * Cloudflare's login, for a copy. Cloudflare Access guards /auth/cloudflare and nothing else, and sends a signed token along.
@@ -72,6 +73,7 @@ export async function signInWithCloudflare(env: Env, request: Request, tooFast: 
     const answer = !res.ok ? refuse(whyOf(said) ?? "internal") : page.origin === new URL(env.AUTH_ORIGIN).origin ? to(page.href) : refuse("wrong_question");
     // Also with a refusal: a session that was opened must not stay without its cookie.
     for (const cookie of res.headers.getSetCookie()) answer.headers.append("Set-Cookie", cookie);
+    if (res.ok) await endSetup(env).catch(() => {}); // The person is in, and the next sign-in tries it again.
     return answer;
   } catch (error) {
     // It throws for a question that is over, because that stops before the sign-in.

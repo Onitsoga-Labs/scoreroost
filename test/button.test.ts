@@ -5,7 +5,6 @@ import { type Repo, deploy, update, updateLink, updateWorkflow } from "../script
 import { BASE, BUILT, CONFIG, GUARDED, type Hands, OPEN, SECRETS, Stop } from "../scripts/install";
 import { readJsonc } from "../scripts/scan-build";
 import { ownCopy, ownCopyBody } from "../site/own-copy";
-import { SHORTEST } from "../worker/setup-password";
 import { BUTTON } from "../worker/website";
 import type { Nights } from "./node";
 
@@ -178,7 +177,7 @@ describe("the first build after the button", () => {
     for (const key of Object.values(cloud.sent!).slice(0, 3)) expect(key).toMatch(/^[\w-]{43}$/);
     expect(cloud.live).toMatchObject({ name: "scoreroost", account_id: ACCOUNT, workers_dev: true, vars: { AUTH_ORIGIN: SITE, MCP_URL: `${SITE}/mcp`, SIGN_IN: "codes" }, d1_databases: [{ database_id: cloud.databases[0]!.uuid }], secrets: { required: ["PLAYER_HASH_KEY", "PLAYER_SECRET_KEY", "BETTER_AUTH_SECRET", "OPS_ROOT_EMAIL"] } });
     expect(cloud.did.slice(-4)).toEqual([`${SITE} scripts/site.tsx`, `${SITE} build`, "d1 migrations", "deploy --secrets-file"]);
-    expect(cloud.said.join("\n")).toContain(`Sign in at ${SITE}/signin with the email address of the owner and the setup password`);
+    expect(cloud.said.join("\n")).toContain(`Sign in at ${SITE}/signin with the setup password`);
   });
 
   it("names everything after the project, and never uses a store outside the EU", async () => {
@@ -395,7 +394,7 @@ describe("the settings of the person", () => {
   it("turn on Cloudflare's login with what its own redirect says, as soon as it is there", async () => {
     expect(await cloud.run()).toBeUndefined();
     expect(cloud.live.vars).toMatchObject({ SIGN_IN: "codes", ACCESS_TEAM: "", ACCESS_AUD: "" });
-    expect(cloud.said.join("\n")).toMatch(/setup password that you gave Cloudflare[^]*Cloudflare's login is off/);
+    expect(cloud.said.join("\n")).toMatch(/setup password that you typed[^]*Cloudflare's login is off/);
     cloud.guard = AUD;
     expect(await cloud.run()).toBeUndefined();
     expect(cloud.live.vars).toMatchObject(guarded);
@@ -503,7 +502,7 @@ it("does nothing outside a build of Cloudflare", async () => {
 it("has its own part in the docs, with every value that a person writes", () => {
   const page = renderToStaticMarkup(ownCopyBody("https://deploy.example.com"));
   const part = page.slice(page.indexOf('id="button"'), page.indexOf('id="people"'));
-  for (const word of ["OPS_ROOT_EMAIL", "SETUP_PASSWORD", "MAIL_FROM", "SIGN_IN", "CUSTOM_DOMAIN", "AUTO_UPDATE", GUARDED.slice(1), "Update ScoreRoost", `${SHORTEST} characters`]) expect(part).toContain(word);
+  for (const word of ["OPS_ROOT_EMAIL", "SETUP_PASSWORD", "MAIL_FROM", "SIGN_IN", "CUSTOM_DOMAIN", "AUTO_UPDATE", GUARDED.slice(1), "Update ScoreRoost"]) expect(part).toContain(word);
   expect(updateWorkflow("https://github.com/example/scoreroost")).toContain("name: Update ScoreRoost");
   // What Cloudflare's Free plan has room for: 5 in an account.
   expect(part).toContain(`Your copy uses ${ours.triggers.crons.length}, so other Workers in the account can use ${5 - ours.triggers.crons.length} at most`);

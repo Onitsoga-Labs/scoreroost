@@ -5,13 +5,13 @@ import { sealed } from "../worker/auth";
 import { REASONS } from "../worker/reasons";
 import { Person, SITE, worker } from "./agent";
 
-/* The one sign-in with the password that the owner of a copy made up at Cloudflare: worker/setup-password.ts. */
+/* The one sign-in with the password that the owner of a copy typed into Cloudflare's form: worker/setup-password.ts. */
 
 const OWNER = "owner@scoreroost.test"; // As vitest.config.ts has it.
 const PASSWORD = "a made-up password for tests";
 const door = async () => (await worker(`${SITE}/api/door`)).json<Door>();
 const type = (who: Person, body: object, headers: object = {}) =>
-  who.open("/auth/setup", { method: "POST", headers: { Origin: SITE, "Content-Type": "application/json", ...headers }, body: JSON.stringify({ email: OWNER, password: PASSWORD, ...body }) });
+  who.open("/auth/setup", { method: "POST", headers: { Origin: SITE, "Content-Type": "application/json", ...headers }, body: JSON.stringify({ password: PASSWORD, ...body }) });
 const answer = async (res: Response) => [res.status, (await res.json<{ error?: string }>()).error];
 const me = async (who: Person) => (await who.open("/api/me")).json<{ email?: string }>();
 const WRONG = [400, "wrong_setup"];
@@ -56,9 +56,9 @@ describe("the setup password of a copy", () => {
     expect(both.sort()).toEqual([200, 400]);
   });
 
-  it("says the same to a wrong address and a wrong password, and opens nothing", async () => {
+  it("opens nothing for a wrong password", async () => {
     const said = [];
-    for (const body of [{ email: "stranger@example.com" }, { password: "a made-up password for test" }, { password: PASSWORD.toUpperCase() }, { password: PASSWORD.replace(" ", "  ") }]) {
+    for (const body of [{ password: "a made-up password for test" }, { password: PASSWORD.toUpperCase() }, { password: PASSWORD.replace(" ", "  ") }]) {
       const res = await type(new Person("x"), body);
       said.push(`${res.status} ${await res.text()} ${res.headers.get("Set-Cookie")}`);
     }
@@ -108,10 +108,12 @@ describe("the setup password of a copy", () => {
 
   it("works from our own page only, and only where there is one", async () => {
     expect(await answer(await type(new Person(OWNER), {}, { Origin: "https://evil.example" }))).toEqual([403, "forbidden"]);
-    expect(await answer(await type(new Person(OWNER), { more: 1 }))).toEqual([400, "bad_request"]);
-    env.SETUP_PASSWORD = "too short";
-    expect(await door()).toMatchObject({ setup: "short" });
-    expect(await answer(await type(new Person(OWNER), { password: "too short" }))).toEqual(WRONG);
+    for (const more of [{ more: 1 }, { email: "stranger@example.com" }]) expect(await answer(await type(new Person(OWNER), more))).toEqual([400, "bad_request"]); // Nobody chooses who the owner is.
+    env.SETUP_PASSWORD = "1"; // Any one will do.
+    expect((await type(new Person(OWNER), { password: "1" })).status).toBe(200);
+    env.SETUP_PASSWORD = " ";
+    expect(await door()).not.toHaveProperty("setup");
+    expect(await answer(await type(new Person(OWNER), { password: " " }))).toEqual(WRONG);
     delete env.SETUP_PASSWORD;
     expect(await door()).not.toHaveProperty("setup");
     expect(await answer(await type(new Person(OWNER), {}))).toEqual([404, "not_found"]);
@@ -120,7 +122,10 @@ describe("the setup password of a copy", () => {
   it("lets nobody in while the copy has no owner, and reads an address with a space around it", async () => {
     env.OPS_ROOT_EMAIL = "";
     expect(await door()).toMatchObject({ setup: "no_owner" });
-    for (const email of [OWNER, ""]) expect((await type(new Person(OWNER), { email })).status).toBe(400);
+    expect(await answer(await type(new Person(OWNER), {}))).toEqual(WRONG);
+    env.OPS_ROOT_EMAIL = "no address";
+    expect(await door()).toMatchObject({ setup: "no_owner" });
+    expect(await answer(await type(new Person(OWNER), {}))).toEqual(WRONG);
     env.OPS_ROOT_EMAIL = ` ${OWNER.toUpperCase()} `;
     expect((await type(new Person(OWNER), {})).status).toBe(200);
   });
