@@ -15,10 +15,13 @@ import { openReceipt, sealReceipt } from "./public-keys";
  */
 export async function erasePlayer(env: Env, app: App, id: string, occurred = Infinity, receipt = false) {
   // The object cuts the time, by the app's own clock, which is ahead of ours in a test app. It says what the time became.
-  const said = await appObject(env, app).erase(id, occurred, app.room);
+  const object = appObject(env, app);
+  const said = await object.erase(id, occurred, app.room);
   if (!("hash" in said)) return said;
-  const { hash, at, ...answer } = said;
+  const { hash, at, in_rooms, ...answer } = { in_rooms: undefined, ...said };
   await recordDeletion(env, app, hash, at);
+  // No yes before every match has heard it. What else there is to know stands in the answer too, because the next one has it no more.
+  if (in_rooms && !(await object.leftRooms(id))) return { refused: "match_not_told" as const, retry_after: 30, ...answer };
   // Not on a refusal: then the player is still here.
   return receipt && !("refused" in answer) ? { ...answer, receipt: sealReceipt(app.id, Date.now(), hash) } : answer;
 }
@@ -39,7 +42,9 @@ export async function eraseGuest(env: Env, app: App, who: Holder) {
   if (!("hash" in said)) return said;
   // The clock of a test app can be ahead of ours.
   if (said.at > early) await recordDeletion(env, app, said.hash, said.at);
-  return "refused" in said ? { refused: said.refused } : { deleted: true as const, ...(said.studio && { studio: true as const }), ...(said.sign_ins && { sign_ins: said.sign_ins }), ...(said.purchase_marks && { purchase_marks: said.purchase_marks }) }; // They can have data in other games of the studio too.
+  if ("refused" in said) return { refused: said.refused };
+  const waits = said.in_rooms && !(await object.leftRooms(typeof who === "string" ? who : who.id));
+  return { deleted: true as const, ...(said.studio && { studio: true as const }), ...(said.sign_ins && { sign_ins: said.sign_ins }), ...(said.purchase_marks && { purchase_marks: said.purchase_marks }), ...(waits && { matches_pending: true as const }) }; // They can have data in other games of the studio too.
 }
 
 /** The same with a fresh proof of a sign-in. The answer never says whether there was a player: the developer's server hears that, as after every deletion. */

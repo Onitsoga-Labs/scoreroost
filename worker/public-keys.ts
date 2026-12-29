@@ -11,7 +11,7 @@ import { LAST_DAY } from "./settings";
 /*
  * What a web page may hold: a public key, which is no secret, and a token for one player. worker/public.ts reads boards with them.
  * A game without a server also holds the secret of each guest that it made, and writes with it: worker/calls/guests.ts.
- * Also the sealed texts of a score card and of a receipt for a deletion. We store none of them, the public key aside.
+ * Also the sealed texts of a score card, of a receipt for a deletion and of a ticket for a module room. We store none of them, the public key aside.
  */
 
 const MOST_PUBLIC_KEYS = 5;
@@ -180,6 +180,11 @@ export function guestOfSecret(app: string, secret: string): Holder | null {
   const [handle, until, ended] = rest as [string, number, number];
   return until > Date.now() ? { id, handle, until, ended } : null;
 }
+
+/* The ticket of a player for one module room: worker/module-ticket.ts. It has no end of its own either, so after a leak a new PLAYER_SECRET_KEY ends these too. */
+const tickets = keyFor("module room ticket 1", "PLAYER_SECRET_KEY");
+export const sealTicket = (text: string) => seal(tickets(), text, randomBytes(NONCE));
+export const openTicket = (sealed: string) => unseal(tickets(), sealed);
 
 /* Sign-in with Google, Apple, Game Center, Play Games or Steam inside a game: worker/calls/sign-in.ts. */
 

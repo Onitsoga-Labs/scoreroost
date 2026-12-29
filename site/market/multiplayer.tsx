@@ -327,6 +327,9 @@ export const multiplayer: Show = {
             <p>
               Your server can also <a href="/docs/match-rules">judge every move</a> in a match where players take turns. It says what each player sees and whose turn is next.
             </p>
+            <p>
+              <b>With your code in the copy:</b> upload one JavaScript file, and it judges the moves there or <a href="/docs/module-rooms">runs the whole match</a> with your own messages and clock. That needs Cloudflare's Workers Paid plan, and it has run in our own tests only.
+            </p>
           </div>
           <div>
             <figure className="sample">

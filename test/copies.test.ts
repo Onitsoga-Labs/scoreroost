@@ -281,7 +281,9 @@ describe("a copy key", () => {
       const [method, path] = one.split(" ") as [string, string];
       const at = path.replace(":key", copy).replace(/:\w+/g, "x");
       const [status, error] = await fetched(copy, at, SITE, { method, ...(method === "POST" || method === "PUT" ? { body: "{}" } : {}) });
-      expect([one, status, error]).toEqual([one, 401, path.startsWith("/v1/public/") ? "bad_public_key" : "bad_key"]);
+      // Only a ticket opens a line of a module room, and it comes with a WebSocket.
+      if (path === "/v1/module-rooms/connect") expect([one, status, error]).toEqual([one, 426, "upgrade_needed"]);
+      else expect([one, status, error]).toEqual([one, 401, path.startsWith("/v1/public/") ? "bad_public_key" : "bad_key"]);
     }
     expect(await fetched(copy, "/v1/studio/export", SITE, { method: "POST" })).toEqual([401, "bad_key"]);
     expect((await get(copy, "/mcp", new URL(env.MCP_URL).origin, { method: "POST", body: "{}" })).status).toBe(401);

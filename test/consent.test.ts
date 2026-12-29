@@ -22,7 +22,7 @@ describe("the list", () => {
     guest_days: { why: "An end date." }, daily_draw_size: { why: "The same number for every player." }, quiet_days: { why: "An end date." }, feedback_days: { why: "An end date." }, ledger_days: { why: "An end date." }, log_days: { why: "An end date." },
     names: "names", checks: "name_checks", check_config: { why: "Words of the developer. They turn no check on." }, show_platforms: "platforms", feedback: "feedback", friends: "friends", online: "online", messages: "inbox", languages: { why: "Which languages the texts of the developer have." }, saves: "saves", unique_visitors: "unique_visitors", studio_from: "studio",
     invites: "play_invites", invite_links: "invite_links", groups: "groups", player_cards: "player_cards", recent_players: "recent_players",
-    creations: "creations", privacy_url: { why: "An address of the developer." }, sign_in: "email_codes", crashes: "crashes", experiments: "experiments", game_versions: "game_versions", rooms: "rooms", ladders: "rooms", tournaments: "tournaments", // The page has a line of its own: sign_in_page.
+    creations: "creations", privacy_url: { why: "An address of the developer." }, sign_in: "email_codes", crashes: "crashes", experiments: "experiments", game_versions: "game_versions", rooms: "rooms", ladders: "rooms", module_rooms: "module_rooms", tournaments: "tournaments", // The page has a line of its own: sign_in_page.
     items: "items", item_use: "worn_items",
     products: { why: "What a purchase gives. It counts none." }, purchases: "purchases",
   };
@@ -83,6 +83,9 @@ describe("the list", () => {
     expect([turnsOn({ recent_players: { days: 90 } }, met), turnsOn({ recent_players: { days: 7 } }, met), turnsOn({ recent_players: true }, { ...met, recent_players: { days: 90 } })]).toEqual([["recent_players"], [], []]);
     expect(lineOf("recent_players").notice).toContain("[7 days]");
     expect(turnsOn({ rules: [{ key: "x", off: true, do: [{ app: "other" }] }] }, {})).toEqual([]);
+    expect(turnsOn({ module_rooms: [{ key: "guess" }] }, { rooms: [{ key: "duel" }] })).toEqual(["module_rooms"]);
+    expect(turnsOn({ module_rooms: [{ key: "guess" }] }, { module_rooms: [{ key: "guess" }] })).toEqual([]);
+    expect(turnsOn({ complete: true, module_rooms: [] }, { module_rooms: [{ key: "guess" }] })).toEqual([]);
   });
 
   it("reaches the notice: each sentence is always in it, read from the app, or asked for with a box", () => {
@@ -94,6 +97,13 @@ describe("the list", () => {
     expect(noticeText([])).toContain(lineOf("scores").notice);
     expect(noticeText([])).not.toContain(lineOf("saves").notice);
     expect(noticeOf(["platforms"])).toEqual([]);
+  });
+
+  it("says that a match can be outside the EU only where a module runs matches", () => {
+    expect(noticeText(["rooms"])).toContain("Databases and backups are stored in the EU. Requests");
+    expect(noticeText(["module_rooms"])).toContain("stored in the EU[, except for matches that are stored near their players].");
+    expect(lineOf("module_rooms").notice).toContain("outside the EU");
+    expect(ABOUT.eu).toContain("except for matches that you choose to store near their players");
   });
 });
 

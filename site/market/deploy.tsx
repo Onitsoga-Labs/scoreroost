@@ -27,7 +27,7 @@ export const deployBody = (button: string) => (
               <p>
                 ScoreRoost is source available. It's free if your whole studio earned less than {FREE_UNDER} in the last 12 months. If it earned {FREE_UNDER} or more, you need a <a href="/docs/license">commercial license</a> to use it in production.
               </p>
-              <p>The deploy button has worked on a real Cloudflare account. No game uses a copy yet, so start with a test game.</p>
+              <p>The deploy button has worked on a real Cloudflare account. The first game has only just started to use a copy, so begin with a test game.</p>
             </>
           ) : (
             <>
@@ -128,7 +128,7 @@ export const deployBody = (button: string) => (
         <dl className="lines">
           <div>
             <dt>One Worker</dt>
-            <dd>It runs the API, the dashboard and the docs. Each game gets its own database inside it, created in the EU. So does each live match.</dd>
+            <dd>It runs the API, the dashboard and the docs. Each game gets its own database inside it, created in the EU. So does each live match, unless you choose to store one near its players.</dd>
           </div>
           <div>
             <dt>One main database</dt>

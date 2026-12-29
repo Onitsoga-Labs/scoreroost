@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { missesOf } from "../worker/live-room/referee";
 import { ROOMS } from "../worker/numbers";
-import { ladder, roomAnswer, roomKind } from "../worker/schemas";
+import { ladder, moduleRoomKind, roomAnswer, roomKind } from "../worker/schemas";
 import { type Element, all, mount, one, settle, words } from "./hooks";
 
 /* The pages of the rooms, pressed without a browser (test/hooks.ts). The server is made up: each test says what it answers. */
@@ -23,7 +23,7 @@ vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload:
 vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
-const PAGES = import.meta.glob<Record<string, any>>("../src/{live-rooms,room-forms,ratings}.tsx");
+const PAGES = import.meta.glob<Record<string, any>>("../src/{live-rooms,room-forms,module-rooms,ratings}.tsx");
 const page = (name: string) => PAGES[`../src/${name}.tsx`]!();
 
 type Call = { url: string; method: string; body: any };
@@ -46,10 +46,10 @@ const field = (tree: unknown, label: string) => all(tree, ({ props }) => typeof 
 const posts = () => calls.filter(({ method }) => method === "POST");
 
 const DUEL = { ...roomKind.parse({ key: "duel", title: "Duel", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 30 }), reads: "A match for 2 players." };
-const MODULE = { hash: "0a1b2c3d".padEnd(64, "0"), bytes: 2000, uploaded_at: "2026-12-28T12:00:00.000Z", fault: null };
+const MODULE = { hash: "0a1b2c3d".padEnd(64, "0"), bytes: 2000, uploaded_at: "2026-12-28T12:00:00.000Z", can: { judge: true, room: false, rules: null }, fault: null };
 const COUNTS = { open: 1, running: 2, waits: 1, ended_7d: 40, disputed_7d: 2, stopped_7d: 0, too_long_7d: 0, rules_failed_7d: 0 };
 const NUMBERS = { ...COUNTS, kinds: { duel: COUNTS }, ladders: [], list: [], next: null };
-const EMPTY = { streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [], rooms: [], ladders: [] };
+const EMPTY = { streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [], rooms: [], ladders: [], module_rooms: [] };
 const BOARD = { key: "ratings", title: "Ratings", mode: "latest", order: "high", ties: "shared", archived: false };
 
 beforeEach(() => {
@@ -374,34 +374,50 @@ it("counts the matches that ended because the server gave no good answer, and le
   expect(mine.out.props.to).toBe("/app/a1/rooms#rules");
 });
 
-it("takes the module that judges the moves, says what went wrong with it, and asks before it goes", async () => {
+/** The two parts about the developer's module, on a page that was just opened. */
+const moduleParts = async () => {
   const { RoomsPage } = await page("live-rooms");
+  const view = show(() => RoomsPage());
+  await settle();
+  const parts = inside(one(loaded(view.out), "ModuleParts"));
+  await settle();
+  return {
+    mine: () => inside(one(parts.out, "YourModule")),
+    rooms: async () => {
+      const rooms = inside(one(parts.out, "RoomsOfModule"));
+      await settle();
+      return rooms;
+    },
+    has: (name: string) => has(parts.out, name),
+  };
+};
+const choose = async (tree: unknown) => {
+  const upload = inside(one(tree, "Upload"));
+  one(upload.out, "input").props.onChange({ target: { files: [new Blob(["x"])], value: "" } });
+  await settle();
+};
+const puts = () => calls.filter(({ method }) => method === "PUT").map(({ url }) => url);
+
+it("takes the module that judges the moves, says what went wrong with it, and asks before it goes", async () => {
   let now: object = { possible: false, module: null };
   let kinds: object[] = [DUEL];
   answer = ({ url, method }) => (method === "PUT" ? { result: "saved", module: MODULE } : method === "DELETE" ? { removed: true } : url.endsWith("/setup") ? { ...EMPTY, rooms: kinds } : url.endsWith("/rules-module") ? now : NUMBERS);
-  const part = async () => {
-    const view = show(() => RoomsPage());
-    await settle();
-    const mine = inside(one(loaded(view.out), "OwnRules"));
-    await settle();
-    return mine;
-  };
-  expect((await part()).out).toBe(null); // No kind has rules of its own.
+  expect((await moduleParts()).has("YourModule")).toBe(false); // No kind has rules of its own.
   kinds = [{ ...DUEL, referee: "rules" }];
-  let mine = await part();
+  let mine = (await moduleParts()).mine();
   expect(words(loaded(mine.out))).toContain("Workers Paid");
-  expect(has(loaded(mine.out), "Button")).toBe(false);
+  expect([has(loaded(mine.out), "Button"), has(loaded(mine.out), "Upload")]).toEqual([false, false]);
   now = { possible: true, module: null };
-  mine = await part();
-  const choose = () => one(loaded(mine.out), "input").props.onChange({ target: { files: [new Blob(["x"])], value: "" } });
-  choose();
-  await settle();
-  expect(calls.find(({ method }) => method === "PUT")!.url).toBe("/api/apps/a1/rules-module");
-  expect(tell.mock.lastCall![0]).toContain("is uploaded");
+  mine = (await moduleParts()).mine();
+  await choose(loaded(mine.out));
+  expect(puts()).toEqual(["/api/apps/a1/rules-module"]);
+  expect(tell.mock.lastCall![0]).toBe("The module is uploaded. It judges each match that starts from now on.");
   now = { possible: true, module: { ...MODULE, fault: { at: MODULE.uploaded_at, because: "views" } } };
-  mine = await part();
+  mine = (await moduleParts()).mine();
   expect(words(loaded(mine.out))).toContain("0a1b2c3d");
   expect(words(loaded(mine.out))).toContain("up to 4 KB each");
+  expect(words(loaded(mine.out))).toContain("Judges movesyesRuns roomsnoRules versionnone");
+  expect(has(loaded(mine.out), "Pick")).toBe(false); // It runs no room, so no older one is open.
   press(loaded(mine.out), "Remove");
   await settle();
   expect(calls.some(({ method }) => method === "DELETE")).toBe(false);
@@ -409,8 +425,85 @@ it("takes the module that judges the moves, says what went wrong with it, and as
   await settle();
   expect(calls.some(({ method }) => method === "DELETE")).toBe(true);
   app.may = { read: true };
-  mine = await part();
-  expect([has(loaded(mine.out), "Button"), has(loaded(mine.out), "p", "An owner or an admin")]).toEqual([false, true]);
+  mine = (await moduleParts()).mine();
+  expect([has(loaded(mine.out), "Button"), has(loaded(mine.out), "Upload"), has(loaded(mine.out), "p", "An owner or an admin")]).toEqual([false, false, true]);
+});
+
+const NEST = { ...moduleRoomKind.parse({ key: "nest", title: "Nest", place: "near" }), reads: "Your module runs it." };
+const RUNS = { ...MODULE, can: { judge: false, room: true, rules: "7" } };
+
+it("says what a module room is and what it needs, and offers the buttons only to who may press them", async () => {
+  answer = ({ url }) => (url.endsWith("/setup") ? EMPTY : url.endsWith("/rules-module") ? { possible: true, module: null } : NUMBERS);
+  let rooms = await (await moduleParts()).rooms();
+  expect(words(rooms.out)).toContain("a webhook with the event room.result and Cloudflare's Workers Paid plan.");
+  expect(one(rooms.out, "Go").props.to).toBe("+new?module");
+  expect(has(rooms.out, "Upload")).toBe(true);
+  expect(calls.some(({ url }) => url.endsWith("/module-rooms"))).toBe(false); // Nothing to count yet.
+  app.may = { read: true };
+  rooms = await (await moduleParts()).rooms();
+  expect([has(rooms.out, "Go"), has(rooms.out, "Upload"), has(rooms.out, "p", "An owner or an admin")]).toEqual([false, false, true]);
+});
+
+it("shows how many module rooms are open, which results wait and what failed, and turns a kind off", async () => {
+  let module: object = MODULE; // It judges, and runs no room.
+  let hooks: object[] = [];
+  answer = ({ url, method }) =>
+    method === "POST" ? { saved: true } : url.endsWith("/setup") ? { ...EMPTY, module_rooms: [NEST] } : url.endsWith("/rules-module") ? { possible: true, module } : url.endsWith("/webhooks") ? { webhooks: hooks, messages: [] }
+      : { open: 3, results: { waiting: 2, since: "2026-12-28T11:00:00.000Z" }, fault: { at: MODULE.uploaded_at, because: "webhook_503" } };
+  let rooms = await (await moduleParts()).rooms();
+  expect([has(rooms.out, "State", "No module runs rooms yet"), has(rooms.out, "State", "No webhook takes results")]).toEqual([true, true]);
+  module = RUNS;
+  hooks = [{ id: "h1", url: "https://rules.example/results", events: ["room.result"], off: false }];
+  rooms = await (await moduleParts()).rooms();
+  expect([has(rooms.out, "State", "No module runs rooms yet"), has(rooms.out, "State", "No webhook takes results")]).toEqual([false, false]);
+  const numbers = loaded(rooms.out);
+  expect(all(numbers, ({ type }) => (type as { name?: string }).name === "Figure").map(({ props }) => props.n)).toEqual([3, 2]);
+  expect(all(numbers, ({ type }) => (type as { name?: string }).name === "When").map(({ props }) => props.time)).toEqual(["2026-12-28T11:00:00.000Z", MODULE.uploaded_at]);
+  expect(words(numbers)).toContain("We sent a result to your webhook. Your server answered 503.");
+  const line = inside(one(rooms.out, "KindLine"));
+  expect(all(line.out, ({ props }) => !!props.to)[0]!.props.to).toBe("nest?module");
+  one(line.out, "Switch").props.onChange(false);
+  await settle();
+  const { reads: _, ...nest } = NEST;
+  expect(posts().at(-1)!.body).toEqual({ module_rooms: [{ ...nest, off: true }], check: false });
+});
+
+it("shows what the file can do, and asks what open module rooms do before it takes a new one", async () => {
+  answer = ({ url, method }) => (method === "PUT" ? { result: "saved", module: RUNS } : url.endsWith("/setup") ? { ...EMPTY, module_rooms: [NEST] } : url.endsWith("/rules-module") ? { possible: true, module: RUNS } : url.endsWith("/webhooks") ? { webhooks: [], messages: [] } : { open: 1, results: { waiting: 0, since: null }, fault: null });
+  const mine = (await moduleParts()).mine();
+  expect(words(loaded(mine.out))).toContain("Judges movesnoRuns roomsyesRules version7");
+  await choose(loaded(mine.out));
+  expect(tell.mock.lastCall![0]).toBe("The module is uploaded. New module rooms use it.");
+  one(loaded(mine.out), "Pick").props.onChange("follow");
+  await settle();
+  await choose(loaded(mine.out));
+  expect(puts()).toEqual(["/api/apps/a1/rules-module", "/api/apps/a1/rules-module?older=follow"]);
+  expect(tell.mock.lastCall![0]).toBe("The module is uploaded. Open module rooms move to it.");
+});
+
+it("saves a module room kind near its players only after a yes to the warning, with the usual close codes", async () => {
+  const { EditRoomKind } = await page("room-forms");
+  const { CLOSES } = await page("room-forms");
+  expect(Object.fromEntries(CLOSES.map(([name, usual]: [string, number]) => [name, usual]))).toEqual(moduleRoomKind.parse({ key: "a", title: "A" }).close);
+  query = "module";
+  answer = ({ method }) => (method === "POST" ? { saved: true, module_rooms: [{ key: "nest", reads: "Your module runs it." }] } : EMPTY);
+  const edit = inside(show(() => EditRoomKind()).out);
+  await settle();
+  const form = inside(loaded(edit.out));
+  const item = () => one(form.out, "RoomSheet").props.item;
+  field(form.out, "Title").onChange("Nest");
+  await settle();
+  expect(moduleRoomKind.parse(item())).toEqual(moduleRoomKind.parse({ key: "nest", title: "Nest" }));
+  field(form.out, "Where a match is stored").onChange("near");
+  await settle();
+  expect(words(form.out)).toContain("Matches of this kind are stored near your players, which can be outside the EU, until they are over. Cloudflare can keep a backup of them for up to 30 days. Say so in your privacy notice.");
+  expect([item(), one(form.out, "RoomSheet").props.lacks]).toEqual([null, "Tick the box about your privacy notice."]);
+  one(form.out, "Check", (props) => props.label === "Our privacy notice will say this").props.onChange(true);
+  await settle();
+  expect(item().place).toBe("near");
+  field(form.out, "Noisy").onChange("12");
+  await settle();
+  expect([item(), one(form.out, "RoomSheet").props.lacks]).toEqual([null, "One field under More is not right yet."]);
 });
 
 it("offers a ladder only the boards that can show ratings, and says in words why another one can't", async () => {

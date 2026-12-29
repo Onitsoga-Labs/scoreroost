@@ -206,7 +206,7 @@ const NEED_ROOM: Calls = {
   setTotal: () => [{ counter: "all", set: 1 }, BUDGET],
   fromStudio: () => ["other", 1, { player: "p", action: "go", amount: 1 }, BUDGET],
   saveWebhook: () => [{ url: "https://game.example/hook", events: ["level.up"] }, BUDGET],
-  saveModule: () => ["export default () => 1", BUDGET],
+  saveModule: () => ["export default () => 1", { judge: true, room: false, rules: null }, BUDGET],
   newSecret: () => ["AAAAAAAAAAAAAAAA", BUDGET],
   addSigningKey: () => [BUDGET],
   sendAgain: () => [1, BUDGET],
@@ -337,11 +337,12 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
  * What a room asks of its app: a running match counts what it used also on a full day, and hears then that it has to end, and a result waits for the next day. A group from the line gets its refusal in a field of its own: test/rooms.test.ts.
  * `setDevice` needs a key in D1 before it writes, and `removeDevice` a device: test/push.test.ts.
  * `rulesFailed` writes over one row of a webhook, after a question that got no good answer: test/rules.test.ts.
- * `moduleFailed` does the same to the row of the module, once a minute: test/rules.test.ts.
  * `setChildren` takes away where players play when an app is made for children, and writes one mark: test/sources.test.ts.
+ * `openModuleRoom` and `moduleRoomTicket` ask for room only for a new room and for somebody new in one. The others of a module room take away, or are what such a room and an upload say: test/module-room-deletion.test.ts.
+ * `moduleFailed` does the same to the row of the module, once a minute: test/rules.test.ts.
  * `setMailCode` writes one row for each mail, and the number of mails is the limit: test/player-mail.test.ts.
  */
-const BY_THEMSELVES = ["moduleFailed", "setMailCode", "setChildren", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "namesBack", "forward", "resetClock", "connectSteam", "newSteamKey", "addCrash", "roomFromLine", "roomStarts", "roomReport", "roomOver", "unseat", "roomTurn", "roomRemind", "setDevice", "removeDevice", "rulesFailed"];
+const BY_THEMSELVES = ["openModuleRoom", "moduleRoomTicket", "cutModuleRoom", "endModuleRoom", "followModule", "moduleRoomReport", "moduleFailed", "setChildren", "setMailCode", "endSecrets", "countKey", "recordAll", "replay", "play", "simulate", "countOpen", "countSegments", "restorePart", "namesBack", "forward", "resetClock", "connectSteam", "newSteamKey", "addCrash", "roomFromLine", "roomStarts", "roomReport", "roomOver", "unseat", "roomTurn", "roomRemind", "setDevice", "removeDevice", "rulesFailed"];
 
 const callOf = (made: Fixture, method: string, args: unknown[]) => runInDurableObject(made.app, (app) => (app as unknown as Record<string, (...args: unknown[]) => Promise<any>>)[method]!(...args));
 

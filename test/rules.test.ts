@@ -658,7 +658,7 @@ describe("what a result is worth", () => {
 
 /** The rules of the same game as a file. The room asks this copy of them, and never the server. */
 const CODE = `export default ${nim}`;
-const upload = (game: Game, code = CODE) => inApp(game, (_, object) => object.saveModule(code, LOTS));
+const upload = (game: Game, code = CODE) => inApp(game, (_, object) => object.saveModule(code, { judge: true, room: false, rules: null }, LOTS));
 /** A match that begins with the module, while the webhook would answer everything wrong. */
 async function judged(code = CODE, kind: object = NIM) {
   const judge = server(() => ({ void: "wrong_judge" }));

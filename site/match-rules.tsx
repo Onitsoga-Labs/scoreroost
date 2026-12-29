@@ -45,6 +45,9 @@ export const matchRules: Page = {
       <p>
         Other games are easier with another <a href="/docs/rooms#result">referee</a>. For a match among friends, <code>agree</code> needs no server at all. If nothing is hidden and it's enough to check the moves at the end, take <code>server</code>. It calls your server once for each match instead of once for each move.
       </p>
+      <p>
+        If your code should also send the messages and keep the clocks by itself, without a room kind of ours, that's a <a href="/docs/module-rooms">module room</a>.
+      </p>
 
       <h2 id="fit">Fit it to your game</h2>
       <p>ScoreRoost keeps the seats, the clocks and the connections. What a move means is up to your server, and so is who moves next:</p>

@@ -127,9 +127,30 @@ it("takes the module that judges matches after a yes, and no answer of an agent 
   expect(await said(res)).toEqual([200, { saved: "rules_module", next: expect.any(String) }]);
   expect(await last()).toEqual({ what: expect.stringMatching(/^rules_module\.save [0-9a-f]{8}$/), ...by() });
   const { body } = await agent.use("get_status", { app: game });
-  expect(body.rules_module).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{64}$/), bytes: 45, uploaded_at: expect.any(String), fault: null });
+  expect(body.rules_module).toEqual({ hash: expect.stringMatching(/^[0-9a-f]{64}$/), bytes: 45, uploaded_at: expect.any(String), can: { judge: true, room: false, rules: null }, fault: null });
   expect(JSON.stringify([body, (await agent.use("get_setup", { app: game })).body])).not.toContain("swordfish");
   expect((await use(await link("rules_module", { app: game, ...YES }), "x".repeat(1024 * 1024 + 1))).status).toBe(413);
+});
+
+it("asks what open module rooms do when it takes a new module", async () => {
+  const file = 'export function room() { return { state: null }; }\nexport const rules = "1";';
+  const asked = await agent.use("make_link", { for: "rules_module", app: game, older: "follow" });
+  expect(asked.body).toMatchObject({ error: "ask_first", ask: expect.stringContaining("move to this version") });
+  expect((await agent.use("make_link", { for: "rules_module", app: game })).body.ask).toContain("keep their version");
+  expect(await said(await use(await link("rules_module", { app: game, older: "follow", ...YES }), file))).toEqual([200, { saved: "rules_module", next: expect.any(String) }]);
+  expect(await refused("icon", { app: game, older: "keep" })).toBe("bad_request");
+});
+
+it("stores a module room near its players only for who manages everything, after their person said yes", async () => {
+  const module_rooms = [{ key: "nest", title: "Nest", place: "near" }];
+  const first = await agent.use("save_setup", { app: game, module_rooms });
+  expect(first.body).toMatchObject({ error: "ask_first", message: expect.stringContaining("near_agreed: true") });
+  expect(first.body.ask).toContain("`nest`: Matches of this kind are stored near your players, which can be outside the EU, until they are over. Cloudflare can keep a backup of them for up to 30 days. Say so in your privacy notice.");
+  const some = new Agent("Some");
+  await some.ask(ann);
+  expect((await some.use("save_setup", { app: game, module_rooms })).body.error).toBe("not_managing");
+  expect((await agent.use("save_setup", { app: game, module_rooms, near_agreed: true })).body).toMatchObject({ saved: true });
+  expect((await agent.use("save_setup", { app: game, module_rooms })).body).toMatchObject({ saved: true }); // Stored near already: it asks once.
 });
 
 it("gives a secret once, as text and never in the chat", async () => {

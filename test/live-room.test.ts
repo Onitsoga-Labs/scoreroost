@@ -272,6 +272,18 @@ describe("the end", () => {
     }
   });
 
+  it("closes a match when the last day of the service is over", async () => {
+    const game = await duel();
+    const both = await pair(game);
+    await env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES ('last_day', ?)").bind(new Date(start - DAY).toISOString().slice(0, 10)).run();
+    try {
+      await finish(both);
+      expect(last(both.one)).toMatchObject({ type: "ended", why: "closed", counts: false });
+    } finally {
+      await env.DB.prepare("DELETE FROM ops_setting WHERE name = 'last_day'").run();
+    }
+  });
+
   it("ends a running match at its limit", async () => {
     const game = await duel();
     const { room, one } = await pair(game);

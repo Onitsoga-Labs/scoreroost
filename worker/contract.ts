@@ -5,7 +5,7 @@ import type { Role } from "./gate";
 import type { CopyLimits, Known, Per, Plan, Product } from "./guard-words";
 import type { NEEDED, SHOTS } from "./listing-words";
 import type { looksOf } from "./looks";
-import type { BoardInput, FeedbackInput, BoardSettings, Gift, Shown, CounterInput, CurrencyInput, GoalInput, LadderInput, TournamentInput, LeagueInput, NameSettings, RoomKindInput, ProductInput, PushSetting, RuleInput, SegmentInput, SignInNow, StreakInput, Json, Provider, Way, TemplateInput, profile, purchaseSettings, GameVersions } from "./schemas";
+import type { BoardInput, FeedbackInput, BoardSettings, Gift, Shown, CounterInput, CurrencyInput, GoalInput, LadderInput, ModuleRoomKindInput, TournamentInput, LeagueInput, NameSettings, RoomKindInput, ProductInput, PushSetting, RuleInput, SegmentInput, SignInNow, StreakInput, Json, Provider, Way, TemplateInput, profile, purchaseSettings, GameVersions } from "./schemas";
 import type { Texts } from "./texts";
 import type { SecretKind } from "./which-key";
 import type { CreationReason } from "./numbers";
@@ -466,7 +466,7 @@ export type Segments = { segments: { segment: string; title: string; reads: stri
  * `online` in the setup: whether friends see who of them is online. Any change needs the right to manage. The answer of a check and of a save has `online: { reads, result }`.
  * It needs `friends`, now or in the same save: else 409 friends_off. `friends: null` turns it off too, and the answer then has a line for both. Off ends what each player chose, so ask before that.
  */
-export type Rewards = { segments: SegmentLine[]; streaks: StreakLine[]; currencies: CurrencyLine[]; goals: GoalLine[]; counters: CounterLine[]; rules: RuleLine[]; leagues: LeagueLine[]; guest_days: number; daily_draw_size: number; quiet_days: number; feedback_days: number; ledger_days: number; log_days: number; names: NameSettings | null; checks: { names: boolean; feedback: boolean; calls: boolean; country: boolean; unseen: boolean }; check_config: CheckConfig; show_platforms: boolean; feedback: boolean; friends: "codes" | "open" | null; friends_ending: boolean; online: boolean; privacy_url: string | null; unique_visitors: boolean; sign_in: SignInNow; saves: SavesSetup | null; teams: { size: number } | null; studio_from: string[]; creations: CreationsSetup | null; creations_end_at: string | null; config: ConfigLine[]; flow: FlowLine[]; crashes: boolean; experiments: { key: string }[]; game_versions: GameVersions | null; products: ProductInput[]; purchases: z.output<typeof purchaseSettings> | null; messages: { inbox_days: number; push: PushSetting | null } | null; templates: TemplateLine[]; languages: string[]; rooms: RoomKindLine[]; ladders: LadderLine[]; items: ItemLine[]; tournaments: TournamentLine[] } & SocialSetup;
+export type Rewards = { segments: SegmentLine[]; streaks: StreakLine[]; currencies: CurrencyLine[]; goals: GoalLine[]; counters: CounterLine[]; rules: RuleLine[]; leagues: LeagueLine[]; guest_days: number; daily_draw_size: number; quiet_days: number; feedback_days: number; ledger_days: number; log_days: number; names: NameSettings | null; checks: { names: boolean; feedback: boolean; calls: boolean; country: boolean; unseen: boolean }; check_config: CheckConfig; show_platforms: boolean; feedback: boolean; friends: "codes" | "open" | null; friends_ending: boolean; online: boolean; privacy_url: string | null; unique_visitors: boolean; sign_in: SignInNow; saves: SavesSetup | null; teams: { size: number } | null; studio_from: string[]; creations: CreationsSetup | null; creations_end_at: string | null; config: ConfigLine[]; flow: FlowLine[]; crashes: boolean; experiments: { key: string }[]; game_versions: GameVersions | null; products: ProductInput[]; purchases: z.output<typeof purchaseSettings> | null; messages: { inbox_days: number; push: PushSetting | null } | null; templates: TemplateLine[]; languages: string[]; rooms: RoomKindLine[]; ladders: LadderLine[]; module_rooms: ModuleRoomKindLine[]; items: ItemLine[]; tournaments: TournamentLine[] } & SocialSetup;
 /**
  * Game saves, or null when they are off and none is left. `from`: who may save, or null while they are off. The setup takes `saves: { from, room_mb }` or null, and any change needs the right to manage.
  * `bytes`: of all saves. `guest_bytes`: of them, those of players that games made, which can have half of the room. 1 MB is 1,000,000 bytes.
@@ -487,7 +487,7 @@ export type FlowLine = { currency: string; source: string; given: number; taken:
  * `docs` is a whole address. `for_children` beside it is a question: the profile does not say yet if the app is made for children, and what this turns on is not for them.
  */
 export type FeatureNeed = { feature: string; needs: "ask" | "object" | "notice" | "nothing"; who: string; why: string; todo: string; docs: string };
-export type SavedRewards = { saved: boolean; needs?: FeatureNeed[]; for_children?: string } & Record<Exclude<keyof Rewards, "guest_days" | "daily_draw_size" | "quiet_days" | "feedback_days" | "ledger_days" | "log_days" | "names" | "checks" | "check_config" | "show_platforms" | "feedback" | "friends" | "friends_ending" | "online" | "privacy_url" | "unique_visitors" | "sign_in" | "saves" | "teams" | "studio_from" | "creations" | "creations_end_at" | "purchases" | "config" | "flow" | "segments" | "messages" | "languages" | "crashes" | "experiments" | "game_versions" | "rooms" | "ladders" | "tournaments" | keyof SocialSetup> | "boards", { key: string; reads: string; result: "created" | "changed" | "same" }[]> & { segments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; rooms?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; ladders?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; tournaments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; config?: { key: string; reads: string; result: "created" | "changed" | "same" | "removed" }[]; check_config?: { key: AppPart; reads: string; result: "changed" | "same" }[]; experiments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; game_versions?: { reads: string; result: "changed" | "same" } };
+export type SavedRewards = { saved: boolean; needs?: FeatureNeed[]; for_children?: string } & Record<Exclude<keyof Rewards, "guest_days" | "daily_draw_size" | "quiet_days" | "feedback_days" | "ledger_days" | "log_days" | "names" | "checks" | "check_config" | "show_platforms" | "feedback" | "friends" | "friends_ending" | "online" | "privacy_url" | "unique_visitors" | "sign_in" | "saves" | "teams" | "studio_from" | "creations" | "creations_end_at" | "purchases" | "config" | "flow" | "segments" | "messages" | "languages" | "crashes" | "experiments" | "game_versions" | "rooms" | "ladders" | "module_rooms" | "tournaments" | keyof SocialSetup> | "boards", { key: string; reads: string; result: "created" | "changed" | "same" }[]> & { segments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; rooms?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; ladders?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; module_rooms?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; tournaments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; config?: { key: string; reads: string; result: "created" | "changed" | "same" | "removed" }[]; check_config?: { key: AppPart; reads: string; result: "changed" | "same" }[]; experiments?: { key: string; reads: string; result: "created" | "changed" | "same" }[]; game_versions?: { reads: string; result: "changed" | "same" } };
 /** What the events of the log count, with the setup of now and with the draft. Counts only. */
 export type Counted = {
   points: { currency: string; amount: number; players: number }[];
@@ -543,15 +543,20 @@ export type SigningKeys = { keys: SigningKeyLine[] };
 export type WebhookLine = { id: string; url: string; events: string[]; off: boolean; failing_since: string | null; rules_fault?: { at: string; status: number | null; because: string } | null };
 /**
  * GET /api/apps/:app/rules-module → RulesModule: the module that judges matches in place of the webhook. For who may read.
- * PUT …/rules-module, the file as the body → { result, module }, for who may manage. 409 `module_off` where the copy can't run one, 422 `bad_module`.
+ * PUT …/rules-module?older=keep|follow, the file as the body → { result, module }, for who may manage. `older`: what module rooms do that run with an older version. 409 `module_off` where the copy can't run one, 422 `bad_module`.
  * DELETE …/rules-module → { removed }, for who may clear. No answer has the code.
  */
 /** What a module of the developer can do: judge moves (`export default`), run a room (`export function room`), or both. `rules`: the version that all pages of a room must share. */
 export type ModuleCan = { judge: boolean; room: boolean; rules: string | null };
-/** `hash`: which version it is. `fault`: the last question without a good answer, as `rules_fault` below, and its `because` can also be `threw`. */
-export type ModuleLine = { hash: string; bytes: number; uploaded_at: string; fault: { at: string; because: string } | null };
+/** `hash`: which version it is. `can`: what it exports. `fault`: the last question without a good answer, as `rules_fault` below, and its `because` can also be `threw`. */
+export type ModuleLine = { hash: string; bytes: number; uploaded_at: string; can: ModuleCan; fault: { at: string; because: string } | null };
 /** `possible`: this copy can run one. */
 export type RulesModule = { possible: boolean; module: ModuleLine | null };
+/**
+ * GET /api/apps/:app/module-rooms → ModuleRooms, for who may read: the rooms that the module runs alone, as counts. No room, no player and no state is ever in it.
+ * `results`: rooms that wait for the webhook with `room.result` to take theirs, and since when the oldest one does. `fault`: what last went wrong with that webhook, or with the module in such a room.
+ */
+export type ModuleRooms = { open: number; results: { waiting: number; since: string | null }; fault: { at: string; because: string } | null };
 export type MessageLine = { number: number; webhook: string; type: string; created_at: string; state: "waiting" | "sent" | "failed"; tries: number; status: number | null; next_try_at: string | null };
 export type Webhooks = { webhooks: WebhookLine[]; messages: MessageLine[] };
 
@@ -734,6 +739,7 @@ export type PurchasesOfPlayer = { purchases: PurchaseShown[] };
  * The kinds and the ladders are in the setup, as `rooms` and `ladders`: GET and POST /api/apps/:app/setup.
  */
 export type RoomKindLine = RoomKindInput & { reads: string };
+export type ModuleRoomKindLine = ModuleRoomKindInput & { reads: string };
 export type LadderLine = LadderInput & { reads: string };
 export type TournamentLine = TournamentInput & { reads: string };
 export type RoomState = "open" | "running" | "waits" | "over";

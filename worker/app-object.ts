@@ -65,6 +65,8 @@ import * as finds from "./app-object/find-match";
 import { NO_SOURCES, noSources, setChildren } from "./app-object/sources";
 import * as standIns from "./app-object/stand-ins";
 import { countPlayers } from "./app-object/ways";
+import type { ModuleCan } from "./contract";
+import * as modules from "./app-object/module-rooms";
 import * as rooms from "./app-object/rooms";
 import { dropModule, moduleFailed, moduleHash, moduleNow, moduleOf, saveModule } from "./app-object/rules-module";
 import * as cups from "./app-object/tournament";
@@ -94,8 +96,9 @@ import { connectSteamApp, letGoOfSteam, signInIdsOf, steamForAlarm, steamOff } f
 import type { SteamAccount } from "./steam-deleted";
 import { WAIT as STEAM_WAIT, isPaused, removeScore, setScore, unlock } from "./steam";
 import { report } from "./report";
-import { type BoardInput, type CodeBatchInput, type CrashMark, type CreationChange, type CreationDecision, type CreationQueue, type CreationsPart, type CupResult, type FeedbackInput, type FeedbackPart, type GameCrash, type ImportBatch, type ImportProgress, type MessageSend, type NameDecision, type NewsInput, type PlayerMessage, type PushChoice, type PushDevice, type NewCreation, type newPasskey, onlyNamesOff, type passkeyAnswer, type passkeySite, type RoomResult, type Play, type PointsPart, type SaveInput, type Setup, type Shown, type SignedInBy, type Simulate } from "./schemas";
-import { MOST_AHEAD_DAYS, ONLINE } from "./numbers";
+import { type BoardInput, type CodeBatchInput, type CrashMark, type CreationChange, type CreationDecision, type CreationQueue, type CreationsPart, type CupResult, type FeedbackInput, type FeedbackPart, type GameCrash, type ImportBatch, type ImportProgress, type MessageSend, type NameDecision, type NewsInput, type PlayerMessage, type PushChoice, type PushDevice, type NewCreation, type NewModuleRoom, type newPasskey, onlyNamesOff, type passkeyAnswer, type passkeySite, type RoomResult, type Play, type PointsPart, type SaveInput, type Setup, type Shown, type SignedInBy, type Simulate } from "./schemas";
+import type { AppCalls, AppWords, RoomReport } from "./module-room-shapes";
+import { MODULE_ROOMS, MOST_AHEAD_DAYS, ONLINE } from "./numbers";
 import { settings } from "./settings";
 import { type Away, gate, receive, setStudio, studioApps, picturesOf, studioFrom } from "./studio";
 import { countReport } from "./meter";
@@ -113,8 +116,11 @@ export const CONNECT = "Connect";
 export const PROTOCOL = "scoreroost";
 /** In the place of the wakes in a row: the alarm sleeps because the day is full, and not because something failed. */
 const FULL_DAY = -1;
-/** What a reset of a test app keeps: the setup, the webhooks, and what the app used, or a reset would give a new budget. Of news and codes it keeps only what the developer made: `resetClock` puts their counts back. */
-const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "module", "usage_day", "source_day", "open_day", "visitor_day", "key_day", "news", "code_batch", "code_once"];
+/** What a reset of a test app keeps: the setup, the webhooks, and what the app used, or a reset would give a new budget. Of news and codes it keeps only what the developer made: `resetClock` puts their counts back. The module rooms stay until they heard that they end. */
+const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "module", "usage_day", "source_day", "open_day", "visitor_day", "key_day", "news", "code_batch", "code_once", "module_room", "module_guest"];
+
+/** What somebody needs to post to a webhook: worker/webhooks.ts. */
+const hookOf = (found: Endpoint | undefined): Hook | null => (found ? { id: found.id, url: found.url, version: found.version, changed: found.changed, oldest: found.oldest } : null);
 
 /** The calls to the outside that one wake can still make. */
 type Calls = { left: number };
@@ -319,6 +325,17 @@ export class AppObject extends DurableObject<Env> {
       return "hash" in said ? { ...said, at } : said;
     });
   }
+  /** After a deletion with `in_rooms`: whether every module room heard of it. It waits some seconds for them, and the alarm goes on after that. */
+  async leftRooms(id: string) {
+    await this.#heard(modules.leaving(this.store, id));
+    return modules.leaving(this.store, id).length === 0;
+  }
+  /** Waits until these module rooms heard what waits for them, or as long as a call can. */
+  async #heard(ids: string[]) {
+    const wipes = this.#wipes;
+    if (ids.length) await modules.within<unknown>(MODULE_ROOMS.told * SECOND, Promise.all(ids.map((id) => modules.tell(this.env, this.store, id, () => wipes !== this.#wipes))).catch(this.#notTold), null);
+  }
+  #notTold = (error: Error) => report({ event: "alarm_failed", job: "rooms", app: this.ctx.id.name, name: error.name, message: error.message });
 
   /** A guest's things go to another player: merge.ts. */
   async merge(id: string, sent: MergeInput, key: string, budget: Room) {
@@ -850,8 +867,14 @@ export class AppObject extends DurableObject<Env> {
   override webSocketError() {}
 
   /** Closes the connections that came with one public key, or all: what the Worker stopped in D1. The rooms of the app hear of it too. */
-  closeOnline(key?: string) {
+  async closeOnline(key?: string) {
     closeAll(this.ctx, key === undefined ? undefined : keyTag(key));
+    // Only the developer's server lets somebody into a module room, so a public key says nothing about one.
+    if (key === undefined && !this.#gone && !this.store.away() && modules.hasRooms(this.store)) {
+      this.store.change(this.store.now(), () => modules.endThem(this.store));
+      this.#sendWords();
+      await this.#keep();
+    }
     if (this.#gone || this.store.away() || !this.store.extras || !rulesOf(this.store).rooms.length) return;
     this.store.change(this.store.now(), () => rooms.closeRooms(this.store, key));
     this.#sendWords();
@@ -962,7 +985,68 @@ export class AppObject extends DurableObject<Env> {
   /** Before `wipe`: ends what the rooms still keep, some at a time: worker/live.ts. */
   async endRecords(after: string) {
     if (this.#gone || (await this.#isPast())) return null; // Nothing is left, or these are the rooms of an earlier day.
-    return rooms.endRecords(this.env, this.ctx.id.name!, this.store, after);
+    const own = "module ";
+    const next = after.startsWith(own) ? null : await rooms.endRecords(this.env, this.ctx.id.name!, this.store, after);
+    if (next !== null || !modules.hasRooms(this.store)) return next;
+    const last = await modules.endRooms(this.env, this.store, after.startsWith(own) ? after.slice(own.length) : "");
+    return last === null ? null : own + last;
+  }
+
+  /* Rooms that the developer's module runs: app-object/module-rooms.ts. What the calls and the rooms ask stands in worker/module-room-shapes.ts. */
+
+  async openModuleRoom(sent: NewModuleRoom, budget: Room): ReturnType<AppCalls["openModuleRoom"]> {
+    const said = await this.#spend(budget, () => modules.makeRoom(this.store, sent, budget, this.store.now()));
+    if ("refused" in said) return said;
+    const { id, opened, ...made } = said;
+    const no = opened ? null : await modules.openRoom(this.env, this.ctx.id.name!, this.store, id, sent, (run) => this.#write(run));
+    return no ?? made;
+  }
+
+  async moduleRoomTicket(key: string, player: string, budget: Room): ReturnType<AppCalls["moduleRoomTicket"]> {
+    const behind = modules.followsFirst(this.store, key);
+    if (behind) await this.#heard([behind]); // Or a new page would meet a room with the older rules.
+    return this.#spend(budget, () => modules.ticketFor(this.store, key, player, budget, this.store.now()));
+  }
+
+  async cutModuleRoom(key: string, player: string, gone: boolean): ReturnType<AppCalls["cutModuleRoom"]> {
+    const said = await this.#write(() => modules.cutRoom(this.store, key, player, gone, this.store.now()));
+    if ("refused" in said) return said;
+    if (said.room === null) return { told: true };
+    await this.#heard([said.room]);
+    return { told: !modules.waitsIn(this.store, said.room, player) };
+  }
+
+  async endModuleRoom(key: string): ReturnType<AppCalls["endModuleRoom"]> {
+    const said = await this.#write(() => modules.endRoom(this.store, key, this.store.now()));
+    if ("refused" in said) return said;
+    await this.#heard([said.room]);
+    return { told: !modules.hasRoom(this.store, said.room) };
+  }
+
+  async moduleRoomPlace(key: string): ReturnType<AppCalls["moduleRoomPlace"]> {
+    this.store.call();
+    return modules.roomPlace(this.store, key);
+  }
+
+  async moduleRooms(): ReturnType<AppCalls["moduleRooms"]> {
+    this.store.call();
+    return modules.roomCounts(this.store);
+  }
+
+  async followModule() {
+    return this.#write(() => modules.followRooms(this.store, this.store.now()));
+  }
+
+  async moduleRoomReport(room: string, used: RoomReport): ReturnType<AppWords["moduleRoomReport"]> {
+    return this.#write(() => modules.report(this.store, room, used, this.store.now()));
+  }
+
+  /** Null makes the room throw its result away, so an app that is not the one of now never says it. */
+  async moduleRoomHook(room: string): ReturnType<AppWords["moduleRoomHook"]> {
+    if (this.#gone || (await this.#isPast()) || this.store.away()) throw new Error(AWAY);
+    this.store.call();
+    const said = modules.hookFor(this.store, room);
+    return said && said !== "later" ? { hook: hookOf(said.hook) } : said;
   }
 
   roomNumbers() {
@@ -1009,8 +1093,7 @@ export class AppObject extends DurableObject<Env> {
   /** The webhook that judges the matches with `referee: "rules"`, for a room that asks it by itself: worker/ask-rules.ts. */
   rulesHook(): Hook | null {
     this.store.call();
-    const found = rulesHook(this.store);
-    return found ? { id: found.id, url: found.url, version: found.version, changed: found.changed, oldest: found.oldest } : null;
+    return hookOf(rulesHook(this.store));
   }
 
   async rulesFailed(id: string, fault: RulesFault) {
@@ -1030,8 +1113,8 @@ export class AppObject extends DurableObject<Env> {
     return moduleNow(this.store, hash)?.code ?? null;
   }
 
-  async saveModule(code: string, budget: Room) {
-    return this.#give(true, budget, () => saveModule(this.store, code));
+  async saveModule(code: string, can: ModuleCan, budget: Room) {
+    return this.#give(true, budget, () => saveModule(this.store, code, can));
   }
 
   async dropModule() {
@@ -1401,7 +1484,9 @@ export class AppObject extends DurableObject<Env> {
       this.store.call();
       const young = words.for_children === true;
       const on = featuresOn({ ...readSetup(this.store), steam_sync: steamAppOf(this.store) !== null });
-      const features = cups.cupsGoOn(this.store) && !on.includes("tournaments") ? [...on, "tournaments" as const] : on; // One that was turned off still goes on to its end.
+      // What was turned off still goes on to its end.
+      const goOn = [...(cups.cupsGoOn(this.store) ? ["tournaments" as const] : []), ...(modules.hasRooms(this.store) ? ["module_rooms" as const] : [])];
+      const features = [...new Set([...on, ...goOn])];
       if (young && features.length) return { refused: "not_for_children" as const, features };
       const saved = await writeProfile(this.env.DB, actor, app, words);
       // Where players play isn't stored there: consent.ts. The test app goes by the same profile. It goes first, so that a call that failed half way is done again by the next one.
@@ -2424,6 +2509,7 @@ export class AppObject extends DurableObject<Env> {
         endMarksNow(store);
         store.leave("all");
         rooms.closeHeld(store, held);
+        modules.endThem(store);
       });
       store.offset = 0;
       if (partOf(store, "messages")) store.change(store.now(), () => setSoon(store)); // By the clock as it is now.
@@ -2568,7 +2654,9 @@ export class AppObject extends DurableObject<Env> {
     if (!this.store.words) return;
     this.store.words = false;
     const wipes = this.#wipes;
-    this.ctx.waitUntil(rooms.sendWords(this.env, this.ctx.id.name!, this.store, () => wipes !== this.#wipes).catch((error: Error) => report({ event: "alarm_failed", job: "rooms", app: this.ctx.id.name, name: error.name, message: error.message })));
+    const gone = () => wipes !== this.#wipes;
+    this.ctx.waitUntil(rooms.sendWords(this.env, this.ctx.id.name!, this.store, gone).catch(this.#notTold));
+    this.ctx.waitUntil(modules.sendWords(this.env, this.store, gone).catch(this.#notTold));
   }
 
   /** Whether the app can do nothing more today: its rows or its running time are used up. Both are there again at midnight UTC. Room for stored data comes with a deletion, at any time. */
@@ -2589,7 +2677,7 @@ export class AppObject extends DurableObject<Env> {
     // Not before the wait that the last alarm wrote down, or each call would wake an object that is stuck.
     const { removal, score } = this.#steamDue();
     const next = Math.max(this.store.all<{ stuck_until: number }>("SELECT stuck_until FROM meta")[0]!.stuck_until, Math.min(Date.now() + HOUR, score ?? Infinity, ...this.#due(new Set(["steam"]))));
-    await this.#wakeBy(Math.min(next, removal ?? next)); // Nothing holds up a score that has to come off Steam.
+    await this.#wakeBy(Math.min(next, removal ?? next, modules.wordsDue(this.store) ?? next)); // Nothing holds up a score that has to come off Steam, or a match that has to hear who is gone.
   }
 
   /** For the deletion of the app: its last counts, and the one thing of it that stays. */
@@ -2773,6 +2861,8 @@ export class AppObject extends DurableObject<Env> {
     const rests = (job: string, life: PartLife) => (error: unknown) => (fail(job, error), this.#rests.set(life, Date.now() + rooms.AGAIN), 0);
     const worded = store.extras && rulesOf(store).rooms.length && heldSince(store) === undefined ? await rooms.sendWords(this.env, this.ctx.id.name!, store, gone).catch(rests("rooms", rooms.roomsLife)) : 0;
     if (gone()) return;
+    const told = await modules.sendWords(this.env, store, gone).catch((error: unknown) => (fail("module rooms", error), 0)); // Also when the day is full, and whatever the setup says now.
+    if (gone()) return;
     // After the webhooks, which left it half of the calls, and before the scores for Steam.
     const pushed = pushes && !waits && !full ? await sendPush(this.env, this.ctx.id.name!, store, calls, room, gone).catch(rests("push", pushLife)) : 0;
     if (gone()) return;
@@ -2791,7 +2881,7 @@ export class AppObject extends DurableObject<Env> {
       if (sent) told(store, store.now());
     }
     // The usage goes to D1 at each wake, but only once an hour when timers, the clean-up, messages and names wake us often. What is used after the last copy of a day goes after midnight, and copyUsage tells judge that it is late.
-    const later = (steamed > 0 || (!full && (ran > 0 || more || parted || worked > 0 || worded > 0 || pushed > 0 || lines.length > 0 || away.length > 0 || named > 0))) && Date.now() < this.#copied + HOUR;
+    const later = (steamed > 0 || (!full && (ran > 0 || more || parted || worked > 0 || worded > 0 || told > 0 || pushed > 0 || lines.length > 0 || away.length > 0 || named > 0))) && Date.now() < this.#copied + HOUR;
     if (!later) {
       try {
         store.settle(store.now());
@@ -2828,6 +2918,8 @@ export class AppObject extends DurableObject<Env> {
     if (times.length) await this.#wakeBy(Math.max(full ? midnight : 0, Math.min(...times)));
     const { removal } = failed.has("steam") ? { removal: null } : this.#steamDue();
     if (removal !== null) await this.#wakeBy(removal); // Also when the day is full.
+    const word = modules.wordsDue(store);
+    if (word !== null) await this.#wakeBy(failed.has("module rooms") ? Math.max(word, now + HOUR) : word); // The same.
   }
 
   /** Looks at the names that are due, and at messages of players and titles of creations when there is room: app-object/name-check.ts, feedback.ts and creations.ts. Says how many moved on. A stopped app asks no model, and all stays as it is. */

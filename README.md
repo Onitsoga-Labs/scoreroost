@@ -106,7 +106,7 @@ It's made for cards, boards, quizzes and puzzle races. A shooter needs something
   </tr>
 </table>
 
-### The full list, all 99 of them
+### The full list, all 100 of them
 
 Every feature is in this repo, and none is locked. Open what you're curious about.
 
@@ -139,6 +139,7 @@ Every feature is in this repo, and none is locked. Open what you're curious abou
 | [Reconnecting](https://scoreroost.com/multiplayer#signal) | A player who loses the connection can come back to the same match. |
 | [Your server judges each move](https://scoreroost.com/docs/rooms) | Keep the rules and the hidden cards on your server. It gets each move and says what happens. |
 | [Strangers over days](https://scoreroost.com/docs/rooms) | A player looks for a match, closes the game and can get one later, within 7 days. |
+| [Your own match code](https://scoreroost.com/docs/module-rooms) | One JavaScript file of yours judges the moves or runs the whole match inside your copy. It needs Cloudflare's Workers Paid plan. |
 | [Teams left behind](https://scoreroost.com/docs/rooms) | A player saves a team or a run, and others play against it while the player is away. Your server plays its side. |
 | [Brackets and Swiss rounds](https://scoreroost.com/tournaments) | Up to 256 players. Your server sends who won each game. |
 | [Score contests](https://scoreroost.com/tournaments) | Up to 1,000 players try for the best score, or the highest total, in a set time. |
@@ -270,7 +271,7 @@ Every feature is in this repo, and none is locked. Open what you're curious abou
 |---|---|
 | [MCP server](https://scoreroost.com/agents) | Your coding agent sets up boards, rewards and rules, and you can see what it changed. |
 | [Setup in Git](https://scoreroost.com/docs/setup-file) | One file in your repo, checked in every pull request. |
-| [Webhooks](https://scoreroost.com/docs/webhooks) | 24 event types for your server, signed and retried. |
+| [Webhooks](https://scoreroost.com/docs/webhooks) | 25 event types for your server, signed and retried. |
 | [Player analytics](https://scoreroost.com/docs/stats) | See your active, new and returning players, what they do, where they stop and how often your game is opened. |
 | [CSV files](https://scoreroost.com/docs/stats#files) | Download a leaderboard, your daily counts or the latest events as a spreadsheet file. |
 | [Studios and roles](https://scoreroost.com/docs/limits) | A studio is your team and its games, with up to 100 apps and four roles. |
@@ -369,7 +370,7 @@ node examples/read-board.mjs
 
 ## Fresh out of the egg
 
-**ScoreRoost is young, and this is v1.266.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. No game uses a copy yet, and no push, store purchase, match or tournament has been tried on a real phone or store either. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
+**ScoreRoost is young, and this is v1.271.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. The first game has only just started to use a copy, and no push, store purchase, match or tournament has been tried on a real phone or store yet. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
 
 ## Built in the open
 
@@ -394,7 +395,7 @@ bunx wrangler d1 migrations apply DB --local
 bun run dev
 ```
 
-It opens on http://127.0.0.1:45599. Sign in with `you@example.com`. No email leaves your machine: the terminal names the file that holds the code.
+It opens on http://127.0.0.1:45599. Sign in with `you@example.com`. No email leaves your machine: the terminal names the file that holds the code. A copy on your machine can also send webhooks to a server there, such as `http://localhost:8787/hook`.
 
 Before you change something for good, run the types, the build and the tests:
 

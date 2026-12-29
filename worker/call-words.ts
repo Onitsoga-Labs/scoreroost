@@ -23,6 +23,7 @@ export const CALLS = {
   tournament: ["signed a player up for a tournament", "sign a player up for a tournament"],
   room: ["made a room for a match", "make a room for a match"],
   room_result: ["sent the result of a match", "send the result of a match"],
+  module_room: ["opened a module room", "open a module room"],
   stand_in: ["saved an opponent for players to meet", "save an opponent for players to meet"],
   proof: ["said yes or no to a score that waited", "say yes or no to a score that waited"],
   sign_in: ["signed a player in", "sign a player in"],

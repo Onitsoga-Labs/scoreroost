@@ -24,6 +24,7 @@ const KINDS: Record<(typeof WEBHOOK_EVENTS)[number], string> = {
   "score.waiting": "A score waits for your server",
   "room.finished": "A match ended",
   "room.move": "Judge the moves of a match",
+  "room.result": "A module room has a result",
   "player.deleted": "A player was deleted",
   "gift_code.redeemed": "A player redeemed a gift code",
   "purchase.counted": "A purchase counted",
@@ -41,6 +42,7 @@ const KINDS: Record<(typeof WEBHOOK_EVENTS)[number], string> = {
 /** A line from the server names its kind as text. */
 const wordsFor = (kind: string) => (kind === "test" ? "A test from here or your server" : ((KINDS as Record<string, string>)[kind] ?? kind));
 const JUDGES = "room.move"; // The one event that is a question. It never waits in the list of messages.
+const RESULTS = "room.result"; // Module rooms send these by themselves, so none is in the list of messages.
 const MOST = 3;
 const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 
@@ -57,12 +59,17 @@ const HEALTH: Record<Health, [is: "good" | "warn" | "bad" | "none" | "wait", wor
   quiet: ["none", "No messages lately"],
 };
 
-const TAKEN = "one_rules_webhook";
-/** The refusal in the words of this page. The server names the event by its code. */
-const inWords = (problem?: Problem) => (problem?.code === TAKEN ? { ...problem, message: `Another webhook judges the moves already, and only one can. Take “${KINDS[JUDGES]}” from that one first.` } : problem);
+/** The events that only one webhook can have, by the refusal for a second one. The server names them by their codes. */
+const ONE: Record<string, string> = {
+  one_rules_webhook: `Another webhook judges the moves already, and only one can. Take “${KINDS[JUDGES]}” from that one first.`,
+  one_result_webhook: `Another webhook takes the results of module rooms already, and only one can. Take “${KINDS[RESULTS]}” from that one first.`,
+};
+const taken = (problem?: Problem) => !!problem && Object.hasOwn(ONE, problem.code);
+/** The refusal in the words of this page. */
+const inWords = (problem?: Problem) => (taken(problem) ? { ...problem!, message: ONE[problem!.code]! } : problem);
 
-/** The address and the kinds, for a new webhook and for a change. `judge`: another webhook that judges the moves. */
-function HookFields({ url, events, onUrl, onEvents, wrong, judge }: { url: string; events: string[]; onUrl: (url: string) => void; onEvents: (events: string[]) => void; wrong?: string; judge?: WebhookLine }) {
+/** The address and the kinds, for a new webhook and for a change. `judge` and `results`: another webhook that judges the moves, or takes the results of module rooms. */
+function HookFields({ url, events, onUrl, onEvents, wrong, judge, results }: { url: string; events: string[]; onUrl: (url: string) => void; onEvents: (events: string[]) => void; wrong?: string; judge?: WebhookLine; results?: WebhookLine }) {
   const box = (kind: string, about: string, disabled?: boolean) => <Check key={kind} label={wordsFor(kind)} about={about} disabled={disabled} checked={events.includes(kind)} onChange={(checked) => onEvents(checked ? [...events, kind] : events.filter((one) => one !== kind))} />;
   return (
     <>
@@ -70,7 +77,7 @@ function HookFields({ url, events, onUrl, onEvents, wrong, judge }: { url: strin
       <Need of="webhooks" />
       <fieldset className="field">
         <legend>Tell it when</legend>
-        <div>{Object.keys(KINDS).map((kind) => kind !== JUDGES && box(kind, kind))}</div>
+        <div>{Object.keys(KINDS).map((kind) => kind !== JUDGES && (kind === RESULTS && results && !events.includes(RESULTS) ? box(kind, `${kind}. ${hostOf(results.url)} gets these already, and only one webhook can.`, true) : box(kind, kind)))}</div>
       </fieldset>
       <fieldset className="field">
         <legend>Ask it to</legend>
@@ -111,6 +118,7 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
   });
   const close = () => (setAsked(undefined), act.clear());
   const judge = data.data?.webhooks.find(({ events }) => events.includes(JUDGES));
+  const results = data.data?.webhooks.find(({ events }) => events.includes(RESULTS));
 
   return (
     <Part sign="webhook" title="Webhooks" side={<a href="/docs/webhooks#check">How to check the signature</a>}>
@@ -147,10 +155,10 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
               ) : webhooks.length ? (
                 <details>
                   <summary>Add another webhook</summary>
-                  <NewHook judge={judge} reload={data.reload} />
+                  <NewHook judge={judge} results={results} reload={data.reload} />
                 </details>
               ) : (
-                <NewHook judge={judge} reload={data.reload} />
+                <NewHook judge={judge} results={results} reload={data.reload} />
               ))}
             {webhooks.length > 0 && <Messages messages={messages} webhooks={webhooks} reload={data.reload} />}
           </>
@@ -158,7 +166,7 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
       </Loaded>
       {asked?.what === "change" && (
         <Ask sign="change" title="Change the webhook" calm yes="Save the webhook" disabled={!changed.url.trim() || !changed.events.length} busy={act.busy} problem={inWords(act.problem)} onYes={() => act.act(asked)} onNo={close}>
-          <HookFields judge={judge?.id === asked.hook.id ? undefined : judge} url={changed.url} events={changed.events} onUrl={(url) => setChanged((old) => ({ ...old, url }))} onEvents={(events) => setChanged((old) => ({ ...old, events }))} />
+          <HookFields judge={judge?.id === asked.hook.id ? undefined : judge} results={results?.id === asked.hook.id ? undefined : results} url={changed.url} events={changed.events} onUrl={(url) => setChanged((old) => ({ ...old, url }))} onEvents={(events) => setChanged((old) => ({ ...old, events }))} />
         </Ask>
       )}
       {asked?.what === "secret" && (
@@ -179,7 +187,7 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
   );
 }
 
-function NewHook({ judge, reload }: { judge?: WebhookLine; reload: () => Promise<void> }) {
+function NewHook({ judge, results, reload }: { judge?: WebhookLine; results?: WebhookLine; reload: () => Promise<void> }) {
   const { at } = useApp();
   const tell = useTell();
   const [url, setUrl] = useState("");
@@ -191,11 +199,11 @@ function NewHook({ judge, reload }: { judge?: WebhookLine; reload: () => Promise
     await reload();
     tell("The webhook is added. Its secret is behind “Show the secret”.");
   });
-  const taken = make.problem?.code === TAKEN; // Every other refusal is about the address.
+  const second = taken(make.problem); // Every other refusal is about the address.
   return (
     <form className="stack" onSubmit={(e) => (e.preventDefault(), url.trim() && events.length && make.act())}>
-      <HookFields url={url} events={events} onUrl={setUrl} onEvents={setEvents} judge={judge} wrong={taken ? undefined : make.problem?.message} />
-      {taken && <Wrong>{inWords(make.problem)!.message}</Wrong>}
+      <HookFields url={url} events={events} onUrl={setUrl} onEvents={setEvents} judge={judge} results={results} wrong={second ? undefined : make.problem?.message} />
+      {second && <Wrong>{inWords(make.problem)!.message}</Wrong>}
       <div>
         <Button type="submit" icon="plus" {...make.button} disabled={!url.trim() || !events.length}>
           Add the webhook

@@ -129,13 +129,13 @@ export function Players() {
   );
 }
 
-type Deleted = { studio?: true; sign_ins?: string[]; purchase_marks?: number };
+type Deleted = { studio?: true; sign_ins?: string[]; purchase_marks?: number; matches_pending?: true };
 type Gone = Deleted & { player: string };
-const says = ({ studio, sign_ins, purchase_marks }: Deleted) => !!(studio || sign_ins || purchase_marks);
+const says = ({ studio, sign_ins, purchase_marks, matches_pending }: Deleted) => !!(studio || sign_ins || purchase_marks || matches_pending);
 /** What is left to do after a deletion, and what stays. The ids of joined sign-ins are told only now, so they stay on the page. */
-const Elsewhere = ({ of: { player, studio, sign_ins: ids, purchase_marks: marks } }: { of: Gone }) => (
+const Elsewhere = ({ of: { player, studio, sign_ins: ids, purchase_marks: marks, matches_pending } }: { of: Gone }) => (
   <div className="stack tight">
-    <p className="long"><code>{player}</code> is deleted here.{studio && " This player also said yes to your other games. Delete them there too."}</p>
+    <p className="long"><code>{player}</code> is deleted here.{studio && " This player also said yes to your other games. Delete them there too."}{matches_pending && " A match they were in hasn't heard it yet. This copy tells it by itself."}</p>
     {!!marks && <p>{marks === 1 ? "A code made from one purchase stays" : `Codes made from ${count(marks)} purchases stay`} for up to 180 days, or 400 days after a refund, so that no purchase counts twice. No player id is with them. Tell the player.</p>}
     {ids && (
       <>

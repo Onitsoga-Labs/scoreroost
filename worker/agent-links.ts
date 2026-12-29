@@ -16,7 +16,7 @@ import { isFrozen, placeIn } from "./member";
 import { KINDS } from "./pictures";
 import { MODULE } from "./numbers";
 import type { Reason } from "./reasons";
-import { goneClient, goneSteamApp, moreCodes, newOutsideKey, oneSigningKey, oneWebhook, ruleKey } from "./schemas";
+import { goneClient, goneSteamApp, moreCodes, newOutsideKey, oneSigningKey, oneWebhook, ruleKey, rulesModuleSent } from "./schemas";
 import { settings } from "./settings";
 import { issuesOf, refuse, under } from "./wire";
 
@@ -110,11 +110,12 @@ const LINKS = {
     needs: "manage",
     manage: true,
     app: true,
+    ids: rulesModuleSent,
     most: MODULE.bytes.code,
-    form: "One JavaScript file with a function as its default export, as the guide match_rules says.",
-    ask: (_, at) => `The module goes into ${at} and judges each move of the matches that your own rules judge. It replaces the module or the webhook that judges now. Matches that run keep their judge. ${NOT_SEEN}`,
-    into: (who, app, _, file) => ofApp(who, app, "PUT", "/rules-module", file),
-    next: "It judges each match that begins from now on.",
+    form: "One JavaScript file with a default export that judges moves (guide match_rules), a function `room` that runs module rooms (guide module_rooms), or both.",
+    ask: ({ older }, at) => `The module goes into ${at}. With a default export it judges each move of the matches that your own rules judge, in place of the module or the webhook that judges now. With a function \`room\` it runs module rooms. Matches that run keep their judge. ${older === "follow" ? "Module rooms that are open move to this version: pages with other rules are closed, and a match that it can't go on with ends without a result." : "Module rooms that are open keep their version."} ${NOT_SEEN}`,
+    into: (who, app, { older }, file) => ofApp(who, app, "PUT", `/rules-module?older=${older}`, file),
+    next: "It works for each match and each module room that begins from now on.",
   },
   webhook_secret: {
     needs: "clear",
@@ -292,7 +293,7 @@ export function linkTools({ who, tool, inApp }: Kit) {
     "make_link",
     {
       title: "Make a link for one file",
-      does: "Makes a link that takes or gives one file, so that no picture, key or secret passes this chat. It works once, for 10 minutes, and the answer has the `curl` command to run on this machine. In: `logo`, `icon`, `banner`, `screenshot_wide` and `screenshot_tall` of an app, `studio_logo`, `rules_module`, and keys of Apple, Google and Steam. The person saves a key in a file and tells you its path. Never open that file. Out: `webhook_secret`, `signing_key`, and `gift_codes`, which makes new codes. The command writes them into a file. Never print that file, and make sure that git ignores it. A logo replaces the old one at once. Without “Manage everything” only `icon`, `banner` and screenshots work.",
+      does: "Makes a link that takes or gives one file, so that no picture, key or secret passes this chat. It works once, for 10 minutes, and the answer has the `curl` command to run on this machine. In: `logo`, `icon`, `banner`, `screenshot_wide` and `screenshot_tall` of an app, `studio_logo`, `rules_module` (with `older`), and keys of Apple, Google and Steam. The person saves a key in a file and tells you its path. Never open that file. Out: `webhook_secret`, `signing_key`, and `gift_codes`, which makes new codes. The command writes them into a file. Never print that file, and make sure that git ignores it. A logo replaces the old one at once. Without “Manage everything” only `icon`, `banner` and screenshots work.",
       input: z.strictObject({
         for: z.enum(names).describe("What the link is for."),
         app: app.optional().describe("The app's id. For all but `studio_logo`, `apple_push_key`, `firebase_key`, `steam_key` and `play_games_secret`."),
@@ -306,6 +307,7 @@ export function linkTools({ who, tool, inApp }: Kit) {
         version: oneSigningKey.shape.version.optional().describe("For `signing_key`: which one."),
         batch: ruleKey.optional().describe("For `gift_codes`: the key of the batch."),
         count: moreCodes.shape.count.optional().describe("For `gift_codes`: how many new codes."),
+        older: rulesModuleSent.shape.older.unwrap().optional().describe("For `rules_module`: what module rooms that are open do. `keep` (usual): they finish with their version. `follow`: they move to this one. Ask the person before you send `follow`."),
         person_agreed: agreed,
       }),
       needs: "boards",

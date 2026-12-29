@@ -246,7 +246,7 @@ async function fill({ app, secret, actor }: Everything) {
   vi.setSystemTime(NOW - 2 * DAY);
   await well(object.saveWebhook(HOOK, LOTS));
   await well(object.saveWebhook({ ...HOOK, url: "https://game.example/old" }, LOTS));
-  await well(object.saveModule('export default () => ({ void: "rules_1" });', LOTS));
+  await well(object.saveModule('export default () => ({ void: "rules_1" });', { judge: true, room: false, rules: null }, LOTS));
   for (const [i, id] of ["ann", "bob", "cat"].entries()) await plays(app, id, i + 1);
   vi.setSystemTime(NOW);
   const all = "ann bob cat dan eve fay gus hal ivy joe kim lea moe nan oli pam quin rex vic xia".split(" ");
@@ -349,6 +349,10 @@ async function fill({ app, secret, actor }: Everything) {
   await inside(app, (store) => store.change(store.now(), () => {
     const [{ number }] = store.all<{ number: number }>("SELECT number FROM player WHERE external_id = 'ann'") as [{ number: number }];
     for (const table of [...NOT_IN_A_COPY, "search", "stand_in"]) rowIn(store, table, number, { ...(table === "room" && { state: "open", payer: "player" }), ...(table === "search" && { want: "{}" }), ...((table === "search" || table === "stand_in") && { ends: NOW + DAY }) });
+    for (const id of ["ann", "bob"]) {
+      rowIn(store, "module_room", 0, { id: `of ${id}`, key: `of ${id}`, opened: 1 });
+      rowIn(store, "module_guest", 0, { room: `of ${id}`, who: id, external_id: id });
+    }
     for (const { ref } of store.all<{ ref: string }>("SELECT ref FROM timer WHERE kind = 'cup'")) runCup(store, ref, store.now(), LOTS); // The next one opens.
     // One that ended some days ago.
     const { off: _, ...cup } = tournament.parse(CUP);
@@ -425,7 +429,7 @@ async function change({ app, secret, sister }: Everything) {
 
   const [, old] = await inside(app, (store) => store.all<{ id: string }>("SELECT id FROM endpoint ORDER BY url")) as [unknown, { id: string }];
   await object.removeWebhook(old.id);
-  await well(object.saveModule('export default () => ({ void: "rules_2" });', LOTS));
+  await well(object.saveModule('export default () => ({ void: "rules_2" });', { judge: true, room: false, rules: null }, LOTS));
   const { boards } = setupOf(sister.id);
   await good(v1(secret, "POST", "/setup", {
     boards: boards.filter(({ key }) => key === "shut").map((one) => ({ ...one, public: false })),
@@ -499,6 +503,8 @@ const ANSWERS: Record<string, Answer> = {
   met: away("it fills again when they play"),
   config: TODAY,
   module: TODAY,
+  module_room: away("its matches were ended before the app was emptied"),
+  module_guest: away("they go with their room"),
   inbox: ["is that of now. The coins of a gift that was taken since the copy are gone, so it can be taken again", (copy, now) => now.filter(({ player }) => player !== "yan").map((row) => ({ ...row, taken: copy.some(({ player, key, taken }) => player === row.player && key === row.key && taken !== null) ? row.taken : null }))],
   told: TODAY,
   news: TODAY,
@@ -913,7 +919,7 @@ const naming = (store: Store, id: string) => {
 const OF_NOBODY = [
   "board", "meta", "rule", "mechanic", "extra", "config", "endpoint", "module", "news", "team", "code_batch", "code_once", "experiment", "cup", // What the developer made.
   "tally", "tally_tie", "segment_size", "trial", "flow", "shared", "rare", "team_score", "team_goal", "usage_day", "source_day", "key_day", "open_day", "visitor_day", "pushed", "experiment_day", "crash", "crash_day", "crash_sample", // Counts, and reports without a player.
-  "room", "steam_count", "steam_state", "creation_left",
+  "room", "module_room", "steam_count", "steam_state", "creation_left",
   "deleted", "steam_gone", "sign_in_nonce", // By a hash, by the SteamID of somebody who is gone, and by a number that a sign-in uses once.
 ];
 /** Where the player's own copy has the rows of a table. After a hyphen: why it has none. */
@@ -921,7 +927,7 @@ const IN_THE_COPY: Record<string, string> = {
   player: "player", entry: "entries", recent: "recent", event_key: "event_keys", event_log: "events", streak: "streaks", balance: "balances", ledger: "ledger", progress: "goals", counter: "counters", ran: "ran", seat: "seats", rank: "ranks", save: "saves", feedback: "feedback",
   unusual: "unusual_scores", waiting_score: "waiting_scores", run: "runs", bond: "friends", player_code: "friends", joined_sign_in: "sign_ins", passkey: "passkeys", passkey_ask: "passkey_options", move_code: "move_codes", steam_player: "steam_sync", team_member: "team", team_part: "team_parts",
   inbox: "inbox", told: "message_choices", news_taken: "news_gifts", play_invite: "play_invites", invite_link: "invite_links", referral: "came_by_link", grouped: "groups", met: "recent_players", owned: "items", owned_log: "items_log", code_used: "gift_codes", purchase: "purchases",
-  merged: "players_merged", room_seat: "rooms", search: "waiting", stand_in: "stand_ins", rating: "ratings", experiment_done: "experiments", creation: "creations", creation_mark: "creation_marks",
+  merged: "players_merged", room_seat: "rooms", module_guest: "module_rooms", search: "waiting", stand_in: "stand_ins", rating: "ratings", experiment_done: "experiments", creation: "creations", creation_mark: "creation_marks",
   timer: "- when a streak ends, which the streak says", outbox: "- what waits for the developer's server: the goals and the rest say it", name_check: "- the name that waits, which stands beside the name",
   player_source: "sources", said_sign_in: "said_sign_ins", former_id: "- until when they played without a sign-in, which `without_sign_in_until` says", receiver: "push_devices", push: "- what waits to ring, which the inbox and the rest say", cup_player: "tournaments", cup_match: "- the matches of a player stand in `tournaments`",
 };
@@ -971,7 +977,10 @@ it("makes one player of two who have everything, and leaves nothing of the guest
     for (const table of ["search", "stand_in"]) store.all(`DELETE FROM ${table} WHERE player = ?`, ann.number);
     foughtAgainst(store, bob);
     expect(mergePlayers(store, "ann", { guest: "bob", any: true, add: true } as never, "merge", LOTS, Date.now())).not.toHaveProperty("refused");
-    expect(Object.keys(bob.rows())).toEqual([]);
+    // The module goes on with the name that it knows, until the match is over.
+    const { module_guest, ...rest } = bob.rows();
+    expect(module_guest).toMatchObject([{ who: "bob", external_id: "ann", word: null }]);
+    expect(Object.keys(rest)).toEqual([]);
     expect(before.filter((table) => !ann.rows()[table]).sort()).toEqual(ENDS_WITH_A_MERGE.toSorted());
     expect(againstOf(store)).toMatchObject([{ against: "tag", against_of: ann.number }]);
     store.all("DELETE FROM room WHERE id = 'against'");
@@ -983,8 +992,10 @@ it("deletes one who has everything from every table", async () => {
     const [ann, bob] = [naming(store, "ann"), naming(store, "bob")];
     foughtAgainst(store, ann);
     expect(erase(store, "ann", Date.now(), LOTS, Date.now())).toMatchObject({ deleted: true });
-    // The news of the deletion, until the developer's server has it.
-    expect(Object.entries(ann.rows()).map(([table, rows]) => [table, rows.map(({ kind }) => kind)])).toEqual([["outbox", ["player.deleted", "player.deleted"]]]);
+    // The news of the deletion, until the developer's server has it, and the ticket for a match that has to hear of it.
+    const { module_guest, ...rest } = ann.rows();
+    expect(module_guest).toMatchObject([{ external_id: "ann", word: "gone" }]);
+    expect(Object.entries(rest).map(([table, rows]) => [table, rows.map(({ kind }) => kind)])).toEqual([["outbox", ["player.deleted", "player.deleted"]]]);
     expect(Object.keys(bob.rows()).length).toBeGreaterThan(30);
     expect(againstOf(store)).toEqual([{ against: "", against_of: null, against_json: null }]);
   });

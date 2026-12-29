@@ -2,6 +2,7 @@ import { boardFor } from "./board";
 import { relist } from "./creations";
 import { removeEntries } from "./erase";
 import { moveSeats } from "./league";
+import { leaveRooms } from "./module-rooms";
 import { goOn } from "./name-check";
 import { dropPush } from "./push";
 import { cutRooms, hideInRooms } from "./rooms";
@@ -75,6 +76,7 @@ export function restrictPlayer(store: Store, id: string, on: boolean, now: numbe
     if (on) {
       if (rulesOf(store).tournaments.length) restrictCups(store, player.number, now);
       if (store.extras && rulesOf(store).rooms.length) cutRooms(store, player.number, "gone");
+      leaveRooms(store, id);
       return dropPush(store, player.number);
     }
     goOn(store, player.number);

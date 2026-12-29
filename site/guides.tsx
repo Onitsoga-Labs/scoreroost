@@ -29,6 +29,7 @@ import { items } from "./items";
 import { purchases } from "./purchases";
 import { creations } from "./creations";
 import { matchRules } from "./match-rules";
+import { moduleRooms } from "./module-rooms";
 import { rooms } from "./rooms";
 import { tournaments } from "./tournaments";
 import { steam } from "./steam";
@@ -3027,4 +3028,4 @@ const mcp: Page = {
 
 const { streaks, points, goals, looks, profile, embed, webhooks, testApp, guests, fair } = features;
 const { rules, leagues, templates, simulator, setupFile, studio } = mechanics;
-export const guides: Page[] = [start, ...recipes, teams, boards, results, noServer, signIn, playerAccounts, steam, reading, tokens, streaks, points, goals, looks, profile, rules, items, leagues, rooms, matchRules, tournaments, templates, embed, webhooks, testApp, simulator, setupFile, guests, names, friends, social, online, feedback, messages, push, checks, saves, purchases, creations, studio, fair, stats, health, players, privacy, yourData, ownCopy, cost, mcp, errors, limits, license];
+export const guides: Page[] = [start, ...recipes, teams, boards, results, noServer, signIn, playerAccounts, steam, reading, tokens, streaks, points, goals, looks, profile, rules, items, leagues, rooms, matchRules, moduleRooms, tournaments, templates, embed, webhooks, testApp, simulator, setupFile, guests, names, friends, social, online, feedback, messages, push, checks, saves, purchases, creations, studio, fair, stats, health, players, privacy, yourData, ownCopy, cost, mcp, errors, limits, license];

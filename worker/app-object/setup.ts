@@ -17,7 +17,7 @@ import { MOST as FAR } from "./day";
 import { type Item, itemList, keyIn, namesIn } from "./items";
 import { type Template, describeTemplates, keptTemplate, languagesOf } from "./inbox";
 import { newsLooks, setNewsLook } from "./news";
-import { type Group, type Ladder, type Listed, type Parts, type RoomKind, type Tournament, type Whole, checkParts, lives, partOf, savePart, settingOf } from "./parts";
+import { type Group, type Ladder, type Listed, type Parts, type ModuleRoomKind, type RoomKind, type Tournament, type Whole, checkParts, lives, partOf, savePart, settingOf } from "./parts";
 import { creationsEnd } from "./creations";
 import { platformsShown } from "./platforms";
 import type { Product } from "./purchases";
@@ -25,6 +25,7 @@ import { metNumbers } from "./recent";
 import { NOT_RESERVED, NO_NAME, nameSettings, namesOn } from "./player";
 import type { Refusal } from "./score";
 import { countsVisitors } from "./stats";
+import { moduleRoomsForPage } from "./module-rooms";
 import { roomsForPage } from "./rooms";
 import { cupInWords } from "./tournament";
 import { pageMisses, saveSignIn, signInAfter, signInChanges, signInInWords, signInNow } from "./sign-in-setup";
@@ -40,7 +41,7 @@ import { APP_PARTS, type AppPart, type OwnWords, ownAfter, wordingState, wordsFo
 import type { FeatureNeed, Rewards } from "../contract";
 import { REFUSED_NAME_DAYS, SAVES_OFF_DAYS, TIMES as LONGEST, TIME_NAMES, type Time } from "../end-dates";
 import { USUAL } from "../messages";
-import { DAILY_DRAW, ITEMS, ONLINE } from "../numbers";
+import { DAILY_DRAW, ITEMS, MODULE_ROOMS, ONLINE } from "../numbers";
 import { appsNamed, needsOf, turnsOn } from "../consent";
 import { studioFrom } from "../studio";
 
@@ -48,7 +49,7 @@ import { studioFrom } from "../studio";
 
 export type Rules = {
   streaks: Streak[]; currencies: Currency[]; goals: Goal[]; counters: Counter[]; rules: Rule[]; leagues: League[]; segments: Segment[];
-  items: Item[]; products: Product[]; groups: Group[]; rooms: RoomKind[]; ladders: Ladder[]; tournaments: Tournament[]; templates: Template[];
+  items: Item[]; products: Product[]; groups: Group[]; rooms: RoomKind[]; ladders: Ladder[]; module_rooms: ModuleRoomKind[]; tournaments: Tournament[]; templates: Template[];
   /** The tests that are planned or run. Their part saves them, with a row of kind `experiment` in `extra` until they end. `starts` and `until` are UTC days. */
   experiments: Test[];
   parts: Partial<Parts>;
@@ -59,7 +60,7 @@ type CoreList = Exclude<List, PartList>;
 const KIND = { streaks: "streak", currencies: "currency", goals: "goal", counters: "counter", rules: "rule", leagues: "league", segments: "segment", ...PART_LISTS } as const;
 const LISTS = Object.keys(KIND) as List[];
 const isPart = (list: List): list is PartList => list in PART_LISTS;
-const MOST: Record<List, number> = { streaks: 5, currencies: 5, goals: 50, counters: 20, rules: 50, leagues: 3, segments: 20, items: ITEMS.items, products: 50, groups: 3, rooms: 10, ladders: 5, tournaments: 10, templates: 30 };
+const MOST: Record<List, number> = { streaks: 5, currencies: 5, goals: 50, counters: 20, rules: 50, leagues: 3, segments: 20, items: ITEMS.items, products: 50, groups: 3, rooms: 10, ladders: 5, module_rooms: MODULE_ROOMS.kinds, tournaments: 10, templates: 30 };
 /** What a save turns off only when it says so, also with `complete`: players paid for them. */
 const STAYS: List[] = ["items", "products"];
 const LOOKS = Object.keys(PLAIN);
@@ -77,7 +78,7 @@ const LIVE: Record<HeldList, string[]> = {
   ladders: ["title", "off"],
 };
 /** Where each list is kept. `rule` and `mechanic` each take only the kinds of their CHECK in schema.ts. */
-const TABLE: Record<List, "rule" | "mechanic" | "extra"> = { streaks: "rule", currencies: "rule", goals: "rule", counters: "mechanic", rules: "mechanic", leagues: "mechanic", segments: "extra", items: "extra", products: "extra", groups: "extra", rooms: "extra", ladders: "extra", tournaments: "extra", templates: "extra" };
+const TABLE: Record<List, "rule" | "mechanic" | "extra"> = { streaks: "rule", currencies: "rule", goals: "rule", counters: "mechanic", rules: "mechanic", leagues: "mechanic", segments: "extra", items: "extra", products: "extra", groups: "extra", rooms: "extra", ladders: "extra", module_rooms: "extra", tournaments: "extra", templates: "extra" };
 
 /** So that nobody can change what the store keeps. */
 function frozen<T>(value: T): T {
@@ -88,7 +89,7 @@ function frozen<T>(value: T): T {
 /** Everything that is set up besides boards. The store keeps it, because each event needs it, and to read and parse it took half of an event's time. */
 export const rulesOf = (store: Store) => (store.rules ??= frozen(readRules(store)));
 function readRules(store: Store): Rules {
-  const rules: Rules = { streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [], items: [], products: [], groups: [], rooms: [], ladders: [], tournaments: [], templates: [], experiments: [], parts: {} };
+  const rules: Rules = { streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [], items: [], products: [], groups: [], rooms: [], ladders: [], module_rooms: [], tournaments: [], templates: [], experiments: [], parts: {} };
   const rows = store.all<{ id: number; kind: string; key: string; title: string; settings_json: string }>(
     // Ids are only unique in their own table.
     "SELECT id, kind, key, title, settings_json FROM rule UNION ALL SELECT id, kind, key, title, settings_json FROM mechanic UNION ALL SELECT id, kind, key, title, settings_json FROM extra ORDER BY id",
@@ -215,7 +216,7 @@ export function readSetup(store: Store) {
 }
 
 /** Where players have something from a thing of each list. They have nothing from a segment or a template, and a match or an edition that runs keeps the settings that it began with. */
-type HeldList = Exclude<List, "segments" | "rooms" | "tournaments" | "templates">;
+type HeldList = Exclude<List, "segments" | "rooms" | "module_rooms" | "tournaments" | "templates">;
 const HELD: Record<HeldList, string[]> = {
   streaks: ["rule AS id FROM streak"],
   currencies: ["rule AS id FROM balance"],
@@ -313,6 +314,7 @@ export function describeRules(store: Store) {
     creations_end_at: creationsEnd(store),
     // Rooms.
     ...roomsForPage(setup),
+    ...moduleRoomsForPage(setup),
     // Tournaments.
     tournaments: setup.tournaments.map((one) => ({ ...(sentListed(one) as TournamentInput), reads: cupInWords(one, setup) })),
   };
@@ -461,6 +463,7 @@ type Planned = { turned_off?: TurnedOff[]; saved: boolean; needs?: FeatureNeed[]
 export type SetupAnswer = Refused | Planned;
 
 const TURNED_OFF: Record<TurnedOff["kind"], string> = {
+  module_room: "is turned off. No new room of this kind opens. The rooms that run go on until they end.",
   board: "is closed for new scores. You can still read its list.",
   streak: "is turned off. It counts nothing new and isn't shown in a player's progress. Players keep what they have.",
   currency: "is turned off. It counts nothing new and isn't shown in a player's progress. Players keep what they have.",

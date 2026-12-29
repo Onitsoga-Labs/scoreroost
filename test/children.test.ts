@@ -126,6 +126,7 @@ describe("each feature on the list", () => {
   const CUP = { key: "cup", title: "Cup", kind: "knockout", starts: "2099-01-01T10:00:00Z", sign_up_minutes: 60, from: "signed_in" };
   const TURNS: Record<string, (other: string) => [on: object, off: object]> = {
     rooms: () => [{ rooms: [DUEL] }, { rooms: [{ ...DUEL, off: true }] }],
+    module_rooms: () => [{ module_rooms: [{ key: "guess", title: "Guess" }] }, { module_rooms: [{ key: "guess", title: "Guess", off: true }] }],
     matchmaking: () => [{ rooms: [{ ...DUEL, matchmaking: { wait_seconds: 60 } }] }, { rooms: [{ ...DUEL, off: true }] }],
     stand_ins: () => [{ rooms: [{ ...DUEL, moves: "turns", turn_seconds: 86_400, away_seconds: null, referee: "rules", stand_ins: {} }] }, { rooms: [{ ...DUEL, off: true }] }],
     email_codes: () => [{ sign_in: { email: true }, privacy_url: "https://game.example/privacy" }, { sign_in: { email: false } }],

@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { Room } from "../guard";
-import { type GameVersions, type CreationsSetting, type LadderInput, type PartSetting, type PushSetting, type RoomKindInput, type Setup, type TournamentInput, type sentBy } from "../schemas";
+import { type GameVersions, type CreationsSetting, type LadderInput, type PartSetting, type PushSetting, type ModuleRoomKindInput, type RoomKindInput, type Setup, type TournamentInput, type sentBy } from "../schemas";
 import type { listBoards } from "./board";
 import { crashLife } from "./crash";
 import { creationsLife } from "./creations";
@@ -11,6 +11,7 @@ import { groupsLife } from "./groups";
 import { inboxLife } from "./inbox";
 import { type Gave, itemsLife } from "./items";
 import { linksLife } from "./links";
+import { moduleRoomsLife } from "./module-rooms";
 import { playInvitesLife, quietInvites } from "./play-invites";
 import { playerCardsLife } from "./player-cards";
 import { type PurchaseSettings, purchasesLife } from "./purchases";
@@ -60,6 +61,7 @@ export type Listed = { id: number; key: string; title: string; off: boolean };
 export type Ladder = Listed & LadderInput;
 export type Group = Listed & { from: "server" | "player"; values?: string[]; least: number; open: boolean; /** `forget_since`: the UTC day when it was turned on for values that were there already. */ forget_days?: number; forget_since?: number };
 export type RoomKind = Listed & RoomKindInput;
+export type ModuleRoomKind = Listed & ModuleRoomKindInput;
 export type Tournament = Listed & TournamentInput;
 /** The setup as it will be after a save, boards included. */
 export type Whole = Rules & { boards: (Omit<ReturnType<typeof listBoards>[number], "locked">)[] };
@@ -132,6 +134,7 @@ export const lives = (): PartLife[] => [
   purchasesLife,
   standInsLife, // Before the rooms: it looks for the seats of a guest.
   roomsLife,
+  moduleRoomsLife,
   searchLife,
   tournamentLife,
   crashLife,

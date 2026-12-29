@@ -5,6 +5,7 @@ import { countJob, countRequest } from "./meter";
 export { AppObject } from "./app-object";
 export { LiveRoom } from "./live-room";
 export { MatchLine } from "./match-line";
+export { ModuleRoom } from "./module-room";
 export { PublicBoards } from "./public";
 
 export default {

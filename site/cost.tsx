@@ -1,7 +1,7 @@
 import { COPY, FULL, OF_GAMES, ON_BILL, PRODUCTS, type Plan, type Product, dayOf, dollars, usualOf } from "../worker/guard-words";
 import { TIMES } from "../worker/end-dates";
 import { MESSAGE_LIMITS } from "../worker/messages";
-import { CRASHES, CREATIONS, GROUPS, MODULE, ROOMS, ROWS, RULES, SAVES_ROOM } from "../worker/numbers";
+import { CRASHES, CREATIONS, GROUPS, MODULE, MODULE_ROOMS, ROOMS, ROWS, RULES, SAVES_ROOM } from "../worker/numbers";
 import * as s from "../worker/schemas";
 import { count, inside } from "./features";
 import type { Page } from "./layout";
@@ -147,6 +147,14 @@ export const cost: Page = {
       </ul>
       <p>
         No limit of your copy counts any of this. Each running match also stores its own copy of the module, up to {MODULE.bytes.code / 1_048_576} MB, until it ends. A spending limit stops new matches, and never ends or pauses a match that a module judges, not even one over days. A player who loses the connection can still come back, as long as their player token is valid.
+      </p>
+
+      <h3 id="module-rooms">What a module room uses</h3>
+      <p>
+        A <a href="/docs/module-rooms">module room</a> asks your module once for each message, join, leave and timer. The time the module takes counts as running time, and a state that didn't change isn't written again. A <code>ping</code> doesn't wake the room. Each try to hand a result to your server is one request from your copy.
+      </p>
+      <p>
+        One room has at most {count(MODULE_ROOMS.events)} events and lives for {MODULE_ROOMS.days} days. A spending limit can stop a new room, and a room that runs goes on. What Cloudflare charges for running your module isn't counted by any limit of your copy.
       </p>
 
       <h2 id="a-day">What a day allows</h2>

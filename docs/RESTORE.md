@@ -19,6 +19,7 @@ How to get data back. There are two tools: our own copies, and Cloudflare's hist
 - Every night, the accounts and apps of D1: `database/<date>.json`. The spending limits of the copy, the studios and the apps are in it, and the use of each day.
 - One copy a day. A backup that you start by hand never replaces the copy of the same day.
 - An app that is being restored is not copied, also not after a restore that stopped half way, when the app is suspended.
+- No copy holds a module room (section 7bb of the spec). A restore ends every one, and results that still wait are lost. Tell the developer, and their server makes new rooms.
 - No copy holds a picture file. D1 and its copy hold the rows, and a picture whose file is missing shows as the default.
 - A copy goes on its 30th day. The newest copy of an app stays, also when newer ones fail. So does the `before-restore` copy of a restore that has not finished, for 60 days. After that no copy of the app can be restored any more.
 - As a second guard you can add a lifecycle rule in R2 that deletes every file in the backups bucket after 60 days. ScoreRoost does not add one by itself.
@@ -285,7 +286,7 @@ Change one only when somebody else may know it, or when it is lost. It needs the
 |---|---|---|
 | `BETTER_AUTH_SECRET` | All sign-ins, codes by email, player tokens, page cursors, score cards, and receipts of deletions. Each webhook gets a new secret. The marks in `barred` match nobody any more | Tell every developer with a webhook to read its new secret, before you change it if you can. In a copy from the deploy button, also give `SETUP_PASSWORD` a new value, or a used one works again. Stop the people again who were kept out. For a person who is stopped now, lift the stop first. |
 | `PLAYER_HASH_KEY` | The deleted lists: a late event or a restore can bring a deleted player back. The ids of players who sign in: each gets a new account. The sealed client secrets for Play Games and the sealed publisher keys for Steam. All signing keys of games: a build with an old one gets `signature_wrong` on a board with `signed` | Tell developers first: players who sign in lose what they have. Do not change it while a copy or a queue may still hold a deleted player: 60 days. If you must, remove all copies first |
-| `PLAYER_SECRET_KEY` | Every secret that a game holds for a player. A forged one stops too, because the old key opens nothing any more. A player who signed in signs in again and is the same player. A guest without a passkey or a recovery code is locked out for good | Change it after a leak. Tell developers first: a server can make a recovery code for a guest whom it knows. Ids, deleted lists, Play Games and Steam stay as they are |
+| `PLAYER_SECRET_KEY` | Every secret that a game holds for a player. A forged one stops too, because the old key opens nothing any more. A player who signed in signs in again and is the same player. A guest without a passkey or a recovery code is locked out for good. All tickets for module rooms end too, so a player whose line breaks needs a new one from the developer's server | Change it after a leak. Tell developers first: a server can make a recovery code for a guest whom it knows. Ids, deleted lists, Play Games and Steam stay as they are |
 
 For one player, do not touch a key: `POST /v1/players/:id/end-secrets`, or the player's page.
 

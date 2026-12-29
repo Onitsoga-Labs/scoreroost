@@ -10,13 +10,15 @@ import { Empty, Loaded, Page, Pick, When } from "./ui";
 
 /* Who changed what in the open studio, in words. worker/changes.ts reads the lines. */
 
-const KIND: Record<string, string> = { goal: "achievement or quest", segment: "player segment", wording: "wording of the AI check for", experiment: "A/B test", room: "room kind" };
+const KIND: Record<string, string> = { goal: "achievement or quest", segment: "player segment", wording: "wording of the AI check for", experiment: "A/B test", room: "room kind", module_room: "module room kind" };
 const SETTING: Record<string, string> = { messages: "messages to players", languages: "the languages of your texts", crashes: "crash reports", game_versions: "the game versions that can play", guest_days: "the end date of quiet guests", daily_draw_size: "how many quests are drawn each day", quiet_days: "how long inactive players stay", feedback_days: "how long messages from players stay", ledger_days: "how long the history of points and items stays", log_days: "how long events stay in the log", names: "player names", checks: "the AI checks", privacy_url: "the address of the privacy notice", unique_visitors: "whether unique visitors are counted", sign_in: "sign-in by email and the sign-in page", show_platforms: "whether players see the platforms", feedback: "messages from players", friends: "friends", online: "online status", saves: "game saves", teams: "teams", studio_from: "the apps that may send actions", purchases: "whether purchases count", creations: "what players can build and share" };
 const OUTSIDE: Record<string, string> = { apns: "push to Apple devices", fcm: "push with Firebase", web_push: "push to browsers", google_purchases: "Google Play purchases" };
 const outside = (on: string | null) => {
   const [kind = "", which] = (on ?? "").split(" ");
   return `${OUTSIDE[kind] ?? "another service"}${which ? ` (${which})` : ""}`;
 };
+/** What an agent said its person agreed to, and is no feature of players. */
+const AGREED: Record<string, string> = { near: "rooms stored near players, which can be outside the EU" };
 /** A value of live config is the one thing that a save removes. */
 const DID = [["Made", "+"], ["Changed", "~"], ["Turned off", "-"], ["Removed", "-value:"]] as const;
 
@@ -32,7 +34,7 @@ function setupWords(on: string) {
     });
     return things.length ? [`${did} ${things.join(", ")}.`] : [];
   });
-  return [...said, ...(more ? [`And ${more} more.`] : []), ...(agreed.length ? [`An agent did this and said that its person agreed: ${agreed.map((name) => (Object.hasOwn(NEEDS, name) ? lineOf(name as Feature).name : name)).join(", ")}.`] : [])].join(" ");
+  return [...said, ...(more ? [`And ${more} more.`] : []), ...(agreed.length ? [`An agent did this and said that its person agreed: ${agreed.map((name) => (Object.hasOwn(NEEDS, name) ? lineOf(name as Feature).name : (AGREED[name] ?? name))).join(", ")}.`] : [])].join(" ");
 }
 
 const LEFT = "somebody who left";
@@ -85,8 +87,8 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "webhook.secret": () => "Looked at the secret of a webhook.",
   "webhook.new_secret": () => "Made a new secret for a webhook.",
   "webhook.remove": () => "Removed a webhook.",
-  "rules_module.save": (on) => `Uploaded the module that judges matches, version ${on}.`,
-  "rules_module.remove": () => "Removed the module that judges matches.",
+  "rules_module.save": (on) => `Uploaded your module, version ${on}.`,
+  "rules_module.remove": () => "Removed your module.",
   "clock.forward": () => "Moved the clock of the test app.",
   "clock.reset": () => "Started the test app again.",
   "feedback.delete": () => "Deleted messages from players.",

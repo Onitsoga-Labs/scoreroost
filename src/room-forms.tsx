@@ -1,9 +1,10 @@
 import { type FormEvent, type ReactNode, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import type { BoardLine, LadderLine, Rewards, RoomKindLine, RulesModule, SavedRewards, Webhooks } from "../worker/contract";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import type { BoardLine, LadderLine, ModuleRoomKindLine, Rewards, RoomKindLine, RulesModule, SavedRewards, Webhooks } from "../worker/contract";
 import { listed } from "../worker/app-object/format";
-import { MATCHMAKING, ROOMS, STAND_INS } from "../worker/numbers";
-import type { LadderInput, RoomKindInput } from "../worker/schemas";
+import { NEAR_WARNING } from "../worker/consent";
+import { MATCHMAKING, MODULE_ROOMS, ROOMS, STAND_INS } from "../worker/numbers";
+import type { LadderInput, ModuleRoomKindInput, RoomKindInput } from "../worker/schemas";
 import { useApp } from "./app";
 import { api, useAct, useCheck, useData } from "./api";
 import { Rules } from "./boards";
@@ -12,17 +13,17 @@ import { Need } from "./privacy";
 import { useNames, wrongName } from "./reward-kit";
 import { actionsOf } from "./setup-form";
 import { Gone, SaveRow } from "./shared";
-import type { Thing } from "./signs";
+import { SIGN, type Thing } from "./signs";
 import "./settings.css";
 import "./live-rooms.css";
-import { Check, Field, Go, Loaded, Num, Page, Pick, Sign, State, Suggest, Wrong, count, useTell, wrongNumber } from "./ui";
+import { Check, Field, Go, Icon, Loaded, Num, Page, Pick, Sign, State, Suggest, Wrong, count, useTell, wrongNumber } from "./ui";
 
-/* The two forms of the rooms: a kind of match, and a ladder. */
+/* The forms of the rooms: a kind of match, a kind of module room, and a ladder. */
 
 const None = ({ text }: { text: string }) => <Gone title="Rooms" text={text} to={`/app/${useApp().app.id}/rooms`} label="See the rooms" />;
 
 /** Reads the setup and finds the line of the address. Without a key it is a new one. */
-function Edit<List extends "rooms" | "ladders">({ list, most, one, children }: { list: List; most: number; one: string; children: (old: Rewards[List][number] | undefined, data: Rewards) => ReactNode }) {
+function Edit<List extends "rooms" | "ladders" | "module_rooms">({ list, most, one, children }: { list: List; most: number; one: string; children: (old: Rewards[List][number] | undefined, data: Rewards) => ReactNode }) {
   const { key } = useParams();
   const { app, at } = useApp();
   const setup = useData<Rewards>(`${at}/setup`);
@@ -39,11 +40,19 @@ function Edit<List extends "rooms" | "ladders">({ list, most, one, children }: {
     </Loaded>
   );
 }
-export const EditRoomKind = () => <Edit list="rooms" most={ROOMS.kinds} one="room kind">{(old, data) => <KindForm key={old?.key ?? ""} old={old} data={data} />}</Edit>;
+/** Both kinds of rooms share the address of the form: `?module` is a module room kind. */
+export const EditRoomKind = () => {
+  const [query] = useSearchParams();
+  return query.has("module") ? (
+    <Edit list="module_rooms" most={MODULE_ROOMS.kinds} one="module room kind">{(old, data) => <ModuleKindForm key={old?.key ?? ""} old={old} data={data} />}</Edit>
+  ) : (
+    <Edit list="rooms" most={ROOMS.kinds} one="room kind">{(old, data) => <KindForm key={old?.key ?? ""} old={old} data={data} />}</Edit>
+  );
+};
 export const EditLadder = () => <Edit list="ladders" most={ROOMS.ladders} one="ladder">{(old, data) => <LadderForm key={old?.key ?? ""} old={old} data={data} />}</Edit>;
 
-/** The frame of both. `item`: what a save sends, or null while something is missing, which `lacks` then names. */
-function RoomSheet({ list, one, old, sign, item, lacks, why, children }: { list: "rooms" | "ladders"; one: string; old?: { title: string; reads: string }; sign: Thing; item: { key: string } | null; lacks: string; why?: (because: unknown) => string | undefined; children: ReactNode }) {
+/** The frame of each. `item`: what a save sends, or null while something is missing, which `lacks` then names. */
+function RoomSheet({ list, one, old, sign, item, lacks, why, children }: { list: "rooms" | "ladders" | "module_rooms"; one: string; old?: { title: string; reads?: string }; sign: Thing; item: { key: string } | null; lacks: string; why?: (because: unknown) => string | undefined; children: ReactNode }) {
   const { app, at } = useApp();
   const go = useNavigate();
   const tell = useTell();
@@ -55,7 +64,7 @@ function RoomSheet({ list, one, old, sign, item, lacks, why, children }: { list:
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { [list]: [item], check: false } });
     tell(`The ${one} is ${old ? "saved" : "made"}.`);
-    go(`${back}#${list === "rooms" ? "room" : "ladder"}-${item!.key}`);
+    go(`${back}#${{ rooms: "room", ladders: "ladder", module_rooms: "module-room" }[list]}-${item!.key}`);
   });
   const submit = (e: FormEvent) => (e.preventDefault(), item && !no && void save.act());
   return (
@@ -95,7 +104,7 @@ function MoveHook() {
       <Loaded from={hooks} height="4rem">
         {({ webhooks }) => {
           const one = webhooks.find(({ events }) => events.includes("room.move"));
-          if (own.data?.module)
+          if (own.data?.module?.can.judge)
             return (
               <>
                 <p><State is={own.data.possible ? "good" : "warn"}>{own.data.possible ? "Your module judges the moves" : "This copy can't run your module"}</State></p>
@@ -341,6 +350,71 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
         <Check label="Rematch" about="When everyone wants another match, a new room opens with the same players." checked={rematch} onChange={(rematch) => set({ rematch })} />
         <Check label="Computer players" about={`The first player in a room can fill free seats with them. Your ${rules ? "server" : "game"} plays their moves.`} checked={computers} onChange={(computers) => set({ computers })} />
       </fieldset>
+      {names.onOff}
+    </RoomSheet>
+  );
+}
+
+/** The close codes of a new kind, as `moduleRoomKind` in worker/schemas.ts has them, and when each one is sent. */
+export const CLOSES: [name: keyof ModuleRoomKindInput["close"], usual: number, label: string, hint: string][] = [
+  ["moved", 4003, "Moved", "The same player opened a newer connection."],
+  ["over", 4002, "Over", "The room has ended."],
+  ["noisy", 4004, "Noisy", "A player sent too much."],
+  ["old", 4005, "Old page", "The page has other rules than the room."],
+];
+
+function ModuleKindForm({ old, data }: { old?: ModuleRoomKindLine; data: Rewards }) {
+  const names = useNames(data.module_rooms, old, "Only your studio sees it.", "No new room of this kind opens. Rooms that are open go on until they end.");
+  const [place, setPlace] = useState<ModuleRoomKindInput["place"]>(old?.place ?? "eu");
+  const [told, setTold] = useState(false);
+  const [codes, setCodes] = useState(() => Object.fromEntries(CLOSES.map(([name, usual]) => [name, text(old?.close[name], String(usual))])));
+  const [messages, setMessages] = useState(text(old?.messages, String(MODULE_ROOMS.messages.usual)));
+  const [bytes, setBytes] = useState(text(old?.message_bytes, String(MODULE_ROOMS.message_bytes)));
+  const asks = place === "near" && old?.place !== "near";
+  const sound = CLOSES.every(([name]) => !wrongNumber(codes[name]!, 4000, 4999)) && !wrongNumber(messages, 1, MODULE_ROOMS.messages.most) && !wrongNumber(bytes, 1, MODULE_ROOMS.message_bytes);
+  const item: ModuleRoomKindInput | null =
+    names.ok && !names.taken && sound && (!asks || told)
+      ? { key: names.key, title: names.title, off: names.off, place, close: Object.fromEntries(CLOSES.map(([name]) => [name, Number(codes[name])])) as ModuleRoomKindInput["close"], messages: Number(messages), message_bytes: Number(bytes) }
+      : null;
+  const lacks = item ? "" : names.taken ? "Write another key." : names.needs || (!sound ? "One field under More is not right yet." : "Tick the box about your privacy notice.");
+  return (
+    <RoomSheet list="module_rooms" one="module room kind" old={old} sign="room" item={item} lacks={lacks}>
+      <Need of="module_rooms" />
+      <p className="quiet small">A room of this kind opens once your module has a function <code>room</code> and a webhook takes <code>room.result</code>. Your server opens each one.</p>
+      {names.fields}
+      {old && <p className="quiet small">Rooms that are open keep the settings they began with.</p>}
+      <Pick
+        label="Where a match is stored"
+        value={place}
+        onChange={(to) => (setPlace(to), setTold(false))}
+        options={[
+          { value: "eu", label: "In the EU", about: "As the rest of your app." },
+          { value: "near", label: "Near its players", about: "A shorter way for players far from Europe. Your server says where, for each room." },
+        ]}
+      />
+      {place === "near" && (
+        <div className="need">
+          <Icon name={SIGN.warning} />
+          <div>
+            <p className="small">{NEAR_WARNING}</p>
+            {asks && <Check label="Our privacy notice will say this" checked={told} onChange={setTold} />}
+          </div>
+        </div>
+      )}
+      <details>
+        <summary>More</summary>
+        <div className="stack">
+          <fieldset className="field">
+            <legend>Close codes</legend>
+            <p className="hint">Your game reads these when we close a connection by ourselves. From 4000 to 4999.</p>
+            <div className="row bottom">
+              {CLOSES.map(([name, , label, hint]) => <Num key={name} label={label} hint={hint} least={4000} most={4999} value={codes[name]!} onChange={(to) => setCodes((now) => ({ ...now, [name]: to }))} />)}
+            </div>
+          </fieldset>
+          <Num label={`Messages of one player in ${MODULE_ROOMS.messages.seconds} seconds`} hint={`Up to ${MODULE_ROOMS.messages.most}. Who sends more is closed as noisy.`} least={1} most={MODULE_ROOMS.messages.most} value={messages} onChange={setMessages} />
+          <Num label="Largest message, in bytes" hint={`Up to ${count(MODULE_ROOMS.message_bytes)}.`} least={1} most={MODULE_ROOMS.message_bytes} value={bytes} onChange={setBytes} />
+        </div>
+      </details>
       {names.onOff}
     </RoomSheet>
   );

@@ -4,7 +4,7 @@ import { configInWords } from "./app-object/config";
 import { counterInWords, currencyInWords, goalInWords, leagueInWords, ruleInWords, segmentInWords, streakInWords } from "./app-object/setup";
 import { birdName } from "./bird-name";
 import { ANSWER_FIRST, childrenInWords } from "./children";
-import { FEATURES, lineOf, needLine, needsOf, turnsOn } from "./consent";
+import { FEATURES, NEAR_WARNING, lineOf, needLine, needsOf, turnsOn } from "./consent";
 import { CARD_DAYS, CODES_DAYS, DELETED_DAYS, DELETE_AT_SOURCE, EMPTY_MADE_DAYS, FEEDBACK_DAYS, NEWS_DAYS, ONLY_SAVES_DAYS, QUIET_PLAYER_DAYS, REFUSED_NAME_DAYS, TIMES } from "./end-dates";
 import { ITEMS_SETUP, WEBHOOK_KINDS } from "./guide";
 import { CATEGORIES } from "./listing-words";
@@ -12,7 +12,7 @@ import { PLAIN, type Looks, type Thing, looksOf } from "./looks";
 import { USUAL } from "./messages";
 import { COPIES_A_DAY, MOST_COPY_KEYS, NEW_APPS_A_DAY, NEW_STUDIOS_A_DAY, STUDIO_LIMITS } from "./plans";
 import { type Reason, REASONS } from "./reasons";
-import { CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GAME_VERSIONS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MATCHMAKING, MODULE, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAY_DATA, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, ROOMS, STAND_INS, SETUP_BYTES, TOURNAMENTS, UNUSUAL } from "./numbers";
+import { CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GAME_VERSIONS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MATCHMAKING, MODULE, MODULE_ROOMS, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAY_DATA, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, ROOMS, STAND_INS, SETUP_BYTES, TOURNAMENTS, UNUSUAL } from "./numbers";
 import * as s from "./schemas";
 import { SIGNED_IN_DAYS } from "./sign-in-words";
 import { WEBSITE } from "./website";
@@ -36,8 +36,8 @@ export const SITE = ON_WEBSITE ? WEBSITE : APP;
 export const ORIGINAL = process.env.COPY_SITE ? APP : WEBSITE;
 export const MCP = `${APP}/mcp`;
 
-/** `guest` is the secret of a guest that a game without a server made, or of a player who signed in there. */
-export type By = "secret" | "public" | "player" | "guest" | "copy";
+/** `guest` is the secret of a guest that a game without a server made, or of a player who signed in there. `ticket` opens one module room for one player. */
+export type By = "secret" | "public" | "player" | "guest" | "copy" | "ticket";
 
 export type Call = {
   id: string; // The anchor on the reference page.
@@ -104,6 +104,21 @@ const ROOM_NOTES: Record<string, string> = {
   "ladders.off": "No match moves a rating. The ratings stay.",
   "ladders.board": "The key of the board that shows the ratings. It needs `mode: latest`, and no other score gets on it. It can't change once a player has a rating.",
   "ladders.referee": "`agree` or `server`, the same as for the room kinds, where `rules` counts as `server`. With `agree`, the board gives no prizes. It can't change once a player has a rating.",
+};
+
+/** The settings of module rooms. */
+const MODULE_ROOM_NOTES: Record<string, string> = {
+  module_rooms: `The kinds of module rooms to create or change, up to ${MODULE_ROOMS.kinds}. They stay when you leave them out, even with \`complete\`. The guide \`module_rooms\` has what they need. ` + needLine("module_rooms"),
+  "module_rooms.key": "The key that your server sends for the kind.",
+  "module_rooms.off": "No new room of this kind. The rooms that run go on.",
+  "module_rooms.place": `With \`eu\`, the room is stored in the EU. With \`near\`, your server says with each room where it is stored. ${NEAR_WARNING}`,
+  "module_rooms.close": "The codes with which ScoreRoost closes a line of this kind, each from 4000 to 4999. Your page reads them.",
+  "module_rooms.close.moved": "The player opened a newer line.",
+  "module_rooms.close.over": "The room is over, or gone.",
+  "module_rooms.close.noisy": "Too many messages, too large, or not text.",
+  "module_rooms.close.old": "The `rules` of the page are not the room's.",
+  "module_rooms.messages": `How many messages one player can send in ${MODULE_ROOMS.messages.seconds} seconds, up to ${MODULE_ROOMS.messages.most}.`,
+  "module_rooms.message_bytes": `The largest message of a player, up to ${MODULE_ROOMS.message_bytes} bytes.`,
 };
 
 /** The settings of tournaments. */
@@ -464,7 +479,7 @@ export const EXAMPLE_WEBHOOK = "Kd81nQ0zPwX4mB7c";
 const EXAMPLE_PASSKEY = "Xc1pQm7dRkS2b0yN4tLwVg";
 /** A module that ends each match at once, and what the calls say about it. */
 export const EXAMPLE_MODULE = 'export default () => ({ void: "not_yet" });';
-const EXAMPLE_MODULE_LINE = { hash: "373bff5fb229fe261ab0971eb4359e7d8a184be7b32a65e9a153c896abfee878", bytes: EXAMPLE_MODULE.length, uploaded_at: EXAMPLE_NOW, fault: null };
+const EXAMPLE_MODULE_LINE = { hash: "373bff5fb229fe261ab0971eb4359e7d8a184be7b32a65e9a153c896abfee878", bytes: EXAMPLE_MODULE.length, uploaded_at: EXAMPLE_NOW, can: { judge: true, room: false, rules: null }, fault: null };
 const HOOK = { id: EXAMPLE_WEBHOOK, url: "https://game.example/scoreroost", events: ["period.closed", "streak.at_risk"], off: false, failing_since: null, secret: "sr_wh_..." };
 /** The first message of an app: its number comes from the clock. */
 export const EXAMPLE_MESSAGE = Date.parse(EXAMPLE_NOW) + 1;
@@ -756,6 +771,16 @@ const PURCHASE_NOTES = {
   token: "For Google: the purchase token that the game got from Play Billing.",
 };
 const PURCHASE_REASONS = ["part_off", "bad_purchase", "other_store_app", "unknown_product", "purchase_waits", "purchase_refunded", "purchase_used", "purchase_elsewhere", "purchase_too_old", "test_purchase", "real_purchase", "store_silent"] as const;
+
+const moduleRoomPath = z.strictObject({ key: s.moduleRoomKey });
+const MODULE_ROOM_PATH = { key: "The `key` that your server gave the room." };
+const MODULE_ROOM_PAGE = { rules: "1", origins: ["https://game.example"] };
+const TICKET_WORDS = {
+  data: `What the module gets with \`join\`, such as a name or a skin, up to ${MODULE_ROOMS.ticket} bytes of JSON. It is from the moment of the ticket.`,
+  rules: "The `rules` of the page that dials. A room whose module says another value closes the line.",
+  origins: `The pages that can dial with the ticket, up to ${MODULE_ROOMS.origins}: https addresses, \`http://localhost\` with a port, or \`capacitor://localhost\`. A client that sends no origin passes.`,
+};
+const EXAMPLE_TICKET = "...";
 
 export const CALLS_DOC: { title: string; calls: Call[] }[] = [
   {
@@ -1287,7 +1312,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         path: "/v1/public/:key/player",
         right: true,
         title: "Delete a guest from the game",
-        does: "Deletes the guest who has this secret from this app, with their entries, messages, codes and passkeys. The secret stops working. `studio: true` in the response means that the player had said yes to your other games, so they may have data there too. `sign_ins` lists the ids of joined sign-ins. In your other games, the player has to sign in with each of them and delete the player there too. If a purchase of the player leaves a mark, `purchase_marks` says how many: each is a code without a player ID, and it goes after up to 180 days, or 400 days after a refund. Backup copies keep older data until they expire. " + LAST_CALLS,
+        does: "Deletes the guest who has this secret from this app, with their entries, messages, codes and passkeys. The secret stops working. `studio: true` in the response means that the player had said yes to your other games, so they may have data there too. `sign_ins` lists the ids of joined sign-ins. In your other games, the player has to sign in with each of them and delete the player there too. If a purchase of the player leaves a mark, `purchase_marks` says how many: each is a code without a player ID, and it goes after up to 180 days, or 400 days after a refund. Backup copies keep older data until they expire. `matches_pending: true` means that a module room has not heard of it yet, and your copy goes on by itself. " + LAST_CALLS,
         by: ["guest"],
         params: z.strictObject({ key: z.string() }),
         notes: { key: "A live public key of the app." },
@@ -1405,7 +1430,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         path: "/v1/public/:key/sign-in/delete",
         right: true,
         title: "Delete an account with a fresh sign-in",
-        does: "For a player whose secret has ended, or who no longer has the game. They sign in once more with any of their sign-ins, and everything this app has about them is deleted. It works for every provider, and with a code by email that was asked for with `for: delete`. It never creates a player, and the response is the same if there was none. If you turned on the `player.deleted` webhook, your server gets the ids of joined sign-ins there, and nowhere else. Turn it on if you have more than one game. It passes a closed app, and there's no undo.",
+        does: "For a player whose secret has ended, or who no longer has the game. They sign in once more with any of their sign-ins, and everything this app has about them is deleted. It works for every provider, and with a code by email that was asked for with `for: delete`. It never creates a player, and the response is the same if there was none. A module room can take some minutes more to hear of it. If you turned on the `player.deleted` webhook, your server gets the ids of joined sign-ins there, and nowhere else. Turn it on if you have more than one game. It passes a closed app, and there's no undo.",
         by: ["public"],
         params: z.strictObject({ key: z.string() }),
         body: s.linkCodeWith,
@@ -1534,13 +1559,13 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         path: "/v1/players/:id",
         right: true,
         title: "Delete a player",
-        does: "Deletes the player with their entries, events, streaks, points, achievements, quests, counters, items, places in leagues, messages to you, their inbox, game saves, creations, friends and followers, invites, invite links, groups, and passkeys. Scores of other players on their creations go too. The log of recent events keeps an empty line for up to 7 days: when an event came, and which board refused something and why. It has nothing of the player. `deleted` is `false` if the app has no player with this id. Keep the `receipt` if you want to check later when you asked for the deletion. It deletes the player in this app only. `studio: true` means that the player had said yes to your other games, so delete them there too. If the player had joined sign-ins, `sign_ins` has their ids. In your other games the same person can be a player under any of them, so delete each one there. You only get the list once, here and in the `player.deleted` webhook. If a purchase of the player leaves a mark, `purchase_marks` says how many: each is a code without a player ID, and it goes after up to 180 days, or 400 days after a refund. " + DELETE_AT_SOURCE,
+        does: "Deletes the player with their entries, events, streaks, points, achievements, quests, counters, items, places in leagues, messages to you, their inbox, game saves, creations, friends and followers, invites, invite links, groups, and passkeys. Scores of other players on their creations go too. The log of recent events keeps an empty line for up to 7 days: when an event came, and which board refused something and why. It has nothing of the player. `deleted` is `false` if the app has no player with this id. Keep the `receipt` if you want to check later when you asked for the deletion. It deletes the player in this app only. `studio: true` means that the player had said yes to your other games, so delete them there too. If the player had joined sign-ins, `sign_ins` has their ids. In your other games the same person can be a player under any of them, so delete each one there. You only get the list once, here and in the `player.deleted` webhook. If a purchase of the player leaves a mark, `purchase_marks` says how many: each is a code without a player ID, and it goes after up to 180 days, or 400 days after a refund. A module room that knows the player hears of it. If one has not confirmed after " + MODULE_ROOMS.told + " seconds, the response is 503 `match_not_told` with `Retry-After`, and it has `deleted: true`: send the same call again until it returns 200. " + DELETE_AT_SOURCE,
         by: ["secret"],
         params: playerPath,
         query: z.strictObject({ occurred_at: s.moment }),
         notes: { occurred_at: "When the player left your game, or now. For 60 days, events from before this time are refused, so a late one cannot bring the player back." },
         example: { params: { id: "u_1003" }, query: { occurred_at: EXAMPLE_NOW }, answer: { deleted: true, receipt: "sr_rc_..." } },
-        reasons: ["bad_request", "over_budget", "newer_player"],
+        reasons: ["bad_request", "over_budget", "newer_player", "match_not_told"],
       },
     ],
   },
@@ -1609,6 +1634,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
           "game_versions.offer": `The text for a player who does not have the newest version, up to ${GAME_VERSIONS.text} characters, by language.`,
           "game_versions.refuse": "Also refuses calls that save something from a version that is too old, when the game sends its version in the header `Game-Version`, such as `ios/1.4.0`. A changed game can send another one.",
           ...ROOM_NOTES,
+          ...MODULE_ROOM_NOTES,
           ...CUP_NOTES,
           "rules.key": "The key that your code uses for the rule.",
           "rules.off": "The rule does not run.",
@@ -3176,13 +3202,13 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         method: "POST",
         path: "/v1/webhooks",
         title: "Create or change a webhook",
-        does: `Your copy sends a POST request with a JSON message \`{ id, type, created_at, data }\` to your address for each kind in \`events\`. ${s.WEBHOOK_EVENTS.map((kind) => `\`${kind}\` has ${WEBHOOK_KINDS[kind].data}.`).join(" ")} Players are identified by your own ids. Respond with a status from 200 to 299 within 10 seconds. Your copy follows no redirects and reads only the status, except for \`room.move\`: that is a question of a match, your response decides what follows, and it is not sent again like a message. Only one webhook can have it. The guide \`match_rules\` has what it takes. The same webhook gets the question \`{ type: "room.stand_in", kind, now, data, card }\` before a game leaves something behind for others. Respond with \`{ "ok": true }\`, also with your own \`data\` or \`card\` in place of what the game sent, or with \`{ "no": "word" }\`. After a match against what somebody left behind, \`room.finished\` also has \`stand_in\`, as in GET /v1/rooms/:room. If that fails, it tries again after 1, 5 and 30 minutes and 2, 6 and 24 hours, and then marks the message as failed. After a failure, a webhook gets one message a minute until one arrives, and the others wait. Your other webhooks aren't held up. A message can arrive more than once and out of order, so use \`id\` to skip the ones you already have. After 3 days without a single success, the webhook is turned off. An app can have up to 3 webhooks. Sending an address that a webhook already has changes that webhook.`,
+        does: `Your copy sends a POST request with a JSON message \`{ id, type, created_at, data }\` to your address for each kind in \`events\`. ${s.WEBHOOK_EVENTS.map((kind) => `\`${kind}\` has ${WEBHOOK_KINDS[kind].data}.`).join(" ")} Players are identified by your own ids. Respond with a status from 200 to 299 within 10 seconds. Your copy follows no redirects and reads only the status, except for \`room.move\`: that is a question of a match, your response decides what follows, and it is not sent again like a message. Only one webhook can have it. The guide \`match_rules\` has what it takes. The same webhook gets the question \`{ type: "room.stand_in", kind, now, data, card }\` before a game leaves something behind for others. Respond with \`{ "ok": true }\`, also with your own \`data\` or \`card\` in place of what the game sent, or with \`{ "no": "word" }\`. After a match against what somebody left behind, \`room.finished\` also has \`stand_in\`, as in GET /v1/rooms/:room. If that fails, it tries again after 1, 5 and 30 minutes and 2, 6 and 24 hours, and then marks the message as failed. After a failure, a webhook gets one message a minute until one arrives, and the others wait. Your other webhooks aren't held up. A message can arrive more than once and out of order, so use \`id\` to skip the ones you already have. After 3 days without a single success, the webhook is turned off. An app can have up to 3 webhooks. Sending an address that a webhook already has changes that webhook. \`room.result\` is different: the room itself sends it, tries for ${MODULE_ROOMS.owed} days, and the list of messages does not have it. Only one webhook can have it, and the guide \`module_rooms\` has what it takes.`,
         by: ["secret"],
         body: s.webhook,
         maxKb: 4,
         notes: { id: "The webhook to change. Without it, the one with this `url`, or a new one.", off: "With `true`, nothing is sent to it, and messages that are waiting for it are marked as failed." },
         example: { body: { url: HOOK.url, events: HOOK.events }, answer: HOOK },
-        reasons: ["bad_request", "too_large", "over_budget", "studio_closing", "bad_webhook_url", "too_many_webhooks", "no_webhook", "one_rules_webhook"],
+        reasons: ["bad_request", "too_large", "over_budget", "studio_closing", "bad_webhook_url", "too_many_webhooks", "no_webhook", "one_rules_webhook", "one_result_webhook"],
       },
       {
         id: "list-webhooks",
@@ -3251,20 +3277,22 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         id: "save-rules-module",
         method: "PUT",
         path: "/v1/rules-module",
-        title: "Upload the module that judges matches",
-        does: `Takes one JavaScript file in place of the webhook with the event \`room.move\`, and your copy runs it by itself. Its default export is a function that gets the same question as the webhook and returns the same answer, or a promise of it. An app has one module, and it judges every room kind with \`referee: "rules"\`. While there is one, the webhook isn't asked for new matches. Your copy has to be able to run it: it needs Cloudflare's Workers Paid plan and the line \`worker_loaders\` in its settings. The module has no network, no secret and nothing of your copy, and it can't import another file. It can compute for up to ${MODULE.cpu / 1000} second for each question, and has to answer within ${MODULE.seconds} seconds. Its \`state\` can be up to ${MODULE.bytes.state / 1024} KB, one view ${MODULE.bytes.view / 1024} KB and the rest of an answer ${MODULE.bytes.answer / 1024} KB. A match keeps the version that it began with, and a match that runs keeps the webhook it began with. \`hash\` is the SHA-256 of the file. Sending the same file again changes nothing, and \`result\` is then \`same\`. No call gives the code back. Up to ${MODULE.a_day} new versions a day.`,
+        title: "Upload your module",
+        does: `Takes one JavaScript file that your copy runs by itself. Its default export judges matches in place of the webhook with the event \`room.move\`: a function that gets the same question and returns the same answer, or a promise of it. A file can also export \`function room(event, state, now)\`, which runs module rooms, and \`const rules\`, the version that a page of such a room has to match. An app has one module. While it has a default export, it judges every room kind with \`referee: "rules"\`, and the webhook isn't asked for new matches. Your copy has to be able to run it: it needs Cloudflare's Workers Paid plan and the line \`worker_loaders\` in its settings. The module has no network, no secret and nothing of your copy, and it can't import another file. It can compute for up to ${MODULE.cpu / 1000} second for each question, and has to answer within ${MODULE.seconds} seconds. Its \`state\` can be up to ${MODULE.bytes.state / 1024} KB, one view ${MODULE.bytes.view / 1024} KB and the rest of an answer ${MODULE.bytes.answer / 1024} KB. A match and a module room keep the version that they began with, and a match that runs keeps the webhook it began with. With \`older=follow\`, the running module rooms take this file from their next event: lines whose \`rules\` differ close, and a file that can't read the old \`state\` returns \`state: null\`. \`hash\` is the SHA-256 of the file. Sending the same file again changes nothing, and \`result\` is then \`same\`. No call gives the code back. Up to ${MODULE.a_day} new versions a day.`,
         by: ["secret"],
+        query: s.rulesModuleSent,
         maxKb: MODULE.bytes.code / 1024,
         file: EXAMPLE_MODULE,
+        notes: { older: "What running module rooms do that have an older version. `keep`: they end with theirs. `follow`: they go on with this one." },
         example: { answer: { result: "saved", module: EXAMPLE_MODULE_LINE } },
-        reasons: ["too_large", "module_off", "bad_module", "too_many_modules", "over_budget", "studio_closing"],
+        reasons: ["bad_request", "too_large", "module_off", "bad_module", "module_no_room", "too_many_modules", "over_budget", "studio_closing"],
       },
       {
         id: "read-rules-module",
         method: "GET",
         path: "/v1/rules-module",
-        title: "Read which module judges",
-        does: "Returns the version that judges new matches, never its code, or `null`. `possible` says whether your copy can run a module. `fault` is the last question without a good answer, as `{ at, because }`, or `null`. `because` is the field that was wrong, or `threw`, `no_answer`, `too_large` or `not_json`. It is written down once a minute at most.",
+        title: "Read which module runs",
+        does: "Returns the version that new matches and rooms get, never its code, or `null`. `can` says what it exports. `possible` says whether your copy can run a module. `fault` is the last question without a good answer, as `{ at, because }`, or `null`. `because` is the field that was wrong, or `threw`, `no_answer`, `too_large` or `not_json`. It is written down once a minute at most.",
         by: ["secret"],
         example: { answer: { possible: true, module: EXAMPLE_MODULE_LINE } },
         reasons: [],
@@ -3274,7 +3302,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         method: "DELETE",
         path: "/v1/rules-module",
         title: "Remove the module",
-        does: "Matches that run keep it until they end. A new match asks the webhook with the event `room.move` again, and without one no match of these kinds can begin.",
+        does: "Matches and module rooms that run keep it until they end. No new module room opens without one. A new match asks the webhook with the event `room.move` again, and without one no match of these kinds can begin.",
         by: ["secret"],
         example: { answer: { removed: true } },
         reasons: [],
@@ -4517,6 +4545,108 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
       },
     ],
   },
+  // Rooms that a module runs alone.
+  {
+    title: "Module rooms",
+    calls: [
+      {
+        id: "make-module-room",
+        method: "POST",
+        path: "/v1/module-rooms",
+        title: "Make a module room",
+        does: `Makes a room that your module runs alone, and a ticket for each of \`players\`. The module hears \`open\` with \`data\` before the response. It needs a kind under \`module_rooms\` in the setup, a module that exports \`room\` and one webhook with the event \`room.result\`. \`key\` is your own name for the room. Use a new one for each match. The same call again finds the same room, with \`duplicate: true\`, and other values with the same key get \`module_room_key_taken\`. \`players\` must name everyone whom \`data\` names, because a deletion finds the rooms by it. An app has up to ${MODULE_ROOMS.rooms.open.toLocaleString("en-US")} open rooms. It ran in our own tests only. The guide \`module_rooms\` has the events and a whole example.`,
+        by: ["secret"],
+        body: s.newModuleRoom,
+        maxKb: 256,
+        notes: {
+          key: "Your own name for the room, such as the ID of the match.",
+          kind: "The key of the kind.",
+          data: `What the module gets with \`open\`, up to ${MODULE_ROOMS.data / 1024} KB of JSON.`,
+          players: `The players of the room, up to ${MODULE_ROOMS.players}.`,
+          "players.player": "Your ID of the player.",
+          "players.data": TICKET_WORDS.data,
+          "players.rules": TICKET_WORDS.rules,
+          "players.origins": TICKET_WORDS.origins,
+          near: "Where the room is stored. Only for a kind with `place: \"near\"`, which needs it.",
+        },
+        example: {
+          body: { key: "m-1001", kind: "guess", data: { players: ["u_1001", "u_1002"] }, players: [{ player: "u_1001", ...MODULE_ROOM_PAGE }, { player: "u_1002", ...MODULE_ROOM_PAGE }] },
+          answer: { room: "m-1001", duplicate: false, tickets: { u_1001: EXAMPLE_TICKET, u_1002: EXAMPLE_TICKET }, connect: `${APP.replace("http", "ws")}/v1/module-rooms/connect` },
+        },
+        reasons: ["bad_request", "too_large", "not_for_children", "over_budget", "share_used", "module_off", "module_no_room", "module_failed", "module_silent", "unknown_module_room_kind", "module_room_key_taken", "too_many_module_rooms", "no_result_webhook", "near_needed", "player_restricted", "player_left_room"],
+      },
+      {
+        id: "module-room-ticket",
+        method: "POST",
+        path: "/v1/module-rooms/:key/tickets",
+        title: "Make a ticket for a module room",
+        does: `A ticket opens a line into this room for one player. Ask for it behind your own login, and hand it to that player only. It is good as long as the room lives, so whoever has it can take the player's place. Ask for a fresh one before each new line, and keep the old one for when that fails. A room knows up to ${MODULE_ROOMS.players} different players. When a spending limit is full, a player who is in the room still gets one.`,
+        by: ["secret"],
+        params: moduleRoomPath,
+        body: s.moduleRoomTicket.omit({ key: true }),
+        maxKb: 8,
+        notes: { ...MODULE_ROOM_PATH, ...TICKET_WORDS, player: "Your ID of the player." },
+        example: { params: { key: "m-1001" }, body: { player: "u_1001", ...MODULE_ROOM_PAGE }, answer: { ticket: EXAMPLE_TICKET } },
+        reasons: ["bad_request", "too_large", "not_for_children", "over_budget", "share_used", "no_module_room", "module_silent", "module_room_full", "player_left_room", "player_restricted"],
+      },
+      {
+        id: "module-room-take-back",
+        method: "POST",
+        path: "/v1/module-rooms/:key/tickets/take-back",
+        title: "Take a player's tickets back",
+        does: "The older tickets of this player for this room stop, their line closes, and the module hears `away`. With `gone: true` the module hears `gone`, as after a deletion, but the player stays. Use it when a guest signs in and goes on under another ID. `told` is `false` if the room has not confirmed yet, and your copy then goes on by itself.",
+        by: ["secret"],
+        params: moduleRoomPath,
+        body: s.cutModuleRoom.omit({ key: true }),
+        maxKb: 4,
+        notes: { ...MODULE_ROOM_PATH, player: "Your ID of the player.", gone: "Takes the player out of the room, and not only their tickets." },
+        example: { params: { key: "m-1001" }, body: { player: "u_1002" }, answer: { told: true } },
+        reasons: ["bad_request", "too_large", "no_module_room"],
+      },
+      {
+        id: "ask-module-room",
+        method: "POST",
+        path: "/v1/module-rooms/:key/ask",
+        title: "Ask a module room",
+        does: `The module gets the event \`asks\` with \`what\`, and what it returns as \`reply\` is the response, up to ${MODULE_ROOMS.reply / 1024} KB. A question changes nothing in the room. A room that is over responds with \`no_module_room\`, and one whose module gave no answer with \`module_silent\`.`,
+        by: ["secret"],
+        params: moduleRoomPath,
+        body: s.askModuleRoom.omit({ key: true }),
+        maxKb: 4,
+        notes: { ...MODULE_ROOM_PATH, what: `What your module gets, up to ${MODULE_ROOMS.ticket} bytes of JSON.` },
+        example: { params: { key: "m-1001" }, body: { what: {} }, answer: { reply: { wins: { u_1001: 0, u_1002: 0 }, rounds: 0 } } },
+        reasons: ["bad_request", "too_large", "no_module_room", "module_silent"],
+      },
+      {
+        id: "end-module-room",
+        method: "DELETE",
+        path: "/v1/module-rooms/:key",
+        title: "End a module room",
+        does: "Ends the room without a result, and throws away a result that still waits. Every line closes with the code `over`. `told` is `false` if the room has not confirmed yet, and your copy then goes on by itself. A second call after `true` gets `no_module_room`.",
+        by: ["secret"],
+        params: moduleRoomPath,
+        notes: MODULE_ROOM_PATH,
+        example: { params: { key: "m-1001" }, answer: { told: true } },
+        reasons: ["bad_request", "no_module_room"],
+      },
+      {
+        id: "connect-module-room",
+        method: "GET",
+        path: "/v1/module-rooms/connect",
+        socket: true,
+        title: "Connect to a module room",
+        does: `Opens a WebSocket for the player of a ticket. Send the ticket as the second protocol, after \`scoreroost\`, and never in the address. ScoreRoost sends nothing by itself: the first message is what your module sends. Send JSON as text, up to ${MODULE_ROOMS.message_bytes} bytes, and \`ping\` to get \`pong\`. A player has one line in a room, and a newer one closes the older one. Why a line closes is in the close code: \`over\`, \`old\`, \`moved\` and \`noisy\` are codes of the kind, 1008 is a broken ticket or a wrong origin, 1011 means to dial again, and 1013 too many tries.`,
+        by: ["ticket"],
+        headers: z.strictObject({ "Sec-WebSocket-Protocol": z.string() }),
+        notes: { "Sec-WebSocket-Protocol": "`scoreroost, ` and then the ticket. A browser sends it for `new WebSocket(url, [\"scoreroost\", ticket])`." },
+        example: {
+          headers: { "Sec-WebSocket-Protocol": "scoreroost, ..." },
+          answer: { type: "view", you: 0, playing: false, turn: 0, guesses: [], wins: { u_1001: 0, u_1002: 0 } },
+        },
+        reasons: ["upgrade_needed"],
+      },
+    ],
+  },
   // Rooms.
   {
     title: "Live rooms",
@@ -5355,15 +5485,16 @@ for (const name of FEATURES)
 for (const call of ALL_CALLS) if (stopsOld(CALLS[`${call.method} ${call.path}`]) && !call.by.includes("secret") && !call.by.includes("copy")) call.reasons = [...call.reasons, "update_required"];
 
 /** What every call can answer, by the key that opens it. A secret of a guest goes with a public key. */
-export const ALWAYS: Record<"secret" | "public" | "copy", Reason[]> = {
+export const ALWAYS: Record<"secret" | "public" | "copy" | "ticket", Reason[]> = {
   secret: ["https_required", "bad_key", "key_only_sends", "key_only_reads", "suspended", "closed_for_now", "internal", "busy"],
   public: ["https_required", "bad_public_key", "origin_not_allowed", "suspended", "closed_for_now", "internal", "busy"],
   copy: ["https_required", "bad_copy_key", "studio_frozen", "internal", "busy"],
+  ticket: ["https_required", "internal", "busy"],
 };
 /** The secret keys that open a call, in words, from the one list of the gate. */
 export const keyOfCall = ({ method, path }: Pick<Call, "method" | "path">) => keyFor([`${method} ${path}`]);
 const KIND_OF: Partial<Record<Reason, "send" | "read">> = { key_only_sends: "send", key_only_reads: "read" };
-export const alwaysOf = ({ by, right, method, path }: Call) => ALWAYS[by.includes("copy") ? "copy" : by.includes("public") || by.includes("guest") ? "public" : "secret"].filter((reason) => (right !== true || reason !== "suspended") && !(KIND_OF[reason] && CALLS[`${method} ${path}`]?.kinds?.includes(KIND_OF[reason])));
+export const alwaysOf = ({ by, right, method, path }: Call) => ALWAYS[by.includes("ticket") ? "ticket" : by.includes("copy") ? "copy" : by.includes("public") || by.includes("guest") ? "public" : "secret"].filter((reason) => (right !== true || reason !== "suspended") && !(KIND_OF[reason] && CALLS[`${method} ${path}`]?.kinds?.includes(KIND_OF[reason])));
 
 /** The numbers that the docs name and no schema holds. The test checks each against the code. */
 export const LIMITS = {

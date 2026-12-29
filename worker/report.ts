@@ -30,7 +30,7 @@ export function report(failure: Failure, mails = true) {
 }
 
 /** Our own keys, and the license of a copy. Not even the log holds one. */
-const KEYS = /sr_(sk|ck|ak|pk|pt|ps|wh|rc)_[\w-]+|srl1\.[\w.-]+/g;
+const KEYS = /sr_(sk|ck|ak|pk|pt|ps|wh|rc|mt)_[\w-]+|srl1\.[\w.-]+/g;
 
 /** What looks like a person or a key is taken out of everything that is written down: the log, D1 and the email. */
 const clean = (text: string) =>

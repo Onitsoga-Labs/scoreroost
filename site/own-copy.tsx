@@ -18,7 +18,7 @@ export const ownCopyBody = (button: string) => (
           <a href="#button">Deploy with the button</a> explains what to type there. To use the terminal instead, run this:
         </p>
         <Code what="Your terminal">{`git clone ${REPO}.git scoreroost\ncd scoreroost\nbun install\nbunx wrangler login\nbun run setup`}</Code>
-        <p>The deploy button has worked on a real Cloudflare account. The setup command has only run against a simulated one, and no game uses a copy yet. Start with a test game.</p>
+        <p>The deploy button has worked on a real Cloudflare account. The setup command has only run against a simulated one. The first game has only just started to use a copy, so begin with a test game.</p>
       </>
     )}
     {!button && (
@@ -383,7 +383,7 @@ export const ownCopyBody = (button: string) => (
       Never change <code>PLAYER_HASH_KEY</code> in <code>secrets.env</code> while the copy is in use. With a different key, your copy no longer recognizes players you deleted, and players who sign in get a new account. Every <a href="/docs/no-server#signed">signing key</a> changes too, so a game that signs its scores needs a new build.
     </p>
     <p>
-      <code>PLAYER_SECRET_KEY</code> is the one you can replace. If someone may have seen it, put a new random text of 32 characters or more there and run the setup again. Every player secret of your copy stops at once. Players who sign in do that again and find everything as it was. Guests without a passkey or a recovery code can't get back in, so only do it when you have to.
+      <code>PLAYER_SECRET_KEY</code> is the one you can replace. If someone may have seen it, put a new random text of 32 characters or more there and run the setup again. Every player secret and every ticket for a <a href="/docs/module-rooms">module room</a> stops at once. Players who sign in do that again and find everything as it was. Guests without a passkey or a recovery code can't get back in, so only do it when you have to.
     </p>
     <p>
       Change a key in this file and not in Cloudflare, then run the setup again and replace your safe copies of both files. The setup stops if it finds an old file.

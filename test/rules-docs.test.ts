@@ -131,7 +131,7 @@ it("plays a match in a real room with the game of the page as a module in the co
   expect(words(renderToStaticMarkup(matchRules.body))).toContain(MODULE_EXPORT);
   const game = await newGame({ rooms: [{ ...RULES_SETUP.rooms[0], seats: { least: 2, most: 2 } }] });
   await players(game, ["ann", "bob"]);
-  await inApp(game, (_, object) => object.saveModule(`${RULES_JS}${MODULE_EXPORT}\n`, LOTS));
+  await inApp(game, (_, object) => object.saveModule(`${RULES_JS}${MODULE_EXPORT}\n`, { judge: true, room: false, rules: null }, LOTS));
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => { throw new Error(`No call to ${input}.`); });
   const { one: ann, other: bob } = await pair(game, ["ann", "bob"], "guess");
   await settle(80);

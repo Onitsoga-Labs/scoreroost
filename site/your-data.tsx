@@ -104,7 +104,7 @@ export const KINDS: [title: string, id: string, lines: [kind: string, about: str
       ["source_day", "What happened on one day on one platform and store, such as `windows/steam`: the number of players, how many were new there, how many had their first day in the game, how many came for the first time that week and that month, and each action with how often it was sent and the sum of its amounts. It names no player."],
       ["key_use", "How many reads, lists, writes and deletions one secret key made on one day, and how many calls it had no right to make (`refused`). The key is named by its first characters."],
       ["webhook", "A webhook's address and events, without its secret."],
-      ["rules_module", "The module that judges your matches inside your copy: its code, and when you uploaded it."],
+      ["rules_module", "The module that your copy runs, which judges matches or runs module rooms: its code, and when you uploaded it."],
       ["message", "A webhook message that was sent or is waiting, with its content."],
       ["news", "One news for your players: its texts in `look`, its gift, when it starts and ends, whether it's a draft, and how many players took the gift."],
     ],
@@ -162,7 +162,7 @@ export const yourData: Page = {
           </dl>
         </section>
       ))}
-      <p>The file doesn't include secret keys, public keys, signing keys, webhook secrets, player secrets, the keys for Google Play, Steam and push, crash reports, matches, invites to play, who played with whom, scores that still <a href="/docs/no-server#proofs">wait for your server</a>, logos, icons, banners, the people in the studio or the list of recent events. It also leaves out marks on unusual scores, reports of names, run codes and SteamIDs. <code>GET /v1/players/:id</code> with a full key has those for one player.</p>
+      <p>The file doesn't include secret keys, public keys, signing keys, webhook secrets, player secrets, the keys for Google Play, Steam and push, crash reports, matches, <a href="/docs/module-rooms">module rooms</a>, invites to play, who played with whom, scores that still <a href="/docs/no-server#proofs">wait for your server</a>, logos, icons, banners, the people in the studio or the list of recent events. It also leaves out marks on unusual scores, reports of names, run codes and SteamIDs. <code>GET /v1/players/:id</code> with a full key has those for one player.</p>
 
       <h2 id="csv">Export a leaderboard as CSV</h2>
       <p>In your copy, an owner or an admin opens a board and presses “Save this list as CSV”. You get the period and the segment that the page is showing.</p>

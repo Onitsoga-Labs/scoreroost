@@ -2,7 +2,7 @@ import { APP_TABLES, CARD_DAYS, CODES_DAYS, DELETED_DAYS, DELETE_AT_SOURCE, EMPT
 import { childrenInWords, forAdults } from "./children";
 import { listed } from "./app-object/format";
 import { BLOCKED_KINDS } from "./player-name";
-import { ABOUT, FEATURES, REFUSED_ONCE, lineOf, needLine, noticeText } from "./consent";
+import { ABOUT, FEATURES, NEAR_WARNING, REFUSED_ONCE, lineOf, needLine, noticeText } from "./consent";
 import { PRODUCTS } from "./guard-words";
 import { REASONS } from "./reasons";
 import { ICON_WORDS } from "./icons";
@@ -10,7 +10,7 @@ import { CATEGORIES, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES,
 import { DEFAULT_ICONS, GROW, SHOWS } from "./looks";
 import { MESSAGE_LIMITS, MOST_BEFORE, MOST_LANGUAGES, MOST_NAMES, type On, TRIGGER, USUAL } from "./messages";
 import { askFirst, openLines } from "./open-lines";
-import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, MATCHMAKING, ROOMS, ROWS, RULES, MODULE, SIGNING_KEYS, UNUSUAL, WORDING, STAND_INS, SETUP_BYTES } from "./numbers";
+import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, CRASHES, CRASH_DAYS, DAILY_DRAW, EXPERIMENTS, FRIENDS, GIFT_CODES, GIFT_CODE_TRIES, GROUPS, INVITES, INVITE_LINKS, ITEMS, KEEP_PERIODS, LADDER, MOST_JOINS, MOST_SIGN_INS, ONLINE, PLAYER_CARDS, PROOFS, RECENT, PURCHASES, MATCHMAKING, ROOMS, ROWS, RULES, MODULE, MODULE_ROOMS, NEAR, SIGNING_KEYS, UNUSUAL, WORDING, STAND_INS, SETUP_BYTES } from "./numbers";
 import { NAMES, PLAYER_NAMES, WEBHOOK_EVENTS, publicOpen, way } from "./schemas";
 import { storeLine } from "./store-rules";
 import { TEMPLATES } from "./templates";
@@ -59,6 +59,7 @@ export const WEBHOOK_KINDS: Record<(typeof WEBHOOK_EVENTS)[number], { when: stri
   "referral.done": { when: "A new player who came by an invite link was confirmed", data: "`player`, who shared the link, and `times`: how many new players have counted for them so far" },
   "room.finished": { when: "A match in a live room ended or was closed, nobody came to a room that your server made, or with `referee: \"server\"` it waits for your result", data: "`room`, `kind`, `ref` (what your server called it, or `null`), `why`, `ranked`, `players` (your ids, in the order of their seats, without anyone who was deleted), `result` (`null` when there is none) and `referee`. After a match against what a player left behind, also `stand_in`: `seat`, `player` (your id of its owner, or `null`) and `house` (the name of one of yours, or `null`). It never has the moves" },
   "room.move": { when: "Something happened in a match with `referee: \"rules\"`, and your server says what follows. It is the one webhook whose answer we read, and only one webhook can have it: guide `match_rules`", data: "`room`, `kind`, `step`, `now`, `seats`, `data`, `event` and `state`, all beside `type`, without an `id` and without a `data` around them. It names no player. The same webhook gets `room.stand_in` when a game saves something that a player leaves behind" },
+  "room.result": { when: "A module room gave a result. It comes again until your server answers with 2xx, for 7 days, and only one webhook can have it: guide `module_rooms`", data: "`room` (your key), `kind`, `n` and `result`, which is what your module gave. `n` only grows for a room: keep the highest one and ignore a lower one" },
   "feedback.sent": { when: "A player sent you a message", data: "`id`, `player`, `kind` and `occurred_at`. It never has the text: your server reads that with `GET /v1/players/{id}/feedback`" },
   "gift_code.redeemed": { when: "A player redeemed a gift code", data: "`player`, `batch` (the key of the batch) and `gave`: what the player really got, as `{ item, amount }`, `{ currency, amount }` or `{ goal }`. What an achievement gives by itself is not in it. It never has the code" },
   "crash.opened": { when: "Your game reported a crash that is new, or one that you marked as fixed came back in a version that should have the fix", data: "`crash` (its id), `kind`, `version`, `platform`, and `again`: how often it came back. It never has a text of the report" },
@@ -319,6 +320,16 @@ export const CANNOT = {
     "No spending limit counts what a module costs at Cloudflare.",
     "It was never tried on Cloudflare's real network. Our tests run on one computer.",
   ],
+  module_rooms: [
+    "It has no rules of its own. Your module decides what happens, and it sends every message.",
+    "Players can't find these rooms by themselves. Your server makes each one.",
+    "Nobody checks what your module sends or what players send.",
+    "A result can arrive twice or late, so your server keeps the highest `n`.",
+    "Rooms are in no backup, and a restore ends them.",
+    "No spending limit counts what the module costs at Cloudflare.",
+    "It was never tried on Cloudflare's real network or on real phones.",
+    "Not for games made for children.",
+  ],
   saves: [
     "It can't merge two saves. The player chooses which one to keep.",
     "It can't look into a save, so it can't check one or tell you that something private is in it.",
@@ -485,6 +496,7 @@ More, when the game needs it
 - \`player_cards\`: what players see of each other, and the people they played with.
 - \`rooms\`: live matches for 2 to 16 players, with a line for strangers, a referee and ratings.
 - \`match_rules\`: your server, or a module in the copy, judges each move of a match, for word games, card games and everything with secrets.
+- \`module_rooms\`: a match that one function of yours runs by itself, with your own messages and your own clock.
 - \`tournaments\`: contests with a sign-up, a start, an end and prizes, for the best score or in matches.
 - \`feedback\`: players send you a bug, an idea or another message from the game.
 - \`messages\`: an inbox in the game with messages, news and gifts from you.
@@ -1171,7 +1183,7 @@ ScoreRoost sends a POST request to the game's own server when something happens.
 |---|---|---|
 ${WEBHOOK_EVENTS.map((kind) => `| \`${kind}\` | ${WEBHOOK_KINDS[kind].when} | ${WEBHOOK_KINDS[kind].data} |`).join("\n")}
 
-A message is \`{ id, type, created_at, data }\`. \`player\` is the game's own id. Only \`room.move\` is different: it is a question, and your answer decides a match. The handler below is not for it: guide \`match_rules\`.
+A message is \`{ id, type, created_at, data }\`. \`player\` is the game's own id. \`room.move\` is different: it is a question, and your answer decides a match. The handler below is not for it: guide \`match_rules\`. A module room sends \`room.result\` itself and tries for 7 days: guide \`module_rooms\`.
 
 1. Write the handler and deploy it. Each request has the header \`ScoreRoost-Signature: t=<seconds>,v1=<hex>\`: the HMAC-SHA256 of \`<t>.<body>\` with the webhook's secret as the key.
 
@@ -1813,7 +1825,7 @@ const TOTAL = {
 
 const rules = `# Counters and rules
 
-These rules are about what players do. For your server judging the moves of a match, read \`match_rules\`.
+These rules are about what players do. For your server judging the moves of a match, read \`match_rules\`. For a match that your own code runs, read \`module_rooms\`.
 
 A counter is a whole number for each player, or one that everyone shares. A rule says: when this action arrives and a condition is true, do this. Both are data that you save once with \`save_setup\`. Call it with \`check: true\` first, and show the person each \`reads\` text.
 
@@ -5713,6 +5725,8 @@ const match_rules = `# Judge each move on your server
 > ${needLine("rooms")} See the guide \`privacy\`.
 > Read the guide \`rooms\` first. This is one of its referees, and the connection is the same. It ran in our own tests only.
 
+A match that your own code runs from start to end, with its own messages, is another thing: guide \`module_rooms\`.
+
 With \`referee: "rules"\`, a room asks the game's own server, or its module inside the copy, about each move and does what it says. Use it when the secrets or the rules can't be in the game: word games, card games, auto battlers. For a race, a quiz among friends or a match that can be checked at the end, \`agree\` or \`server\` is enough, and needs no call for each move.
 
 1. Save a kind with \`referee: "rules"\`. It needs \`moves: "turns"\`, 1 round and no \`round_seconds\`. With a ladder, the ladder has \`referee: "server"\`.
@@ -5880,6 +5894,293 @@ The same function can run inside the copy, so the game needs no server for its r
 What it does not do
 
 ${bullets(CANNOT.match_rules)}
+`;
+
+/* Rooms that the developer's module runs alone: worker/module-room.ts. The page site/module-rooms.tsx shows the same code and lists. */
+
+/** The whole small game of the guide and the docs page. A test loads it, and others can play it. */
+export const MODULE_ROOM_GAME = `// Two players take turns to guess a number from 1 to 100. Each turn has 20 seconds, and then they can play again.
+export const rules = "1"; // A page sends the same value when it asks for a ticket.
+
+const TURN = 20_000;
+
+export function room(event, state, now) {
+  // The first word to a room. data is what your server made it with.
+  if (event.is === "open") {
+    const [first, second] = event.data.players;
+    return { state: { players: [first, second], here: [], wins: { [first]: 0, [second]: 0 }, rounds: 0, secret: null, turn: 0, guesses: [], again: [] } };
+  }
+  if (event.is === "asks") return { state, reply: { wins: state.wins, rounds: state.rounds } }; // Your server asked.
+  if (event.is === "done") return { state }; // Your server took the result.
+  if (event.is === "timer") return state.secret === null ? { state } : tell({ ...state, turn: 1 - state.turn }, now);
+
+  const who = event.who;
+  const seat = state.players.indexOf(who);
+  if (seat < 0) return event.is === "gone" ? { state } : { state, close: [[who, 4001]] }; // Not one of the two.
+  // A player is deleted or taken out. End the room, so that nothing about them is kept.
+  if (event.is === "gone") return { state: null, send: state.players.filter((one) => one !== who).map((one) => [one, { type: "closed" }]) };
+
+  if (event.is === "away") {
+    const here = state.here.filter((one) => one !== who);
+    // With nobody there, stop the clock.
+    return here.length ? { state: { ...state, here } } : { state: { ...state, here }, timer: null };
+  }
+  if (event.is === "join") {
+    const next = { ...state, here: [...new Set([...state.here, who])] };
+    // The first round starts when both are there.
+    if (next.rounds === 0 && next.secret === null && next.here.length === 2) return tell(fresh(next), now);
+    // A round in play starts its clock again when somebody is back in an empty room.
+    const clock = state.here.length === 0 && next.secret !== null ? { timer: now + TURN } : {};
+    return { state: next, ...clock, send: [[who, view(next, seat)]] };
+  }
+
+  // says: a page sent this, so check every part of it.
+  const { guess, again } = event.what ?? {};
+  if (state.secret === null) {
+    // A round is over. A new one starts when both want it.
+    if (again !== true || state.rounds === 0) return { state };
+    const want = [...new Set([...state.again, who])];
+    if (want.length < 2) return { state: { ...state, again: want }, send: state.players.map((one) => [one, { type: "again", from: who }]) };
+    return tell(fresh(state), now);
+  }
+  if (seat !== state.turn || !Number.isInteger(guess) || guess < 1 || guess > 100) return { state };
+  const hint = guess === state.secret ? "right" : guess < state.secret ? "higher" : "lower";
+  const guesses = [...state.guesses, { seat, guess, hint }].slice(-20);
+  if (hint !== "right") return tell({ ...state, guesses, turn: 1 - seat }, now);
+  const wins = { ...state.wins, [who]: state.wins[who] + 1 };
+  const over = { ...state, guesses, wins, rounds: state.rounds + 1, secret: null, again: [] };
+  // The whole score so far, because a newer result replaces one that still waits.
+  return { state: over, timer: null, send: views(over), result: { rounds: over.rounds, wins } };
+}
+
+// The other player starts the next round. The number never goes to a player.
+const fresh = (state) => ({ ...state, secret: 1 + Math.floor(Math.random() * 100), turn: state.rounds % 2, guesses: [], again: [] });
+const view = (state, seat) => ({ type: "view", you: seat, playing: state.secret !== null, turn: state.turn, guesses: state.guesses, wins: state.wins });
+const views = (state) => state.players.map((who, seat) => [who, view(state, seat)]);
+// A new turn: its own clock, and both players see it.
+const tell = (state, now) => ({ state, timer: now + TURN, send: views(state) });
+`;
+const ROOM_MAKE = `// Your server pairs the two players and makes their room. match.id is new for each match.
+const res = await fetch("{api}/v1/module-rooms", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.SCOREROOST_KEY}\`, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    key: match.id,
+    kind: "guess",
+    data: { players: match.players },
+    players: match.players.map((player) => ({ player, rules: "1", origins: ["https://game.example"] })),
+  }),
+});
+const { tickets, connect } = await res.json(); // Hand each player their own ticket only.
+`;
+const ROOM_TICKET = `// Behind your own login, and only for a player of this match: ScoreRoost makes a ticket for whoever you name.
+const res = await fetch("{api}/v1/module-rooms/" + encodeURIComponent(match.id) + "/tickets", {
+  method: "POST",
+  headers: { Authorization: \`Bearer \${process.env.SCOREROOST_KEY}\`, "Content-Type": "application/json" },
+  body: JSON.stringify({ player: session.player, rules: "1", origins: ["https://game.example"] }),
+});
+const { ticket } = await res.json();
+`;
+const ROOM_PAGE = `const CONNECT = "{api}/v1/module-rooms/connect".replace("http", "ws");
+let ticket = null; // Kept for when your server can't be reached.
+
+// freshTicket is yours: it asks your server for this player's ticket.
+async function dial(freshTicket, hear) {
+  ticket = (await freshTicket().catch(() => null)) ?? ticket;
+  if (!ticket) return setTimeout(dial, 2000, freshTicket, hear);
+  const socket = new WebSocket(CONNECT, ["scoreroost", ticket]); // Never put the ticket into the address.
+  let ping;
+  socket.onopen = () => (ping = setInterval(() => socket.send("ping"), 20_000));
+  socket.onmessage = ({ data }) => data !== "pong" && hear(JSON.parse(data), (what) => socket.send(JSON.stringify(what)));
+  socket.onclose = ({ code }) => {
+    clearInterval(ping);
+    if (code === 4002) return hear({ type: "closed" }); // The room is over.
+    if (code === 4005) return location.reload(); // The room has newer rules than this page.
+    // Another window, too many messages, not a player of this room, or a ticket that doesn't fit this page.
+    if ([4003, 4004, 4001, 1008].includes(code)) return hear({ type: "stopped", code });
+    setTimeout(dial, code === 1013 ? 30_000 : 1000, freshTicket, hear);
+  };
+}
+// dial(freshTicket, (message, send) => draw(message, (guess) => send({ guess })));
+`;
+const ROOM_RESULTS = `export default {
+  async fetch(request, env) {
+    if (request.method !== "POST") return new Response(null, { status: 405 });
+    const body = await request.text(); // Check the text as it came. Parse it after.
+    const header = request.headers.get("ScoreRoost-Signature") ?? "";
+    if (!(await signed(body, header, env.SCOREROOST_RESULT_SECRET))) return new Response(null, { status: 401 });
+    const { type, data } = JSON.parse(body);
+    if (type === "room.result") await keep(env.DB, data);
+    return new Response(null, { status: 204 }); // Any 2xx means that you took it.
+  },
+};
+
+// The highest n of a room wins, so a result that comes twice or late changes nothing.
+// The list of deleted players is checked in the same statement.
+async function keep(db, { room, n, result }) {
+  await db
+    .prepare(
+      "INSERT INTO result (room, n, wins) SELECT ?1, ?2, ?3 " +
+        "WHERE NOT EXISTS (SELECT 1 FROM erased WHERE player IN (SELECT key FROM json_each(?3))) " +
+        "ON CONFLICT (room) DO UPDATE SET n = ?2, wins = ?3 WHERE excluded.n > result.n",
+    )
+    .bind(room, n, JSON.stringify(result.wins))
+    .run();
+}
+
+${SIGNED}`;
+
+/** The setup of the example. */
+export const MODULE_ROOMS_SETUP = { module_rooms: [{ key: "guess", title: "Guess a number" }] } as const;
+/** Each event that the function gets: what it also has, and when it comes. The guide and the docs page show the same lines. */
+export const MODULE_ROOM_EVENTS: [is: string, has: string, when: string][] = [
+  ["open", "`data`", "The room is made. `data` is what your server made it with, and `state` is `null`."],
+  ["join", "`who`, `data`", "A player's line is open. `data` is what their ticket has."],
+  ["says", "`who`, `what`", "A line sent a message. `what` is its JSON."],
+  ["away", "`who`", "The line closed, or the ticket was taken back."],
+  ["gone", "`who`", "The player is deleted, restricted, or taken back with `gone: true`."],
+  ["timer", "", "The time that you set is up."],
+  ["done", "", "Your server took the newest result."],
+  ["asks", "`what`", "Your server asked. Only `reply` is read."],
+];
+/** Each field of the answer. */
+export const MODULE_ROOM_FIELDS: [name: string, about: string][] = [
+  ["state", `Everything that the room has to remember, up to ${kb(MODULE.bytes.state)}. You get it back with the next event, and no player sees it. It is required. With \`null\`, the room is over: \`send\` and \`close\` of this answer still go out, and then every other line closes with the code \`over\`.`],
+  ["send", "A list of `[who, message]`. Each message goes as JSON to the line of that player, once their `join` has run."],
+  ["close", "A list of `[who, code]`, with a code of 1000 or 3000 to 4999. No `away` follows it."],
+  ["timer", "A moment in milliseconds since 1970, and `now` at least. A fraction is rounded up. With `null` there is no timer, and left out, it stays as it was. A timer that fired is used up."],
+  ["result", "Anything that JSON can hold. The room posts it to your webhook until your server takes it. `null` is no result. Give each result once: one in the answer to `done` is a new one, and goes out too."],
+  ["reply", `Only for \`asks\`, up to ${kb(MODULE_ROOMS.reply)}. It is the \`reply\` that your server gets.`],
+];
+/** Why a line closes. The first four are the codes of the kind, which you can change. */
+export const MODULE_ROOM_CLOSES: [code: string, name: string, why: string][] = [
+  ["4003", "`moved`", "The player opened a newer line, so this one closes."],
+  ["4002", "`over`", "The room is over, or gone."],
+  ["4004", "`noisy`", "Too many messages, too large or not text. The module gets `away`."],
+  ["4005", "`old`", "The page's `rules` are not the room's."],
+  ["1008", "", "The ticket is broken or taken back, or the page's origin is not in it."],
+  ["1011", "", "The module gave no good answer to `join`. Dial again."],
+  ["1013", "", "Too many tries. Wait, then dial again."],
+];
+/** What a module that fails, or takes longer than it may, means for the room. */
+export const MODULE_ROOM_FAILS: [what: string, follows: string][] = [
+  ["`open`", "There is no room, and the call gets `module_failed`."],
+  ["`join`", "That line closes with 1011. If the player was there on an older line, you get an `away`."],
+  ["`says`", "The message is dropped."],
+  ["`away`, `gone`, `timer` or `done`", `It is kept and tried again. After ${MODULE_ROOMS.keep / 60} minutes without a good answer, the room ends.`],
+];
+
+const table = (head: string[], lines: string[][]) => `| ${head.join(" | ")} |\n|${head.map(() => "---").join("|")}|\n${lines.map((line) => `| ${line.join(" | ")} |`).join("\n")}`;
+const module_rooms = `# Module rooms: a match that your own code runs
+
+> ${needLine("module_rooms")} See the guide \`privacy\`.
+> It ran in our own tests only.
+
+In a module room, one function of the developer's decides everything that happens, and ScoreRoost sends the players nothing by itself. Use it when a match has its own messages, its own order of turns or its own clock. If live rooms can run the game and the server only has to check each move, \`match_rules\` is less work.
+
+## Set it up
+
+1. The copy must be able to run a module: Workers Paid and \`worker_loaders\`, as in \`match_rules\`. \`GET {api}/v1/rules-module\` says so in \`possible\`.
+2. Upload one JavaScript file that exports a function \`room\`: \`PUT {api}/v1/rules-module\` with a full key and the file as the body, or \`make_link\` with \`for: "rules_module"\`.
+3. Give one webhook the event \`room.result\`, and turn it on. Without one that is on, no room opens.
+4. Add a kind with \`save_setup\`:
+
+\`\`\`json
+${JSON.stringify(MODULE_ROOMS_SETUP)}
+\`\`\`
+
+A kind has \`key\`, \`title\`, \`off\`, \`place\` (\`eu\`, or \`near\`), \`close\` with the codes \`moved\`, \`over\`, \`noisy\` and \`old\`, \`messages\` (of one player in ${MODULE_ROOMS.messages.seconds} seconds, ${MODULE_ROOMS.messages.usual} by default and ${MODULE_ROOMS.messages.most} at most) and \`message_bytes\` (${MODULE_ROOMS.message_bytes} at most). An app has up to ${MODULE_ROOMS.kinds} kinds.
+
+## The function
+
+\`export function room(event, state, now)\`, which may be \`async\`. One event at a time. \`state\` is what the last answer returned, and \`now\` is in milliseconds. \`who\` is your player ID. A file can also say \`export const rules = "7"\`, up to ${MODULE_ROOMS.rules} characters, so that an older page can't join.
+
+${table(["\`event.is\`", "Also has", "When"], MODULE_ROOM_EVENTS.map(([is, has, when]) => [`\`${is}\``, has, when]))}
+
+It returns \`{ state, send?, close?, timer?, result?, reply? }\`:
+
+${MODULE_ROOM_FIELDS.map(([name, about]) => `- \`${name}\`: ${about}`).join("\n")}
+
+The answer and the state pass as JSON, so \`Infinity\` and \`NaN\` become \`null\`, and \`undefined\` is left out. Anything else that is wrong makes the whole answer fail.
+
+| What fails or takes over ${MODULE.seconds} seconds | What follows |
+|---|---|
+${MODULE_ROOM_FAILS.map((line) => `| ${line.join(" | ")} |`).join("\n")}
+
+## A whole small game
+
+\`\`\`js
+${MODULE_ROOM_GAME}\`\`\`
+
+## Make a room
+
+\`\`\`js
+${ROOM_MAKE}\`\`\`
+
+The response is \`{ room, duplicate, tickets, connect }\`, with a ticket for each player by ID. The same call again finds the same room, with \`duplicate: true\`. Another room with the same key gets \`module_room_key_taken\`. Use a new key for each match and never one again, because \`n\` of its results starts at 1 again. \`players\` must name everyone whom \`data\` names: a deletion finds the rooms by it. \`data\` is up to ${kb(MODULE_ROOMS.data)} of JSON. A kind with \`place: "near"\` also needs \`near\`: ${NEAR.map((one) => `\`${one}\``).join(", ")}.
+
+## Tickets
+
+A player dials with a ticket. Ask for a fresh one before each new line, and keep the old one for when that fails:
+
+\`\`\`js
+${ROOM_TICKET}\`\`\`
+
+\`\`\`js
+${ROOM_PAGE}\`\`\`
+
+- A ticket is good as long as the room lives, so whoever has it can take the player's place. Hand it to that player only. Each player whom you ask a ticket for takes one of the ${MODULE_ROOMS.players} places of the room for good, also when they never dial. So decide on your server who may come in, above all when a code is enough. \`POST {api}/v1/module-rooms/KEY/tickets/take-back\` with \`{ "player" }\` stops the older ones. With \`"gone": true\` the module hears \`gone\` too, for a guest who signs in and goes on under another ID.
+- \`data\` of a ticket is up to ${MODULE_ROOMS.ticket} bytes of JSON, and it is from the moment of the ticket.
+- \`origins\` are the pages that can dial, up to ${MODULE_ROOMS.origins}: \`https://game.example\`, \`http://localhost:5173\` on a developer's machine, \`capacitor://localhost\` for an iPhone app of a web game and \`https://localhost\` for an Android one. A client that sends no origin, such as a native app, passes.
+- \`ping\` gets \`pong\`, and the module hears nothing of it.
+
+| Close code | Name | Why |
+|---|---|---|
+${MODULE_ROOM_CLOSES.map((line) => `| ${line.join(" | ")} |`).join("\n")}
+
+## Results
+
+The room posts each \`result\` to the webhook with \`room.result\`: \`{ id, type, data: { room, kind, n, result } }\`, signed like every webhook. It tries for ${MODULE_ROOMS.owed} days, first after seconds and later every 15 minutes, until your server returns 2xx. A newer result replaces one that waits, so give the whole score so far. A copy that runs on your own computer also posts to \`http://localhost\` with a port, so you can try all of this there. A try that ran out of time can still arrive later. So keep the highest \`n\` of each room, write it so that a second time changes nothing, and check your own list of deleted players in the same transaction:
+
+\`\`\`js
+${ROOM_RESULTS}\`\`\`
+
+## Ask and end
+
+- \`POST {api}/v1/module-rooms/KEY/ask\` with \`{ "what" }\` returns \`{ reply }\`. \`no_module_room\` means there is no such room, and \`module_silent\` (503) that it gave no answer now, or still opens. Never end a match because of a 503.
+- \`DELETE {api}/v1/module-rooms/KEY\` ends the room without a result.
+- These calls are for your server. No MCP tool makes a room, a ticket or a question.
+
+## Deleting players
+
+Deleting a player tells every room that knows them. A result of theirs that your server took gets \`done\` before \`gone\`, and one that still waits is thrown away, also for the others. A new result in the answer to \`gone\` goes out. Every ticket of theirs for that room closes with \`over\`, also a new one.
+
+- With your key, \`DELETE {api}/v1/players/{id}\` waits up to ${MODULE_ROOMS.told} seconds. If a room has not confirmed by then, it returns 503 \`match_not_told\` with \`Retry-After\`: the player is deleted, and the match is not told yet. Send the same call again until it returns 200.
+- A guest who deletes themself gets \`matches_pending: true\`. A deletion with a fresh sign-in says \`deleted: true\`, and a match can take some minutes more.
+- A restricted player is treated as deleted by the rooms. After two players are merged, your module still knows them by the old ID.
+- A copy of a player from your server lists their module rooms, with the kind and when each began. A copy that the game asks for doesn't, because the rooms tell players nothing by themselves.
+
+## A new version of the module
+
+A running room keeps the version it began with. \`PUT {api}/v1/rules-module?older=follow\` lets the running rooms take the new file from their next event. Lines whose \`rules\` differ close with \`old\`, the module gets \`away\` for each, and the new file reads the old state. If it can't go on with it, return \`state: null\`.
+
+## Near the players
+
+\`place: "near"\` stores the matches of a kind near the players. Turn it on only after the person agreed: ${NEAR_WARNING}
+
+## Limits and endings
+
+- A room has up to ${MODULE_ROOMS.players} different players and ${MODULE_ROOMS.lines} lines at once. ${MODULE_ROOMS.waiting.each} messages of a player and ${MODULE_ROOMS.waiting.all} in a room can wait for the module, and the newest is dropped.
+- A room ends after ${MODULE_ROOMS.quiet} days without a word of a player, ${MODULE_ROOMS.days} days in all, or ${MODULE_ROOMS.events.toLocaleString("en-US")} events. After ${MODULE_ROOMS.alone.toLocaleString("en-US")} \`timer\` and \`done\` events in a row with nobody there, it ends too.
+- More than ${MODULE_ROOMS.timers} timer events in 10 seconds, and the next one waits a second. After ${MODULE_ROOMS.dones} results in a row in the answer to \`done\`, the next one waits, up to a minute.
+- A profile can't say that the app is made for children while a room is open. Turn the kinds off, and end the rooms.
+- An app has up to ${MODULE_ROOMS.rooms.open.toLocaleString("en-US")} open rooms, and ${MODULE_ROOMS.rooms.owing.toLocaleString("en-US")} that only wait for your server to take a result.
+- The module has ${MODULE.cpu / 1000} second of computing and ${MODULE.seconds} seconds until we stop waiting. It has no network, no secret and no storage.
+- A restore, a suspended app or a deleted app ends the rooms, and results that still wait are lost. No backup holds a room.
+
+## What it does not do
+
+${bullets(CANNOT.module_rooms)}
 `;
 
 /* Rooms. */
@@ -6772,7 +7073,7 @@ ${Object.entries(REASONS)
 `;
 
 /** What an agent reads before it works. Every sentence must be true in the code today. */
-export const GUIDE = { start, boards, key, events, streaks, points, goals, looks, rules, leagues, templates, simulator, setup_file, studio, webhooks, test_app, guests, profiles, fair_play, web, app_profile, names, teams, feedback, messages, push, friends, online, invites, groups, player_cards, rooms, match_rules, tournaments, checks, saves, purchases, no_server, sign_in, player_accounts, segments, config, crashes, experiments, game_versions, stats, items, gift_codes, privacy, creations, manage, errors };
+export const GUIDE = { start, boards, key, events, streaks, points, goals, looks, rules, leagues, templates, simulator, setup_file, studio, webhooks, test_app, guests, profiles, fair_play, web, app_profile, names, teams, feedback, messages, push, friends, online, invites, groups, player_cards, rooms, match_rules, module_rooms, tournaments, checks, saves, purchases, no_server, sign_in, player_accounts, segments, config, crashes, experiments, game_versions, stats, items, gift_codes, privacy, creations, manage, errors };
 const COPIES = "Every page of the docs is also Markdown, such as {api}/docs.md. The list is in {api}/llms.txt.";
 
 /** Under each sample with a secret key: which kind of key it needs. */

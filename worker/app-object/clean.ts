@@ -22,8 +22,8 @@ const ROWS_OF_GROUP = 2; // The line and its index.
 /** The last sign of a player: an event, an import, a new look, a name that the developer's server sent, a message to the developer that is still here, something that they built or reported, a match, an item that they bought, used or wore, a purchase, or a game save. A save is no event, so it leaves `last_day` alone.
  * `save_day` is also there after the save was deleted, and is by our clock. */
 const LAST_SIGN = "max(ifnull(last_day, date(created / 1000, 'unixepoch')), ifnull(loaded, ''), ifnull(date(look_at / 1000, 'unixepoch'), ''), ifnull(date(name_at / 1000, 'unixepoch'), ''), ifnull((SELECT date(max(sent) / 1000, 'unixepoch') FROM feedback WHERE feedback.player = player.number), ''), ifnull(save_day, ''), ifnull(creation_day, ''), ifnull(played_day, ''), ifnull((SELECT date(max(bought) / 1000, 'unixepoch') FROM purchase WHERE purchase.player = player.number), ''), ifnull((SELECT date(max(saved) / 1000, 'unixepoch') FROM save WHERE save.player = player.number), ''))";
-/** A match over days is no event, and a guest without anything else is still in it. */
-const IN_MATCH = "EXISTS (SELECT 1 FROM room_seat CROSS JOIN room ON room.id = room_seat.room WHERE room_seat.player = player.number AND seat >= 0 AND gone = 0 AND state <> 'over')";
+/** A match over days is no event, and a guest without anything else is still in it. A room that the module runs knows them by their id. */
+const IN_MATCH = "(EXISTS (SELECT 1 FROM room_seat CROSS JOIN room ON room.id = room_seat.room WHERE room_seat.player = player.number AND seat >= 0 AND gone = 0 AND state <> 'over') OR EXISTS (SELECT 1 FROM module_guest WHERE module_guest.external_id = player.external_id))";
 /** Their end dates are on our clock, also in a test app whose clock moved: see outbox.ts, and Store.now() for the usage days. */
 const OUR_CLOCK = ["usage_day", "source_day", "open_day", "visitor_day", "key_day", "outbox", "sign_in_nonce", "name_check", "steam_gone", "steam_count", "pushed", "receiver", "push"];
 
@@ -160,4 +160,4 @@ function look(store: Store, table: string, key: string[], where: string, values:
 }
 
 /** Whether the app still holds something about a person, or a crash: a text in one can be about somebody, and its end date is promised to players. When it does not, it needs no alarm: its old counts leave when it is used again. */
-export const holdsPeople = (store: Store) => ["player", "event_key", "event_log", "deleted", "outbox", "passkey_ask", "team", "steam_gone", "steam_count", "sign_in_nonce", "purchase", "crash"].some((table) => store.all(`SELECT 1 FROM ${table} LIMIT 1`).length > 0);
+export const holdsPeople = (store: Store) => ["player", "event_key", "event_log", "deleted", "outbox", "passkey_ask", "team", "steam_gone", "steam_count", "sign_in_nonce", "purchase", "crash", "module_guest"].some((table) => store.all(`SELECT 1 FROM ${table} LIMIT 1`).length > 0);

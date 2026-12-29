@@ -8,11 +8,13 @@ import { guards, roomOf } from "./guard";
 import { type Asked, type Wrong, askRules, isThere } from "./ask-rules";
 import { type Ending, type Happening, type Line, type State, begin, nextDue, overDays, players, seenBy, staysSeated, step, toMove, turnBegan, turnEnds, wantsAgain, watched } from "./live-room/referee";
 import { type Said, clockOf, misfit, questionOf } from "./live-room/rules";
+import { isOver } from "./last-day";
 import { MOST_BEFORE } from "./messages";
 import { ROOMS, RULES } from "./numbers";
 import { report } from "./report";
 import { type Module, askModule, isModuleThere } from "./rules-module";
 import { type RulesAnswer, roomMessage } from "./schemas";
+import { LAST_DAY } from "./settings";
 
 /**
  * One match: its seats, its connections and its moves. The rules are in live-room/referee.ts, and here is what they need: a database, an alarm and WebSockets.
@@ -67,14 +69,14 @@ type Held = { seat: number; at: number } | null;
 const heldOf = (socket: WebSocket) => socket.deserializeAttachment() as Held;
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
-/** The app as D1 has it, for a room and for the line. Never its object first: that call would make a new one for an app that is gone. */
+/** The app as D1 has it, for a room and for the line. After the last day of the service every app is closed. Never its object first: that call would make a new one for an app that is gone. */
 export async function appNow(env: Env, place: Place) {
   try {
-    const row = await env.DB.prepare(`SELECT iif(w.frozen IS NULL, app.status, 'suspended') AS status, rewound_json IS NOT NULL AS away, ${guards()} FROM app JOIN workspace w ON w.id = app.workspace WHERE app.id = ?`)
+    const row = await env.DB.prepare(`SELECT iif(w.frozen IS NULL, app.status, 'suspended') AS status, rewound_json IS NOT NULL AS away, ${LAST_DAY}, ${guards()} FROM app JOIN workspace w ON w.id = app.workspace WHERE app.id = ?`)
       .bind(place.id)
-      .first<{ status: string; away: number; guards: string | null }>();
+      .first<{ status: string; away: number; last_day: string | null; guards: string | null }>();
     if (row?.away) return "later" as const; // It stands at an earlier minute, and comes back.
-    if (row?.status !== "live") return "closed" as const;
+    if (row?.status !== "live" || isOver(row.last_day)) return "closed" as const;
     return { app: appObject(env, place), budget: roomOf(row.guards) };
   } catch {
     return "later" as const;

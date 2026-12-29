@@ -2,10 +2,10 @@ import { SHOWCASE } from "../../worker/website";
 import { Answers, Check } from "../form-parts";
 import { End, Opening, type Show } from "./frame";
 
-/* Who uses ScoreRoost. For now the three products of our own that move to it. None of them runs on it yet, and the page says so: change `lead` and `now` when one does. */
+/* Who uses ScoreRoost. For now three products of our own. The page says of each if it runs on it yet: change `lead` and `now` when the next one does. */
 
 const OURS = [
-  { name: "Numbers Still Don't Lie", kind: "Logic game", says: "Letters have dressed up as numbers, and you find out who's lying. You never have to guess, because every lineup has one answer." },
+  { name: "Numbers Still Don't Lie", kind: "Logic game", says: "Letters have dressed up as numbers, and you find out who's lying. You never have to guess, because every lineup has one answer.", now: "Uses ScoreRoost for its leaderboards and player names" },
   { name: "Lingo Ladders", kind: "Daily word puzzle", says: "You get the first and the last word of a ladder. Fill in the words between them, each one linked to the next. There's a new ladder every day.", link: "https://lingoladders.com/" },
   { name: "Dice Linked", kind: "App for game nights", says: "Everyone in the room sees the same throw at the same moment, each on their own screen. Open a link and roll.", link: "https://dicelinked.com/" },
 ];
@@ -44,18 +44,18 @@ const Form = () => (
 
 export const showcase: Show = {
   path: "/showcase",
-  title: "Showcase: games and apps moving to ScoreRoost",
-  description: "Three products of our own are moving to ScoreRoost first. If your game or app uses it, send it to us and we'll show it here.",
+  title: "Showcase: games and apps on ScoreRoost",
+  description: "One game of ours runs on ScoreRoost, and two more products are moving. If your game or app uses it, send it to us and we'll show it here.",
   sky: "dawn",
   files: ["showcase.css", "form.js"],
   made: false,
   body: (
     <>
-      <Opening title="First ones on the roost" lead="We're moving three products of our own to ScoreRoost. None of them runs on it yet, and this page will say when one does." more={["#yours", "Send us yours"]} />
+      <Opening title="First ones on the roost" lead="Our own logic game is the first on ScoreRoost. Two more products of ours are moving, and this page will say when they're in." more={["#yours", "Send us yours"]} />
       <section className="part wrap">
         <h2 className="sr">Our own games and apps</h2>
         <ul className="perched">
-          {OURS.map(({ name, kind, says, link }) => (
+          {OURS.map(({ name, kind, says, link, now }) => (
             <li key={name}>
               <div>
                 <h3>{name}</h3>
@@ -64,7 +64,7 @@ export const showcase: Show = {
               <div>
                 <p>{says}</p>
                 {link && <p><a href={link}>{new URL(link).host}</a></p>}
-                <p className="now">Moving to ScoreRoost</p>
+                <p className="now">{now ?? "Moving to ScoreRoost"}</p>
               </div>
             </li>
           ))}

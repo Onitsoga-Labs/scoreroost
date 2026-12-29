@@ -12,7 +12,7 @@ const BLOCKED = FEATURES.filter((name) => lineOf(name).children);
 export const featuresOn = (setup: Read) => onlyBlocked(onIn(setup));
 export const onlyBlocked = (names: Feature[]) => names.filter((name) => lineOf(name).children);
 
-const wordsOf = (names: Feature[], last: string) => listed(names.map((name) => lineOf(name).children ?? name), last);
+const wordsOf = (names: Feature[], last: string) => listed([...new Set(names.map((name) => lineOf(name).children ?? name))], last);
 export const featureWords = (names: string[]) => wordsOf(names as Feature[], "or");
 
 /** What `for_children` does, for the docs, the guide and the page of the profile. */

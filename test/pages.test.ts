@@ -226,6 +226,7 @@ const ROUTES: [method: string, path: string, right: Right, body?: object][] = [
   ["GET", "/:app/rules-module", "read"],
   ["PUT", "/:app/rules-module", "manage", {}],
   ["DELETE", "/:app/rules-module", "clear"],
+  ["GET", "/:app/module-rooms", "read"],
   ["POST", "/:app/clock", "boards", { forward_minutes: 60 }],
   ["POST", "/:app/clock/reset", "manage", { reset: true }],
   ["POST", "/:app/keys", "manage", { name: "other", prefix: "sr_sk_AAAAAA", hash: "a".repeat(64) }],

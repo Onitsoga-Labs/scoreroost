@@ -12,6 +12,7 @@ import { newCode } from "./move";
 import { hidSelf, setSelfHidden } from "./hidden";
 import { MADE, chooseName, closedNames, dropName, hasOwnName, isRestricted, nameOf, playerFor, readName } from "./player";
 import { dropDevices } from "./push";
+import { cutTickets, ticketSince } from "./module-rooms";
 import { cutRooms } from "./rooms";
 import { newRun } from "./run";
 import { savesOf } from "./saves";
@@ -90,12 +91,14 @@ export function guestNumber(store: Store, who: Holder) {
 /**
  * Ends every secret that this player has in a game, on all devices, because one of them was stolen. A code for another device and one for a new friend go too: whoever has the secret may have made them.
  * A recovery code and a passkey stay, because only the developer's server gives those out. They bring the player back, and so does a new sign-in. When a sign-in is taken away, both go: `dropSignIns`.
- * False for a player of the developer's server, who has no secret of ours.
+ * False for a player of the developer's server without a ticket for a module room: they have no secret of ours. A ticket can be for somebody whom we don't know.
  */
 export function endSecrets(store: Store, id: string, now: number): Refusal | { ended: boolean } {
   const [player] = store.all<{ number: number; device: number }>("SELECT number, device FROM player WHERE external_id = ?", id);
-  if (!player) return { refused: "no_player" };
-  if (!player.device) return { ended: false };
+  if (!player?.device) {
+    const ended = ticketSince(store, id) !== null && store.change(now, () => cutTickets(store, id));
+    return player || ended ? { ended } : { refused: "no_player" };
+  }
   store.change(now, () => {
     endAll(store, player.number);
     dropDevices(store, player.number);
@@ -108,6 +111,7 @@ export function endAll(store: Store, player: number) {
   store.all("DELETE FROM move_code WHERE player = ? AND kind <> 'recovery'", player);
   store.all("DELETE FROM player_code WHERE player = ?", player);
   if (store.extras && rulesOf(store).rooms.length) cutRooms(store, player, "cut");
+  for (const { id } of store.all<{ id: string }>("SELECT external_id AS id FROM player WHERE number = ?", player)) cutTickets(store, id);
 }
 
 /** Who a player token names, and what `endedOf` said when it was made. */

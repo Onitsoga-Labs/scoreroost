@@ -1,4 +1,5 @@
 import type { App } from "./apps";
+import type { RoomPlace } from "./module-room-shapes";
 import { ROOMS } from "./numbers";
 
 type Place = Pick<App, "id" | "jurisdiction">;
@@ -9,6 +10,9 @@ type Place = Pick<App, "id" | "jurisdiction">;
  */
 export const liveRoom = (env: Env, app: Place, room: string) => (import.meta.env.DEV ? env.ROOMS : env.ROOMS.jurisdiction(app.jurisdiction)).getByName(`${app.id}:${room}`);
 export const matchLine = (env: Env, app: Place) => (import.meta.env.DEV ? env.MATCHMAKING : env.MATCHMAKING.jurisdiction(app.jurisdiction)).getByName(app.id);
+/** The only way to a module room. Its place comes from the app's row or from a ticket that we sealed, never from a call. With `near` it stands outside the EU, and the hint counts only for the very first call. */
+export const moduleRoom = (env: Env, { id, near }: RoomPlace) =>
+  import.meta.env.DEV ? env.MODULE_ROOMS.getByName(id) : near === null ? env.MODULE_ROOMS.jurisdiction("eu").getByName(id) : env.MODULE_ROOMS.getByName(id, { locationHint: near });
 
 /** Before an app is emptied: its rooms end what they still keep of its matches. */
 export async function endRecords(app: { endRecords: (after: string) => Promise<string | null> }) {

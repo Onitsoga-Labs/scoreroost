@@ -12,6 +12,7 @@ import { serverItems } from "./calls/items";
 import { serverGroups } from "./calls/groups";
 import { serverInvites } from "./calls/invites";
 import { leagues } from "./calls/league";
+import { connectModuleRoom, serverModuleRooms } from "./calls/module-rooms";
 import { serverMessages } from "./calls/messages";
 import { players } from "./calls/players";
 import { progress } from "./calls/progress";
@@ -79,6 +80,8 @@ v1.get("/studio/export", async (c) => {
   const studio = await studioOfKey(c); // It writes the line in the trail too.
   return typeof studio === "string" ? refuse(c, studio) : sendLines(c, studioLines(c.env, studio), { studio: studio.id });
 });
+// And this one, whose ticket says all that it needs. Behind the gate each connection would ask D1.
+v1.get("/module-rooms/connect", connectModuleRoom);
 v1.use(async (c, next) => {
   const app = await appOfKey(c.env.DB, c.req.header("Authorization")?.match(/^Bearer (\S+)$/)?.[1] ?? "", (work) => c.executionCtx.waitUntil(work));
   if (!app) return refuse(c, "bad_key");
@@ -291,6 +294,7 @@ v1.route("/", serverItems); // What players own, and gift codes.
 // Purchases.
 v1.route("/", serverPurchases);
 v1.route("/", serverRooms); // Rooms.
+v1.route("/", serverModuleRooms); // Rooms that the developer's module runs alone.
 v1.route("/", serverStandIns);
 v1.route("/", serverTournaments); // Tournaments.
 v1.route("/", serverHealth); // Crash reports, and the results of A/B tests.

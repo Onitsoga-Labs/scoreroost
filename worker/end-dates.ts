@@ -91,7 +91,7 @@ export const APP_TABLES: Record<string, End> = {
   rare: "counts only",
   timer: "goes when it is due, or with its player",
   endpoint: "until the developer removes it",
-  module: "until the developer removes it or sends another. It names no player. A room keeps its copy until its match ends", // app-object/rules-module.ts, worker/live-room.ts
+  module: "until the developer removes it or sends another. It names no player. A room keeps its copy until its match ends", // app-object/rules-module.ts, worker/live-room.ts, worker/module-room.ts
   outbox: { column: "ends", days: 0 }, // 7 days after it arrived, a warning about streaks 1 day, and 30 after we gave up. The news that a player was deleted too: it holds their id. A line for another app of the studio goes when it arrived, after 2 days at most. A line about a player goes with them.
   save: "goes with its player, when the player or the developer deletes it, or SAVES_OFF_DAYS after saves were turned off", // app-object/saves.ts
   run: { column: "started", days: 1 },
@@ -136,6 +136,8 @@ export const APP_TABLES: Record<string, End> = {
   purchase: "at `goes`: a kind that can be bought again after 180 days, a refund after 400. Such a row stays without its player when that one is deleted, or the same purchase would count again. The others go with their player", // app-object/purchases.ts
   room: "at its `ends`", // app-object/rooms.ts
   room_seat: "goes with its player, or with its room",
+  module_room: "when the room says that it is over and its last result arrived, or at its `ends`", // app-object/module-rooms.ts
+  module_guest: "goes with its room. After a deletion, when the room has heard of it",
   stand_in: { column: "ends", days: 0 }, // `keep_days` after it was saved, or sooner with its player. The developer's own say nothing of anybody and stay.
   search: { column: "ends", days: 0 }, // Sooner with its player, or when the player stops.
   rating: "goes with its player",

@@ -74,6 +74,7 @@ export const EVENTS: Record<string, Meaning> = {
   purchase_unconfirmed: { says: "A purchase counted, but Google did not take our confirmation. Google gives the money back after 3 days without one.", next: "The game sends the purchase again at its next start, and your copy confirms it then. If this comes again, look at the rights of the service account in the Play Console." },
   // Rooms.
   room_stuck: { says: "A match could not say how it ended, or could not read what it kept. Its result may not count.", next: "Nothing at first. It tries again every hour, and is deleted after a day. When it goes on for new matches too, look for other errors of the same app." },
+  module_room_lost: { says: "A room that a module runs did not answer when a server asked it or a player came. The room is still there.", next: "Nothing at first. When it goes on, look at the last fault of the module on the Rooms page of the app." },
   line_failed: { says: "The line where players wait for a match failed for a moment. They can join it again.", next: AGAIN },
   // Tournaments.
   tournament_failed: { says: "A step of a tournament failed, such as a round, a prize or a refund. Everything else in the app goes on.", next: "Nothing at first. It tries again every hour, and nobody is paid twice. If it comes again, update your copy." },

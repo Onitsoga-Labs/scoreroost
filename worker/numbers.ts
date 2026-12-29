@@ -164,6 +164,17 @@ export const RULES = {
  * `a_day`: new ones of one app, because Cloudflare bills each one that ran on a day.
  */
 export const MODULE = { bytes: { state: 131_072, view: 4096, answer: 65_536, code: 1_048_576 }, cpu: 1000, seconds: 5, a_day: 50 };
+/**
+ * Rooms that the developer's module runs alone: worker/module-room.ts. `messages`: of one player in 10 seconds. `ticket`: bytes of its `data`. `waiting`: messages of one player that wait for the module, and those of a room.
+ * `events`: in the whole life of a room. `alone`: `timer` and `done` in a row with nobody there. `timers`: so many in 10 seconds, then the next one waits a second. `dones`: results in a row that came in the answer to `done`, then the next one waits, up to a minute. `rooms`: of one app without a waiting result, and those that only wait for theirs.
+ * `quiet`: days without a word of a player. `keep`: seconds until a room ends whose module does not answer to an event that must arrive. `owed`: days for which a result is sent again. `told`: seconds that a deletion waits for its rooms.
+ */
+export const MODULE_ROOMS = {
+  kinds: 10, key: 64, data: 16_384, ticket: 1024, origins: 4, rules: 64, reply: 16_384, messages: { usual: 100, most: 300, seconds: 10 }, message_bytes: 1536, lines: 32, players: 100, waiting: { each: 30, all: 200 },
+  events: 500_000, alone: 2000, timers: 100, dones: 10, rooms: { open: 2000, owing: 20_000 }, quiet: 7, days: 30, keep: 300, owed: 7, told: 5,
+};
+/** Where a module room can stand outside the EU: the location hints of Cloudflare. */
+export const NEAR = ["wnam", "enam", "sam", "weur", "eeur", "apac", "oc", "afr", "me"] as const;
 /** Who waits for others: worker/match-line.ts. `waiting`: of one app, and of them guests that the game made. `near`, `wider`: how far apart two ratings can be, and how much further for each second of waiting. `booked`: rows for one connection. `join`: seconds in which a connection has to say what it waits for. `a_day`: connections of one player.
  * With the game closed, for a match over days (worker/app-object/find-match.ts): `days`: how long somebody can wait. `wider` counts for each hour there. `around`: how many of the nearest ratings one call looks at. */
 export const MATCHMAKING = { days: 7, around: 100, waiting: 1000, made: 500, wait: { least: 10, most: 300 }, match_on: 3, near: 100, wider: 20, booked: 5, join: 30, a_day: { usual: 100, made: 40 } };

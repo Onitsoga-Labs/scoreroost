@@ -1180,6 +1180,37 @@ const LATER = `
     fault_json TEXT, -- The last question that got no good answer.
     code TEXT NOT NULL -- Last, so that the others are read without it.
   ) STRICT;
+
+  -- The rooms that this module runs, and who has a ticket for one: module-rooms.ts. All times are by our clock, but for \`since\`.
+  CREATE TABLE IF NOT EXISTS module_room (
+    id TEXT PRIMARY KEY, -- Drawn by us. The object has this name.
+    key TEXT NOT NULL UNIQUE, -- The developer's own.
+    asked TEXT NOT NULL, -- A keyed hash of the call that made it, so that the same call finds it again.
+    kind TEXT NOT NULL,
+    near TEXT, -- Where it stands outside the EU, or null.
+    over INTEGER NOT NULL, -- The code that closes a connection when the room is over.
+    version TEXT NOT NULL, -- Of the module that runs it.
+    opened INTEGER NOT NULL DEFAULT 0,
+    word TEXT, -- What it has to hear: \`end\`, or \`follow\` and the version.
+    due INTEGER, -- When it hears that, or when a room that never opened ends.
+    owes INTEGER, -- Since when a result waits for the developer's server.
+    fault_json TEXT, -- What last went wrong in it.
+    made INTEGER NOT NULL,
+    ends INTEGER NOT NULL -- For a room that never says that it is over.
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS module_room_due ON module_room (due) WHERE due IS NOT NULL;
+  CREATE TABLE IF NOT EXISTS module_guest (
+    room TEXT,
+    who TEXT, -- As the module knows them.
+    external_id TEXT NOT NULL, -- Whose ticket it is now. There can be no such player here.
+    since INTEGER NOT NULL, -- By the clock of the app, as a deletion.
+    word TEXT, -- What the room has to hear of them: \`gone\`, \`left\` or \`cut\`.
+    at INTEGER, -- Tickets from before this end.
+    due INTEGER,
+    PRIMARY KEY (room, who)
+  ) STRICT, WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS module_guest_player ON module_guest (external_id);
+  CREATE INDEX IF NOT EXISTS module_guest_due ON module_guest (due) WHERE due IS NOT NULL;
 `;
 
 /** Makes all tables in one transaction when the object has none yet. */

@@ -5,6 +5,7 @@ import { queue, removeMessages } from "./outbox";
 import { type Entry, type Refusal, overBudget, recount } from "./score";
 import { removeProgress } from "./progress";
 import { dropSaves } from "./saves";
+import { leaveRooms, leaving, ticketSince } from "./module-rooms";
 import { lives } from "./parts";
 import { marksLeft } from "./purchases";
 import { countCall, emptyLines } from "./log";
@@ -17,23 +18,28 @@ import { dropProofs } from "./waiting";
 import { removeRecent, windowBoards } from "./window";
 import type { Room } from "../guard";
 
-/** `sign_ins`: the ids of the sign-ins that were joined to the player. `purchase_marks`: how many marks of purchases stay without them. */
-type Erased = { deleted: boolean; hash: string; studio?: true; sign_ins?: string[]; purchase_marks?: number };
+/** `sign_ins`: the ids of the sign-ins that were joined to the player. `purchase_marks`: how many marks of purchases stay without them. `in_rooms`: a module room has to hear of it. */
+type Erased = { deleted: boolean; hash: string; studio?: true; sign_ins?: string[]; purchase_marks?: number; in_rooms?: true };
 /**
  * Removes a player and every row about them. A hash of the id stays on the deleted list, so that a late event cannot bring them back.
  * A player whose first event is newer than the deletion stays: they came back after it. The caller must hear that, or a wrong clock would hide a deletion that did nothing.
  * The list gets its line also then, so that nothing from before the deletion can still arrive.
  * The budget never stops the deletion of a player that we have. Every other one asks for room, and one that the list has already writes nothing.
+ * An id without a player can still have a ticket for a module room, and counts as one that we have. The same call again says once more to these rooms what they did not hear yet.
  * `counts`: whose part of the day it is. A guest who leaves by themself costs the developer's server nothing of its own.
  */
 export function erase(store: Store, id: string, at: number, budget: Room, now: number, counts: "events" | "open_calls" = "events"): Refusal | (Refusal & { hash: string }) | Erased {
   const hash = store.hash(id);
   const [player] = store.all<{ number: number; created: number; studio: number }>("SELECT number, created, studio FROM player WHERE external_id = ?", id);
-  const newer = player && player.created > at;
-  if (!player || newer) {
+  const since = player ? player.created : ticketSince(store, id);
+  const newer = since !== null && since > at;
+  const waits = !player && leaving(store, id).length > 0;
+  const has = !!player || since !== null || waits;
+  if (!has || newer || waits) {
     const known = store.all("SELECT 1 FROM deleted WHERE hash = ? AND at >= ?", hash, at).length > 0;
-    if (known) return newer ? { refused: "newer_player", hash } : { deleted: false, hash };
-    const over = overBudget(store, budget, now);
+    if (known && waits) store.change(now, () => leaveRooms(store, id, at));
+    if (known) return newer ? { refused: "newer_player", hash } : { deleted: waits, hash, ...(waits && { in_rooms: true as const }) };
+    const over = waits ? null : overBudget(store, budget, now);
     if (over) return over;
   }
   const run = () => {
@@ -48,9 +54,10 @@ export function erase(store: Store, id: string, at: number, budget: Room, now: n
     const signIns = player ? rowsOf(store, player.number).map((one) => one.id) : [];
     const marks = player ? marksLeft(store, player.number) : 0;
     if (player) remove(store, [{ number: player.number, id }]);
+    else leaveRooms(store, id, at);
     if (player) tellDeleted(store, id, counts === "events" ? "developer" : "player", player.studio === 1, now, signIns);
     // `studio` tells the developer's server to delete them in the other games too: we delete in this app only.
-    return { deleted: player !== undefined, hash, ...(player?.studio ? { studio: true as const } : {}), ...(signIns.length > 0 && { sign_ins: signIns }), ...(marks > 0 && { purchase_marks: marks }) };
+    return { deleted: has, hash, ...(player?.studio ? { studio: true as const } : {}), ...(signIns.length > 0 && { sign_ins: signIns }), ...(marks > 0 && { purchase_marks: marks }), ...(leaving(store, id).length > 0 && { in_rooms: true as const }) };
   };
   return store.change(now, run, counts === "events" ? undefined : counts);
 }

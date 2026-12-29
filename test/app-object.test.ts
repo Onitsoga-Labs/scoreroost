@@ -80,6 +80,8 @@ it("gives a new app every table, with its keys and indexes", () =>
       "met (player) rowid",
       "meta (one) rowid",
       "module (one) rowid",
+      "module_guest (room, who)",
+      "module_room (id)",
       "move_code (player, kind)",
       "name_check (team, number, state, name_key)",
       "news (id) rowid",
@@ -168,6 +170,10 @@ it("gives a new app every table, with its keys and indexes", () =>
       "joined_sign_in (player, added)",
       "mechanic (kind, key) unique",
       "merged (player, at)",
+      "module_guest (due)",
+      "module_guest (external_id)",
+      "module_room (due)",
+      "module_room (key) unique",
       "move_code (hash) unique",
       "name_check (ends)",
       "name_check (name_key)",
@@ -234,7 +240,7 @@ it("gives an app that runs already what came later, and keeps what is in it", ()
   inside("older", (app, storage) => {
     app.store.change(NOW, () => app.store.all(ENTRY, 1, "PT", 27, -212));
     const all = indexes(storage);
-    storage.sql.exec("DROP INDEX name_check_only; DROP TABLE module; DROP TABLE player_source; DROP TABLE source_day; DROP TABLE said_sign_in; DROP TABLE former_id");
+    storage.sql.exec("DROP INDEX name_check_only; DROP TABLE module; DROP TABLE module_room; DROP TABLE module_guest; DROP TABLE player_source; DROP TABLE source_day; DROP TABLE said_sign_in; DROP TABLE former_id");
     expect(indexes(storage)).not.toEqual(all);
     createTables(storage);
     expect(app.rulesModule()).toBe(null);
@@ -274,7 +280,7 @@ it("names an app's object in one place only", () => {
 
 it("names the rooms and the line of an app in one place only too", () => {
   const files = import.meta.glob<string>("../worker/**/*.ts", { query: "?raw", import: "default", eager: true });
-  expect(Object.keys(files).filter((file) => /\.(ROOMS|MATCHMAKING)\b/.test(files[file]!))).toEqual(["../worker/live.ts"]);
+  expect(Object.keys(files).filter((file) => /\.(ROOMS|MODULE_ROOMS|MATCHMAKING)\b/.test(files[file]!))).toEqual(["../worker/live.ts"]);
 });
 
 it("opens a room and a line in the EU, each with the app in its name", async () => {

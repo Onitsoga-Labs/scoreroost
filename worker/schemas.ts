@@ -8,7 +8,7 @@ import { ICONS } from "./icons";
 import { CATEGORIES, CATEGORY_WORDS, LANGUAGES, MOST_SCREENSHOTS, PLATFORMS, PLAY_MODES, PRICES, STATUSES, STORES, TYPES, UNSEEN as HIDDEN, plain } from "./listing-words";
 import type { Looks } from "./looks";
 import { DEFAULTS_COUNT, isDefault } from "./player-name";
-import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, type CreationReason, CRASHES, DAILY_DRAW, EXPERIMENTS, FIX_REASONS, GAME_VERSIONS, GIFT_CODES, GROUPS, GUEST_DAYS, ITEMS, INVITES, INVITE_LINKS, KEEP_PERIODS, MATCHMAKING, MOST_AHEAD_DAYS, MOST_COMPARED, MOST_SEGMENTS, NAME_LENGTH, NAME_WAIT, NAME_WORDS, PLAYER_CARDS, RECENT, PLAY_DATA, PLAY_STEPS, PURCHASES, ROOMS, RULES, STAND_INS, LADDER, TOURNAMENTS, SAVES_ROOM, SEASON_DAYS, SIMULATED, TEAM_SIZE, UNUSUAL, WORDING, idForm } from "./numbers";
+import { CONFIG_LIMITS, CREATIONS, CREATION_REASONS, type CreationReason, CRASHES, DAILY_DRAW, EXPERIMENTS, FIX_REASONS, GAME_VERSIONS, GIFT_CODES, GROUPS, GUEST_DAYS, ITEMS, INVITES, INVITE_LINKS, KEEP_PERIODS, MATCHMAKING, MODULE_ROOMS, NEAR, MOST_AHEAD_DAYS, MOST_COMPARED, MOST_SEGMENTS, NAME_LENGTH, NAME_WAIT, NAME_WORDS, PLAYER_CARDS, RECENT, PLAY_DATA, PLAY_STEPS, PURCHASES, ROOMS, RULES, STAND_INS, LADDER, TOURNAMENTS, SAVES_ROOM, SEASON_DAYS, SIMULATED, TEAM_SIZE, UNUSUAL, WORDING, idForm } from "./numbers";
 import { MOST_BEFORE, MOST_NAMES, TRIGGER, TRIGGERS, USUAL, USUAL_PUSH, namesInTexts, ownOf } from "./messages";
 import { PARTS } from "./puzzle";
 import { MAIL_WORDS, MOST_RETURNS, MOST_SIGN_IN_IDS, MOST_STEAM_APP, OWN_WORDS, PAGE_WORDS, PLAY_SECRET, SIGN_IN_ID, STEAM_KEY, mayReturn } from "./sign-in-words";
@@ -716,7 +716,7 @@ export type GameVersions = z.output<typeof gameVersions>;
  * `PART_LISTS` are lists of things with a key, each with the word for one of them. `templates` are in `messages`. `PART_SETTINGS` are the settings beside them.
  * Left out, each stays, also with `complete`. A list that is sent with `complete` turns off what it leaves out, but for `items` and `products`.
  */
-export const PART_LISTS = { items: "item", products: "product", groups: "group", rooms: "room", ladders: "ladder", tournaments: "tournament", templates: "template" } as const;
+export const PART_LISTS = { items: "item", products: "product", groups: "group", rooms: "room", ladders: "ladder", module_rooms: "module_room", tournaments: "tournament", templates: "template" } as const;
 export type PartList = keyof typeof PART_LISTS;
 export const PART_SETTINGS = ["messages", "languages", "invites", "invite_links", "player_cards", "recent_players", "item_use", "purchases", "crashes", "game_versions", "creations"] as const;
 export type PartSetting = (typeof PART_SETTINGS)[number];
@@ -852,6 +852,18 @@ export const roomKind = z
   .refine((kind) => kind.rated || kind.ladder !== null, { path: ["rated"], message: "`rated: false` needs a `ladder`, whose ratings find the opponents." })
   .refine((kind) => !kind.counts_as || kind.referee !== "none", { path: ["counts_as"], message: "`counts_as` needs a `referee`." })
   .refine((kind) => kind.referee !== "rules" || (kind.moves === "turns" && kind.rounds === 1 && kind.round_seconds === null), { path: ["referee"], message: '`referee: "rules"` needs `moves: "turns"`, 1 round and no `round_seconds`: your server says when a turn or a round is over.' });
+const closeCode = (usual: number) => z.int().min(4000).max(4999).default(usual);
+/** A kind of room that the developer's module runs alone: worker/module-room.ts. `close`: the codes with which we close a line by ourselves. `near`: outside the EU, near the players. */
+export const moduleRoomKind = z.strictObject({
+  key: ruleKey,
+  title,
+  off: z.boolean().default(false),
+  place: z.enum(["eu", "near"]).default("eu"),
+  close: z.strictObject({ moved: closeCode(4003), over: closeCode(4002), noisy: closeCode(4004), old: closeCode(4005) }).prefault({}),
+  messages: z.int().min(1).max(MODULE_ROOMS.messages.most).default(MODULE_ROOMS.messages.usual),
+  message_bytes: z.int().min(1).max(MODULE_ROOMS.message_bytes).default(MODULE_ROOMS.message_bytes),
+});
+export type ModuleRoomKindInput = z.infer<typeof moduleRoomKind>;
 /** Ratings from matches, shown on a board. */
 export const ladder = z.strictObject({ key: ruleKey, title, off: z.boolean().default(false), board: boardKey, referee: z.enum(["agree", "server"]) });
 export type RoomKindInput = z.infer<typeof roomKind>;
@@ -1055,6 +1067,7 @@ export const partFields = {
   // Rooms.
   rooms: list(roomKind, ROOMS.kinds),
   ladders: list(ladder, ROOMS.ladders),
+  module_rooms: list(moduleRoomKind, MODULE_ROOMS.kinds),
   // Tournaments.
   tournaments: list(tournament, TOURNAMENTS.set_up),
 };
@@ -1440,7 +1453,7 @@ export const studioYes = z.strictObject({ on: z.boolean() });
 
 /* ---- Webhooks, the test app, cards and receipts ---- */
 
-export const WEBHOOK_EVENTS = ["period.closed", "streak.at_risk", "goal.done", "level.up", "league.moved", "rule.tell", "feedback.sent", "score.waiting", "room.finished", "message.gift_taken", "player.deleted", "gift_code.redeemed", "purchase.counted", "purchase.refunded", "invite.sent", "referral.done", "crash.opened", "experiment.ended", "creation.waiting", "creation.reported", "creation.decided", "tournament.round", "tournament.ended", "room.move"] as const;
+export const WEBHOOK_EVENTS = ["period.closed", "streak.at_risk", "goal.done", "level.up", "league.moved", "rule.tell", "feedback.sent", "score.waiting", "room.finished", "message.gift_taken", "player.deleted", "gift_code.redeemed", "purchase.counted", "purchase.refunded", "invite.sent", "referral.done", "crash.opened", "experiment.ended", "creation.waiting", "creation.reported", "creation.decided", "tournament.round", "tournament.ended", "room.move", "room.result"] as const;
 export const webhook = z.strictObject({
   id: z.string().regex(/^[A-Za-z0-9_-]{16}$/, "Use an id from the list of webhooks.").optional(), // Without it, a new one is made.
   url: z.string().max(500),
@@ -1481,6 +1494,32 @@ const origin = z
     return url?.origin === text && !text.includes("*") && (url.protocol === "https:" || (url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)));
   }, "Send an origin such as https://game.example, without a path or a slash at the end. http works only for localhost.");
 export const origins = z.array(origin).max(10);
+
+/* ---- Module rooms: worker/calls/module-rooms.ts ---- */
+
+/** Also the one text that an iPhone app of a web game sends as its origin. As a URL it has no origin, so it is named here. */
+const pageOrigin = z.union([z.literal("capacitor://localhost"), origin]);
+const heldData = (bytes: number) => z.json().refine((data) => bytesOf(data) <= bytes, `\`data\` can take up ${bytes} bytes as JSON at most.`);
+const rulesName = z.string().min(1).max(MODULE_ROOMS.rules);
+/** The developer's own name for a room, such as the code that players type. */
+export const moduleRoomKey = id(MODULE_ROOMS.key);
+const ticketFor = { player: playerId, data: heldData(MODULE_ROOMS.ticket).default(null), rules: rulesName.optional(), origins: z.array(pageOrigin).max(MODULE_ROOMS.origins).default([]) };
+/** `players`: everybody whom `data` names, each with what their ticket needs. Only so a deletion finds every room that knows them. */
+export const newModuleRoom = z.strictObject({
+  key: moduleRoomKey,
+  kind: ruleKey,
+  data: heldData(MODULE_ROOMS.data).default(null),
+  players: z.array(z.strictObject(ticketFor)).max(MODULE_ROOMS.players).refine((all) => unique(all, ({ player }) => player), "Name each player once.").default([]),
+  near: z.enum(NEAR).optional(), // Only for a kind with `place: "near"`, which needs it.
+});
+export type NewModuleRoom = z.output<typeof newModuleRoom>;
+export const moduleRoomTicket = z.strictObject({ key: moduleRoomKey, ...ticketFor });
+/** `gone`: as after a deletion, but the player stays. For a guest who signs in and goes on under another id. */
+export const cutModuleRoom = z.strictObject({ key: moduleRoomKey, player: playerId, gone: z.boolean().default(false) });
+export const askModuleRoom = z.strictObject({ key: moduleRoomKey, what: heldData(MODULE_ROOMS.ticket) });
+export const oneModuleRoom = z.strictObject({ key: moduleRoomKey });
+/** `older`: what rooms do that run with an older version. `keep`: they end with theirs. `follow`: they go on with this one from their next event. */
+export const rulesModuleSent = z.strictObject({ older: z.enum(["keep", "follow"]).default("keep") });
 
 /* ---- Passkeys: worker/app-object/passkey.ts ---- */
 

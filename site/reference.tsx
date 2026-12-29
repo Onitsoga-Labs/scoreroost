@@ -56,11 +56,11 @@ export function typeOf(schema: Schema): string {
   return "string";
 }
 
-export const BY: Record<By, string> = { secret: "secret key", public: "public key", player: "player token", guest: "player secret", copy: "copy key" };
+export const BY: Record<By, string> = { secret: "secret key", public: "public key", player: "player token", guest: "player secret", copy: "copy key", ticket: "ticket" };
 /** A board can be read without a token. The other reads of a page are about one player, and need one. */
 export const needsToken = ({ by, path }: Call) => by.includes("player") && !path.includes("/boards/");
 const who = (call: Call) =>
-  call.by.includes("copy") ? "Needs a studio's copy key" : needsToken(call) ? `Needs a public key and a player token${call.by.includes("guest") ? " or the player secret" : ""}` : call.by.includes("guest") ? "Needs a public key and the player secret" : call.by.includes("player") ? "Needs a public key, plus a player token to get the player's own place" : call.by.includes("public") ? "Needs a public key" : `Needs ${keyOfCall(call)}`;
+  call.by.includes("ticket") ? "Needs a ticket" : call.by.includes("copy") ? "Needs a studio's copy key" : needsToken(call) ? `Needs a public key and a player token${call.by.includes("guest") ? " or the player secret" : ""}` : call.by.includes("guest") ? "Needs a public key and the player secret" : call.by.includes("player") ? "Needs a public key, plus a player token to get the player's own place" : call.by.includes("public") ? "Needs a public key" : `Needs ${keyOfCall(call)}`;
 
 /** The example of a file of JSON lines. */
 export const linesOf = ({ example }: Call) => (example.answer as object[]).map((line) => JSON.stringify(line)).join("\n");
@@ -68,9 +68,9 @@ export const linesOf = ({ example }: Call) => (example.answer as object[]).map((
 /** A call for a terminal, with the example data. */
 export function curl(call: Call) {
   const { params = {}, query = {}, headers = {}, body } = call.example;
-  const path = call.path.replace(/:(\w+)/g, (_, name) => (name === "key" ? "PUBLIC_KEY" : params[name]!));
+  const path = call.path.replace(/:(\w+)/g, (_, name) => (name === "key" && call.path.startsWith("/v1/public/") ? "PUBLIC_KEY" : params[name]!));
   const search = new URLSearchParams(Object.entries(query).map(([name, value]) => [name, String(value)])).toString().replaceAll("%3A", ":");
-  if (call.socket) return `new WebSocket("${APP.replace("http", "ws")}${path}", ["scoreroost", PLAYER_TOKEN]);`;
+  if (call.socket) return `new WebSocket("${APP.replace("http", "ws")}${path}", ["scoreroost", ${call.by.includes("ticket") ? "TICKET" : "PLAYER_TOKEN"}]);`;
   const sent = [
     ...(call.by.includes("secret") ? ["Authorization: Bearer $SCOREROOST_KEY"] : []),
     ...(call.by.includes("copy") ? ["Authorization: Bearer $SCOREROOST_COPY_KEY"] : []),

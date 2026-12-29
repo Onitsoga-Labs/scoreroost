@@ -13,7 +13,7 @@ import type { Reason } from "../worker/reasons";
 import { STORES_CHANGE, STORE_RULES, type StoreRule } from "../worker/store-rules";
 import { REPO } from "../worker/website";
 import { ALL_CALLS, FIELDS, EXAMPLE_NOW, EXAMPLE_SETUP, LIMITS, APP } from "../worker/reference";
-import { DAILY_DRAW, UNUSUAL } from "../worker/numbers";
+import { DAILY_DRAW, MODULE_ROOMS, UNUSUAL } from "../worker/numbers";
 import * as s from "../worker/schemas";
 import { Code, Json, type Page, T, sample } from "./layout";
 import { terminal } from "./pages";
@@ -710,6 +710,9 @@ const webhooks: Page = {
       </p>
       <p>
         <code>room.move</code> is different. It asks your server about a move in a match, and your response decides what happens. It isn't retried like a message either. <a href="/docs/match-rules">Judge each move on your server</a> has the format and a handler for it.
+      </p>
+      <p>
+        <code>room.result</code> is sent by a <a href="/docs/module-rooms">module room</a> itself. It tries for {MODULE_ROOMS.owed} days, and the list of messages doesn't have it. <a href="/docs/module-rooms#results">The rooms page</a> has a handler for it.
       </p>
 
       <h2 id="check">Verify the signature</h2>

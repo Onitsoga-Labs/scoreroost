@@ -225,7 +225,7 @@ it("has a sentence for each call, and says how many an import had", () => {
 it("has decided for each 404 whether it is a refusal", () => {
   const found = (Object.keys(REASONS) as Reason[]).filter((reason) => statusOf(reason) === 404 && !NOTHING_HERE.has(reason));
   expect([...NOTHING_HERE].filter((reason) => statusOf(reason) !== 404)).toEqual([]);
-  const setup = ["unknown_board", "unknown_league", "unknown_segment", "unknown_item", "unknown_gift_codes", "unknown_group", "unknown_room_kind", "unknown_ladder", "unknown_steam_app"];
+  const setup = ["unknown_board", "unknown_league", "unknown_segment", "unknown_item", "unknown_gift_codes", "unknown_group", "unknown_room_kind", "unknown_module_room_kind", "unknown_ladder", "unknown_steam_app"];
   const lost = ["unknown_creation", "unknown_match"];
   const typed = ["wrong_friend_code", "wrong_link_code", "wrong_move_code", "wrong_passkey", "wrong_invite_code", "wrong_gift_code", "wrong_room_code"];
   // No app ever counts one of these.

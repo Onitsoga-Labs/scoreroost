@@ -228,6 +228,15 @@ describe("the address of a webhook", () => {
     expect((await made.send("GET", "/webhooks")).body.webhooks).toEqual([]);
   });
 
+  it("is a server on the same computer, only for a copy that runs there", () => {
+    const [local, own] = [{ ...env, AUTH_ORIGIN: "http://127.0.0.1:5173" }, { ...env, AUTH_ORIGIN: "http://localhost:5173" }];
+    for (const at of [local, own]) {
+      for (const address of ["http://localhost:8787/h", "http://127.0.0.1:8787/h"]) expect([address, allowed(at, address), allowed(env, address)]).toEqual([address, true, false]);
+      for (const address of ["http://localhost:5173/h", "http://me@localhost:8787/h", "https://localhost:8787/h", "http://192.168.0.7:8787/h", "http://[::1]:8787/h", "http://game.example/h"]) expect([address, allowed(at, address)]).toEqual([address, false]);
+      expect(allowed(at, "https://game.example/h")).toBe(true);
+    }
+  });
+
   it("is checked again before each send", async () => {
     const made = await newApp("addresses-later");
     await made.hook();

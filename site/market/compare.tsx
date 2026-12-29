@@ -20,7 +20,7 @@ type Key = "playfab" | "lootlocker" | "nakama" | "colyseus" | "trophy";
 
 /** What ScoreRoost doesn't have, and on which pages it's said. One sentence on each line: when a thing is built, its line goes. */
 const LACKS: [on: Key[], says: string][] = [
-  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has been deployed to a real Cloudflare account, but no game uses it yet."],
+  [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost is new. It runs on a real Cloudflare account, and the first game has only just started to use it."],
   [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no hosted version, so you deploy and update it yourself."],
   [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no official SDK for any engine or language."],
   [["playfab", "lootlocker", "nakama", "colyseus", "trophy"], "ScoreRoost has no support plan or uptime promise."],
@@ -31,7 +31,7 @@ const LACKS: [on: Key[], says: string][] = [
   [["playfab", "nakama", "colyseus"], "ScoreRoost has no hosting for game servers."],
   [["playfab", "nakama", "colyseus"], "ScoreRoost has no live matches for shooters or anything with shared physics."],
   [["playfab", "nakama", "colyseus"], "ScoreRoost has no voice or text chat."],
-  [["nakama", "colyseus"], "ScoreRoost has no way to run your own code inside it. Your own server can judge each move over a webhook."],
+  [["nakama", "colyseus"], "ScoreRoost runs your own code in matches only, as one JavaScript file. That needs Cloudflare's Workers Paid plan, and it has run in our own tests only. Without it, your own server can judge each move over a webhook."],
   [["nakama", "colyseus"], "ScoreRoost has no way to watch a match or join one that has started."],
   [["nakama", "colyseus"], "ScoreRoost has no ratings for teams, such as two against two."],
   [["playfab", "lootlocker"], "ScoreRoost has no payments for real money."],
@@ -134,7 +134,7 @@ const MATCHES = {
   engines: "An HTTP API, and a WebSocket for matches. The match code to copy in the docs is JavaScript, so in another language you or your coding agent write it.",
   search: `By rating, once you set up ratings. The search starts at ${MATCHMAKING.near} points each way and widens while players wait. You can also match on up to ${MATCHMAKING.match_on} fields of your own, and friends can queue together. In a match over days, a player can look for up to ${MATCHMAKING.days} days with the game closed.`,
   days: `Each turn has a clock, from ${ROOMS.seconds.least} seconds to ${ROOMS.seconds.most / 86_400} days, and a live match can last up to ${ROOMS.life.usual} hours. If you set it up so that nobody has to stay connected, a match ends ${ROOMS.life.days / 24} days after the last move, and after ${ROOMS.life.most / 24} days at the latest.`,
-  winner: "Your server judges each move, or checks them at the end and sends the result, or the players' games report it. If those disagree, the match counts for nobody.",
+  winner: "Your server or your JavaScript file inside your copy judges each move, or your server checks them at the end and sends the result, or the players' games report it. If those disagree, the match counts for nobody.",
   progress: "Daily to seasonal leaderboards, streaks with freezes, achievements, quests, XP and coins. A match with a result can count toward streaks, achievements and quests.",
 };
 const ACCOUNT: [string, ReactNode] = [
@@ -787,7 +787,7 @@ export const nakamaAlternative = shown(
           Relayed matches for games that trust their clients, and authoritative ones with your own code at 1 to 60 ticks a second. <From at={NK.home} />
         </>,
         <>
-          <a href="/multiplayer">Rooms for {ROOMS.seats.least} to {ROOMS.seats.most} players</a>, with moves in turns, all together or at any time. ScoreRoost keeps the order and the clock. It doesn't know your rules, so your server has to judge the moves if they matter.
+          <a href="/multiplayer">Rooms for {ROOMS.seats.least} to {ROOMS.seats.most} players</a>, with moves in turns, all together or at any time. ScoreRoost keeps the order and the clock. It doesn't know your rules, so your server or <a href="/docs/match-rules#module">your JavaScript file</a> has to judge the moves if they matter. A file of yours can also <a href="/docs/module-rooms">run the whole match</a>.
         </>,
       ],
       [
@@ -874,7 +874,7 @@ export const nakamaAlternative = shown(
       ],
       AGENT,
     ],
-    moving: "ScoreRoost takes your own player IDs, so scores can move over with them. Match code doesn't move. If your matches run code on Nakama, keep them there and send the results to ScoreRoost for leaderboards and streaks.",
+    moving: "ScoreRoost takes your own player IDs, so scores can move over with them. Match code doesn't move as it is. To keep your matches on Nakama, send only the results to ScoreRoost for leaderboards and streaks.",
     end: ["Play one match before you decide", "Deploy a copy, set up a room in a test app and open it in two browsers."],
   },
   ["colyseus", "playfab"],
@@ -940,7 +940,7 @@ export const colyseusAlternative = shown(
           A room for each kind of match, with its state and its rules, in TypeScript or JavaScript. <From at={CO.room} />
         </>,
         <>
-          The settings of a match, and the game itself. ScoreRoost keeps the order and the clock. If your server should judge the moves, you write one function for that.
+          The settings of a match, and the game itself. ScoreRoost keeps the order and the clock. If your server or a file inside your copy should judge the moves, you write one function for that.
         </>,
       ],
       [

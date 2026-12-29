@@ -116,8 +116,11 @@ it("empties every table that names a player, and each one says whether it counts
     const has = (table: string) => store.all(`SELECT 1 FROM ${table} WHERE player = ?`, number).length > 0;
     for (const table of named) if (!has(table)) fill(store, table, number);
     expect(named.filter((table) => !has(table))).toEqual([]);
+    // This one has the developer's id, and its row goes only when the match has heard of it.
+    fill(store, "module_guest", number, { external_id: "goes" });
     remove(store, [{ number, id: "goes" }]);
     expect(named.filter(has)).toEqual([]);
+    expect(store.all("SELECT external_id, word FROM module_guest")).toEqual([{ external_id: "goes", word: "gone" }]);
     expect(named.sort()).toEqual([...HOLDS, ...Object.keys(SAYS_NOTHING)].sort());
 
     // One row in one of the tables is enough, and it is the row of this player.

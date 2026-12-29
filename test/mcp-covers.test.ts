@@ -3,6 +3,7 @@ import { pages } from "../worker/pages";
 import { people } from "../worker/people";
 import { handover } from "../worker/handover";
 import { studios } from "../worker/studios";
+import { v1 } from "../worker/v1";
 import { Agent, Person } from "./agent";
 
 /*
@@ -17,7 +18,7 @@ const ONLY_A_PERSON = {
   player: "it is about one player, or shows what a player wrote. An agent gets neither",
   everything: "it gives out everything of the studio",
   closed: "the directory is closed",
-  judge: "it takes the judge of all matches away, and the code can't be shown again",
+  judge: "it takes the module away, which judges matches and runs rooms, and the code can't be shown again",
   preview: "it only draws the page that a person looks at",
 } as const;
 type Why = keyof typeof ONLY_A_PERSON;
@@ -122,6 +123,12 @@ const PEOPLE: Record<string, string> = {
   "PATCH /:workspace": "save_studio",
 };
 
+/**
+ * One module room and its tickets are made and ended by the developer's server while the game runs, and `ask` reads what only that server and its module know.
+ * So an agent sets up the kinds with save_setup, and these calls have no tool.
+ */
+const WITH_THE_SERVER = ["POST /module-rooms", "POST /module-rooms/:x/tickets", "POST /module-rooms/:x/tickets/take-back", "POST /module-rooms/:x/ask", "DELETE /module-rooms/:x"];
+
 /** The calls of a file that change something, or that send a body. */
 const calls = (of: { routes: { method: string; path: string }[] }) => [...new Set(of.routes.filter(({ method }) => !["GET", "ALL"].includes(method)).map(({ method, path }) => `${method} ${path}`))].sort();
 /** What stands under /players is about one player. */
@@ -142,6 +149,8 @@ it("has a tool for each call of the pages, or a reason why only a person does it
   // Everything else about people is for people.
   for (const call of Object.keys(PEOPLE)) expect(calls(people)).toContain(call);
   expect(calls(handover).length).toBeGreaterThan(3);
+  for (const call of calls(v1).filter((one) => one.includes(" /module-rooms"))) expect(WITH_THE_SERVER).toContain(call.replace(/:\w+/g, ":x"));
+  expect(tools.filter((name) => /module|ticket/.test(name))).toEqual([]);
   for (const [call, by] of Object.entries({ ...APPS, ...STUDIOS, ...PEOPLE })) {
     if (by.startsWith("-")) expect(ONLY_A_PERSON[by.slice(1) as Why], call).toBeTruthy();
     else expect(tools, call).toContain(by);

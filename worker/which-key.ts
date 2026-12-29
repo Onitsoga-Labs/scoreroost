@@ -1,7 +1,7 @@
 /** What a secret key may do. It gets this when it is made, and it never changes. */
 export const SECRET_KINDS = ["full", "send", "read"] as const;
 export type SecretKind = (typeof SECRET_KINDS)[number];
-export type Kind = "secret" | "public" | "player" | "guest" | "copy";
+export type Kind = "secret" | "public" | "player" | "guest" | "copy" | "ticket";
 
 /**
  * Which key opens which call. This is the only list, and both gates ask it: a call that is not here is closed to everybody.
@@ -10,6 +10,7 @@ export type Kind = "secret" | "public" | "player" | "guest" | "copy";
  * `takes`: it takes away, or can. It passes when a spending limit is full, and the app's object has the last word: a player has a right to be deleted.
  * `right`: a player has a right to it, whatever became of the app: a copy, a deletion, and taking a yes back. It passes a studio or an app that we stopped, the end of the service and a stop of new data.
  * Never a restore, which would lose it. Where the same call can also say yes, its handler asks `noYes`. The limits hold for it as for the others.
+ * `comes_back`: a player comes back to a match that runs. It passes when a spending limit is full, or that would decide the match. The app's object refuses it for every other room.
  * `any_version`: a version of the game that is too old may still send it, because the player has paid already. For the same reason it still passes when a limit stops strangers.
  * `comes_back`: a player comes back to a match that runs. It passes when a spending limit is full, or that would decide the match. The app's object refuses it for every other room.
  * `kinds`: which secret keys with fewer rights open it too. A full key opens every call for `secret`. A call that says nothing here is for a full key only.
@@ -17,6 +18,7 @@ export type Kind = "secret" | "public" | "player" | "guest" | "copy";
  * A key that only sends reads no list, and deletes no player, score or save. For a player whom it can name, it makes a player token and a score card, and an event can change or remove their look and name and answers with their places, streaks and points.
  * `lists`: the answer names several players, so a stolen key gets many with one call: worker/key-use.ts.
  * `copy` is the copy key of a studio. It fetches the one file and nothing else, and no other key fetches that.
+ * `ticket` lets one player into one module room and opens nothing else: worker/module-ticket.ts. It stands in no address and passes no gate, because it holds all that the call needs.
  * `guest` is the secret of a guest that a game without a server made, or of a player who signed in there. With it the game writes to boards, streaks and achievements with `unchecked`, and sends, lists and deletes the player's own messages and saves. It also takes the player's choice about player segments and public lists, sets, reads and removes their own name, and gives the player a copy of their data. It buys, uses, wears and lists the player's items and redeems gift codes, as far as the developer lets a game do that. It reads the player's inbox, and says whether and where push may ring for them. It reads nothing else.
  */
 export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; takes?: true; right?: true; any_version?: true; comes_back?: true; lists?: true; kinds?: Exclude<SecretKind, "full">[] }> = {
@@ -269,6 +271,13 @@ export const CALLS: Record<string, { by: Kind[]; writes?: true; setup?: true; ta
   "POST /v1/rooms/:room/private": { by: ["secret"], kinds: ["send"], writes: true },
   "DELETE /v1/rooms/:room": { by: ["secret"], kinds: ["send"], writes: true, takes: true },
   "GET /v1/players/:id/ratings": { by: ["secret"], kinds: ["read"] },
+  // Module rooms: calls/module-rooms.ts. What the module answers to `ask` can name players, so that is for a full key. A game asks it before somebody comes back, so no limit stops it.
+  "POST /v1/module-rooms": { by: ["secret"], kinds: ["send"], writes: true },
+  "POST /v1/module-rooms/:key/tickets": { by: ["secret"], kinds: ["send"], writes: true, comes_back: true },
+  "POST /v1/module-rooms/:key/tickets/take-back": { by: ["secret"], kinds: ["send"], writes: true, takes: true },
+  "POST /v1/module-rooms/:key/ask": { by: ["secret"], comes_back: true },
+  "DELETE /v1/module-rooms/:key": { by: ["secret"], kinds: ["send"], writes: true, takes: true },
+  "GET /v1/module-rooms/connect": { by: ["ticket"] },
   "GET /v1/public/:key/rooms": { by: ["guest"] },
   "POST /v1/public/:key/rooms": { by: ["guest"], writes: true },
   "POST /v1/public/:key/rooms/join": { by: ["guest"], writes: true },

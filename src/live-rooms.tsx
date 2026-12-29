@@ -1,18 +1,18 @@
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { listed, nth } from "../worker/app-object/format";
 import type { LadderLine, Rewards, RoomKindLine, RoomLine, RoomList, RoomPage, RoomState, Rooms, RulesModule } from "../worker/contract";
 import { USUAL, needsOwn } from "../worker/messages";
-import { LADDER, MODULE, ROOMS } from "../worker/numbers";
+import { LADDER, ROOMS } from "../worker/numbers";
 import { Words, useApp } from "./app";
 import { type Problem, api, isProblem, useAct, useData } from "./api";
+import { ModuleParts } from "./module-rooms";
 import { CheckFirst, Need } from "./privacy";
 import { SIGN } from "./signs";
 import { arrive, usePaged } from "./shared";
 import "./settings.css";
 import "./live-rooms.css";
-import { Ask, Button, Empty, Figure, Go, Id, Loaded, Meter, Num, Page, Part, Pick, State, Switch, When, Wrong, count, useTell, useWayTo, wrongNumber } from "./ui";
-import { whatFailed } from "./what-failed";
+import { Ask, Button, Empty, Figure, Go, Id, Loaded, Meter, Num, Page, Part, Pick, State, Switch, When, Wrong, count, useTell, wrongNumber } from "./ui";
 
 /* Live rooms: the kinds of match, the ladders, what runs now and one match. The ratings of a player are in ratings.tsx. worker/app-object/rooms.ts keeps them. */
 
@@ -43,17 +43,20 @@ export function RoomsPage() {
               <Loaded from={numbers} height="8rem">{(now) => <Now now={now} />}</Loaded>
               <Kinds list={rooms} now={numbers.data} reload={setup.reload} />
               {rooms.some((one) => isLong(one) || leavesTeams(one)) && <TurnMessages setup={setup.data!} />}
-              <OwnRules used={rooms.some(({ referee, off }) => referee === "rules" && !off)} />
+              <ModuleParts setup={setup.data!} reload={setup.reload} />
               <Ladders list={ladders} now={numbers.data} reload={setup.reload} />
               <Matches titles={Object.fromEntries(rooms.map(({ key, title }) => [key, title]))} waits={numbers.data?.waits} />
             </>
           ) : (
+            <>
             <Empty sign="room" title="No room kinds yet">
               <p className="quiet">Players can meet in a match here: with a code for friends, or with strangers of about the same strength. A room kind says how many play, who moves when and how a result counts. Rooms are off until you make one.</p>
               <Need of="rooms" />
               <CheckFirst of="rooms" />
               {may ? <div><Go to="+new" kind="main" icon="plus">New room kind</Go></div> : <p className="quiet">{whyNoRooms(app)}{app.for_children && app.may.manage && <> <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></>}</p>}
             </Empty>
+            <ModuleParts setup={setup.data!} reload={setup.reload} />
+            </>
           )
         }
       </Loaded>
@@ -98,75 +101,10 @@ function Now({ now }: { now: Rooms }) {
 function WhatFailed() {
   const { app, at } = useApp();
   const { data } = useData<RulesModule>(`${at}/rules-module`);
-  return <Link to={`/app/${app.id}/${data?.module ? "rooms#rules" : "keys#webhooks"}`}>See the last answer that failed</Link>;
+  return <Link to={`/app/${app.id}/${data?.module?.can.judge ? "rooms#rules" : "keys#webhooks"}`}>See the last answer that failed</Link>;
 }
 
-/** The developer's module that judges the moves in place of their server. `used`: a room kind needs somebody who does. */
-function OwnRules({ used }: { used: boolean }) {
-  const { app, at } = useApp();
-  const data = useData<RulesModule>(`${at}/rules-module`);
-  const tell = useTell();
-  const input = useRef<HTMLInputElement>(null);
-  const [asked, setAsked] = useState(false);
-  useWayTo("rules");
-  const send = useAct(async (file: File) => {
-    if (file.size > MODULE.bytes.code) throw { code: "too_large", message: "This file is larger than 1 MB. Leave out what the rules don't need." } satisfies Problem;
-    const { result } = await api<{ result: "same" | "saved" }>(`${at}/rules-module`, { method: "PUT", body: file });
-    await data.reload();
-    tell(result === "same" ? "This version is here already." : "The module is uploaded. It judges each match that starts from now on.");
-  });
-  const remove = useAct(async () => {
-    await api(`${at}/rules-module`, { method: "DELETE" });
-    await data.reload();
-    setAsked(false);
-    tell("The module is removed.");
-  });
-  if (!used && !data.data?.module) return null;
-  return (
-    <Part sign="rulesModule" title="Rules in this copy" id="rules" side={<a href="/docs/match-rules#module">How to write a module</a>}>
-      <p className="quiet">Your own rules can run here as one JavaScript file, so your game needs no server for them. It gets the same questions as a webhook and takes its place. So far this has only run in our own tests.</p>
-      <Loaded from={data} height="6rem">
-        {({ possible, module }) => (
-          <>
-            {!possible && <p><State is={module ? "warn" : "none"} icon={module ? undefined : "minus-circle"}>{module ? "This copy can't run your module" : "Not turned on"}</State> It needs Cloudflare's Workers Paid plan and a line in the settings of this copy. <a href="/docs/match-rules#module">How to turn it on</a>{module && " Until then, no new match of these room kinds can start."}</p>}
-            {module && (
-              <dl className="facts small-facts">
-                <div><dt>Version</dt><dd className="mono">{module.hash.slice(0, 8)}</dd></div>
-                <div><dt>Uploaded</dt><dd><When time={module.uploaded_at} /></dd></div>
-                <div><dt>Size</dt><dd>{count(Math.ceil(module.bytes / 1024))} KB</dd></div>
-              </dl>
-            )}
-            {module?.fault && (
-              <div className="stack tight">
-                <State is="warn">An answer in a match failed</State>
-                <p className="small">{whatFailed(module.fault, "module")}</p>
-                <p className="quiet small">That was <When time={module.fault.at} />. We don't keep what was in an answer. Play the match on your computer to find it.</p>
-              </div>
-            )}
-            {mayRooms(app) ? (
-              <div className="row">
-                {possible && <Button icon="upload-simple" {...send.button} onClick={() => input.current!.click()}>{module ? "Upload a new version" : "Upload a module"}</Button>}
-                <input ref={input} type="file" accept=".js,.mjs,text/javascript" hidden onChange={(e) => (e.target.files?.[0] && void send.act(e.target.files[0]), (e.target.value = ""))} />
-                {module && app.may.clear && <Button kind="danger" icon="trash" onClick={() => setAsked(true)}>Remove</Button>}
-              </div>
-            ) : (
-              <p className="quiet small">{whyNoRooms(app)}</p>
-            )}
-            {send.problem && <Wrong>{send.problem.message}</Wrong>}
-            {module && <p className="quiet small">Matches that are being played keep the version they started with. The code can't be shown here again, so keep your own copy.</p>}
-          </>
-        )}
-      </Loaded>
-      {asked && (
-        <Ask sign="delete" title="Remove the module?" yes="Remove the module" busy={remove.busy} problem={remove.problem} onYes={() => remove.act()} onNo={() => (setAsked(false), remove.clear())}>
-          <p>New matches ask your webhook again. Without one that judges the moves, no match of these room kinds can start. Matches that are being played keep the module until they end.</p>
-        </Ask>
-      )}
-    </Part>
-  );
-}
-
-type List = "rooms" | "ladders" | "tournaments";
+type List = "rooms" | "ladders" | "tournaments" | "module_rooms";
 /** On and off for one line. The line is read again first, because a save writes all of it and the page's copy can be old. Also for tournaments.tsx. */
 export function useOnOff(list: List, reload: () => Promise<void>) {
   const { at } = useApp();

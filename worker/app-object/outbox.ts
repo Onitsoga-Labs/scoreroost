@@ -85,9 +85,12 @@ export const endpoint = (store: Store, id: string) => store.all<Endpoint>(`SELEC
 
 /** The one event that is a question: which moves a match takes. It never waits here. A room asks by itself: worker/ask-rules.ts. */
 const RULES_EVENT: WebhookEvent = "room.move";
-const judges = ({ events_json }: Pick<Endpoint, "events_json">) => (JSON.parse(events_json) as string[]).includes(RULES_EVENT);
+const RESULT_EVENT: WebhookEvent = "room.result"; // The room itself sends it, so it is never queued: worker/module-room.ts.
+const has = ({ events_json }: Pick<Endpoint, "events_json">, event: WebhookEvent) => (JSON.parse(events_json) as string[]).includes(event);
 /** The webhook that judges the matches of this app, when it is on. */
-export const rulesHook = (store: Store) => endpoints(store).find((one) => one.off === null && judges(one));
+export const rulesHook = (store: Store) => endpoints(store).find((one) => one.off === null && has(one, RULES_EVENT));
+/** The one that takes the results of module rooms, when it is on. */
+export const resultHook = (store: Store) => endpoints(store).find((one) => one.off === null && has(one, RESULT_EVENT));
 /** Writes down the last question that got no good answer. `because`: a field or a word of ask-rules.ts, and never what was in it. */
 export type RulesFault = { at: string; status: number | null; because: string };
 export const rulesFailed = (store: Store, id: string, fault: RulesFault) => void store.all("UPDATE endpoint SET fault_json = ? WHERE id = ?", JSON.stringify(fault), id);
@@ -116,7 +119,9 @@ export function saveEndpoint(store: Store, asked: { id?: string; url: string; ev
   if (asked.id && !old) return { refused: "no_webhook" as const };
   if (!old && all.length >= MOST_WEBHOOKS) return { refused: "too_many_webhooks" as const };
   // Two servers can't both judge one match.
-  if (asked.events.includes(RULES_EVENT) && all.some((one) => one.id !== old?.id && judges(one))) return { refused: "one_rules_webhook" as const };
+  const taken = (event: WebhookEvent) => asked.events.includes(event) && all.some((one) => one.id !== old?.id && has(one, event));
+  if (taken(RULES_EVENT)) return { refused: "one_rules_webhook" as const };
+  if (taken(RESULT_EVENT)) return { refused: "one_result_webhook" as const };
 
   const events = JSON.stringify([...asked.events].sort());
   const id = old?.id ?? randomBytes(12).toString("base64url");

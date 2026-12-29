@@ -42,6 +42,7 @@ export const GROUPS: [id: string, title: string, sign: Thing, says: string, ones
       ["Reconnecting", "A player who loses the connection can come back to the same match.", "/multiplayer#signal"],
       ["Your server judges each move", "Keep the rules and the hidden cards on your server. It gets each move and says what happens.", "/docs/rooms"],
       ["Strangers over days", `A player looks for a match, closes the game and can get one later, within ${MATCHMAKING.days} days.`, "/docs/rooms"],
+      ["Your own match code", "One JavaScript file of yours judges the moves or runs the whole match inside your copy. It needs Cloudflare's Workers Paid plan.", "/docs/module-rooms"],
       ["Teams left behind", "A player saves a team or a run, and others play against it while the player is away. Your server plays its side.", "/docs/rooms"],
       ["Brackets and Swiss rounds", `Up to ${TOURNAMENTS.players.matches} players. Your server sends who won each game.`, "/tournaments"],
       ["Score contests", `Up to ${count(TOURNAMENTS.players.score)} players try for the best score, or the highest total, in a set time.`, "/tournaments"],

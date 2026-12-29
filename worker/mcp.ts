@@ -24,7 +24,7 @@ import { NEW_APPS_A_DAY, STUDIO_LIMITS } from "./plans";
 import { countSegments } from "./count-segments";
 import { noteChange, setupLine } from "./changes";
 import { CREATIONS_OFF_DAYS } from "./end-dates";
-import { FEATURES, type Feature, appsNamed, asksPerson, lineOf, needLine, needsOf, onIn, turnsOn } from "./consent";
+import { FEATURES, type Feature, NEAR_WARNING, appsNamed, asksPerson, lineOf, needLine, needsOf, onIn, turnsOn } from "./consent";
 import { playerAccounts } from "./player-mail";
 import { profileOf, saveProfile } from "./profile";
 import { PUBLIC_KEY, addPublicKey, publicKeysOf, revokePublicKey } from "./public-keys";
@@ -313,7 +313,7 @@ function serve(who: Connection) {
     "get_setup",
     {
       title: "Show the setup",
-      does: "Everything that an app is set up with: boards, streaks, currencies, goals, counters, rules, leagues, player segments (`segments`), live config (`config`), `items` and `item_use`, guest_days, daily_draw_size when it is not 3, the other times that were made shorter (quiet_days, feedback_days, ledger_days, log_days), names, checks, check_config with the wording that is not ours, show_platforms, privacy_url, unique_visitors, sign_in, saves, creations, feedback, friends, online, products and purchases (what a purchase at Apple or Google gives), messages, languages, teams, studio_from, `rooms`, `ladders` and `tournaments`, with every setting. With more than " + MANY_ITEMS + " items, `items` has their keys only: ask again with `items` for the settings of those that you need. Read it before you change one with save_setup or save_boards.",
+      does: "Everything that an app is set up with: boards, streaks, currencies, goals, counters, rules, leagues, player segments (`segments`), live config (`config`), `items` and `item_use`, guest_days, daily_draw_size when it is not 3, the other times that were made shorter (quiet_days, feedback_days, ledger_days, log_days), names, checks, check_config with the wording that is not ours, show_platforms, privacy_url, unique_visitors, sign_in, saves, creations, feedback, friends, online, products and purchases (what a purchase at Apple or Google gives), messages, languages, teams, studio_from, `rooms`, `ladders`, `module_rooms` and `tournaments`, with every setting. With more than " + MANY_ITEMS + " items, `items` has their keys only: ask again with `items` for the settings of those that you need. Read it before you change one with save_setup or save_boards.",
       input: z.strictObject({ app, items: z.array(ruleKey).min(1).max(MANY_ITEMS).optional().describe(`The keys of the items to show with their settings, for an app with more than ${MANY_ITEMS} items.`) }),
     },
     async ({ app: id, items: asked }) =>
@@ -330,7 +330,7 @@ function serve(who: Connection) {
     "save_setup",
     {
       title: "Save the setup",
-      does: "Creates and changes streaks, currencies (points and levels), goals (achievements and quests), counters, rules, leagues, player segments, boards, live config, items, and the kinds of live matches (`rooms`) with their ratings (`ladders`), and `tournaments`: all of it, or none. All but rules and player segments can have a description, an icon and a banner (guide `looks`). What you leave out stays as it is, and nothing is deleted, except a value of live config. Always call it with `check: true` first: nothing is saved, `reads` says in plain words what each thing will do, and `turned_off` lists what `complete` would turn off. Show both to the person, then save. A setting that you leave out of an item gets its default, so take an item to change from get_setup. These settings of a board stay as they are when you leave them out: `description`, `icon`, `banner`, `list_from`, `public`, `page`, `archived`, `least`, `most`, `run_code`, `least_seconds`, `most_each_second`, `unchecked`, `teams`, `shown`, `prizes`, `steam`, `unusual`, `signed`, `proof` and `keep_periods`. So send `public: false` to close a board. Once players have something from an item, only some of it can change, and the refusal names the rest. Ask the person before you set `public: true`. On a counter it needs an owner or an admin, and stays as it is when you leave it out. A rule with `app`, and `studio_from`, reach another app, and need an owner or an admin. Read the guides `streaks`, `points`, `goals`, `rules` or `leagues` first. " + UNCHECKED + STEAM + KEEPS,
+      does: "Creates and changes streaks, currencies (points and levels), goals (achievements and quests), counters, rules, leagues, player segments, boards, live config, items, and the kinds of live matches (`rooms`) with their ratings (`ladders`), the kinds of module rooms (`module_rooms`), and `tournaments`: all of it, or none. All but rules and player segments can have a description, an icon and a banner (guide `looks`). What you leave out stays as it is, and nothing is deleted, except a value of live config. Always call it with `check: true` first: nothing is saved, `reads` says in plain words what each thing will do, and `turned_off` lists what `complete` would turn off. Show both to the person, then save. A setting that you leave out of an item gets its default, so take an item to change from get_setup. These settings of a board stay as they are when you leave them out: `description`, `icon`, `banner`, `list_from`, `public`, `page`, `archived`, `least`, `most`, `run_code`, `least_seconds`, `most_each_second`, `unchecked`, `teams`, `shown`, `prizes`, `steam`, `unusual`, `signed`, `proof` and `keep_periods`. So send `public: false` to close a board. Once players have something from an item, only some of it can change, and the refusal names the rest. Ask the person before you set `public: true`. On a counter it needs an owner or an admin, and stays as it is when you leave it out. A rule with `app`, and `studio_from`, reach another app, and need an owner or an admin. Read the guides `streaks`, `points`, `goals`, `rules` or `leagues` first. " + UNCHECKED + STEAM + KEEPS,
       // All of the setup of the API, so that a new list cannot be left out here.
       input: setup.omit({ $schema: true }).extend({
         app,
@@ -360,6 +360,8 @@ function serve(who: Connection) {
         online: setup.shape.online.describe("On: friends can see who of them is online. It needs `friends`, and it is off for each player until that player turns it on. Off ends what every player chose, so ask the person first. Build the switch for the player, and read the guide `online` before you turn it on. No tool shows you who is online. Only an owner or an admin can change it. " + needLine("online")),
         rooms: setup.shape.rooms.describe("Kinds of live matches for 2 to 16 players over a WebSocket, 10 at most. `off: true` makes no new room, and matches that run go on. They stay when you leave them out, also with `complete`. Ask the person who decides the result (`referee`) and whether strangers may meet (`matchmaking`), and read the guide `rooms` first. With `referee: rules`, the person's server or a module of theirs judges each move: it needs one webhook with the event `room.move`, or a module (make_link with `rules_module`). Guide `match_rules`. In a match over days (`away_seconds: null`), `matchmaking.wait_days` lets a player wait for strangers with the game closed, 1 to 7 days. With `rated: false` the ladder finds opponents and no match moves its ratings. `stand_ins` lets players leave a team or a run behind that others play against while they are away: it needs `referee: rules`, 2 seats and `away_seconds: null`, and the person's server plays that side. Ask the person before you turn on either. Only an owner or an admin can change one. " + needLine("rooms") + " " + needLine("matchmaking") + " " + needLine("stand_ins")),
         ladders: setup.shape.ladders.describe("Ratings of players from their matches, 5 at most. Each needs a board of its own with `mode: latest`. With `referee: agree` two players can make up a result, so its board gives no prizes. Room kinds with `referee: rules` take a ladder with `server`. Only an owner or an admin can change one."),
+        module_rooms: setup.shape.module_rooms.describe("Kinds of rooms that the person's own module runs alone, 10 at most: it decides everything there, and we tell players nothing by ourselves. A room opens only with a module that has a function `room` (make_link `rules_module`) and a webhook with `room.result`. `place: \"near\"` stores a room near its players, which can be outside the EU: only a connection that may manage everything can set it, and the first try is refused with `ask_first`. `off: true` opens no new room, and those that are open go on. The person's server opens rooms, makes tickets and asks the module, so no tool does. Only an owner or an admin can change one. Read the guide `module_rooms` first. " + needLine("rooms")),
+        near_agreed: z.boolean().optional().describe("Send `true` only after your person said yes in this conversation to what `ask` said about a module room `near` its players."),
         tournaments: setup.shape.tournaments.describe("Contests with a sign-up, a start, an end and prizes, 10 at most: `kind` is `score` (a board counts), `knockout` or `swiss` (matches, and the person's server sends each result). One that runs keeps the settings that it opened with. Ask the person for the times, the fee and the prizes. Never use it for real money: a fee can't be in a currency that players can buy. The tool `tournaments` cancels one. No tool signs a player up or sets a result. Only an owner or an admin can change one. Read the guide `tournaments`. " + needLine("tournaments")),
         teams: setup.shape.teams.describe("`{ size }` turns teams on, with the most members of one. `null` turns them off and removes nothing. Read the guide `teams` first."),
         segments: setup.shape.segments.describe("Player segments: named groups of players, each by a condition `when`. A rule or a value of live config can then name one. Only an owner or an admin can change who is in one that live config names. Read the guide `segments` first. " + needLine("segments")),
@@ -384,7 +386,7 @@ function serve(who: Connection) {
       needs: "boards",
       destructive: true, // It can replace settings, `names: false` or null deletes every name, `friends` off deletes every friend, `online` off ends what players chose, and fewer guest_days or quiet_days remove players sooner.
     },
-    async ({ app: id, person_agreed = [], ...asked }) => {
+    async ({ app: id, person_agreed = [], near_agreed, ...asked }) => {
       let sent = asked;
       if (sent.replay && !sent.check) return no("bad_request", { message: "`replay` needs `check: true`." });
       return inApp(id, async (app, object) => {
@@ -395,8 +397,12 @@ function serve(who: Connection) {
           if (who.manage) texts = asked.messages.templates.filter((one, i) => one !== seen[i]);
           else sent = { ...asked, messages: { ...asked.messages, templates: seen } };
         }
-        const saved = manage && !sent.unique_visitors && !sent.sign_in && !sent.online && !sent.purchases && !sent.crashes && !sent.creations && !sent.rooms && !sent.tournaments && sent.messages !== null && sent.messages?.push === undefined && !appsNamed(sent).length ? null : await object.setup();
+        const saved = manage && !sent.unique_visitors && !sent.sign_in && !sent.online && !sent.purchases && !sent.crashes && !sent.creations && !sent.rooms && !sent.module_rooms && !sent.tournaments && sent.messages !== null && sent.messages?.push === undefined && !appsNamed(sent).length ? null : await object.setup();
         if (saved && !manage && (reachesOut(sent, saved) || opensUp(sent, saved))) return no("not_allowed");
+        // Rooms outside the EU are for the person to allow, by the sentence that our page shows before it saves one.
+        const before = (saved as { module_rooms?: { key: string; place: string }[] } | null)?.module_rooms ?? [];
+        const near = sent.module_rooms?.filter(({ key, place }) => place === "near" && before.find((one) => one.key === key)?.place !== "near") ?? [];
+        if (near.length && !who.manage) return no("not_managing");
         // Quiet hours, limits and the page that a press opens are for a person too. What is saved already may come again, as in a whole file.
         const push = sent.messages?.push;
         const now = (saved as { messages?: { push?: Record<string, unknown> | null } | null } | null)?.messages?.push;
@@ -413,9 +419,11 @@ function serve(who: Connection) {
         const ask = sent.check ? [] : [...new Set<Feature>([...(saved ? turnsOn(sent, saved).filter(asksPerson) : []), ...(texts.length ? ["inbox" as const] : []), ...(ends || moved.length ? ["push" as const] : [])])];
         const unasked = ask.filter((name) => !person_agreed.includes(name));
         if (unasked.length) return no("ask_the_person", { needs: needsOf(unasked, env.AUTH_ORIGIN), ...(goesOut.length && { ask: goesOut.join(" ") }) });
+        if (near.length && !sent.check && !near_agreed) return no("ask_first", { ask: `For the module rooms ${near.map(({ key }) => `\`${key}\``).join(", ")}: ${NEAR_WARNING}`, message: REASONS.ask_first.replace("person_agreed: true", "near_agreed: true") });
         const said = sent.replay ? await object.replay(sent, app.room) : await object.saveSetup(sent, app.room);
         const line = setupLine(said);
-        const all = await noteChange(env.DB, who, app, said, line && ask.length ? `${line} !${ask.join()}` : line);
+        const claimed = [...ask, ...(near.length ? ["near"] : [])];
+        const all = await noteChange(env.DB, who, app, said, line && claimed.length ? `${line} !${claimed.join()}` : line);
         if ("saved" in all) return say(all);
         const { refused, ...rest } = all;
         return no(refused as Reason, rest);

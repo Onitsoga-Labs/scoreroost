@@ -344,7 +344,8 @@ it("opens nothing but /mcp, counts there as one agent, and is in no log", async 
   for (const one of Object.keys(CALLS)) {
     const [method, path] = one.split(" ") as [string, string];
     const res = await worker(`${SITE}${path.replace(/:\w+/g, "x")}`, { method, headers: { Authorization: `Bearer ${key}`, "CF-Connecting-IP": "198.51.100.8" }, ...(["POST", "PUT"].includes(method) && { body: "{}" }) });
-    expect([one, res.status]).toEqual([one, 401]);
+    // Only a ticket opens this one, and it asks for a WebSocket first.
+    expect([one, res.status]).toEqual([one, path === "/v1/module-rooms/connect" ? 426 : 401]);
   }
   for (const path of ["/api/me", "/api/agents", `/api/people/${ws}/agents`]) expect((await worker(`${SITE}${path}`, { headers: { Authorization: `Bearer ${key}` } })).status, path).toBe(401);
 

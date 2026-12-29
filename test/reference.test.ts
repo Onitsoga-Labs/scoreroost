@@ -13,7 +13,9 @@ import { MOST_PASSKEYS } from "../worker/app-object/passkey";
 import { app as copy } from "../worker/app";
 import { takeOne } from "../worker/limit";
 import { liveRoom } from "../worker/live";
-import { GROUPS, INVITES, INVITE_LINKS, CREATIONS, MATCHMAKING, MODULE, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, ROOMS, STAND_INS } from "../worker/numbers";
+import { ModuleRoom } from "../worker/module-room";
+import type { RoomWords } from "../worker/module-room-shapes";
+import { GROUPS, INVITES, INVITE_LINKS, CREATIONS, MATCHMAKING, MODULE, MODULE_ROOMS, MOST_JOINS, MOST_SIGN_INS, ONLINE, PROOFS, ROOMS, STAND_INS } from "../worker/numbers";
 import { MOST_ACTIONS } from "../worker/app-object/simulate";
 import { AppObject, appObject } from "../worker/app-object";
 import { queue } from "../worker/app-object/outbox";
@@ -22,7 +24,7 @@ import { addOutsideKey } from "../worker/outside-keys";
 import { runCup } from "../worker/app-object/tournament";
 import { type Actor, type App, PREFIX, addKey, createApp, createTestApp, hashOfKey } from "../worker/apps";
 import { APP_TABLES } from "../worker/end-dates";
-import { CANNOT, CONDITION_NAMES, EFFECTS, ITEMS_SETUP, guide } from "../worker/guide";
+import { CANNOT, CONDITION_NAMES, EFFECTS, ITEMS_SETUP, MODULE_ROOMS_SETUP, MODULE_ROOM_GAME, guide } from "../worker/guide";
 import { addPublicKey, sealGuest, sealNonce, sealSignedIn, sealSteamKey } from "../worker/public-keys";
 import { solve } from "../worker/puzzle";
 import { savePlayClient } from "../worker/sign-in-ids";
@@ -229,7 +231,7 @@ const nonceOf = async ({ key }: Made, provider = "google") => (await ask(`/v1/pu
 /** A call as the reference writes it, with the keys of a real app. */
 function request(call: Call, { key, secret }: Made, token = "", more: Record<string, string> = {}, base?: string) {
   const { params = {}, query = {}, headers = {}, body } = call.example;
-  const path = call.path.replace(/:(\w+)/g, (_, name) => (name === "key" ? key : params[name]!));
+  const path = call.path.replace(/:(\w+)/g, (_, name) => (name === "key" && call.path.startsWith("/v1/public/") ? key : params[name]!));
   const search = new URLSearchParams(Object.entries(query).map(([name, value]) => [name, String(value)])).toString();
   const bearer = call.by.includes("secret") ? secret : call.by.includes("player") || call.by.includes("guest") ? token : null;
   return ask(`${path}${search && `?${search}`}`, {
@@ -263,6 +265,15 @@ const shape = (value: unknown): unknown => {
   return Object.fromEntries(Object.entries(value).map(([name, inner]) => [name, FORMS[name] && typeof inner === "string" && !(name === "id" && inner.includes(".")) && !(name === "room" && /[A-Z]/.test(inner)) && !(name === "label" && inner === "Quillon") ? expect.stringMatching(FORMS[name]) : shape(inner)]));
 };
 
+/** An app that can make module rooms: the module of the guide, a webhook for results and the kind. */
+async function moduleApp(workspace: string, module = MODULE_ROOM_GAME, hook = true) {
+  const made = await newApp(workspace);
+  expect((await send(made, "PUT", "/v1/rules-module", module)).status).toBe(200);
+  if (hook) expect((await send(made, "POST", "/v1/webhooks", { url: "https://game.example/results", events: ["room.result"] })).status).toBe(200);
+  expect((await send(made, "POST", "/v1/setup", MODULE_ROOMS_SETUP)).status).toBe(200);
+  return made;
+}
+
 describe("the reference", () => {
   it("has examples that are what the API answers, one after the other on a new app", async () => {
     const made = await newApp("examples");
@@ -272,6 +283,7 @@ describe("the reference", () => {
     let signing: Made | undefined;
     let shop: Made | undefined;
     let matches: Awaited<ReturnType<typeof matchApp>> | undefined;
+    let quiet: Made | undefined;
     let away: typeof matches;
     let offered = "";
     let [roomOfExample, roomCode] = ["", ""];
@@ -389,6 +401,26 @@ describe("the reference", () => {
           : await request(call, away);
         expect([call.id, said.status, said.body]).toEqual([call.id, 200, shape(call.example.answer)]);
         if (call.id === "guest-list-stand-ins") offered = said.body.stand_ins[0].id;
+        continue;
+      }
+      // Module rooms, one after the other, in an app of their own with the module of the guide.
+      if (call.path.startsWith("/v1/module-rooms")) {
+        quiet ??= await moduleApp("module-rooms");
+        const expected = call.example.answer as Record<string, unknown>;
+        if (call.socket) {
+          // The room of the examples before is over, so the player dials into another one.
+          const { body } = await send(quiet, "POST", "/v1/module-rooms", { ...ALL_CALLS.find(({ id }) => id === "make-module-room")!.example.body, key: "m-1002" });
+          const res = await worker(`${SITE}/v1/module-rooms/connect`, { headers: { Upgrade: "websocket", Origin: "https://game.example", "Sec-WebSocket-Protocol": `scoreroost, ${body.tickets.u_1001}` } });
+          expect([call.id, res.status]).toEqual([call.id, 101]);
+          const first = new Promise((done) => res.webSocket!.addEventListener("message", ({ data }) => done(JSON.parse(String(data)))));
+          res.webSocket!.accept();
+          expect([call.id, await first]).toEqual([call.id, expected]);
+          res.webSocket!.close();
+          continue;
+        }
+        const want = "tickets" in expected ? { ...expected, tickets: { u_1001: expect.any(String), u_1002: expect.any(String) }, connect: `${env.AUTH_ORIGIN.replace("http", "ws")}/v1/module-rooms/connect` } : "ticket" in expected ? { ticket: expect.any(String) } : expected;
+        const { status, body } = await request(call, quiet);
+        expect([call.id, status, body]).toEqual([call.id, 200, want]);
         continue;
       }
       // Live matches, one after the other in an app of their own.
@@ -1622,6 +1654,29 @@ describe("the refusals of the reference", () => {
       return { status: res.status, body: (await res.json()) as any };
     };
     const putModule = (made: Made, code: string) => send(made, "PUT", "/v1/rules-module", code);
+    // One module room that runs, and what stands in the way of another one.
+    const ROOM_CALL = ALL_CALLS.find(({ id }) => id === "make-module-room")!.example.body!;
+    const quiet = await moduleApp("module-refusals");
+    // Its room goes on when somebody leaves it for good.
+    const stays = await moduleApp("staying", "export const room = (event, state) => ({ state: state ?? {} });");
+    await send(stays, "POST", "/v1/module-rooms", ROOM_CALL);
+    await send(quiet, "POST", "/v1/module-rooms", ROOM_CALL);
+    /** The object of the app in a copy without that binding. */
+    const unloaded = async (go: () => ReturnType<typeof ask>) => {
+      const loader = (is: boolean) => runInDurableObject(appObject(env, quiet.app), ({ store }) => void (store.loader = is));
+      await loader(false);
+      const said = await go();
+      await loader(true);
+      return said;
+    };
+    const fewer = async (of: "open" | "players", go: () => ReturnType<typeof ask>) => {
+      const limits = (of === "open" ? MODULE_ROOMS.rooms : MODULE_ROOMS) as unknown as Record<string, number>;
+      const most = limits[of]!;
+      limits[of] = of === "open" ? 0 : 2;
+      const said = await go();
+      limits[of] = most;
+      return said;
+    };
     const hook = (app: Made, url: string, event = "level.up") => send(app, "POST", "/v1/webhooks", { url, events: [event] });
 
     const aboutIt = (made: Made, more: object = {}) => send(made, "PUT", "/v1/profile", { type: "game", name: "Nest", ...more });
@@ -2718,6 +2773,14 @@ describe("the refusals of the reference", () => {
         bad_request: () => send(made, "DELETE", "/v1/players/u_1"),
         over_budget: () => send(broke, "DELETE", `/v1/players/nobody?occurred_at=${EXAMPLE_NOW}`),
         newer_player: () => send(made, "DELETE", `/v1/players/u_1?occurred_at=${LONG_AGO}`),
+        match_not_told: async () => {
+          const app = await moduleApp("untold");
+          expect((await send(app, "POST", "/v1/module-rooms", ROOM_CALL)).status).toBe(200);
+          const gone = vi.spyOn(ModuleRoom.prototype as unknown as RoomWords, "gone").mockResolvedValue(false);
+          const said = await send(app, "DELETE", `/v1/players/u_1001?occurred_at=${EXAMPLE_NOW}`);
+          gone.mockRestore();
+          return said;
+        },
       },
       "make-card": {
         bad_request: () => send(made, "POST", "/v1/cards", {}),
@@ -3654,6 +3717,10 @@ describe("the refusals of the reference", () => {
           for (const n of [1, 2, 3]) await hook(hooks, `https://game.example/${n}`);
           return hook(hooks, "https://game.example/4");
         },
+        one_result_webhook: async () => {
+          await hook(tested, "https://game.example/results", "room.result");
+          return hook(tested, "https://game.example/other-results", "room.result");
+        },
         one_rules_webhook: async () => {
           expect(await hook(tested, "https://game.example/rules", "room.move")).toMatchObject({ status: 200, body: { rules_fault: null } });
           return hook(tested, "https://game.example/other", "room.move");
@@ -3693,11 +3760,70 @@ describe("the refusals of the reference", () => {
         over_budget: () => putModule(broke, "export default () => 1"),
         module_off: () => loaderless(made),
         bad_module: () => putModule(made, "export default 1"),
+        bad_request: () => send(made, "PUT", "/v1/rules-module?older=maybe", "export default () => 1"),
+        module_no_room: () => send(made, "PUT", "/v1/rules-module?older=follow", "export default () => 1"),
         too_many_modules: async () => {
           for (let n = 0; n < MODULE.a_day; n++) await takeOne(`rules module ${hooks.app.id}`, MODULE.a_day, Date.now() + 1e9);
           return putModule(hooks, "export default () => 1");
         },
       },
+      "make-module-room": {
+        bad_request: () => send(made, "POST", "/v1/module-rooms", {}),
+        over_budget: () => send(broke, "POST", "/v1/module-rooms", ROOM_CALL),
+        module_off: () => unloaded(() => send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-2" })),
+        module_no_room: async () => send(await moduleApp("judge-only", "export default () => 1"), "POST", "/v1/module-rooms", ROOM_CALL),
+        module_failed: async () => send(await moduleApp("failing", 'export function room() { throw new Error("no"); }'), "POST", "/v1/module-rooms", ROOM_CALL),
+        unknown_module_room_kind: () => send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-2", kind: "other" }),
+        module_room_key_taken: () => send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, data: { players: [] } }),
+        too_many_module_rooms: () => fewer("open", () => send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-2" })),
+        no_result_webhook: async () => send(await moduleApp("no-hook", MODULE_ROOM_GAME, false), "POST", "/v1/module-rooms", ROOM_CALL),
+        near_needed: async () => {
+          await send(quiet, "POST", "/v1/setup", { module_rooms: [{ key: "far", title: "Far", place: "near" }] });
+          return send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-3", kind: "far" });
+        },
+        not_for_children: async () => send(await young("young-module"), "POST", "/v1/module-rooms", ROOM_CALL),
+        share_used: () => usedUp("rooms", () => send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-5" }), quiet),
+        // The room gives no answer, so the app does not know if it is there.
+        module_silent: async () => {
+          const open = vi.spyOn(ModuleRoom.prototype as unknown as RoomWords, "open").mockRejectedValue(new Error("lost"));
+          const said = await send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-6" });
+          open.mockRestore();
+          return said;
+        },
+        player_left_room: async () => {
+          await send(stays, "POST", "/v1/module-rooms/m-1001/tickets/take-back", { player: "u_1002", gone: true });
+          return send(stays, "POST", "/v1/module-rooms", ROOM_CALL);
+        },
+      },
+      "module-room-ticket": {
+        bad_request: () => send(made, "POST", "/v1/module-rooms/m-1001/tickets", {}),
+        not_for_children: async () => send(await young("young-ticket"), "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_1001" }),
+        // Only somebody new needs room.
+        over_budget: () => usedUp("rows_written", async () => (expect((await send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_1001" })).status).toBe(200), send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_8" })), stays),
+        share_used: () => usedUp("rooms", () => send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_8" }), stays),
+        module_silent: () => send(quiet, "POST", "/v1/module-rooms/m-6/tickets", { player: "u_1001" }),
+        no_module_room: () => send(stays, "POST", "/v1/module-rooms/nothing/tickets", { player: "u_1001" }),
+        module_room_full: () => fewer("players", () => send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_9" })),
+        player_left_room: () => send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_1002" }),
+      },
+      "module-room-take-back": {
+        bad_request: () => send(made, "POST", "/v1/module-rooms/m-1001/tickets/take-back", {}),
+        no_module_room: () => send(quiet, "POST", "/v1/module-rooms/nothing/tickets/take-back", { player: "u_1001" }),
+      },
+      "ask-module-room": {
+        bad_request: () => send(made, "POST", "/v1/module-rooms/m-1001/ask", {}),
+        no_module_room: () => send(quiet, "POST", "/v1/module-rooms/nothing/ask", { what: {} }),
+        module_silent: async () => {
+          const app = await moduleApp("silent", 'export function room(event, state) { if (event.is === "asks") throw new Error("no"); return { state: state ?? {} }; }');
+          await send(app, "POST", "/v1/module-rooms", ROOM_CALL);
+          return send(app, "POST", "/v1/module-rooms/m-1001/ask", { what: {} });
+        },
+      },
+      "end-module-room": {
+        bad_request: () => send(made, "DELETE", "/v1/module-rooms/a%20b"),
+        no_module_room: () => send(quiet, "DELETE", "/v1/module-rooms/nothing"),
+      },
+      "connect-module-room": { upgrade_needed: () => ask("/v1/module-rooms/connect") },
       "move-clock": {
         over_budget: async () => send(await spent("clock"), "POST", "/v1/clock", { forward_minutes: 1 }),
         bad_request: () => send(testing, "POST", "/v1/clock", {}),
@@ -3760,6 +3886,14 @@ describe("the refusals of the reference", () => {
     const ownLevel = `/${crew.code}`;
     const gameLevel = `/${crew.guests}`;
     const restricted: Tries = {
+      "make-module-room": async () => {
+        await sendEvent(quiet, { player: "u_1001", occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] });
+        return kept(quiet, () => "u_1001", () => send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-4" }))();
+      },
+      "module-room-ticket": async () => {
+        await sendEvent(stays, { player: "u_1001", occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] });
+        return kept(stays, () => "u_1001", () => send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_1001" }))();
+      },
       "send-event": kept(made, one, result(made, "plain", {}, "u_1")),
       "set-look": kept(made, one, () => look(made, EXAMPLE_NOW)),
       "merge-guest": kept(made, one, () => merge(made, "u_1", "g_2")),
@@ -3815,7 +3949,8 @@ describe("the refusals of the reference", () => {
       expect([call.id, !!call.right]).toEqual([call.id, !!CALLS[`${call.method} ${call.path}`]!.right]);
       if (call.right === true) expect([call.id, (await request(call, stopped)).body?.error]).not.toEqual([call.id, "suspended"]);
       const open = call.by.includes("public") || call.by.includes("guest");
-      const shared: Tries = {
+      // A ticket opens the line, and everything else it can be refused for comes through the socket.
+      const shared: Tries = call.by.includes("ticket") ? { https_required: () => request(call, made, "", {}, "http://scoreroost.test") } : {
         https_required: () => request(call, made, "", {}, "http://scoreroost.test"),
         ...(call.right !== true && { suspended: () => request(call.right ? { ...call, example: { ...call.example, body: call.id === "set-look" || "name" in call.example.body! ? call.example.body : "as" in call.example.body! ? { as: "friend" } : "takes_requests" in call.example.body! || "takes_followers" in call.example.body! || "news" in call.example.body! ? call.example.body : "from" in call.example.body! ? { from: "nobody" } : { on: !["restrict-player", "guest-hidden"].includes(call.id) } } } : call, stopped) }),
         closed_for_now: () => request(call, restoring),
@@ -4129,7 +4264,7 @@ describe("the docs site", () => {
   });
 
   it("says on the page of each newer thing what it does not do, in the words of the guide", () => {
-    const pages = { templates: "/docs/templates", rules: "/docs/rules", leagues: "/docs/leagues", simulator: "/docs/simulator", setup_file: "/docs/setup-file", studio: "/docs/studio", sign_in: "/docs/sign-in", player_accounts: "/docs/player-accounts", messages: "/docs/messages" } as const;
+    const pages = { module_rooms: "/docs/module-rooms", templates: "/docs/templates", rules: "/docs/rules", leagues: "/docs/leagues", simulator: "/docs/simulator", setup_file: "/docs/setup-file", studio: "/docs/studio", sign_in: "/docs/sign-in", player_accounts: "/docs/player-accounts", messages: "/docs/messages" } as const;
     for (const [topic, path] of Object.entries(pages) as [keyof typeof pages, string][]) {
       for (const line of CANNOT[topic]) {
         expect(guide(topic, SITE)).toContain(`- ${line}`);

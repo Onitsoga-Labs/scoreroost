@@ -43,6 +43,7 @@ export type Read = {
   game_versions?: object | null;
   creations?: { show?: string } | null;
   rooms?: { key: string; off?: boolean; matchmaking?: object | null; stand_ins?: object | null }[];
+  module_rooms?: { key: string; off?: boolean }[];
   ladders?: { key: string; off?: boolean }[];
   tournaments?: { key: string; off?: boolean; public?: boolean }[];
   steam_sync?: boolean; // Whether the app is connected with Steam. No setting: worker/app-object/steam.ts.
@@ -538,7 +539,7 @@ export const NEEDS = {
     notice:
       "[Company, address, email] runs this copy and decides how your data is used. We keep your email address for your account, to sign you in and to send you mails about it and your studios. We ask for no password and no name. We can see your address, and so can the owners and admins of your studios. Somebody whom you add to a studio sees it too. " +
       "One cookie keeps you signed in, for up to 7 days. We keep when you signed in, what you changed and what we did to your account, for up to a year. We also keep the month of your last sign-in. [If the copy can send mail: If nobody uses your account for 24 months, we delete it, after a mail at least 30 days before. Some accounts stay, such as that of a studio's owner.] " +
-      "Our servers run at Cloudflare, which handles the data for us, also your IP address at each request. We don't store your IP address. Databases and backups are stored in the EU. Requests, logs and email can be handled elsewhere. To limit how many codes one address gets, we keep a hash made from it until the next day at the latest. Cloudflare sends our mails and keeps your address and the subject in a log for 31 days. If a mail bounced or you marked it as spam, it can keep the address longer. [If the preview is on: It also keeps each sent mail for about 7 days.] [If you use Cloudflare's login: Cloudflare gets your address when you sign in and keeps its own log of sign-ins.] " +
+      "Our servers run at Cloudflare, which handles the data for us, also your IP address at each request. We don't store your IP address. The databases with your account and their backups are stored in the EU. Requests, logs and email can be handled elsewhere. To limit how many codes one address gets, we keep a hash made from it until the next day at the latest. Cloudflare sends our mails and keeps your address and the subject in a log for 31 days. If a mail bounced or you marked it as spam, it can keep the address longer. [If the preview is on: It also keeps each sent mail for about 7 days.] [If you use Cloudflare's login: Cloudflare gets your address when you sign in and keeps its own log of sign-ins.] " +
       "You can download a copy of your data and delete your account on the account page. After a deletion, lists of changes keep a random ID of your account for up to a year, and a note with that ID stays for 60 days. If we stopped your account, a code made from your address stays for a year after the deletion, so that nobody opens a new account with it. Backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer if a new backup can't be made or a restore hasn't finished. " +
       "You can ask for a copy, a correction or deletion at [email]. You can also complain to your data protection authority. Legal grounds: [Your choice. Ask a lawyer.]",
     docs: "/docs/your-own-copy",
@@ -744,6 +745,20 @@ export const NEEDS = {
     children: "live rooms",
     on: ({ rooms = [], ladders = [] }) => [...rooms.flatMap((one) => (one.off ? [] : [`room ${one.key}`])), ...ladders.flatMap((one) => (one.off ? [] : [`ladder ${one.key}`]))],
   },
+  module_rooms: {
+    name: "Matches that your module runs",
+    needs: "notice",
+    who: "Every player who is in such a match.",
+    why: "Your module decides what the others in a match get to see, and ScoreRoost keeps what it remembers until the match is over. For a kind with `place: \"near\"` that is near the players, which can be outside the EU.",
+    todo: "Say in your notice what the others see. Nobody checks what your module or a player sends.",
+    notice: "In a match, the other players see what the game sends them, which can include your name and your moves. We keep the data of a match until it is over, for 30 days at most, and a result for up to 7 days until our server has it. Cloudflare's history of the storage can hold it for up to 30 days more. [If matches are stored near their players: Such a match is stored near you, which can be outside the EU.]",
+    open: "How a match that is stored outside the EU has to be covered.",
+    docs: "/docs/module-rooms",
+    calls: ["POST /v1/module-rooms", "GET /v1/module-rooms/connect"],
+    told: "setup",
+    children: "live rooms",
+    on: ({ module_rooms = [] }) => module_rooms.flatMap((one) => (one.off ? [] : [`module room ${one.key}`])),
+  },
   matchmaking: {
     name: "Matches with strangers",
     needs: "ask",
@@ -883,6 +898,7 @@ export function after(sent: Read, saved: Read): Read {
     // The same for A/B tests.
     experiments: items(sent.experiments, saved.experiments, sent.experiments && gone),
     ...((sent.rooms || saved.rooms) && { rooms: items(sent.rooms, saved.rooms, sent.rooms && gone) }),
+    ...((sent.module_rooms || saved.module_rooms) && { module_rooms: items(sent.module_rooms, saved.module_rooms, sent.module_rooms && gone) }),
     ...((sent.ladders || saved.ladders) && { ladders: items(sent.ladders, saved.ladders, sent.ladders && gone) }),
     ...((sent.tournaments || saved.tournaments) && { tournaments: items(sent.tournaments, saved.tournaments, sent.tournaments && gone) }),
     studio_from: sent.studio_from ?? (sent.complete ? [] : saved.studio_from),
@@ -925,15 +941,17 @@ export const noticeText = (names: Feature[]) =>
   [
     "Your data in [game]",
     "[Company, address, email] runs this game and decides how your data is used.",
-    `${noticeOf(FEATURES.filter((name) => LINES[name].told === "always")).join(" ")} Our servers run at Cloudflare, which handles the data for us. Databases and backups are stored in the EU. Requests, short caches, logs and email can be handled elsewhere.`,
+    `${noticeOf(FEATURES.filter((name) => LINES[name].told === "always")).join(" ")} Our servers run at Cloudflare, which handles the data for us. Databases and backups are stored in the EU${names.includes("module_rooms") ? "[, except for matches that are stored near their players]" : ""}. Requests, short caches, logs and email can be handled elsewhere.`,
     ...noticeOf(names.filter((name) => !["always", "team"].includes(LINES[name].told))),
     "How long: If you don't play for [24] months, we delete your data. Guests are deleted after [guest_days] days. Backups can hold older data for up to 30 days more. It can be longer if a new backup can't be made or a restore hasn't finished. If you ask us to delete your data, we keep a code made from your player ID for 60 days, so that it stays deleted. [If guests can sign in or you merge players: When what you did as a guest moves to your account, we keep a code made from both IDs for 60 days. With it, we can move it again after we restore a backup.] [If you use the webhook player.deleted: A message with your player ID tells our server about the deletion. It's deleted 30 days after the last try to send it at the latest.]",
     "Your rights: You can ask for a copy, a correction or deletion, and say no to [public leaderboards, player segments and A/B tests]. You can take back a yes at any time. Write to [email], or use [place in the game]. You can also complain to your data protection authority.",
     "Legal grounds: [Your choice. Ask a lawyer.]",
   ].join("\n\n");
+/** Before a kind of module room can be stored near the players. The page, the docs and an agent say the same. */
+export const NEAR_WARNING = "Matches of this kind are stored near your players, which can be outside the EU, until they are over. Cloudflare can keep a backup of them for up to 30 days. Say so in your privacy notice.";
 /** Texts of the docs page and of the guide for agents, which both show. */
 export const ABOUT = {
-  eu: "Your databases and backups are stored in the EU. Cloudflare can handle requests, short caches, logs, email and AI checks outside the EU.",
+  eu: "Your databases and backups are stored in the EU, except for matches that you choose to store near their players. Cloudflare can handle requests, short caches, logs, email and AI checks outside the EU.",
   yours: "You decide how your players' data is used, so the notice, the legal ground and the answers to players are your job. Where you ask players for a yes, you must be able to show it, so keep your own record of the question and of when each player answered. Your copy stores the time only for Steam. We get none of the data in your copy.",
   requests: "In the EU, you normally have one month to answer. Check first that it's really the player who asks. Each call covers one app, so repeat it in every app where the player is, and look in your own tools too.",
   rights: [

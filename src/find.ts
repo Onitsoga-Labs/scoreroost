@@ -53,6 +53,7 @@ export const DOCS: [path: string, name: string, also: string][] = [
   ["/docs/rules", "Counters and rules", "energy lives condition player segments groups public totals everyone"],
   ["/docs/leagues", "Leagues", "tier promotion division group"],
   ["/docs/rooms", "Multiplayer rooms", "live match pvp turns websocket lobby code matchmaking strangers days find opponent rating ladder elo referee"],
+  ["/docs/module-rooms", "Module rooms", "own room your module runs server decides websocket ticket timer result room.result near referee"],
   ["/docs/match-rules", "Judge moves on your server", "referee rules room.move webhook secret hidden cards word game validate cheat server state view stand-in left behind team deck base ghost away opponent loot"],
   ["/docs/tournaments", "Tournaments", "bracket knockout swiss cup contest competition sign up entry fee prizes rounds seed fix a result"],
   ["/docs/templates", "Templates", "ready setup example"],

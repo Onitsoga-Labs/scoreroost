@@ -12,9 +12,13 @@ import { canMail, sendMail } from "./mail";
 
 const NAMES_OF_A_LAN = /\.(local|internal|localhost)$/;
 
-/** Whether we may call this address. Our own hosts are out, so that nobody makes us call ourselves. */
+const THIS_COMPUTER = ["localhost", "127.0.0.1"];
+
+/** Whether we may call this address. Our own hosts are out, so that nobody makes us call ourselves. A copy that a developer runs on their own computer also calls a server there, and no other copy does. */
 export function allowed(env: Env, address: string) {
   if (!URL.canParse(address)) return false;
+  const [there, here] = [new URL(address), new URL(env.AUTH_ORIGIN)];
+  if (THIS_COMPUTER.includes(here.hostname) && THIS_COMPUTER.includes(there.hostname)) return there.protocol === "http:" && !there.username && !there.password && there.port !== here.port;
   // The parser writes every form of an IPv4 address as four numbers, and puts an IPv6 address in brackets.
   const { protocol, port, username, password, hostname } = new URL(address);
   return (

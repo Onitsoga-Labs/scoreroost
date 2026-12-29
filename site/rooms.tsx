@@ -223,7 +223,7 @@ export const rooms: Page = {
       <p>
         A room holds one match for {ROOMS.seats.least} to {ROOMS.seats.most} players. It works for turns, quizzes, cards, puzzle races and party games. Your game knows the rules, or <a href="/docs/match-rules">your own code judges each move</a>. The room passes on the moves in one order, keeps the clock, and holds a seat for someone who loses the connection.
       </p>
-      <p>It isn't made for shooters or anything else that needs a response within a tenth of a second.</p>
+      <p>It isn't made for shooters or anything else that needs a response within a tenth of a second. If your own code should run the whole match, with its own messages and its own clock, see <a href="/docs/module-rooms">module rooms</a>.</p>
       <Json what="In the body of POST /v1/setup">{ROOMS_SETUP}</Json>
       <p>
         That's a room kind for two players who take turns of 30 seconds. An app without a room kind has no rooms, so there's nothing to turn off. We've never tried rooms on Cloudflare's real network or on real phones, so play a few matches yourself in a <a href="/docs/test-app">test app</a> before players do.

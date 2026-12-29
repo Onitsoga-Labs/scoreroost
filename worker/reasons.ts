@@ -1,4 +1,4 @@
-import { GIFT_CODES, MODULE, MOST_JOINS, MOST_SIGN_INS } from "./numbers";
+import { GIFT_CODES, MODULE, MODULE_ROOMS, MOST_JOINS, MOST_SIGN_INS } from "./numbers";
 
 /** Every reason why we refuse something, with what to do about it. The API, the agent's tools and the docs read this one list. The codes never change. */
 export const REASONS = {
@@ -269,7 +269,7 @@ export const REASONS = {
 
   // The profile of an app, and the public game list.
   no_profile: "This app has no profile. Save its type and its name first.",
-  not_for_children: "An app made for children cannot use some features, and `features` names those that are in the way. Turn them off, or leave them off. A tournament that is open or running has to end first, or be cancelled. If the app is not made for children, set `for_children` to false in its profile.",
+  not_for_children: "An app made for children cannot use some features, and `features` names those that are in the way. Turn them off, or leave them off. A tournament that is open or running has to end first, or be cancelled, and a module room that is open has to end too. If the app is not made for children, set `for_children` to false in its profile.",
   ask_the_person: "This turns on something that your person has to agree to first. `needs` says what players need, such as a yes or a sentence in the privacy notice, and why. Tell your person, and wait for their answer. Then send the call again with `person_agreed` and the names of these features.",
   privacy_link_missing: "Unique visitors, codes by email and the sign-in page need the address of your privacy notice, because players must be able to read who asks. Send `privacy_url`, and keep it while one of them is on.",
   test_app_profile: "A test app has no profile. Use the live app.",
@@ -416,7 +416,20 @@ export const REASONS = {
   unknown_ladder: "This app has no ladder with this key, or it is off. The setup has the keys, under `ladders`.",
   rules_missing: "Nothing judges a match of this kind yet. Give one webhook the event `room.move` and turn it on, or upload a module: guide `match_rules`.",
   module_off: "This copy can't run a module yet. It needs Cloudflare's Workers Paid plan and the line `worker_loaders` in its settings: /docs/match-rules#module",
-  bad_module: `This module doesn't work. Send one JavaScript file in UTF-8 that loads by itself within ${MODULE.seconds} seconds, imports nothing, and has a function as its default export: guide \`match_rules\`.`,
+  bad_module: `This module doesn't work. Send one JavaScript file in UTF-8 that loads by itself within ${MODULE.seconds} seconds, imports nothing, and has a function as its default export (guide \`match_rules\`), an exported function \`room\` (guide \`module_rooms\`), or both.`,
+  module_no_room: "The module of this app can't run a room. Upload one that exports a function `room`: guide `module_rooms`.",
+  unknown_module_room_kind: "There is no kind of module room with this key, or it is turned off. The setup has the kinds under `module_rooms`.",
+  no_module_room: "There is no module room with this key any more.",
+  module_room_key_taken: "Another module room has this key. Draw another key, and send the call again.",
+  module_room_full: `A module room takes up to ${MODULE_ROOMS.players} different players.`,
+  too_many_module_rooms: "This app has as many open module rooms as fit. End some, or try again when a few are over.",
+  no_result_webhook: "No webhook takes the results of module rooms. Give one the event `room.result`, and turn it on.",
+  one_result_webhook: "Another webhook has the event `room.result`, and only one can have it.",
+  module_failed: "The module gave no good answer when this room opened, so there is no room. The app shows what was wrong with it.",
+  module_silent: "The module of this room gave no answer. The room is still there. Try again in a moment.",
+  player_left_room: "This player is deleted, or was taken out of this room, so they get no ticket for it.",
+  near_needed: 'This kind has `place: "near"`, so say with `near` where the room stands. Another kind takes no `near`.',
+  match_not_told: "This player is deleted here, but a match they were in has not heard it yet. Send the same call again in half a minute, until it says yes.",
   too_many_modules: `This app got ${MODULE.a_day} new modules today. Try again after midnight UTC.`,
   one_rules_webhook: "Another webhook has the event `room.move` already, and only one server can judge the matches. Take it from that one first.",
   no_room: "There is no such room any more, or this player has no seat in it. List the rooms to see which are there, or make a new one.",
@@ -723,6 +736,18 @@ const STATUS: Partial<Record<Reason, 400 | 401 | 403 | 404 | 409 | 410 | 413 | 4
   no_room: 404,
   rules_missing: 409,
   module_off: 409,
+  module_no_room: 409,
+  unknown_module_room_kind: 404,
+  no_module_room: 404,
+  module_room_key_taken: 409,
+  module_room_full: 409,
+  too_many_module_rooms: 409,
+  no_result_webhook: 409,
+  one_result_webhook: 409,
+  module_failed: 503,
+  module_silent: 503,
+  player_left_room: 409,
+  match_not_told: 503,
   too_many_modules: 429,
   one_rules_webhook: 409,
   wrong_room_code: 404,
@@ -784,7 +809,7 @@ const STATUS: Partial<Record<Reason, 400 | 401 | 403 | 404 | 409 | 410 | 413 | 4
  * `unknown_creation` and `unknown_match` cost a score or a result that was sent. `wrong_...` is a code that somebody typed, and many of them can be somebody who guesses. The rest is said before a call reaches an app, and no app counts it.
  */
 export const NOTHING_HERE: ReadonlySet<Reason> = new Set<Reason>([
-  "no_player", "no_team", "no_entry", "no_save", "no_feedback", "no_proof", "no_room", "no_crash", "no_play_invite", "no_referral", "no_webhook",
+  "no_player", "no_team", "no_entry", "no_save", "no_feedback", "no_proof", "no_room", "no_module_room", "no_crash", "no_play_invite", "no_referral", "no_webhook",
   "unknown_message", "unknown_news", "unknown_sign_in", "unknown_tournament", "not_in_tournament", "stand_in_gone",
 ]);
 export const statusOf = (reason: Reason) => STATUS[reason] ?? 422;

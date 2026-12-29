@@ -20,6 +20,7 @@ import { limitRows } from "./room";
 const SEND = ["POST /v1/events", "POST /v1/events/batch", "POST /v1/players/:id/feedback", "POST /v1/player-tokens", "POST /v1/runs", "POST /v1/opens", "POST /v1/cards", "POST /v1/check", "POST /v1/players/:id/referral", "POST /v1/played-together", "POST /v1/players/:id/names/report",
   "POST /v1/players/:id/creations", "PUT /v1/players/:id/creations/:code", ...["hidden", "play", "like", "report"].map((what) => `POST /v1/players/:id/creations/:code/${what}`),
   "POST /v1/rooms", "POST /v1/rooms/:room/private", "DELETE /v1/rooms/:room", "PUT /v1/players/:id/stand-ins/:kind", "DELETE /v1/players/:id/stand-ins/:kind",
+  "POST /v1/module-rooms", "POST /v1/module-rooms/:key/tickets", "POST /v1/module-rooms/:key/tickets/take-back", "DELETE /v1/module-rooms/:key",
 ];
 const READ = [
   "GET /v1/boards", "GET /v1/boards/:board/view", "GET /v1/boards/:board/top", "GET /v1/boards/:board/buckets", "GET /v1/boards/:board/periods", "GET /v1/boards/:board/unusual", "POST /v1/boards/:board/among", "GET /v1/boards/:board/teams",
@@ -62,6 +63,8 @@ const FULL = [
   "DELETE /v1/players/:id/creations/:code", "POST /v1/players/:id/creations/stop", "POST /v1/creations/:code/decision",
   // What players did together, and a result that moves their ratings.
   "GET /v1/rooms/:room", "POST /v1/rooms/:room/result",
+  // What the developer's own module says, which can name players.
+  "POST /v1/module-rooms/:key/ask",
   // Whom every player can play against.
   "PUT /v1/stand-ins/:kind/:name", "DELETE /v1/stand-ins/:kind/:name",
   // What leads to a prize, and what takes a player out.
@@ -241,5 +244,5 @@ it("knows the calls that only read, which stop before results do", () => {
   // A GET that goes on is a right of a player or an open connection.
   expect(others!.filter((name) => name.startsWith("GET ") && !CALLS[name]!.right && !name.endsWith("/connect"))).toEqual([]);
   for (const name of ["GET /v1/boards/:board/top", "GET /v1/players/:id/places", "GET /v1/setup", "GET /v1/public/:key/boards/:board/top"]) expect(reads, name).toContain(name);
-  for (const name of ["POST /v1/events", "POST /v1/player-tokens", "POST /v1/check", "GET /v1/players/:id/saves"]) expect(others, name).toContain(name);
+  for (const name of ["POST /v1/events", "POST /v1/module-rooms/:key/ask", "POST /v1/player-tokens", "POST /v1/check", "GET /v1/players/:id/saves"]) expect(others, name).toContain(name);
 });
