@@ -5982,11 +5982,11 @@ const res = await fetch("{api}/v1/module-rooms/" + encodeURIComponent(match.id) 
 const { ticket } = await res.json();
 `;
 const ROOM_PAGE = `const CONNECT = "{api}/v1/module-rooms/connect".replace("http", "ws");
-let ticket = null; // Kept for when your server can't be reached.
+let ticket = null; // Good as long as the room lives, so each line of this page dials with the same one.
 
 // freshTicket is yours: it asks your server for this player's ticket.
 async function dial(freshTicket, hear) {
-  ticket = (await freshTicket().catch(() => null)) ?? ticket;
+  ticket ??= await freshTicket().catch(() => null);
   if (!ticket) return setTimeout(dial, 2000, freshTicket, hear);
   const socket = new WebSocket(CONNECT, ["scoreroost", ticket]); // Never put the ticket into the address.
   let ping;
@@ -6122,7 +6122,7 @@ The response is \`{ room, duplicate, tickets, connect }\`, with a ticket for eac
 
 ## Tickets
 
-A player dials with a ticket. Ask for a fresh one before each new line, and keep the old one for when that fails:
+A player dials with a ticket. Keep it and dial with the same one when a line breaks. Ask for a fresh one only when its \`data\` or \`rules\` change, or after 1008:
 
 \`\`\`js
 ${ROOM_TICKET}\`\`\`

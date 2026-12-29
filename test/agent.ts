@@ -77,7 +77,7 @@ export class Person {
       await env.DB.prepare(`INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt) VALUES (?1, '', ?2, 0, ?3, ?3) ON CONFLICT DO NOTHING`)
         .bind(randomUUID().replaceAll("-", ""), this.email.toLowerCase(), new Date().toISOString())
         .run();
-    const code = await ours.api.createVerificationOTP({ body: { email: this.email, type: "sign-in" } });
+    const code = await (await ours()).api.createVerificationOTP({ body: { email: this.email, type: "sign-in" } });
     // Nobody signs in on a service that cannot send mail. A test that turns the mails off still needs its people.
     const from = env.MAIL_FROM;
     Object.assign(env, { MAIL_FROM: from || "sign-in@scoreroost.test" });

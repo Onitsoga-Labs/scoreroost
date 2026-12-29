@@ -8,7 +8,7 @@ import type { Reason } from "./reasons";
 
 /** The signed-in person behind a request with this session, or null. */
 export async function personOf(request: Request) {
-  const session = await auth.api.getSession({ headers: request.headers });
+  const session = await (await auth()).api.getSession({ headers: request.headers });
   return session && { user: session.user.id, email: session.user.email, session: { id: session.session.id, createdAt: session.session.createdAt } };
 }
 

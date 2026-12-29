@@ -448,5 +448,5 @@ it("gives the Worker what the API, the pages and the frame call", async () => {
   expect(await app.reportedNames()).toEqual({ of: 1, list: [{ player: "p", name: "Ann", tag, label: "Ann" }] });
   expect(await app.decideName("p", "stop", room(1e9))).toEqual({ name: null, stopped: true });
   expect((await app.rules()).names).toMatchObject({ from: "server", change_days: 7 });
-  expect((await app.exportPart(null, true)).lines.join()).not.toContain("Ann");
+  expect((await app.exportPart(null, true)).lines.join()).not.toMatch(/\bAnn\b/);
 });

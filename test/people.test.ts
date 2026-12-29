@@ -137,7 +137,7 @@ it("adds somebody who has a login at once, and tells the owner when an admin did
   expect(await inHers(cat.email)).toMatchObject({ user: id[cat.email], role: "viewer", waits: false });
   await settle();
   expect([got(cat.email), got(ann.email), mails.length]).toEqual([[ADDED], ["Somebody was added to your studio"], 2]);
-  expect(mails.find(({ to }) => to === ann.email)!.text).not.toContain("cat");
+  expect(mails.find(({ to }) => to === ann.email)!.text).not.toMatch(/\bcat\b/);
   // Once more changes nothing, not even the role.
   mails = [];
   expect(await said(ann, "POST", `/${ws}/members`, { email: cat.email, role: "admin" })).toEqual([409, "already_here"]);

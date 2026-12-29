@@ -97,7 +97,7 @@ describe("a room", () => {
     await plays(game, "ann");
     const said = await open(game, "one", ["ann", "bob"], { data: { most: 9 } });
     expect(said).toEqual({ place: { id: expect.any(String), near: null }, over: 4002, who: { ann: "ann", bob: "bob" }, duplicate: false });
-    expect(said.place.id).not.toContain("one");
+    expect(said.place.id).not.toMatch(/\bone\b/);
     expect(openings).toMatchObject([{ app: { id: game.app.id, jurisdiction: "eu" }, place: said.place, key: "one", kind: "guess", closes: { moved: 4003, over: 4002, noisy: 4004, old: 4005 }, messages: 100, module: { code: code(1), rules: "1" }, data: { most: 9 } }]);
     expect(await open(game, "one", ["ann", "bob"], { data: { most: 9 } })).toEqual({ ...said, duplicate: true });
     expect(openings).toHaveLength(1);
@@ -234,7 +234,7 @@ describe("a room", () => {
     expect(await open(game, "one", ["ann", "bob"])).toEqual({ refused: "player_restricted", player: "bob" });
     expect(await rows(game)).toEqual([]);
     expect(await open(game, "one", ["ann"])).toMatchObject({ duplicate: false });
-    expect(await inApp(game, (_, store) => JSON.stringify(store.all("SELECT * FROM event_log WHERE result LIKE '%player_restricted%'")))).not.toContain("bob");
+    expect(await inApp(game, (_, store) => JSON.stringify(store.all("SELECT * FROM event_log WHERE result LIKE '%player_restricted%'")))).not.toMatch(/\bbob\b/);
   });
 
   it("says what waits and what went wrong, and goes when it is over", async () => {

@@ -212,7 +212,7 @@ describe("deleting an account", () => {
     await addKey(env.DB, inBobs, bobsApp.app, { name: "hers", prefix: shared.slice(0, 12), hash: createHash("sha256").update(shared).digest("hex") });
     await run("INSERT INTO public_key VALUES ('sr_pk_hers', ?, 'hers', '[]', ?, 1, NULL)", bobsApp.app.id, ann.actor.user);
     const code = (id: string, identifier: string, value: string) => run("INSERT INTO verification VALUES (?, ?, ?, '2030-01-01', '2026-01-01', '2026-01-01')", id, identifier, value);
-    await auth.api.createVerificationOTP({ body: { email, type: "sign-in" } });
+    await (await auth()).api.createVerificationOTP({ body: { email, type: "sign-in" } });
     await code("count", `notice:${ann.actor.user}`, "");
     await code("adds", `people added by ${ann.actor.user}`, "");
     await code("adds-mailed", `mails to people added by ${ann.actor.user}`, "");

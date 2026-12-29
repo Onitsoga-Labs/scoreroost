@@ -220,7 +220,7 @@ describe("a token that is not right", () => {
   });
 
   it("says nothing of a failure of ours but its name", async () => {
-    vi.spyOn(auth.api, "signInWithCloudflare").mockRejectedValue(new Error("eve@example.org"));
+    vi.spyOn((await auth()).api, "signInWithCloudflare").mockRejectedValue(new Error("eve@example.org"));
     await nobody((eve) => enter(eve, {}, NEXT), "internal", "failure");
     expect(logged).toEqual([JSON.stringify({ event: "cloudflare_sign_in_failed", name: "Error" })]);
   });
@@ -324,7 +324,7 @@ it("cannot be reached past the guarded address", async () => {
   const body = { email: env.OPS_ROOT_EMAIL, until: Date.now() + 1e9 };
   for (const path of ["/auth/sign-in/cloudflare", "/auth/cloudflare", "/auth/cloudflare/x", "/auth//sign-in/cloudflare"]) expect((await eve.post(path, body)).status, path).toBe(404);
   // Better Auth itself does not know it either.
-  const own = await auth.handler(new Request(`${SITE}/auth/sign-in/cloudflare`, { method: "POST", headers: post.headers, body: JSON.stringify(body) }));
+  const own = await (await auth()).handler(new Request(`${SITE}/auth/sign-in/cloudflare`, { method: "POST", headers: post.headers, body: JSON.stringify(body) }));
   expect(own.status).toBe(404);
   expect([...eve.cookies]).toEqual([]);
 });

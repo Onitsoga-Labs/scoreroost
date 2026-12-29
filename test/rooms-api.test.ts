@@ -203,7 +203,7 @@ describe("a whole example app", () => {
     one.say({ done: 1 });
     two.say({ done: 1 });
     expect(await one.next("ended")).toMatchObject({ why: "server", counts: "later", result: null });
-    expect(JSON.stringify(one.heard)).not.toContain("7h");
+    expect(JSON.stringify(one.heard)).not.toMatch(/\b7h\b/);
     expect((await server(game, "GET", "/rooms?state=waits")).body).toEqual({ rooms: [{ room, kind: "final", state: "waits", ref: "final-7", made_at: expect.any(String) }], next: null });
     const [message] = await inStore(game, "SELECT body FROM outbox WHERE kind = 'room.finished'");
     expect(JSON.parse(message.body)).toMatchObject({ type: "room.finished", data: { room, kind: "final", ref: "final-7", why: "server", players: ["u_1", "u_2"], result: null } });

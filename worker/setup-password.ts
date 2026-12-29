@@ -51,7 +51,7 @@ export async function signInWithPassword(env: Env, request: Request, { password,
   if (!(await takeOne(used, 1, FOR_GOOD))) return no("wrong_setup"); // Taken before the sign-in, so that two at once cannot both use it.
   // From here on it is a sign-in like every other, with a code that nobody sees.
   try {
-    const code = await auth.api.createVerificationOTP({ body: { email, type: "sign-in" } });
+    const code = await (await auth()).api.createVerificationOTP({ body: { email, type: "sign-in" } });
     const answer = await signInWithCode(env, request, { email, code, oauth_query });
     if (!answer.ok) await giveBack(used);
     return answer;

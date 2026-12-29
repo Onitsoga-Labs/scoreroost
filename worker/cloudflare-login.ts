@@ -1,4 +1,3 @@
-import { APIError } from "better-auth/api";
 import { z } from "zod";
 import { auth } from "./auth";
 import { address, whyOf } from "./code";
@@ -66,7 +65,7 @@ export async function signInWithCloudflare(env: Env, request: Request, tooFast: 
   // Only the cookie of the browser goes along: Better Auth ends the session that it opened.
   const headers = new Headers({ Accept: "application/json", Cookie: request.headers.get("Cookie") ?? "" });
   try {
-    const res = await auth.api.signInWithCloudflare({ body: { ...who, oauth_query: question }, headers, asResponse: true });
+    const res = await (await auth()).api.signInWithCloudflare({ body: { ...who, oauth_query: question }, headers, asResponse: true });
     const said = await res.json<Said>();
     const page = new URL(question ? (said.url ?? "") : (next ?? "/app"), env.AUTH_ORIGIN);
     // The answer to an agent is a page of ours. Anything else would lead to an address that a stranger registered.
@@ -77,7 +76,7 @@ export async function signInWithCloudflare(env: Env, request: Request, tooFast: 
     return answer;
   } catch (error) {
     // It throws for a question that is over, because that stops before the sign-in.
-    const why = error instanceof APIError && whyOf(error.body as Said);
+    const why = (error as Error).name === "APIError" && whyOf((error as { body?: unknown }).body as Said);
     if (why) return refuse(why);
     const { name, message } = error as Error;
     // An error of the database names a table, never a value.

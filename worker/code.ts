@@ -58,7 +58,7 @@ async function placeOf(env: Env, email: string, proved: boolean) {
 }
 /** A new code in the place of the old one, and for how many minutes it works. It never ends before the hour in which no other can come. */
 async function newCode(email: string) {
-  const code = await auth.api.createVerificationOTP({ body: { email, type: "sign-in" } });
+  const code = await (await auth()).api.createVerificationOTP({ body: { email, type: "sign-in" } });
   const ends = await env.DB.prepare("UPDATE verification SET expiresAt = max(expiresAt, ifnull((SELECT expiresAt FROM verification WHERE id = ?2), '')) WHERE identifier = ?1 RETURNING expiresAt")
     .bind(sealed(`sign-in-otp-${email}`), codeOfHour(email))
     .first<string>("expiresAt");
@@ -113,7 +113,7 @@ export async function signInWithCode(env: Env, request: Request, { email, code, 
   if (!(await isRight(env.DB, email, code))) return no("wrong_code");
   const headers = new Headers(request.headers);
   headers.delete("Content-Length");
-  const res = await auth.handler(new Request(`${env.AUTH_ORIGIN}/auth/sign-in/email-otp`, { method: "POST", headers, body: JSON.stringify({ email, otp: code, oauth_query }) }));
+  const res = await (await auth()).handler(new Request(`${env.AUTH_ORIGIN}/auth/sign-in/email-otp`, { method: "POST", headers, body: JSON.stringify({ email, otp: code, oauth_query }) }));
   const said = await res.json<{ url?: string; code?: string; error?: string }>().catch(() => null);
   if (!res.ok || !said) return no(whyOf(said) ?? "internal");
   await env.DB.prepare("DELETE FROM verification WHERE id = ?").bind(codesTo(email)).run(); // The next sign-in can start at once. The counts of the day and of the hour stay: they are what stops mails without end.

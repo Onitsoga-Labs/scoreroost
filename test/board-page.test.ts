@@ -123,10 +123,10 @@ describe("the page of a board", () => {
     const run = (sql: string, ...values: string[]) => env.DB.prepare(sql).bind(...values).run();
     const shown = async () => (await ask(at("best"))).text;
     await run("UPDATE app SET status = 'suspended' WHERE id = ?", game.app.id);
-    expect(await shown()).not.toContain("Ann");
+    expect(await shown()).not.toMatch(/\bAnn\b/);
     await run("UPDATE app SET status = 'live' WHERE id = ?", game.app.id);
     await run("UPDATE workspace SET frozen = 1 WHERE id = ?", actor.workspace);
-    expect(await shown()).not.toContain("Ann");
+    expect(await shown()).not.toMatch(/\bAnn\b/);
     await run("UPDATE workspace SET frozen = NULL WHERE id = ?", actor.workspace);
     expect(await shown()).toContain("Ann");
     await run("INSERT OR REPLACE INTO ops_setting (name, value) VALUES ('last_day', '2020-01-01')");

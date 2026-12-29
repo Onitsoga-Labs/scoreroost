@@ -169,7 +169,7 @@ account.delete("/", small, freshSignIn, async (c) => {
   await countJob(c.env, (env) => deletePerson(env, c.var.user));
   c.executionCtx.waitUntil(notify(c.env, { email: c.var.email }, "deleted"));
   // Nothing of ours stays in the browser either.
-  const { name, attributes } = (await auth.$context).authCookies.sessionToken;
+  const { name, attributes } = (await (await auth()).$context).authCookies.sessionToken;
   setCookie(c, name, "", { ...attributes, maxAge: 0 });
   return c.json({ deleted: true });
 });

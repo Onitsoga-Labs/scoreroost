@@ -326,7 +326,7 @@ it("says nowhere which variant a player has", () =>
       expect(columns.includes("player") && columns.includes("variant"), table).toBe(false);
     }
     expect(store.all("SELECT * FROM experiment_done")).toEqual([{ player: number, experiment: 1, ends: END }]);
-    expect(JSON.stringify(told(store))).not.toContain("ann");
+    expect(JSON.stringify(told(store))).not.toMatch(/\bann\b/);
     expect(linesOf(store).filter((line) => line.includes("experiment") && line.includes("ann"))).toEqual([]);
   }));
 

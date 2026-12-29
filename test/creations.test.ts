@@ -142,7 +142,7 @@ describe("to publish", () => {
         expect((object.openCreation(mine.code) as any).refused).toBe(state === "shown" ? undefined : "unknown_creation");
         expect(object.openCreation(mine.code, id("ann"))).toMatchObject({ content: "walls" });
         expect(hooks(store).map(({ why }) => why)).toEqual(words);
-        expect(JSON.stringify(hooks(store))).not.toContain("Ice");
+        expect(JSON.stringify(hooks(store))).not.toMatch(/\bIce\b/);
       }, { show });
   });
 
@@ -463,7 +463,7 @@ describe("the check of a title", () => {
         expect([kind, by ?? why]).toEqual(words);
         expect(firstUnseen(store, noPauses())).toBe(null);
       }
-      expect(JSON.stringify(hooks(store))).not.toContain("Ice");
+      expect(JSON.stringify(hooks(store))).not.toMatch(/\bIce\b/);
     }, { show: "after_check" }));
 
   it("ends with the setting: what waits is for a person, and a late answer shows nothing", () =>

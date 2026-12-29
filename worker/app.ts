@@ -4,7 +4,6 @@ import { HTTPException } from "hono/http-exception";
 import { routePath } from "hono/route";
 import { secureHeaders } from "hono/secure-headers";
 import { z } from "zod";
-import { fileLink } from "./agent-links";
 import { api } from "./api";
 import { appObject } from "./app-object";
 import { AWAY } from "./app-object/store";
@@ -19,7 +18,6 @@ import { boardPage, embed } from "./embed";
 import { directory, isOpen } from "./directory";
 import { D1_FULL, copyFull } from "./guard";
 import { NEW_AGENTS, midnight, takeOne, visitorOf } from "./limit";
-import { mcpHandler } from "./mcp";
 import { SETUP_BYTES } from "./numbers";
 import { canMail, notify } from "./mail";
 import { sendersOf } from "./mail-state";
@@ -137,7 +135,7 @@ const only = async (c: Context, schema: z.ZodType) => {
   const headers = new Headers(c.req.raw.headers);
   headers.delete("Content-Length");
   // One that Better Auth refuses keeps its place: it cost its rows too, and a stranger who sends only wrong ones must meet the end of the day as well.
-  return auth.handler(new Request(c.req.url, { method: "POST", headers, body: JSON.stringify(body.data) }));
+  return (await auth()).handler(new Request(c.req.url, { method: "POST", headers, body: JSON.stringify(body.data) }));
 };
 const words = z.array(z.string().max(40)).max(5).optional();
 /** The name that an agent gives itself, as a person sees it when they are asked. Without what nobody sees: such a sign can turn the words after it around, and a name of nothing else would look empty. */
@@ -159,7 +157,7 @@ const tooFast = async (c: Context<{ Bindings: Env }>) => !(await c.env.LIMIT_OPE
 /** The same for the calls of agents that connect, with a count of their own: they must not use up the sign-in of the person at the same address. */
 const slowly: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => ((await c.env.LIMIT_OPEN.limit({ key: `agent ${visitorOf(c.req.raw)}` })).success ? next() : slowDown(c));
 const slowDown = (c: Context) => c.json({ error: "slow_down", message: "Too many tries. Wait a minute." }, 429, { "Retry-After": "60" });
-const toAuth = (c: Context) => auth.handler(c.req.raw);
+const toAuth = async (c: Context) => (await auth()).handler(c.req.raw);
 
 /* Sign-in with a code by email. worker/code.ts has the rules. */
 const refuse = (c: Context, error: "bad_request" | "forbidden" | "bot_check" | "not_found", status: 400 | 403 | 404) => c.json({ error, message: REASONS[error] }, status);
@@ -198,7 +196,7 @@ app.get("/auth/cloudflare", async (c) => (byCloudflare(c.env) ? signInWithCloudf
 app.post("/auth/sign-out", small, (c) => (ours(c) ? toAuth(c) : c.json({ error: "forbidden" }, 403)));
 // The answer is a page of ours: sign-in, or the question. A wrong request would go straight to the address that a stranger registered, so a link to us could lead anywhere.
 app.get("/auth/oauth2/authorize", slowly, async (c) => {
-  const answer = await auth.handler(await askEachTime(c.env, c.req.raw));
+  const answer = await (await auth()).handler(await askEachTime(c.env, c.req.raw));
   const to = answer.headers.get("Location");
   const { origin } = new URL(c.env.AUTH_ORIGIN);
   return !to || new URL(to, origin).origin === origin ? answer : c.redirect(`${origin}/signin?error=wrong_question`);
@@ -206,7 +204,7 @@ app.get("/auth/oauth2/authorize", slowly, async (c) => {
 app.post("/auth/oauth2/register", bodyLimit({ maxSize: 16 * 1024 }), slowly, (c) => only(c, agent));
 // Better Auth writes what it refuses straight to the console, past our own log, so another kind of body stops here.
 const formOnly: MiddlewareHandler = async (c, next) => (c.req.header("Content-Type")?.split(";")[0]!.trim().toLowerCase() === "application/x-www-form-urlencoded" ? next() : c.json({ error: "invalid_request", error_description: "Send a form: application/x-www-form-urlencoded." }, 400));
-app.post("/auth/oauth2/token", bodyLimit({ maxSize: 16 * 1024 }), slowly, formOnly, (c) => renew(c.env, c.req.raw, auth.handler));
+app.post("/auth/oauth2/token", bodyLimit({ maxSize: 16 * 1024 }), slowly, formOnly, async (c) => renew(c.env, c.req.raw, (await auth()).handler));
 app.post("/auth/oauth2/revoke", bodyLimit({ maxSize: 16 * 1024 }), slowly, formOnly, toAuth);
 app.post("/auth/oauth2/consent", bodyLimit({ maxSize: 16 * 1024 }), slowly, async (c) => {
   if (!ours(c)) return c.json({ error: "forbidden" }, 403);
@@ -252,11 +250,12 @@ app.all("/mcp", bodyLimit({ maxSize: SETUP_BYTES }), async (c) => {
   if (!(await c.env.LIMIT_MCP.limit({ key: `${connection.user} ${connection.via}` })).success) return slowDown(c);
   // The older version lets an agent put a hundred calls in one request, and the limit would count them as one.
   if (c.req.method === "POST" && Array.isArray(await c.req.raw.clone().json().catch(() => null))) return c.json({ jsonrpc: "2.0", error: { code: -32600, message: "Send one call in each request." }, id: null }, 400);
-  return mcpHandler.fetch(c.req.raw, { authInfo: { token: "", clientId: connection.via, scopes: [], resource, extra: connection } });
+  // Large, so it loads with the first call of an agent: `auth` in worker/auth.ts says why.
+  return (await import("./mcp")).mcpHandler.fetch(c.req.raw, { authInfo: { token: "", clientId: connection.via, scopes: [], resource, extra: connection } });
 });
 
 // The links that the tool make_link hands out: worker/agent-links.ts.
-app.all("/mcp/file", fileLink);
+app.all("/mcp/file", async (c) => (await import("./agent-links")).fileLink(c));
 
 app.notFound((c) => c.json({ error: "not_found" }, 404));
 

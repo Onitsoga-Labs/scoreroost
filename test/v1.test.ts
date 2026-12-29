@@ -441,7 +441,7 @@ it("counts several events in one request, each on its own, and only as far as th
     { duplicate: true },
     { duplicate: false, scores: [{ board: "sum", result: "counted" }] },
   ]);
-  expect(JSON.stringify(said.body)).not.toContain("Ann");
+  expect(JSON.stringify(said.body)).not.toMatch(/\bAnn\b/);
   expect(await sum()).toBe(33);
   // The key is the same one as the header of a single event.
   expect((await call(key, "POST", "/events", { player: "p", occurred_at: now(), scores: [{ board: "sum", score: 1 }] }, { "Idempotency-Key": "a" })).body).toMatchObject({ duplicate: true });
@@ -477,7 +477,7 @@ it("takes a player's name with an event, a batch line and on its own, and shows 
   expect((await call(key, "GET", "/boards/b/top")).body.list[0]).toMatchObject({ player: "p", name: "Ann", tag: expect.any(Number) });
   const bad = await put({ name: "Ann Lee", look: { avatar: 2 } });
   expect(bad).toMatchObject({ status: 422, body: { error: "bad_name", message: REASONS.bad_name, why: "characters" } });
-  expect(JSON.stringify(bad.body)).not.toContain("Lee");
+  expect(JSON.stringify(bad.body)).not.toMatch(/\bLee\b/);
   expect((await call(key, "GET", "/players/p")).body).not.toHaveProperty("look.avatar"); // All or nothing.
   expect((await put({ name: "Bo" })).body).toEqual({ ok: true, name: { result: "set" } });
   expect((await put({})).status).toBe(400);

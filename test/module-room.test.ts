@@ -95,6 +95,7 @@ beforeAll(async () => {
     async moduleRoomReport(room, report) {
       const one = appOf(room);
       one.reports.push(report);
+      await news;
       return one.known ? { ok: true } : null;
     },
     async moduleRoomHook(room) {
@@ -109,11 +110,14 @@ beforeAll(async () => {
 type Post = { id: string; type: string; data: { room: string; kind: string; n: number; result: any } };
 let posts: Post[] = [];
 let server: (post: Post) => Promise<number> | number = () => 200;
+/** The app answers a report of a room after this. */
+let news: Promise<void> | undefined;
 let start = 0;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: (start = Math.floor(Date.now() / DAY) * DAY + DAY + 12 * HOUR) }); // The noon of tomorrow, so that no alarm goes off by itself.
   posts = [];
   server = () => 200;
+  news = undefined;
   const real = globalThis.fetch;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     if (String(input) !== HOOK.url) return real(input, init);
@@ -761,6 +765,64 @@ describe("a room that can't be written", () => {
     await mends(id);
     expect(await stubOf(id).gone("bob")).toBe(true);
     await until(() => isEmpty(id)); // It is over, and once the app has heard that, nothing is left.
+    expect(await isEmpty(id)).toBe(true);
+  });
+
+  it("moves its alarm for a line that breaks only when the module takes long", async () => {
+    const id = await puppet({ away: { wait: 4000 } });
+    const [ann] = [await connect(id, "ann"), await connect(id, "bob")];
+    await log(id);
+    const before = await alarmOf(id);
+    ann.socket.close();
+    await until(async () => (await rows(id, "SELECT n FROM event")).length);
+    expect(await alarmOf(id)).toBe(before); // Whoever dials again at once waits for nothing.
+    let guard = 0;
+    await until(async () => (guard = await alarmOf(id)) !== before);
+    expect(guard).toBe(30 * SECOND); // So a stop in the middle loses nobody.
+    await hears(id, ["open", "join ann", "join bob", "away ann"]);
+    await until(async () => (await alarmOf(id)) === before);
+    expect(await alarmOf(id)).toBe(before);
+  });
+
+  it("never moves its alarm back while it is in the middle of something", async () => {
+    const id = await puppet();
+    await log(id);
+    const before = await alarmOf(id);
+    const slowly = () => {
+      let go!: () => void;
+      news = new Promise((done) => (go = done));
+      return go;
+    };
+    const told = () => appOf(id).reports.length;
+    // A room that goes on, and has much to report.
+    await inside(id, ({ storage }) => storage.sql.exec("UPDATE game SET desk_json = json_set(desk_json, '$.rows', 500)").toArray());
+    await evictDurableObject(stubOf(id));
+    let go = slowly();
+    const ann = await connect(id, "ann");
+    await until(told);
+    expect([told(), await alarmOf(id)]).toEqual([1, before]);
+    go();
+    await until(async () => (await rows(id, "SELECT 1 FROM game WHERE desk_json ->> '$.rows' < 500")).length);
+    // The alarm rang, so none is left.
+    go = slowly();
+    at(DAY);
+    await ring(id);
+    await until(() => told() === 2);
+    expect([told(), await alarmOf(id)]).toEqual([2, DAY + 30 * SECOND]);
+    go();
+    await until(async () => (await alarmOf(id)) === 2 * DAY);
+    expect(await alarmOf(id)).toBe(2 * DAY);
+    // The room is over. Nobody dials it any more, so its alarm has to come soon: first for the result, then for the last report.
+    const answer = held();
+    go = slowly();
+    say(ann, "over", { answer: { state: null, result: 1 } });
+    await until(() => posts.length);
+    expect([posts.length, await alarmOf(id)]).toEqual([1, DAY + 30 * SECOND]);
+    answer(200);
+    await until(() => told() === 3);
+    expect([told(), await alarmOf(id)]).toEqual([3, DAY + 30 * SECOND]);
+    go();
+    await until(() => isEmpty(id));
     expect(await isEmpty(id)).toBe(true);
   });
 

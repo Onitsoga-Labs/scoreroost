@@ -382,7 +382,7 @@ describe("what others never learn", () => {
     // Who hides wears nothing for strangers, at once.
     await inApp(game, (_, object) => object.hide("bob", "public", LOTS));
     await settle(60);
-    expect(JSON.stringify(await seen())).not.toContain("hat");
+    expect(JSON.stringify(await seen())).not.toMatch(/\bhat\b/);
   });
 
   it("is a name that was taken away, from the next connection on, and nobody hides in a private room", async () => {

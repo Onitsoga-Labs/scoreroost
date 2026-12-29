@@ -563,5 +563,5 @@ it("works on the address of this machine, with the settings of wrangler.app.json
   const res = await app.fetch(new Request(`${SITE}/api/door`), { ...env, MAIL_FROM: "" }, ctx);
   await waitOnExecutionContext(ctx);
   expect(await res.json()).toEqual({ ready: false, signed_in: false });
-  expect(await auth.api.getSession({ headers: new Headers() })).toBe(null);
+  expect(await (await auth()).api.getSession({ headers: new Headers() })).toBe(null);
 });

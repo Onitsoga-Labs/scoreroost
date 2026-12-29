@@ -44,7 +44,7 @@ export const moduleRooms: Page = {
         In a module room, one function of yours decides everything that happens. A player's message goes to it, and it says what to remember, who gets which message and when the clock rings. ScoreRoost sends the players nothing by itself.
       </p>
       <p>
-        Use it when a match needs its own messages or its own order of turns. If <a href="/docs/rooms">live rooms</a> can run your game and your server only has to <a href="/docs/match-rules">check each move</a>, that's less to write. We've run module rooms in our own tests only, never on Cloudflare's real network or with a real game.
+        Use it when a match needs its own messages or its own order of turns. If <a href="/docs/rooms">live rooms</a> can run your game and your server only has to <a href="/docs/match-rules">check each move</a>, that's less to write. One real game has played test matches in module rooms on Cloudflare's real network. No game runs its live matches in them yet.
       </p>
       <ForAdults of="module_rooms" />
 
@@ -126,7 +126,7 @@ export const moduleRooms: Page = {
       </p>
       <Code what="Your server, ticket.js">{sample("module_rooms", 2)}</Code>
       <p>
-        A ticket is good as long as the room lives, so whoever has it can take the player's place. Hand it to that player only, and <Ref id="module-room-take-back">take it back</Ref> if it got out. The page asks you for a fresh one before each new line, and keeps the old one for when your server can't be reached:
+        A ticket is good as long as the room lives, so whoever has it can take the player's place. Hand it to that player only, and <Ref id="module-room-take-back">take it back</Ref> if it got out. The page keeps it and dials with the same one when a line breaks, so coming back needs no call to your server. Ask for a fresh one only when its <code>data</code> or <code>rules</code> change, or after 1008:
       </p>
       <Code what="Your game, in JavaScript">{sample("module_rooms", 3)}</Code>
       <p>

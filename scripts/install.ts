@@ -125,7 +125,7 @@ export function merged(jsonc: string, install: Install) {
 /* ---- A code without email ---- */
 
 const CODE_MINUTES = 10;
-/** The row that Better Auth writes for a code (worker/auth.ts): keyed hashes of the address and of the code, and no try so far. The newest code takes the place of the one before. */
+/** The row that Better Auth writes for a code (worker/better-auth.ts): keyed hashes of the address and of the code, and no try so far. The newest code takes the place of the one before. */
 export function codeRow(secret: string, email: string, code: string, now = Date.now()) {
   const sealed = (text: string) => createHmac("sha256", secret).update(text).digest("base64url");
   const [name, at] = [sealed(`sign-in-otp-${email}`), new Date(now).toISOString()];

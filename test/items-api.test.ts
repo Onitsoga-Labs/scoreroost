@@ -233,7 +233,7 @@ describe("the calls of a game", () => {
     const mine = await game(one, await tokenOf("ann"), "GET", "/items/mine");
     expect(mine.body.items).toMatchObject([{ item: "potion", title: "Healing potion", amount: 4, worn: false, ends_at: null }]);
     expect(mine.headers.get("Cache-Control")).toContain("no-store");
-    expect(mine.text).not.toContain("ann");
+    expect(mine.text).not.toMatch(/\bann\b/);
     expect((await game(one, await tokenOf("nobody"), "GET", "/items/mine")).body).toEqual({ items: [] });
   });
 

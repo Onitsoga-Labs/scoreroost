@@ -107,6 +107,8 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
   /** Lost in sleep, which only comes after quiet seconds. */
   #heard = new Map<string, Heard>();
   #unsaved = 0; // Messages since the last `#save`.
+  /** Runs while a short piece of work is under way. True once that takes long. */
+  #slow: ReturnType<typeof setTimeout> | boolean = false;
   #timers = { from: 0, count: 0, until: 0 };
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -774,24 +776,47 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
 
   /* ---- The clock and the end. ---- */
 
-  /** One alarm for the next thing of all. It may come up to a minute early: then it finds nothing due, and is set again. */
+  /**
+   * One alarm for the next thing of all. It may come up to a minute early: then it finds nothing due, and is set again.
+   * Cloudflare books an alarm that moves forward before it stores the change, and holds back what the room says until then. So work under way gets its guard only when it takes longer than a second:
+   * else each line that breaks would move the alarm twice, and the player who dials again would wait for it. When the object stops within that second, the next call or the alarm that stands finds the work, so until then no alarm moves back.
+   * Nobody dials a room that is over, so its work has the guard from the start.
+   */
   #arm() {
     const room = this.#room;
     if (!room) return;
     const now = Date.now();
     const { desk, state, queue } = room;
-    const guard = now + 30 * SECOND; // For when this object stops in the middle of something.
-    const times = [this.#forget(room), this.#saying ? guard : this.#news(room)];
+    const times = [this.#forget(room)];
+    let busy = this.#saying; // Something is under way, and this object could stop in the middle of it.
+    if (!busy) times.push(this.#news(room));
     if (state !== null) times.push(this.#ends(room));
     if (desk.timer !== null) times.push(Math.max(desk.timer, this.#timers.until));
-    if (queue.some(({ n }) => n !== undefined)) times.push(this.#running || !this.#retry ? guard : this.#retry.at);
+    if (queue.some(({ n }) => n !== undefined)) {
+      if (this.#running || !this.#retry) busy = true;
+      else times.push(this.#retry.at);
+    }
     const result = this.#nextTry(room);
-    if (result !== null) times.push(this.#trying ? guard : result);
+    if (this.#trying) busy ||= result !== null;
+    else if (result !== null) times.push(result);
+    const first = this.#alarm === null;
+    const guarded = this.#slow === true || first || state === null;
+    if (busy && guarded) times.push(now + 30 * SECOND);
+    if (busy && this.#slow === false)
+      this.#slow = setTimeout(() => {
+        this.#slow = true;
+        this.#arm();
+      }, SECOND);
+    if (!busy) {
+      if (typeof this.#slow !== "boolean") clearTimeout(this.#slow);
+      this.#slow = false;
+    }
     const next = Math.max(now, Math.min(...times));
-    if (this.#alarm !== null && this.#alarm <= next && next < this.#alarm + MINUTE) return;
+    if (this.#alarm !== null && this.#alarm <= next && (next < this.#alarm + MINUTE || (busy && !guarded))) return;
     this.#alarm = next;
     desk.rows++;
-    this.ctx.waitUntil(this.ctx.storage.setAlarm(next));
+    // What was stored before it is confirmed by itself. With no alarm left, the one that just rang may only count as done once the next one is stored.
+    this.ctx.waitUntil(this.ctx.storage.setAlarm(next, { allowUnconfirmed: !first }));
   }
 
   async #safely(run: () => Promise<unknown>) {
