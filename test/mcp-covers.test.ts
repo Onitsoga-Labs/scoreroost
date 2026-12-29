@@ -50,7 +50,7 @@ const APPS: Record<string, string> = {
   "POST /:app/news/save": "save_news",
   "POST /:app/news/delete": "delete_news",
   "POST /:app/push/test": "-player",
-  "POST /:app/crashes/mark": "-player",
+  "POST /:app/crashes/mark": "crashes",
   "POST /:app/crashes/delete": "-player",
   "POST /:app/saves/delete": "-player",
   "PUT /:app/gift-codes/:batch": "gift_codes",

@@ -7,12 +7,13 @@ import { VERSION } from "../worker/versions";
 import { short, useApp } from "./app";
 import { api, useAct, useData } from "./api";
 import { Bars } from "./chart";
+import { MOST, forAgent } from "./crash-share";
 import "./health.css";
 import { PublicCall } from "./keys";
 import { Turn } from "./player-settings";
 import { Gone, platformName } from "./shared";
 import { tell } from "./tell";
-import { Ask, Button, Code, Empty, Field, Fold, Go, Icon, Loaded, Meter, Page, Part, Pick, State, When, Wrong, count } from "./ui";
+import { Ask, Button, Code, Empty, Field, Fold, Go, Icon, Id, Loaded, Meter, Page, Part, Pick, State, When, Wrong, count } from "./ui";
 
 /*
  * Crashes and errors that a game reports. Every text in here is by a stranger: it shows as plain text, with no HTML, no Markdown and no link made out of it.
@@ -33,6 +34,20 @@ const times = ({ count: n, about }: CrashLine) => `${about ? "about " : ""}${cou
 
 const Is = ({ one: { state, fixed_in, again } }: { one: CrashLine }) =>
   state === "fixed" ? <State is="good">fixed in {fixed_in}</State> : state === "ignored" ? <State is="none">ignored</State> : again ? <State is="warn">came back after a fix</State> : <State is="wait" icon="bug">open</State>;
+
+/** Copies crashes for a coding agent. The browser hears of the copy at the click, because Safari allows none after a wait. */
+function useForAgent() {
+  const { app, at } = useApp();
+  return useAct(async (which: string[] | CrashInfo) => {
+    const text = (async () => {
+      const all = Array.isArray(which) ? await Promise.all(which.map((id) => api<CrashInfo>(`${at}/crashes/${id}`))) : [which];
+      return forAgent(app, `${location.origin}/app/${app.id}/crashes`, all.sort((a, b) => b.count - a.count));
+    })();
+    const copied = navigator.clipboard.write([new ClipboardItem({ "text/plain": text.then((said) => new Blob([said], { type: "text/plain" })) })]).then(() => true, () => false);
+    await text; // When a crash is gone, this says so.
+    if (!(await copied)) throw { code: "no_clipboard", message: "Your browser did not let us copy. Allow it for this page, then try again." };
+  }, (_, which) => (Array.isArray(which) && which.length > 1 ? `${which.length} crashes are copied. Paste them to your agent.` : "The crash is copied. Paste it to your agent."));
+}
 
 /** The switch of the part. It stands on this page only, so that it is beside what it brings. */
 function OnOff({ on, reload }: { on: boolean; reload: () => Promise<void> }) {
@@ -93,7 +108,7 @@ export function Crashes() {
                     </div>
                   )}
                   <div><Pick label="Which crashes" hideLabel value={state} onChange={(to) => setQuery(to === "open" ? {} : { state: to }, { replace: true })} options={(Object.keys(STATES) as Shown[]).map((value) => ({ value, label: STATES[value] }))} /></div>
-                  {crashes.length ? <Lines list={crashes} /> : <None state={state} />}
+                  {crashes.length ? <Lines key={state} list={crashes} /> : <None state={state} />}
                   <OnOff on={on} reload={setup.reload} />
                   {crashes.length > 0 && <Clear after={list.reload} />}
                 </div>
@@ -122,8 +137,21 @@ const None = ({ state }: { state: Shown }) => (
 
 function Lines({ list }: { list: CrashLine[] }) {
   const { app } = useApp();
+  const [ticks, setTicks] = useState<string[]>([]);
+  const copy = useForAgent();
+  const can = list.filter((one) => !isRest(one)).map(({ crash }) => crash);
+  const ticked = can.filter((id) => ticks.includes(id));
+  const which = ticked.length ? ticked : can.slice(0, MOST);
+  const says = ticked.length ? `Copy ${ticked.length} for your agent` : can.length === 1 ? "Copy it for your agent" : can.length > MOST ? `Copy the first ${MOST} for your agent` : `Copy all ${can.length} for your agent`;
   return (
     <>
+      {can.length > 0 && (
+        <div className="stack">
+          <div><Button icon="copy" {...copy.button} onClick={() => copy.act(which)}>{says}</Button></div>
+          <p className="quiet small">Paste it to your coding agent, and it can look for the cause. It has the ID and the newest report of each crash.{can.length > 1 && ` Tick up to ${MOST} to copy only those.`}</p>
+          {copy.problem && <Wrong>{copy.problem.message}</Wrong>}
+        </div>
+      )}
       <p className="quiet small" role="status">{count(list.length)} {list.length === 1 ? "crash" : "crashes"}, the newest day first. The counts are of the last {DAYS} days.</p>
       <table className="table crashes">
         <caption className="sr">Crashes and errors of your game</caption>
@@ -139,9 +167,18 @@ function Lines({ list }: { list: CrashLine[] }) {
           {list.map((one) => (
             <tr key={one.crash}>
               <td>
-                <Link className="whole crash-title" dir="auto" to={`/app/${app.id}/crashes/${one.crash}`}>{titleOf(one)}</Link>
-                <Says one={one} />
-                <p className="quiet small">{isRest(one) ? "Reports that found no place in the list" : (KIND[one.kind] ?? one.kind)}</p>
+                <div className="crash-line">
+                  {can.length > 1 && (isRest(one) ? <span /> : (
+                    <label className="crash-tick">
+                      <input type="checkbox" aria-label={`Choose ${titleOf(one)}`} checked={ticked.includes(one.crash)} disabled={!ticked.includes(one.crash) && ticked.length >= MOST} onChange={(e) => setTicks(e.target.checked ? [...ticked, one.crash] : ticked.filter((id) => id !== one.crash))} />
+                    </label>
+                  ))}
+                  <div>
+                    <Link className="whole crash-title" dir="auto" to={`/app/${app.id}/crashes/${one.crash}`}>{titleOf(one)}</Link>
+                    <Says one={one} />
+                    <p className="quiet small">{isRest(one) ? "Reports that found no place in the list" : (KIND[one.kind] ?? one.kind)}</p>
+                  </div>
+                </div>
               </td>
               <td data-name="Reports" className="n"><span>{one.about && <span className="quiet">about </span>}{count(one.count)}</span></td>
               <td data-name="Last day" className="mono">{one.last_day}</td>
@@ -226,6 +263,7 @@ function About({ one, reload }: { one: CrashInfo; reload: () => Promise<void> })
         {one.state === "ignored" && <p className="quiet">Its reports aren't counted while it is ignored.</p>}
         <dl className="facts small-facts">
           <div><dt>Kind</dt><dd>{KIND[one.kind] ?? one.kind}</dd></div>
+          {!isRest(one) && <div><dt>ID</dt><dd><Id what="the ID of the crash">{one.crash}</Id></dd></div>}
           <div><dt>In the last {DAYS} days</dt><dd>{times(one)}</dd></div>
           <div><dt>First seen</dt><dd><When time={one.first_at} ahead={app.ahead} /></dd></div>
           <div><dt>Last day</dt><dd className="mono">{one.last_day}</dd></div>
@@ -293,6 +331,7 @@ function About({ one, reload }: { one: CrashInfo; reload: () => Promise<void> })
 
 /** What a person says about a crash. */
 function Marks({ one, reload }: { one: CrashInfo; reload: () => Promise<void> }) {
+  const copy = useForAgent();
   const { app, at, reload: again } = useApp();
   const go = useNavigate();
   const [asked, setAsked] = useState<"fixed" | "delete">();
@@ -318,12 +357,19 @@ function Marks({ one, reload }: { one: CrashInfo; reload: () => Promise<void> })
         {app.may.boards && live && (
           <>
             {one.state === "open" && !isRest(one) && <Button kind="main" icon="check-circle" onClick={() => setAsked("fixed")}>Mark as fixed</Button>}
+          </>
+        )}
+        {!isRest(one) && <Button icon="copy" {...copy.button} onClick={() => copy.act(one)}>Copy for your agent</Button>}
+        {app.may.boards && live && (
+          <>
             {one.state === "open" && <Button icon="eye-slash" {...(asked ? {} : mark.button)} onClick={() => mark.act({ state: "ignored" })}>Ignore</Button>}
             {one.state !== "open" && <Button {...mark.button} onClick={() => mark.act({ state: "open" })}>Open it again</Button>}
           </>
         )}
         {app.may.clear && <Button kind="plain" icon="trash" onClick={() => setAsked("delete")}>Delete</Button>}
       </div>
+      {copy.problem && <Wrong>{copy.problem.message}</Wrong>}
+      {!isRest(one) && <p className="quiet small">Paste the copy to your coding agent, and it can look for the cause. It has the ID and the reports below.</p>}
       {app.may.boards && live && one.state === "open" && <p className="quiet small">Ignoring a crash takes it off the open list. Its reports aren't counted until you open it again.</p>}
       {!app.may.boards && <p className="quiet small">A member, an admin or an owner of {app.workspace.name} can mark it.</p>}
       {mark.problem && !asked && <Wrong>{mark.problem.message}</Wrong>}

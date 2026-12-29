@@ -57,12 +57,12 @@ function runner(keys: Record<string, string>, pk = "") {
   return { run, said };
 }
 
-it("shows forty tools that say what they do, and none that sends a score, imports, pays or deletes a player or an app", async () => {
+it("shows 41 tools that say what they do, and none that sends a score, imports, pays or deletes a player or an app", async () => {
   const client = await ann.connect();
   const { tools } = await client.listTools();
   expect(client.getInstructions()).toContain("get_status");
   await client.close();
-  expect(tools.map(({ name }) => name).sort()).toEqual(["add_key", "add_public_key", "change_public_key", "close_room", "count_segments", "create_app", "create_test_app", "delete_news", "get_limits", "get_profile", "get_setup", "get_stats", "get_status", "get_studio", "gift_codes", "guide", "list_events", "list_news", "make_link", "move_clock", "play", "push_stats", "read_board", "revoke_key", "revoke_public_key", "rooms", "rotate_key", "save_app", "save_boards", "save_news", "save_profile", "save_setup", "save_studio", "save_webhook", "set_counter", "signing_keys", "simulate", "tournaments", "try_check", "use_webhook"]);
+  expect(tools.map(({ name }) => name).sort()).toEqual(["add_key", "add_public_key", "change_public_key", "close_room", "count_segments", "crashes", "create_app", "create_test_app", "delete_news", "get_limits", "get_profile", "get_setup", "get_stats", "get_status", "get_studio", "gift_codes", "guide", "list_events", "list_news", "make_link", "move_clock", "play", "push_stats", "read_board", "revoke_key", "revoke_public_key", "rooms", "rotate_key", "save_app", "save_boards", "save_news", "save_profile", "save_setup", "save_studio", "save_webhook", "set_counter", "signing_keys", "simulate", "tournaments", "try_check", "use_webhook"]);
   for (const { name, title, description, annotations, inputSchema } of tools) {
     expect(title, name).toBeTruthy();
     expect(description!.length, name).toBeGreaterThan(40);

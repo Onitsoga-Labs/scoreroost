@@ -26,7 +26,7 @@ export const SHORT = "sr_sk_a-made-up-key…";
 
 /* The tools of the MCP server, and what none of them does. */
 export const LOOKS = ["guide", "get_status", "get_studio", "get_limits", "get_setup", "get_profile", "read_board", "get_stats", "list_events", "list_news", "push_stats", "rooms"];
-export const MAKES = ["create_app", "create_test_app", "save_boards", "save_setup", "simulate", "count_segments", "save_profile", "save_webhook", "save_news", "add_key", "rotate_key", "revoke_key", "add_public_key", "change_public_key", "revoke_public_key", "signing_keys", "use_webhook", "make_link", "gift_codes", "tournaments", "close_room", "play", "move_clock", "try_check"];
+export const MAKES = ["create_app", "create_test_app", "save_boards", "save_setup", "simulate", "count_segments", "save_profile", "save_webhook", "save_news", "add_key", "rotate_key", "revoke_key", "add_public_key", "change_public_key", "revoke_public_key", "signing_keys", "use_webhook", "make_link", "gift_codes", "tournaments", "close_room", "crashes", "play", "move_clock", "try_check"];
 /** Those that need "Manage everything". */
 export const MANAGES = ["save_studio", "save_app", "set_counter", "delete_news"];
 export const NOBODY = ["Send a score", "Delete a player", "Delete an app or a board", "Import old scores", "Write to one player", "Approve a player's level", "Invite or remove a teammate", "Hand over or delete the studio"];

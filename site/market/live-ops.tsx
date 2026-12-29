@@ -141,6 +141,7 @@ export const liveOps: Show = {
             <h2>Reports of the same crash are counted together</h2>
             <p>Your game sends a report with its public key, so you don't need a server. ScoreRoost looks at the kind of error and the top of the stack trace, and adds the report to a crash it already knows or starts a new one.</p>
             <p>You see each crash with its counts by day, version and platform, and a sample report from each of the last {LIMITS.samples} versions that had it. You can mark one as fixed in a version, or ignore it.</p>
+            <p>A button copies one crash, or up to 10, for your coding agent. Paste it to the agent that has your code, and it can look for the cause. Over <a href="/docs/mcp">MCP</a>, the agent looks up the counts and marks the crash as fixed.</p>
             <p>Before a report is stored, email addresses, IP addresses, long keys, long numbers and user names in file paths are masked. It can't spot a real name or a short player ID, so don't put one in an error message.</p>
           </div>
           <div>

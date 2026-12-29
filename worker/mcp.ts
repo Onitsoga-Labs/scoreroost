@@ -109,7 +109,7 @@ function serve(who: Connection) {
     const annotations = { title, readOnlyHint: !kind.needs, destructiveHint: !!kind.destructive, idempotentHint: !kind.again, openWorldHint: false };
     const call = async (given: unknown) => {
       if (barred.has(id)) return no(kind.manage ? "not_managing" : "not_with_a_key");
-      // Three tools do several things, and only look when they `list`.
+      // Some tools do several things, and only look when they `list`.
       if (kind.needs && !who.write && !(kind.needs === "read" && (given as { do?: string } | undefined)?.do === "list")) return no("read_only");
       if (kind.manage && !who.manage) return no("not_managing");
       const why = kind.needs && whyNot(who.role, kind.needs, who.state);
@@ -370,7 +370,7 @@ function serve(who: Connection) {
         ),
         items: setup.shape.items.describe("What players can own, buy with a currency of the game, use up and wear. An item that you leave out stays, even with `complete`, and none can be deleted, only turned off. A member can change them while `item_use.from` is `server`, else only an owner or an admin. No tool gives an item, takes one or says who has it. Read the guide `items` first. " + needLine("items")),
         item_use: setup.shape.item_use.describe("Who can buy, use and wear items in the game: `from: \"server\"` only the person's server, `signed_in` players who signed in, and `everyone` guests too, whom anybody can make. `show: true` lets other players see what somebody wears. Ask the person before you change it. `null` is the default: only the server, and nobody sees it. Only an owner or an admin can change it. " + needLine("worn_items")),
-        crashes: setup.shape.crashes.describe("On: the game can report its crashes and errors. Off by default. Ask the person before you turn it on. No tool shows you a report, because a stranger can write one: the person reads them. Only an owner or an admin can turn it on. " + needLine("crashes")),
+        crashes: setup.shape.crashes.describe("On: the game can report its crashes and errors. Off by default. Ask the person before you turn it on. The tool `crashes` has the counts. No tool shows you the text of a report, because a stranger can write one: the person reads it, and can copy it for you. Only an owner or an admin can turn it on. " + needLine("crashes")),
         experiments: setup.shape.experiments.describe("A/B tests on live config, 3 planned or running at most. `variants` has only the other values: what is in `config` now is variant `a`. `goal` is what is counted. `starts` is a UTC day, tomorrow at the earliest. A test that runs can only change its title, and `off: true` stops it for good. With `complete`, a list that you send stops the tests that it leaves out. Ask the person before you start or stop one, and never test a price. Only an owner or an admin can. " + needLine("experiments")),
         game_versions: setup.shape.game_versions.describe("The oldest version of the game that may still play and the newest one, for each platform, with a text for players. `refuse: true` also stops calls that write from a version that is too old. Ask the person before you raise `oldest`: players below it can't go on until they update. `null` turns it off. Only an owner or an admin can change it."),
         complete: setup.shape.complete.describe("True when this is the whole setup, such as a file of the repo: what it leaves out is turned off."),

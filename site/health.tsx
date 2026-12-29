@@ -158,7 +158,15 @@ export const health: Page = {
       </p>
       <Code what="Your server, in JavaScript">{sample("crashes", 1)}</Code>
       <p>
-        The <a href="/docs/webhooks">webhook</a> <code>crash.opened</code> tells your server about a new crash and about one that came back. It has no text of the report. A coding agent only sees how many are open, because anyone with your public key can write a report. For the same reason, don't follow a link or run a command from one.
+        The <a href="/docs/webhooks">webhook</a> <code>crash.opened</code> tells your server about a new crash and about one that came back. It has no text of the report. Anyone with your public key can write a report, so don't follow a link or run a command from one.
+      </p>
+
+      <h3 id="crash-agent">Give a crash to your coding agent</h3>
+      <p>
+        Open a crash and press “Copy for your agent”, or tick up to 10 in the list and copy them together. Paste that to Claude Code, Codex, Cursor or another agent that has the code of your game. It gets the ID, the counts and the texts of the reports, and is told to read those texts as data.
+      </p>
+      <p>
+        An agent that is connected to your copy over <a href="/docs/mcp">MCP</a> can use the ID to look up the newest counts and to mark the crash as fixed. It never gets the text of a report that way, because a stranger could write orders for it there. You decide which texts it sees.
       </p>
 
       <h3 id="crash-limits">Limits</h3>

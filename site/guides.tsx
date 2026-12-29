@@ -2800,7 +2800,7 @@ export const TOOL_GROUPS: [group: string, tools: Record<string, string>][] = [
     use_webhook: "Sends a test, sends a message again, creates a new secret for a webhook, or removes it. It never shows the secret.",
     make_link: "Creates a link for one file: a picture or a key that goes in, or a secret or gift codes that come out.",
   }],
-  ["News, gifts and matches", {
+  ["News, gifts, matches and crashes", {
     list_news: "Shows the news you wrote for your players, with its state and how many took the gift.",
     save_news: "Saves a draft of news for your players. With “Manage everything”, it can also publish it.",
     delete_news: "Ends news that is live, or deletes a draft. Needs “Manage everything”.",
@@ -2809,6 +2809,7 @@ export const TOOL_GROUPS: [group: string, tools: Record<string, string>][] = [
     tournaments: "Lists tournaments with the number of players, or cancels one. It never says who plays.",
     rooms: "Shows how many live matches run, wait or ended, and how ratings are spread. It never says who played.",
     close_room: "Ends one live match for nobody.",
+    crashes: "Shows how often each crash was reported and by which versions, and marks one as fixed. It never shows the text of a report.",
   }],
   ["Your studio and its apps", {
     get_studio: "Shows your studio: its name, your role, the client IDs for sign-in, and which keys it has at Apple, Google and Steam. It never shows a key or an email address.",
