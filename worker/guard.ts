@@ -29,6 +29,8 @@ export type Room = {
   once: number;
   /** The object tells D1 after so many more. */
   step: { rows: number; requests: number; reads: number };
+  /** The requests that the app's objects may get today, for the share of the module rooms. Infinity when no limit is on. */
+  requests: number;
   /** The rows that rankings of groups may read today: app-object/groups.ts. Of an even day and never the three of a busy one, so it stays the same all month. Infinity when the limit is off. */
   groups: number;
   /** The app's own number for rows today, less what stays for deletions, or null when it has none. */
@@ -190,6 +192,7 @@ export function roomOf(text: string | null, now = Date.now()): Room {
     strangers: none(["all", "strangers"]) ? 0 : strangers,
     once: Math.min(50_000, Math.max(5000, least / 20)),
     step: { rows: step("rows_written"), requests: step("requests"), reads: step("rows_read") },
+    requests: Math.min(...partsOf(from, "requests").map((part) => ends(part, copy).all)),
     groups: Math.floor((Math.min(...partsOf(from, "rows_read").map(({ today, base }) => Math.min(today, base))) * Math.max(GROUPS.reads.least, GROUPS.reads.most / (marks.copy?.apps ?? 1))) / 100),
     own: own ? ends(own, copy).all : null,
     plan: copy.plan,

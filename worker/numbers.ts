@@ -170,8 +170,8 @@ export const MODULE = { bytes: { state: 131_072, view: 4096, answer: 65_536, cod
  * `quiet`: days without a word of a player. `keep`: seconds until a room ends whose module does not answer to an event that must arrive. `owed`: days for which a result is sent again. `told`: seconds that a deletion waits for its rooms.
  */
 export const MODULE_ROOMS = {
-  kinds: 10, key: 64, data: 16_384, ticket: 1024, origins: 4, rules: 64, reply: 16_384, messages: { usual: 100, most: 300, seconds: 10 }, message_bytes: 1536, lines: 32, players: 100, waiting: { each: 30, all: 200 },
-  events: 500_000, alone: 2000, timers: 100, dones: 10, rooms: { open: 2000, owing: 20_000 }, quiet: 7, days: 30, keep: 300, owed: 7, told: 5,
+  kinds: 10, key: 64, data: 16_384, ticket: 1024, origins: 4, rules: 64, reply: 16_384, messages: { usual: 100, most: 300, seconds: 10, hour: 100 }, message_bytes: 1536, lines: 32, players: 1000, named: 100, waiting: { each: 30, all: 200 },
+  events: 500_000, alone: 2000, timers: 100, dones: 10, rooms: { open: 20_000, owing: 20_000 }, share: 50, quiet: 7, days: 30, keep: 300, owed: 7, told: 5,
 };
 /** Where a module room can stand outside the EU: the location hints of Cloudflare. */
 export const NEAR = ["wnam", "enam", "sam", "weur", "eeur", "apac", "oc", "afr", "me"] as const;

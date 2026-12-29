@@ -352,6 +352,7 @@ async function fill({ app, secret, actor }: Everything) {
     for (const id of ["ann", "bob"]) {
       rowIn(store, "module_room", 0, { id: `of ${id}`, key: `of ${id}`, opened: 1 });
       rowIn(store, "module_guest", 0, { room: `of ${id}`, who: id, external_id: id });
+      store.all("INSERT OR IGNORE INTO module_day (day, rows, requests) VALUES (?, 1, 1)", dateOf(store.now()));
     }
     for (const { ref } of store.all<{ ref: string }>("SELECT ref FROM timer WHERE kind = 'cup'")) runCup(store, ref, store.now(), LOTS); // The next one opens.
     // One that ended some days ago.
@@ -505,6 +506,7 @@ const ANSWERS: Record<string, Answer> = {
   module: TODAY,
   module_room: away("its matches were ended before the app was emptied"),
   module_guest: away("they go with their room"),
+  module_day: away("the rooms have a new share"),
   inbox: ["is that of now. The coins of a gift that was taken since the copy are gone, so it can be taken again", (copy, now) => now.filter(({ player }) => player !== "yan").map((row) => ({ ...row, taken: copy.some(({ player, key, taken }) => player === row.player && key === row.key && taken !== null) ? row.taken : null }))],
   told: TODAY,
   news: TODAY,
@@ -918,7 +920,7 @@ const naming = (store: Store, id: string) => {
 /** Tables of the app itself. A table that has something of a player never stands here. */
 const OF_NOBODY = [
   "board", "meta", "rule", "mechanic", "extra", "config", "endpoint", "module", "news", "team", "code_batch", "code_once", "experiment", "cup", // What the developer made.
-  "tally", "tally_tie", "segment_size", "trial", "flow", "shared", "rare", "team_score", "team_goal", "usage_day", "source_day", "key_day", "open_day", "visitor_day", "pushed", "experiment_day", "crash", "crash_day", "crash_sample", // Counts, and reports without a player.
+  "tally", "tally_tie", "segment_size", "trial", "flow", "shared", "rare", "team_score", "team_goal", "usage_day", "module_day", "source_day", "key_day", "open_day", "visitor_day", "pushed", "experiment_day", "crash", "crash_day", "crash_sample", // Counts, and reports without a player.
   "room", "module_room", "steam_count", "steam_state", "creation_left",
   "deleted", "steam_gone", "sign_in_nonce", // By a hash, by the SteamID of somebody who is gone, and by a number that a sign-in uses once.
 ];

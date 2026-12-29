@@ -1211,6 +1211,8 @@ const LATER = `
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS module_guest_player ON module_guest (external_id);
   CREATE INDEX IF NOT EXISTS module_guest_due ON module_guest (due) WHERE due IS NOT NULL;
+  -- What all these rooms used on a day, for their own share of it.
+  CREATE TABLE IF NOT EXISTS module_day (day TEXT PRIMARY KEY, rows INTEGER NOT NULL, requests INTEGER NOT NULL) STRICT, WITHOUT ROWID;
 `;
 
 /** Makes all tables in one transaction when the object has none yet. */

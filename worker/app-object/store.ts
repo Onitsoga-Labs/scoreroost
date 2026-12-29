@@ -340,10 +340,10 @@ export class Store {
 
   /**
    * Takes rows of today ahead for a part, such as for a match whose rows come later, or gives back what is left of them on the same day with a number below 0.
-   * They are in the count and in the rows of the day once, also inside a call or `under` of the same part. They are no rows of this change: they do not count for what one change may write, and one that is undone books nothing. Call it only inside `change`.
+   * They are in the count and in the rows of the day once, also inside a call or `under` of the same part. They are no rows of this change: they do not count for what one change may write, and one that is undone books nothing. Without a part they are only in the rows of the day. Call it only inside `change`.
    */
-  book(count: Count, rows: number) {
-    this.#used[count] += rows;
+  book(count: Count | null, rows: number) {
+    if (count) this.#used[count] += rows;
     this.#booked += rows;
   }
 

@@ -5998,6 +5998,7 @@ async function dial(freshTicket, hear) {
     if (code === 4005) return location.reload(); // The room has newer rules than this page.
     // Another window, too many messages, not a player of this room, or a ticket that doesn't fit this page.
     if ([4003, 4004, 4001, 1008].includes(code)) return hear({ type: "stopped", code });
+    // After 1011 a message was lost. This game needs nothing more: each \`join\` brings the whole game, and the player can guess again.
     setTimeout(dial, code === 1013 ? 30_000 : 1000, freshTicket, hear);
   };
 }
@@ -6056,18 +6057,18 @@ export const MODULE_ROOM_FIELDS: [name: string, about: string][] = [
 export const MODULE_ROOM_CLOSES: [code: string, name: string, why: string][] = [
   ["4003", "`moved`", "The player opened a newer line, so this one closes."],
   ["4002", "`over`", "The room is over, or gone."],
-  ["4004", "`noisy`", "Too many messages, too large or not text. The module gets `away`."],
+  ["4004", "`noisy`", "Too many messages in a short time or in an hour, too large or not text. The module gets `away`."],
   ["4005", "`old`", "The page's `rules` are not the room's."],
   ["1008", "", "The ticket is broken or taken back, or the page's origin is not in it."],
-  ["1011", "", "The module gave no good answer to `join`. Dial again."],
+  ["1011", "", "The module didn't take the player in, or a message of theirs was lost. Dial again, and send again what got no answer."],
   ["1013", "", "Too many tries. Wait, then dial again."],
 ];
 /** What a module that fails, or takes longer than it may, means for the room. */
 export const MODULE_ROOM_FAILS: [what: string, follows: string][] = [
   ["`open`", "There is no room, and the call gets `module_failed`."],
   ["`join`", "That line closes with 1011. If the player was there on an older line, you get an `away`."],
-  ["`says`", "The message is dropped."],
-  ["`away`, `gone`, `timer` or `done`", `It is kept and tried again. After ${MODULE_ROOMS.keep / 60} minutes without a good answer, the room ends.`],
+  ["`says`", "The message is lost, with all that this line said after it. The line closes with 1011, and you get an `away`. The other lines stay, unless the module took too long: then every message that waits is lost in the same way."],
+  ["`away`, `gone`, `timer` or `done`", `It is kept and tried again. After ${MODULE_ROOMS.keep / 60} minutes without a good answer, the room ends. Until then each new line closes with 1011, and so does one that says something.`],
 ];
 
 const table = (head: string[], lines: string[][]) => `| ${head.join(" | ")} |\n|${head.map(() => "---").join("|")}|\n${lines.map((line) => `| ${line.join(" | ")} |`).join("\n")}`;
@@ -6129,10 +6130,12 @@ ${ROOM_TICKET}\`\`\`
 \`\`\`js
 ${ROOM_PAGE}\`\`\`
 
-- A ticket is good as long as the room lives, so whoever has it can take the player's place. Hand it to that player only. Each player whom you ask a ticket for takes one of the ${MODULE_ROOMS.players} places of the room for good, also when they never dial. So decide on your server who may come in, above all when a code is enough. \`POST {api}/v1/module-rooms/KEY/tickets/take-back\` with \`{ "player" }\` stops the older ones. With \`"gone": true\` the module hears \`gone\` too, for a guest who signs in and goes on under another ID.
+- A ticket is good as long as the room lives, so whoever has it can take the player's place. Hand it to that player only. Each player whom you ask a ticket for takes one of the ${MODULE_ROOMS.players.toLocaleString("en-US")} places of the room for good, also when they never dial. So decide on your server who may come in, above all when a code is enough. \`POST {api}/v1/module-rooms/KEY/tickets/take-back\` with \`{ "player" }\` stops the older ones. With \`"gone": true\` the module hears \`gone\` too, for a guest who signs in and goes on under another ID.
 - \`data\` of a ticket is up to ${MODULE_ROOMS.ticket} bytes of JSON, and it is from the moment of the ticket.
 - \`origins\` are the pages that can dial, up to ${MODULE_ROOMS.origins}: \`https://game.example\`, \`http://localhost:5173\` on a developer's machine, \`capacitor://localhost\` for an iPhone app of a web game and \`https://localhost\` for an Android one. A client that sends no origin, such as a native app, passes.
 - \`ping\` gets \`pong\`, and the module hears nothing of it.
+- A line can close with 1011 because a message was lost, so let the page keep each one until the module has answered it, and send it again on the next line. Give each message a number of yours, so that the module knows one that it had already. Stop after a few tries: a message on which the module fails closes every line that sends it.
+- A refusal with \`player_restricted\` or \`player_left_room\` names the \`player\`. If it was a new room, there is none now, so make it without them. The same \`key\` still works.
 
 | Close code | Name | Why |
 |---|---|---|
@@ -6170,7 +6173,9 @@ A running room keeps the version it began with. \`PUT {api}/v1/rules-module?olde
 
 ## Limits and endings
 
-- A room has up to ${MODULE_ROOMS.players} different players and ${MODULE_ROOMS.lines} lines at once. ${MODULE_ROOMS.waiting.each} messages of a player and ${MODULE_ROOMS.waiting.all} in a room can wait for the module, and the newest is dropped.
+- A room has up to ${MODULE_ROOMS.players.toLocaleString("en-US")} different players and ${MODULE_ROOMS.lines} lines at once. The call that makes it names up to ${MODULE_ROOMS.named}, and the others come with their ticket. ${MODULE_ROOMS.waiting.each} messages of a player and ${MODULE_ROOMS.waiting.all} in a room can wait for the module. One more closes the line of whoever sent it with 1011.
+- A player can send as many messages in ${MODULE_ROOMS.messages.seconds} seconds as the kind says in \`messages\`, and ${MODULE_ROOMS.messages.hour} times as many in an hour. After that their lines close with \`noisy\` until the hour is over. The match goes on, so the module's own clock can decide it. Text that is no JSON counts too, and the module never gets it.
+- Module rooms have a share of the day of their own: ${MODULE_ROOMS.share}% of the rows and ${MODULE_ROOMS.share}% of the requests that the app may use. When it is used up, or the whole app has used most of its rows, a new room gets \`share_used\` until midnight UTC. Open rooms go on, and new players still get into them. To give the rooms more, raise the limits for rows and for requests.
 - A room ends after ${MODULE_ROOMS.quiet} days without a word of a player, ${MODULE_ROOMS.days} days in all, or ${MODULE_ROOMS.events.toLocaleString("en-US")} events. After ${MODULE_ROOMS.alone.toLocaleString("en-US")} \`timer\` and \`done\` events in a row with nobody there, it ends too.
 - More than ${MODULE_ROOMS.timers} timer events in 10 seconds, and the next one waits a second. After ${MODULE_ROOMS.dones} results in a row in the answer to \`done\`, the next one waits, up to a minute.
 - A profile can't say that the app is made for children while a room is open. Turn the kinds off, and end the rooms.

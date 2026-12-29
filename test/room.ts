@@ -8,6 +8,7 @@ export const room = (parts: number): Room => ({
   strangers: (parts * 30 * 7) / 9,
   once: Math.min(50_000, Math.max(5000, (parts * 30) / 18)),
   step: { rows: Infinity, requests: Infinity, reads: Infinity },
+  requests: Infinity,
   groups: 1_250_000,
   own: parts * 30,
   plan: "free",

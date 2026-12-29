@@ -390,6 +390,45 @@ describe("a line", () => {
     expect((await log(id)).slice(-2)).toEqual(["join ann", "says ann 7"]);
   });
 
+  it("closes who sent too much in an hour, junk too, also after a sleep, and forgets it with the player", async () => {
+    const id = await puppet({}, { messages: 5 });
+    const [ann, bob] = [await connect(id, "ann"), await connect(id, "bob")];
+    const most = 5 * MODULE_ROOMS.messages.hour;
+    await log(id);
+    await age(id, { heard: [["ann", { from: start, count: most - 1 }]] });
+    at(MINUTE + SECOND);
+    ann.socket.send("{"); // The last one that fits. It is stored by itself.
+    await until(async () => JSON.parse((await rows(id, "SELECT desk_json FROM game"))[0]!.desk_json as string).heard[0]?.[1].count === most);
+    await evictDurableObject(stubOf(id));
+    say(ann, "too much");
+    await until(() => ann.closed.length);
+    const again = await connect(id, "ann");
+    await until(() => again.closed.length);
+    say(bob, "goes on");
+    await hears(id, ["open", "join ann", "join bob", "away ann", "says bob goes on"]);
+    expect([ann.closed, again.closed, bob.closed]).toEqual([[CLOSES.noisy], [CLOSES.noisy], []]);
+    at(HOUR + SECOND);
+    say(await connect(id, "ann"), "a new hour");
+    await hears(id, ["open", "join ann", "join bob", "away ann", "says bob goes on", "join ann", "says ann a new hour"]);
+    expect(await stubOf(id).gone("ann")).toBe(true);
+    expect((await rows(id, "SELECT desk_json FROM game"))[0]!.desk_json).not.toContain('"ann"');
+  });
+
+  it("does not forget the hour of somebody who pauses for a sleep, and what a sleeping room wrote", async () => {
+    const id = await puppet({}, { messages: 100 }, "export const room = (event, state) => ({ state: state ?? 1 });");
+    const ann = await connect(id, "ann", { rules: null });
+    await stubOf(id).ask(1);
+    const heard = async () => (JSON.parse((await rows(id, "SELECT desk_json FROM game"))[0]!.desk_json as string).heard as [string, { count: number }][])[0]?.[1].count ?? 0;
+    // Junk and what changes nothing are both no reason to store the state.
+    for (const what of ["{", "1", "{"]) {
+      const before = await heard();
+      for (let i = 0; i < 95; i++) ann.socket.send(what);
+      await until(async () => (await heard()) >= before + 86);
+      await evictDurableObject(stubOf(id));
+    }
+    expect(ann.closed).toEqual([]);
+  });
+
   it("finds a place while there are fewer than the most, and a player who is here always does", async () => {
     const id = await puppet();
     const all = [];
@@ -416,22 +455,29 @@ describe("a module that fails", () => {
   });
 
   it("loses what a player says, and tries again whatever must arrive, in its order", async () => {
-    const id = await puppet({ away: { fails: 3 } });
+    const id = await puppet();
     const [ann, bob] = [await connect(id, "ann"), await connect(id, "bob")];
+    // Whoever lost a message hears it by the end of their line. What they said after it goes too, so nothing is heard in another order.
     say(ann, "lost", { throws: true });
-    say(ann, "kept");
-    await hears(id, ["open", "join ann", "join bob", "says ann kept"]);
+    say(ann, "after it");
+    await until(() => ann.closed.length);
+    expect([ann.closed, bob.closed]).toEqual([[1011], []]);
+    const next = await connect(id, "ann");
+    say(next, "kept", undefined, { away: { fails: 3 } });
+    const all = ["open", "join ann", "join bob", "away ann", "join ann", "says ann kept"];
+    await hears(id, all);
     bob.socket.close();
     await until(async () => (await alarmOf(id)) === SECOND);
-    // While it fails: nothing that may be dropped is heard, and a new line closes.
-    say(ann, "dropped");
+    // While it fails: nothing that may be lost is heard, and a new line closes, and so does one that says something.
     const again = await connect(id, "bob");
     await until(() => again.closed.length);
     expect(again.closed).toEqual([1011]);
     expect(await stubOf(id).ask({})).toEqual({ silent: true });
     at(500);
-    ann.socket.close();
-    await turns(25);
+    expect(next.closed).toEqual([]);
+    say(next, "too early");
+    await until(() => next.closed.length);
+    expect(next.closed).toEqual([1011]);
     for (const [now, next] of [[1000, 3000], [3000, 7000]] as const) {
       at(now);
       await ring(id);
@@ -446,7 +492,7 @@ describe("a module that fails", () => {
     await ring(id);
     at(14_000);
     await ring(id);
-    await hears(id, ["open", "join ann", "join bob", "says ann kept", "away bob", "away ann"]);
+    await hears(id, [...all, "away bob", "away ann"]);
     expect((await moments(id)).slice(-2)).toEqual([["away", 0], ["away", 500]]);
     expect(appOf(id).reports.map(({ fault }) => fault)).toContain("threw");
   });
@@ -529,15 +575,17 @@ describe("a module that fails", () => {
 
   it("answers too late: what it says is thrown away, and so are all messages that wait", async () => {
     const id = await puppet();
-    const [ann, bob] = [await connect(id, "ann"), await connect(id, "bob")];
+    const [ann, bob, cat] = [await connect(id, "ann"), await connect(id, "bob"), await connect(id, "cat")];
     await log(id);
     say(ann, "too slow", { wait: MODULE.seconds * SECOND + 500, answer: { send: [["bob", "late"]], close: [["bob", 4000]] } });
     for (let i = 0; i < 5; i++) say(bob, i);
+    say(cat, "waits");
     await turns(100);
     bob.socket.close();
-    await until(async () => (await log(id)).length === 4);
+    await until(() => cat.closed.length);
     await turns(700);
-    await hears(id, ["open", "join ann", "join bob", "away bob"]);
+    await hears(id, ["open", "join ann", "join bob", "join cat", "away bob", "away ann", "away cat"]);
+    expect([ann.closed, cat.closed]).toEqual([[1011], [1011]]);
     expect(bob.heard).toEqual([]);
   });
 
@@ -680,6 +728,59 @@ describe("after the object stopped", () => {
   });
 });
 
+describe("a room that can't be written", () => {
+  it("closes each line that lost something, and the match goes on from what was stored", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const id = await puppet();
+    const [ann, bob, cat] = [await connect(id, "ann"), await connect(id, "bob"), await connect(id, "cat")];
+    await log(id);
+    await inside(id, ({ storage }) => storage.sql.exec("CREATE TRIGGER broken BEFORE UPDATE ON game BEGIN SELECT RAISE(ABORT, 'broken'); END").toArray());
+    say(ann, "lost", { wait: 100 });
+    say(bob, "waits");
+    await until(() => ann.closed.length && bob.closed.length);
+    expect([ann.closed, bob.closed, cat.closed]).toEqual([[1011], [1011], []]);
+    await inside(id, ({ storage }) => storage.sql.exec("DROP TRIGGER broken").toArray());
+    say(cat, "goes on");
+    await until(async () => (await log(id)).length === 7);
+    expect((await log(id)).slice().sort()).toEqual(["away ann", "away bob", "join ann", "join bob", "join cat", "open", "says cat goes on"]);
+  });
+
+  const breaks = (id: string, table: string, when: string) => inside(id, ({ storage }) => storage.sql.exec(`CREATE TRIGGER broken BEFORE ${when} ON ${table} BEGIN SELECT RAISE(ABORT, 'broken'); END`).toArray());
+  const mends = (id: string) => inside(id, ({ storage }) => storage.sql.exec("DROP TRIGGER broken").toArray());
+
+  it("never ends by halves: neither the result nor the one who leaves is done without the end", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const id = await puppet({ gone: { answer: { state: null } } });
+    const [ann, bob] = [await connect(id, "ann"), await connect(id, "bob")];
+    await log(id);
+    await breaks(id, "game", "UPDATE");
+    say(ann, "last", { answer: { state: null, result: "won" } });
+    await until(() => ann.closed.length);
+    expect([ann.closed, bob.closed, posts, await rows(id, "SELECT * FROM owed")]).toEqual([[1011], [], [], []]);
+    expect(await stubOf(id).gone("bob")).toBe(false); // So the app says it again.
+    await mends(id);
+    expect(await stubOf(id).gone("bob")).toBe(true);
+    await until(() => isEmpty(id)); // It is over, and once the app has heard that, nothing is left.
+    expect(await isEmpty(id)).toBe(true);
+  });
+
+  it("does not take a word for done that it could not write", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const id = await puppet();
+    await log(id);
+    at(SECOND);
+    await breaks(id, "refused", "INSERT");
+    const cut = () => inside(id, (_, room) => room.cut("ann", start + SECOND).then(String, () => "broke"));
+    expect([await cut(), await cut()]).toEqual(["broke", "broke"]);
+    await mends(id);
+    expect(await cut()).toBe("true");
+    await evictDurableObject(stubOf(id));
+    const old = await connect(id, "ann", { at: start });
+    await until(() => old.closed.length);
+    expect(old.closed).toEqual([1008]);
+  });
+});
+
 describe("a room that can't be read", () => {
   it("tries again, and nothing of it stays after a day", async () => {
     const said = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -689,16 +790,17 @@ describe("a room that can't be read", () => {
     await evictDurableObject(stubOf(id));
     await inside(id, ({ storage }) => storage.sql.exec("UPDATE game SET desk_json = '{secretann'").toArray());
     say(ann, "secretword");
+    await until(() => ann.closed.length); // What she said is lost, so she hears it.
+    expect(ann.closed).toEqual([1011]);
     await until(async () => (await alarmOf(id)) === 5 * SECOND);
     const other = await connect(id, "ann");
     await until(() => other.closed.length);
     expect(other.closed).toEqual([1011]);
     at(HOUR);
     await ring(id);
-    expect([await alarmOf(id), ann.closed]).toEqual([2 * HOUR, []]);
+    expect(await alarmOf(id)).toBe(2 * HOUR);
     at(DAY);
     await ring(id);
-    await until(() => ann.closed.length);
     await until(async () => await isEmpty(id));
     await until(() => said.mock.calls.length);
     expect(said.mock.calls.join()).toContain("room_stuck");
@@ -1147,7 +1249,8 @@ describe("a room", () => {
     await turns(25);
     for (let i = 0; i < 60; i++) say(ann, i);
     say(bob, "mine");
-    await turns(50);
+    await until(() => ann.closed.length);
+    expect([ann.closed, bob.closed]).toEqual([[1011], []]); // The first one too many closes it.
     const heard = await log(id);
     expect(heard.filter((one) => one.startsWith("says ann")).slice(1)).toEqual(Array.from({ length: MODULE_ROOMS.waiting.each }, (_, i) => `says ann ${i}`));
     expect(heard).toContain("says bob mine");
@@ -1160,8 +1263,10 @@ describe("a room", () => {
     say(all[0]!, "slow", { wait: 500 });
     await turns(25);
     for (const one of all) for (let i = 0; i < MODULE_ROOMS.waiting.each; i++) say(one, i);
+    await until(() => all.some(({ closed }) => closed.length));
     await turns(100);
     expect((await log(id)).filter((one) => one.startsWith("says"))).toHaveLength(1 + MODULE_ROOMS.waiting.all);
+    expect(all.flatMap(({ closed }) => closed).every((code) => code === 1011)).toBe(true);
   });
 
   it("has an end by its events, by its timers with nobody there, by quiet days and by its age", async () => {
@@ -1197,7 +1302,7 @@ describe("a room", () => {
     await stubOf(id).ask(1);
     const written = async () => (JSON.parse((await rows(id, "SELECT desk_json FROM game"))[0]!.desk_json as string) as { events: number }).events;
     const before = await written();
-    for (let i = 0; i < 20; i++) line.socket.send("1");
+    for (let i = 0; i < 9; i++) line.socket.send("1"); // The tenth would store how many there were.
     await turns(50);
     await stubOf(id).ask(1);
     expect(await written()).toBe(before);
@@ -1205,8 +1310,24 @@ describe("a room", () => {
     await ring(id);
     await until(() => appOf(id).reports.length);
     expect(appOf(id).reports[0]).toMatchObject({ owes: null, fault: null, over: false, rows: expect.any(Number), requests: expect.any(Number), busy: expect.any(Number) });
-    expect(appOf(id).reports[0]!.requests).toBeGreaterThan(20);
+    expect(appOf(id).reports[0]!.requests).toBeLessThan(6); // 20 messages are one, and a question to the module is none.
     expect(line.closed).toEqual([]);
+  });
+});
+
+describe("a room that sleeps after each move", () => {
+  it("still tells what it wrote", async () => {
+    const id = await puppet();
+    const ann = await connect(id, "ann");
+    await log(id);
+    const used = async () => JSON.parse((await rows(id, "SELECT desk_json FROM game"))[0]!.desk_json as string).rows as number;
+    const before = await used();
+    for (let i = 0; i < 5; i++) {
+      say(ann, i);
+      await until(async () => (await log(id)).length === 3 + i);
+      await evictDurableObject(stubOf(id));
+    }
+    expect((await used()) - before).toBeGreaterThanOrEqual(5);
   });
 });
 

@@ -80,6 +80,7 @@ it("gives a new app every table, with its keys and indexes", () =>
       "met (player) rowid",
       "meta (one) rowid",
       "module (one) rowid",
+      "module_day (day)",
       "module_guest (room, who)",
       "module_room (id)",
       "move_code (player, kind)",
@@ -240,7 +241,7 @@ it("gives an app that runs already what came later, and keeps what is in it", ()
   inside("older", (app, storage) => {
     app.store.change(NOW, () => app.store.all(ENTRY, 1, "PT", 27, -212));
     const all = indexes(storage);
-    storage.sql.exec("DROP INDEX name_check_only; DROP TABLE module; DROP TABLE module_room; DROP TABLE module_guest; DROP TABLE player_source; DROP TABLE source_day; DROP TABLE said_sign_in; DROP TABLE former_id");
+    storage.sql.exec("DROP INDEX name_check_only; DROP TABLE module; DROP TABLE module_room; DROP TABLE module_guest; DROP TABLE module_day; DROP TABLE player_source; DROP TABLE source_day; DROP TABLE said_sign_in; DROP TABLE former_id");
     expect(indexes(storage)).not.toEqual(all);
     createTables(storage);
     expect(app.rulesModule()).toBe(null);

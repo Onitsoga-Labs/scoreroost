@@ -229,10 +229,13 @@ describe("a module room keeps its promise", () => {
   it("5: only a message can be lost, and everything else is tried again in its order, for 5 minutes", async () => {
     const game = await newGame(PUPPET("1"));
     const { ann: hers, bob: his, cat: theirs } = await make(game, "one", ["ann", "bob", "cat"]);
-    const [ann, bob] = [await connect(hers!), await connect(his!)];
-    ann.say({ tag: "lost", does: { fails: 1 } });
+    const [first, bob] = [await connect(hers!), await connect(his!)];
+    first.say({ tag: "lost", does: { fails: 1 } });
+    await until(() => first.closed.length);
+    expect(first.closed).toEqual([1011]); // So the page knows it, and says it again.
+    const ann = await connect(hers!);
     ann.say({ tag: "fine", plan: { away: { fails: 1 }, join: { fails: 1 } } });
-    const all = ["open", "join ann", "join bob", "says ann fine"];
+    const all = ["open", "join ann", "join bob", "away ann", "join ann", "says ann fine"];
     await hears(game, "one", all);
     // Whom the module does not take in hears that, and nobody else does.
     expect(await dials(theirs!)).toBe(1011);
@@ -412,15 +415,17 @@ describe("a module room keeps its promise", () => {
   it("11: a spending limit stops only new matches, and what is too large changes nothing", async () => {
     const game = await newGame(PUPPET("1"));
     const { ann: hers } = await make(game, "one", ["ann"]);
+    const early = await connect(hers!);
+    early.say({ tag: "too large", does: { large: 2_000_000 } });
+    await hears(game, "one", ["open", "join ann", "away ann"]);
+    expect(early.closed).toEqual([1011]);
     const ann = await connect(hers!);
-    ann.say({ tag: "too large", does: { large: 2_000_000 } });
-    await hears(game, "one", ["open", "join ann"]);
     await limitRows(game.app.id, 0);
     await appRings(game);
     expect((await call(game, "POST", "/module-rooms", { key: "two", kind: "duel", players: [] })).body.error).toBe("over_budget");
-    expect((await ticketFor(game, "one", "bob")).body.error).toBe("over_budget");
+    expect((await ticketFor(game, "one", "bob")).body.ticket).toMatch(/^sr_mt_/);
     ann.say({ tag: "on", does: { answer: { result: 1 } } });
-    await hears(game, "one", ["open", "join ann", "says ann on", "done"]);
+    await hears(game, "one", ["open", "join ann", "away ann", "join ann", "says ann on", "done"]);
     const back = await connect((await ticketFor(game, "one", "ann")).body.ticket);
     await until(() => ann.closed.length);
     expect([ann.closed, back.closed, posts.length]).toEqual([[CLOSE.moved], [], 1]);

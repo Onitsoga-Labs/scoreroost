@@ -3782,7 +3782,13 @@ describe("the refusals of the reference", () => {
           return send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-3", kind: "far" });
         },
         not_for_children: async () => send(await young("young-module"), "POST", "/v1/module-rooms", ROOM_CALL),
-        share_used: () => usedUp("rooms", () => send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-5" }), quiet),
+        // Module rooms have a share of their own, which no count of `usage_day` holds.
+        share_used: async () => {
+          await inStore(quiet, `INSERT INTO module_day (day, rows, requests) VALUES ('${EXAMPLE_NOW.slice(0, 10)}', 1000000000, 0) ON CONFLICT DO UPDATE SET rows = excluded.rows`);
+          const said = await send(quiet, "POST", "/v1/module-rooms", { ...ROOM_CALL, key: "m-5" });
+          await inStore(quiet, "DELETE FROM module_day");
+          return said;
+        },
         // The room gives no answer, so the app does not know if it is there.
         module_silent: async () => {
           const open = vi.spyOn(ModuleRoom.prototype as unknown as RoomWords, "open").mockRejectedValue(new Error("lost"));
@@ -3798,9 +3804,6 @@ describe("the refusals of the reference", () => {
       "module-room-ticket": {
         bad_request: () => send(made, "POST", "/v1/module-rooms/m-1001/tickets", {}),
         not_for_children: async () => send(await young("young-ticket"), "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_1001" }),
-        // Only somebody new needs room.
-        over_budget: () => usedUp("rows_written", async () => (expect((await send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_1001" })).status).toBe(200), send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_8" })), stays),
-        share_used: () => usedUp("rooms", () => send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_8" }), stays),
         module_silent: () => send(quiet, "POST", "/v1/module-rooms/m-6/tickets", { player: "u_1001" }),
         no_module_room: () => send(stays, "POST", "/v1/module-rooms/nothing/tickets", { player: "u_1001" }),
         module_room_full: () => fewer("players", () => send(stays, "POST", "/v1/module-rooms/m-1001/tickets", { player: "u_9" })),

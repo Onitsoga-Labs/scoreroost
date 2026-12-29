@@ -117,7 +117,7 @@ export const PROTOCOL = "scoreroost";
 /** In the place of the wakes in a row: the alarm sleeps because the day is full, and not because something failed. */
 const FULL_DAY = -1;
 /** What a reset of a test app keeps: the setup, the webhooks, and what the app used, or a reset would give a new budget. Of news and codes it keeps only what the developer made: `resetClock` puts their counts back. The module rooms stay until they heard that they end. */
-const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "module", "usage_day", "source_day", "open_day", "visitor_day", "key_day", "news", "code_batch", "code_once", "module_room", "module_guest"];
+const KEPT_AT_RESET = ["meta", "board", "rule", "mechanic", "extra", "config", "endpoint", "module", "usage_day", "source_day", "open_day", "visitor_day", "key_day", "news", "code_batch", "code_once", "module_room", "module_guest", "module_day"];
 
 /** What somebody needs to post to a webhook: worker/webhooks.ts. */
 const hookOf = (found: Endpoint | undefined): Hook | null => (found ? { id: found.id, url: found.url, version: found.version, changed: found.changed, oldest: found.oldest } : null);
@@ -1005,7 +1005,7 @@ export class AppObject extends DurableObject<Env> {
   async moduleRoomTicket(key: string, player: string, budget: Room): ReturnType<AppCalls["moduleRoomTicket"]> {
     const behind = modules.followsFirst(this.store, key);
     if (behind) await this.#heard([behind]); // Or a new page would meet a room with the older rules.
-    return this.#spend(budget, () => modules.ticketFor(this.store, key, player, budget, this.store.now()));
+    return this.#spend(budget, () => modules.ticketFor(this.store, key, player, this.store.now()));
   }
 
   async cutModuleRoom(key: string, player: string, gone: boolean): ReturnType<AppCalls["cutModuleRoom"]> {

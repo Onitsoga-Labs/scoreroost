@@ -41,9 +41,10 @@ const [REFUSED, FAILED, FULL] = [1008, 1011, 1013];
 
 type Self = Omit<Opening, "module" | "data">;
 /** Stored with the state. `here`: whom the module counts as here, each with the line of their last `join`. `last`: the moment of the newest event. `said`: when a player last came or said something.
- * `alone`: `timer` and `done` in a row with nobody on the line. `results`: the number of the newest result. `dones`: results in a row that the module gave in its answer to `done`. `going`: since when a try is on its way. The rest is for the report: what was used since the last one, when that was, and what it said of a waiting result. */
+ * `heard`: how many messages each player sent in their hour. It goes with the player. `alone`: `timer` and `done` in a row with nobody on the line. `results`: the number of the newest result. `dones`: results in a row that the module gave in its answer to `done`. `going`: since when a try is on its way. The rest is for the report: what was used since the last one, when that was, and what it said of a waiting result. */
 type Desk = {
   here: Map<string, string>;
+  heard: Map<string, Heard>;
   timer: number | null;
   last: number;
   said: number;
@@ -60,6 +61,7 @@ type Desk = {
   told: number;
   owes: number | null;
 };
+type Heard = { from: number; count: number };
 type Owed = { n: number; result: string; since: number; tries: number; next: number };
 type Asked = { reply: Json } | { none: true } | { silent: true };
 /** An event in the queue. `n`: its row, when it must arrive. `line`: the one that it came from. `of`: the result that was taken. `end`: whoever waits for it. */
@@ -103,7 +105,8 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
   #again = { at: 0, tries: 0 };
   #blamed = 0; // When the app last heard of a fault.
   /** Lost in sleep, which only comes after quiet seconds. */
-  #heard = new Map<string, { from: number; count: number }>();
+  #heard = new Map<string, Heard>();
+  #unsaved = 0; // Messages since the last `#save`.
   #timers = { from: 0, count: 0, until: 0 };
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -129,8 +132,8 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
     const [game] = this.#sql<{ state_json: string | null; desk_json: string }>("SELECT state_json, desk_json FROM game");
     const [owed] = this.#sql<Owed>("SELECT n, result, since, tries, next FROM owed");
     const queue = this.#sql<{ n: number; at: number; event_json: string; line: string | null; of: number | null }>("SELECT n, at, event_json, line, of FROM event ORDER BY n").map(({ n, at, event_json, line, of }): Waits => ({ event: JSON.parse(event_json), at, n, line: line ?? undefined, of: of ?? undefined }));
-    const stored = JSON.parse(game!.desk_json) as Omit<Desk, "here"> & { here: [string, string][] };
-    const desk: Desk = { ...stored, here: new Map(stored.here), last: Math.max(stored.last, ...queue.map(({ at }) => at)) };
+    const stored = JSON.parse(game!.desk_json) as Omit<Desk, "here" | "heard"> & { here: [string, string][]; heard: [string, Heard][] };
+    const desk: Desk = { ...stored, here: new Map(stored.here), heard: new Map(stored.heard), last: Math.max(stored.last, ...queue.map(({ at }) => at)) };
     if (queue.some(({ event }) => event.is === "timer")) desk.timer = null; // It has come already.
     const refused = new Map(this.#sql<{ who_hash: string } & Refused>("SELECT who_hash, gone, before FROM refused").map(({ who_hash, ...one }) => [who_hash, one]));
     const room: Room = (this.#room = { self: JSON.parse(self!.self_json), module: { hash: self!.hash, rules: self!.rules }, state: game!.state_json, desk, owed: owed ?? null, refused, queue, lines: new Map(), saved: Date.now() });
@@ -146,7 +149,10 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
 
   #save(room: Room) {
     room.saved = Date.now();
-    this.#sql("UPDATE game SET state_json = ?, desk_json = ?", room.state, JSON.stringify({ ...room.desk, here: [...room.desk.here] }));
+    const heard = [...room.desk.heard].filter(([, { from }]) => room.saved <= from + HOUR);
+    this.#unsaved = 0;
+    // With the row of this write and that of the alarm after it. A room that sleeps between two moves would never tell them.
+    this.#sql("UPDATE game SET state_json = ?, desk_json = ?", room.state, JSON.stringify({ ...room.desk, rows: room.desk.rows + 2, here: [...room.desk.here], heard }));
   }
   /** An event that must arrive. */
   #keep(room: Room, event: Event, { line, of }: Pick<Waits, "line" | "of"> = {}) {
@@ -155,6 +161,16 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
     const waits: Waits = { event, at, n: row!.n, line, of };
     room.queue.push(waits);
     return waits;
+  }
+  /** One change of what is stored. When it breaks, the queue is as it was too, so `#stuck` finds everybody who lost something. */
+  #change(room: Room, run: () => void) {
+    const queue = [...room.queue];
+    try {
+      this.ctx.storage.transactionSync(run);
+    } catch (error) {
+      room.queue.splice(0, Infinity, ...queue);
+      throw error;
+    }
   }
   /** Takes an event out of the queue: it is done, or nobody has to hear it any more. */
   #take(room: Room, waits: Waits) {
@@ -185,14 +201,17 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
 
   /* ---- What arrives. Nothing here waits. ---- */
 
+  /** False when something of ours broke on the way. */
   #arrived(run: (room: Room) => void) {
     try {
       const room = this.#load();
-      if (!room) return;
+      if (!room) return true;
       run(room);
       this.#go();
+      return true;
     } catch (error) {
       this.#stuck(error);
+      return false;
     }
   }
 
@@ -214,12 +233,14 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
     return new Response(null, { status: 101, webSocket: page, headers: { "Sec-WebSocket-Protocol": PROTOCOL } });
   }
   /** Why this ticket opens no line, or null. The rules come first, also in a room that is over: so an old page hears that it is old, and loads the new one. */
-  #no({ self, module, state, refused, lines }: Room, { who, rules, at }: Enter) {
+  #no({ self, module, state, desk, refused, lines }: Room, { who, rules, at }: Enter) {
     if (module.rules !== null && rules !== module.rules) return self.closes.old;
     if (state === null) return self.closes.over;
     const no = refused.get(this.#hash({ self } as Room, who));
     if (no?.gone) return self.closes.over;
     if (no && at < no.before) return REFUSED;
+    const heard = desk.heard.get(who);
+    if (heard && Date.now() <= heard.from + HOUR && heard.count > self.messages * MODULE_ROOMS.messages.hour) return self.closes.noisy;
     return !lines.has(who) && lines.size >= MODULE_ROOMS.lines ? FULL : null;
   }
   #enter(room: Room, { who, data, rules, at }: Enter, socket: WebSocket) {
@@ -241,29 +262,39 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
     return line && line.id === held.id ? line : null;
   }
   override webSocketMessage(socket: WebSocket, text: string | ArrayBuffer) {
-    this.#arrived((room) => {
+    const went = this.#arrived((room) => {
       const line = this.#lineOf(room, socket);
       if (!line) return;
       const { who, id } = line;
       const { self, desk, queue } = room;
       desk.requests += 1 / MESSAGES;
       const now = Date.now();
-      let heard = this.#heard.get(who); // By player: a new line is no new count.
-      if (!heard || now > heard.from + MODULE_ROOMS.messages.seconds * SECOND) this.#heard.set(who, (heard = { from: now, count: 0 }));
-      if (++heard.count > self.messages || typeof text !== "string" || Buffer.byteLength(text) > self.message_bytes) return this.#lose(room, line, self.closes.noisy);
+      // By player: a new line is no new count.
+      const count = (all: Map<string, Heard>, ms: number) => {
+        let heard = all.get(who);
+        if (!heard || now > heard.from + ms) all.set(who, (heard = { from: now, count: 0 }));
+        return ++heard.count;
+      };
+      const [soon, hour] = [count(this.#heard, MODULE_ROOMS.messages.seconds * SECOND), count(desk.heard, HOUR)];
+      this.#unsaved++;
+      if (soon > self.messages || hour > self.messages * MODULE_ROOMS.messages.hour || typeof text !== "string" || Buffer.byteLength(text) > self.message_bytes) return this.#lose(room, line, self.closes.noisy);
       let what: Json;
       try {
         what = JSON.parse(text) as Json;
       } catch {
+        if (this.#forgets(room)) this.#save(room); // It is no event, so no turn does it.
         return;
       }
       const at = (desk.said = this.#moment(room));
-      if (this.#retry) return;
+      if (this.#retry) return this.#lose(room, line, FAILED); // As in `#unheard`.
       const waiting = queue.slice(1).filter(({ event }) => event.is === "says"); // The first one is under way.
-      if (waiting.length >= MODULE_ROOMS.waiting.all || waiting.filter(({ event }) => "who" in event && event.who === who).length >= MODULE_ROOMS.waiting.each) return;
+      if (waiting.length >= MODULE_ROOMS.waiting.all || waiting.filter(({ event }) => "who" in event && event.who === who).length >= MODULE_ROOMS.waiting.each) return this.#lose(room, line, FAILED);
       queue.push({ event: { is: "says", who, what }, at, line: id });
     });
+    if (!went) shut(socket, FAILED); // As in `#unheard`.
   }
+  /** Whether a sleep would forget so many messages that somebody who pauses often never reaches their hour's end. */
+  #forgets = ({ self }: Room) => this.#unsaved >= Math.ceil(self.messages / 10);
   override webSocketClose(socket: WebSocket) {
     this.#arrived((room) => {
       const line = this.#lineOf(room, socket);
@@ -278,6 +309,12 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
     shut(socket, code);
     room.lines.delete(who);
     this.#keep(room, { is: "away", who }, { line: id });
+  }
+  /** What this line said is lost, so the line closes: its player dials again and knows what got no answer. What they said after it goes too, or the module would hear it in another order. */
+  #unheard(room: Room, { event, line: id }: Waits) {
+    for (const one of room.queue.filter(({ event, line }) => event.is === "says" && line === id)) this.#take(room, one);
+    const line = room.lines.get((event as Event & { who: string }).who);
+    if (line && line.id === id) this.#lose(room, line, FAILED);
   }
 
   override alarm() {
@@ -304,11 +341,17 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
 
   /* ---- What the app says. ---- */
 
-  async #ready() {
+  /** Every word but `open`. When something of ours breaks on the way, the caller hears it and says it again, and the room is read anew. */
+  async #told<Said>(run: (room: Room | null) => Promise<Said>) {
     if (this.#opening) await this.#opening;
-    const room = this.#load();
-    if (room) room.desk.requests++;
-    return room;
+    try {
+      const room = this.#load();
+      if (room) room.desk.requests++;
+      return await run(room);
+    } catch (error) {
+      this.#stuck(error);
+      throw error;
+    }
   }
 
   async open(opening: Opening): Promise<Opened> {
@@ -328,7 +371,7 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
       return "failed";
     }
     const { state, timer, result = null } = said.answer;
-    const desk: Desk = { here: new Map(), timer: null, last: now, said: now, opened: now, events: 1, alone: 0, results: 0, dones: 0, going: null, rows: 0, requests: 1, busy: BUSY + Date.now() - now, fault: null, told: now, owes: null };
+    const desk: Desk = { here: new Map(), heard: new Map(), timer: null, last: now, said: now, opened: now, events: 1, alone: 0, results: 0, dones: 0, going: null, rows: 0, requests: 1, busy: BUSY + Date.now() - now, fault: null, told: now, owes: null };
     const room: Room = { self, module, state: JSON.stringify(state), desk, owed: null, refused: new Map(), queue: [], lines: new Map(), saved: now };
     this.#room = room;
     try {
@@ -347,34 +390,35 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
         this.#sql("INSERT INTO game (one, desk_json) VALUES (1, '')");
         this.#owe(room, result);
         this.#time(room, timer);
-        this.#save(room);
+        if (state === null) this.#end(room);
+        else this.#save(room);
       });
     } catch (error) {
       this.#room = null;
       throw error;
     }
-    if (state === null) this.#over(room);
     this.#go();
     return state === null ? "over" : "open";
   }
 
-  async gone(who: string) {
-    const room = await this.#ready();
-    if (!room) return true;
-    const id = this.#hash(room, who);
-    if (room.refused.get(id)?.gone !== 2) {
-      if (!room.refused.get(id)?.gone) this.#refuse(room, who, { gone: 1 });
-      const line = room.lines.get(who);
-      if (line) {
-        shut(line.socket, room.self.closes.over);
-        room.lines.delete(who); // No `away`: `gone` says more.
+  gone(who: string) {
+    return this.#told(async (room) => {
+      if (!room) return true;
+      const id = this.#hash(room, who);
+      if (room.refused.get(id)?.gone !== 2) {
+        if (!room.refused.get(id)?.gone) this.#refuse(room, who, { gone: 1 });
+        const line = room.lines.get(who);
+        if (line) {
+          shut(line.socket, room.self.closes.over);
+          room.lines.delete(who); // No `away`: `gone` says more.
+        }
+        if (!this.#leaving.has(who)) this.#leaving.set(who, this.#safely(() => this.#leave(room, who, id)).finally(() => this.#leaving.delete(who)));
+        this.ctx.waitUntil(this.#leaving.get(who)!);
+        await within(MODULE_ROOMS.told, this.#leaving.get(who)!);
       }
-      if (!this.#leaving.has(who)) this.#leaving.set(who, this.#safely(() => this.#leave(room, who, id)).finally(() => this.#leaving.delete(who)));
-      this.ctx.waitUntil(this.#leaving.get(who)!);
-      await within(MODULE_ROOMS.told, this.#leaving.get(who)!);
-    }
-    const now = this.#load();
-    return !now || now.refused.get(id)?.gone === 2;
+      const now = this.#load();
+      return !now || now.refused.get(id)?.gone === 2;
+    });
   }
   /** First the result that is on its way, and its `done`. Then `gone`, which throws away what still waits: only the module can say it again without them. */
   async #leave(room: Room, who: string, id: string) {
@@ -393,50 +437,54 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
     this.#go();
   }
 
-  async cut(who: string, now: number) {
-    const room = await this.#ready();
-    if (!room || room.state === null) return true;
-    if (now > (room.refused.get(this.#hash(room, who))?.before ?? 0)) this.#refuse(room, who, { before: now });
-    const line = room.lines.get(who);
-    if (line && line.at < now) this.#lose(room, line, REFUSED);
-    this.#go();
-    return true;
+  cut(who: string, now: number) {
+    return this.#told(async (room) => {
+      if (!room || room.state === null) return true;
+      if (now > (room.refused.get(this.#hash(room, who))?.before ?? 0)) this.#refuse(room, who, { before: now });
+      const line = room.lines.get(who);
+      if (line && line.at < now) this.#lose(room, line, REFUSED);
+      this.#go();
+      return true;
+    });
   }
 
-  async end() {
-    const room = await this.#ready();
-    if (!room) return true;
-    if (room.state !== null) this.#over(room);
-    this.#owe(room, null);
-    const none = await within(MODULE_ROOMS.told, this.#tried(room));
-    if (this.#room !== room) return !this.#load();
-    if (none) await this.#wipe();
-    return none;
+  end() {
+    return this.#told(async (room) => {
+      if (!room) return true;
+      if (room.state !== null) this.#over(room);
+      this.#owe(room, null);
+      const none = await within(MODULE_ROOMS.told, this.#tried(room));
+      if (this.#room !== room) return !this.#load();
+      if (none) await this.#wipe();
+      return none;
+    });
   }
 
-  async follow({ hash, code, rules }: RoomModule) {
-    const room = await this.#ready();
-    if (!room || room.module.hash === hash) return true;
-    // A call that is under way still ends with the older version, and the next one asks this one.
-    this.#sql("UPDATE self SET hash = ?, rules = ?, code = ?", hash, rules, room.state === null ? "" : code);
-    room.module = { hash, rules };
-    if (this.#retry) this.#retry.at = 0; // It may be better at what the older one could not do.
-    if (rules !== null) for (const line of [...room.lines.values()]) if (line.rules !== rules) this.#lose(room, line, room.self.closes.old);
-    this.#go();
-    return true;
+  follow({ hash, code, rules }: RoomModule) {
+    return this.#told(async (room) => {
+      if (!room || room.module.hash === hash) return true;
+      // A call that is under way still ends with the older version, and the next one asks this one.
+      this.#sql("UPDATE self SET hash = ?, rules = ?, code = ?", hash, rules, room.state === null ? "" : code);
+      room.module = { hash, rules };
+      if (this.#retry) this.#retry.at = 0; // It may be better at what the older one could not do.
+      if (rules !== null) for (const line of [...room.lines.values()]) if (line.rules !== rules) this.#lose(room, line, room.self.closes.old);
+      this.#go();
+      return true;
+    });
   }
 
-  async ask(what: Json): Promise<Asked> {
-    const room = await this.#ready();
-    if (!room || room.state === null) return { none: true };
-    if (this.#retry) return { silent: true };
-    const waits: Waits = { event: { is: "asks", what }, at: this.#moment(room) };
-    const said = new Promise<Asked>((end) => (waits.end = end));
-    room.queue.push(waits);
-    this.#go();
-    if (await within(MODULE_ROOMS.told, said)) return said;
-    if (room.queue.indexOf(waits) > 0) this.#take(room, waits); // Not when it is under way.
-    return { silent: true };
+  ask(what: Json): Promise<Asked> {
+    return this.#told<Asked>(async (room) => {
+      if (!room || room.state === null) return { none: true };
+      if (this.#retry) return { silent: true };
+      const waits: Waits = { event: { is: "asks", what }, at: this.#moment(room) };
+      const said = new Promise<Asked>((end) => (waits.end = end));
+      room.queue.push(waits);
+      this.#go();
+      if (await within(MODULE_ROOMS.told, said)) return said;
+      if (room.queue.indexOf(waits) > 0) this.#take(room, waits); // Not when it is under way.
+      return { silent: true };
+    });
   }
 
   /* ---- One event after the other. ---- */
@@ -477,8 +525,7 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
     const from = Date.now();
     const said = await askRoom(this.env, this.#module(room), { event, state: JSON.parse(room.state!) as Json, now: at });
     if (room.queue[0] !== waits) return; // The room ended meanwhile.
-    desk.events++;
-    desk.requests++;
+    desk.events++; // The question itself is a request to the Worker of the module, and none to this object.
     desk.busy += BUSY + Date.now() - from;
     if ("because" in said) return this.#failed(room, waits, said);
     const { answer } = said;
@@ -487,14 +534,16 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
 
     const over = answer.state === null;
     const state = JSON.stringify(answer.state);
-    const stands = () => JSON.stringify([desk.timer, desk.results, desk.dones, ...desk.here]);
+    const stands = () => JSON.stringify([desk.timer, desk.results, desk.dones, desk.heard.size, ...desk.here]);
     const before = stands();
     const rang = room.queue.some(({ event }) => event.is === "timer"); // Only its row says that the stored timer is used up.
     const closed: { who: string; code: number; id: string }[] = [];
-    this.ctx.storage.transactionSync(() => {
+    let left: Waits[] | null = null; // What still waited when the game ended.
+    this.#change(room, () => {
       if (event.is === "join") desk.here.set(event.who, waits.line!);
       if (event.is === "away" || event.is === "gone") desk.here.delete(event.who);
       if (event.is === "gone") {
+        desk.heard.delete(event.who);
         this.#refuse(room, event.who, { gone: 2 });
         this.#owe(room, null);
       }
@@ -514,7 +563,9 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
       this.#take(room, waits);
       if (room.lines.size || event.is === "join" || event.is === "says") desk.alone = 0;
       else if (event.is === "timer" || event.is === "done") desk.alone++;
-      if (over || (state === room.state && !rang && before === stands() && Date.now() < room.saved + MINUTE)) return;
+      // In the same change as the event: a game that ended must not come back without it.
+      if (over || desk.events >= MODULE_ROOMS.events || desk.alone >= MODULE_ROOMS.alone) return void (left = this.#end(room));
+      if (state === room.state && !rang && before === stands() && Date.now() < room.saved + MINUTE && !this.#forgets(room)) return;
       room.state = state;
       this.#save(room);
     });
@@ -540,7 +591,7 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
       shut(line.socket, code);
       room.lines.delete(who);
     }
-    if (over || desk.events >= MODULE_ROOMS.events || desk.alone >= MODULE_ROOMS.alone) this.#over(room);
+    if (left) this.#bye(room, left);
     waits.end?.({ none: true });
   }
 
@@ -561,6 +612,7 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
     const drop = (one: Waits) => {
       this.#take(room, one);
       if (one.event.is === "join") this.#unjoined(room, one);
+      if (one.event.is === "says") this.#unheard(room, one);
       one.end?.({ silent: true });
     };
     if (n === undefined) drop(waits);
@@ -585,16 +637,24 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
 
   /** The game is over, by the module or by a limit. A result that waits still goes out, and a mark stays for old tickets until the app has heard it. */
   #over(room: Room) {
-    const { desk, self, queue, lines } = room;
+    let left: Waits[] = [];
+    this.#change(room, () => (left = this.#end(room)));
+    this.#bye(room, left);
+  }
+  /** What is stored of that. Call it inside `#change`, and `#bye` after it with what still waited. */
+  #end(room: Room) {
+    const { desk, queue } = room;
     const left = queue.splice(0);
-    this.ctx.storage.transactionSync(() => {
-      if (left.some(({ n }) => n !== undefined)) this.#sql("DELETE FROM event");
-      this.#sql("UPDATE self SET code = ''");
-      room.state = null;
-      desk.here.clear();
-      desk.timer = null;
-      this.#save(room);
-    });
+    if (left.some(({ n }) => n !== undefined)) this.#sql("DELETE FROM event");
+    this.#sql("UPDATE self SET code = ''");
+    room.state = null;
+    desk.here.clear();
+    desk.heard.clear();
+    desk.timer = null;
+    this.#save(room);
+    return left;
+  }
+  #bye({ lines, self }: Room, left: Waits[]) {
     for (const { socket } of lines.values()) shut(socket, self.closes.over);
     lines.clear();
     this.#retry = null;
@@ -747,10 +807,15 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
     if (this.#room === null) return;
     const { kv } = this.ctx.storage;
     const app = this.#room?.self.app.id;
+    const { lines } = this.#room ?? {};
     const queue = this.#room?.queue.splice(0) ?? [];
     this.#room = undefined;
     this.#retry = null;
-    for (const { end } of queue) end?.({ silent: true });
+    for (const { event, line: id, end } of queue) {
+      const line = event.is === "says" ? lines?.get(event.who) : undefined;
+      if (line && line.id === id) shut(line.socket, FAILED); // As in `#unheard`. The next load finds that they are away.
+      end?.({ silent: true });
+    }
     const since = kv.get<number>("stuck") ?? now;
     if (now >= since + DAY) return this.ctx.waitUntil(this.#wipe());
     kv.put("stuck", since);

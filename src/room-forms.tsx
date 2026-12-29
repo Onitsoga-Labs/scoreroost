@@ -411,7 +411,7 @@ function ModuleKindForm({ old, data }: { old?: ModuleRoomKindLine; data: Rewards
               {CLOSES.map(([name, , label, hint]) => <Num key={name} label={label} hint={hint} least={4000} most={4999} value={codes[name]!} onChange={(to) => setCodes((now) => ({ ...now, [name]: to }))} />)}
             </div>
           </fieldset>
-          <Num label={`Messages of one player in ${MODULE_ROOMS.messages.seconds} seconds`} hint={`Up to ${MODULE_ROOMS.messages.most}. Who sends more is closed as noisy.`} least={1} most={MODULE_ROOMS.messages.most} value={messages} onChange={setMessages} />
+          <Num label={`Messages of one player in ${MODULE_ROOMS.messages.seconds} seconds`} hint={`Up to ${MODULE_ROOMS.messages.most}, and ${MODULE_ROOMS.messages.hour} times as many in an hour. Whoever sends more is closed as noisy.`} least={1} most={MODULE_ROOMS.messages.most} value={messages} onChange={setMessages} />
           <Num label="Largest message, in bytes" hint={`Up to ${count(MODULE_ROOMS.message_bytes)}.`} least={1} most={MODULE_ROOMS.message_bytes} value={bytes} onChange={setBytes} />
         </div>
       </details>

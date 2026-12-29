@@ -25,7 +25,7 @@ const LAST_SIGN = "max(ifnull(last_day, date(created / 1000, 'unixepoch')), ifnu
 /** A match over days is no event, and a guest without anything else is still in it. A room that the module runs knows them by their id. */
 const IN_MATCH = "(EXISTS (SELECT 1 FROM room_seat CROSS JOIN room ON room.id = room_seat.room WHERE room_seat.player = player.number AND seat >= 0 AND gone = 0 AND state <> 'over') OR EXISTS (SELECT 1 FROM module_guest WHERE module_guest.external_id = player.external_id))";
 /** Their end dates are on our clock, also in a test app whose clock moved: see outbox.ts, and Store.now() for the usage days. */
-const OUR_CLOCK = ["usage_day", "source_day", "open_day", "visitor_day", "key_day", "outbox", "sign_in_nonce", "name_check", "steam_gone", "steam_count", "pushed", "receiver", "push"];
+const OUR_CLOCK = ["usage_day", "module_day", "source_day", "open_day", "visitor_day", "key_day", "outbox", "sign_in_nonce", "name_check", "steam_gone", "steam_count", "pushed", "receiver", "push"];
 
 type Key = SqlStorageValue[];
 

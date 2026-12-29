@@ -5,12 +5,12 @@ import { moduleRoom } from "../live";
 import type { Near, Opened, Opening, RoomModule, RoomPlace, RoomReport } from "../module-room-shapes";
 import { MODULE_ROOMS } from "../numbers";
 import type { NewModuleRoom } from "../schemas";
-import { MINUTE } from "./day";
-import { partCall } from "./made";
+import { MINUTE, dateOf } from "./day";
+import { scoreLine } from "./made";
 import { resultHook } from "./outbox";
 import type { ModuleRoomKind, PartLife } from "./parts";
 import { isGone, isRestricted, playedToday } from "./player";
-import { type Refusal, oneCall } from "./score";
+import { type Refusal, brake, oneCall, overBudget } from "./score";
 import { type Rules, rulesOf, sentListed } from "./setup";
 import { DAY, type Store, iso, numberOf } from "./store";
 
@@ -66,6 +66,21 @@ function drop(store: Store, id: string) {
   for (const { owes } of store.all<{ owes: number | null }>("DELETE FROM module_room WHERE id = ? RETURNING owes", id)) count(store, owes, -1);
 }
 
+/* ---- What they may use of a day. ---- */
+
+/** Adds to what the rooms used today. Call it only inside `store.change`. */
+const spent = (store: Store, now: number, rows: number, requests: number) =>
+  store.all("INSERT INTO module_day (day, rows, requests) VALUES (?, ?, ?) ON CONFLICT DO UPDATE SET rows = rows + excluded.rows, requests = requests + excluded.requests", dateOf(now - store.offset), rows, requests);
+/** Why no new room opens today, or null. They have a share of the day's rows and of its requests, apart from live rooms, and it grows with those two limits. What runs goes on. */
+function overDay(store: Store, budget: Room, now: number): Refusal | null {
+  const [used = { rows: 0, requests: 0 }] = store.all<{ rows: number; requests: number }>("SELECT rows, requests FROM module_day WHERE day = ?", dateOf(now - store.offset));
+  const most = (n: number) => (n * MODULE_ROOMS.share) / 100;
+  const today = store.today(now);
+  // Asked as in `isUsed`: without a limit the line is no number, and nothing is past it.
+  const full = used.rows >= most(budget.rows) || used.requests >= most(budget.requests) || today.rows_written >= scoreLine(store, budget, now, "server", today);
+  return full ? { ...brake(store, now, "share_used", today.refused_json), part: "module_rooms" } : null;
+}
+
 /* ---- What the developer's server asks. ---- */
 
 const moduleFor = (store: Store): RoomModule | undefined => {
@@ -75,7 +90,7 @@ const moduleFor = (store: Store): RoomModule | undefined => {
 const kindFor = (store: Store, key: string) => rulesOf(store).module_rooms.find((one) => one.key === key && !one.off);
 /** Why this player gets no ticket, or null. */
 const mayNot = (store: Store, player: string, now: number): Refusal | null =>
-  isRestricted(store, player) ? { refused: "player_restricted" } : isGone(store, player, now) ? { refused: "player_left_room" } : null;
+  isRestricted(store, player) ? { refused: "player_restricted", player } : isGone(store, player, now) ? { refused: "player_left_room", player } : null;
 function plays(store: Store, player: string) {
   const number = numberOf(store, player);
   if (number !== undefined) playedToday(store, number);
@@ -88,6 +103,8 @@ const sit = (store: Store, room: string, player: string, now: number) => {
 type Made = { id: string; place: RoomPlace; over: number; who: { [player: string]: string }; duplicate: boolean; opened: boolean };
 /** The rows of a new room. With `opened` false the caller opens it next, also when the same call came before and got no answer. */
 export function makeRoom(store: Store, { key, kind: name, data, players, near }: NewModuleRoom, budget: Room, now: number): Made | Refusal {
+  const no = overBudget(store, budget, now) ?? (roomOf(store, key) ? null : overDay(store, budget, now)); // The same call again finds its room on a full day too.
+  if (no) return no;
   return oneCall<Made | Refusal>(store, { call: "module_room" }, budget, now, () => {
     const ids = players.map(({ player }) => player);
     const asked = store.hash(`module room ${JSON.stringify([name, data, near ?? null, ids])}`);
@@ -96,7 +113,8 @@ export function makeRoom(store: Store, { key, kind: name, data, players, near }:
     // In a new room everybody has the name that they were sent with.
     const who = Object.fromEntries(ids.map((id) => [id, id]));
     const stays = row && new Set(store.all<{ who: string }>(`SELECT who FROM module_guest WHERE room = ? AND ${STAYS}`, row.id).map((one) => one.who));
-    if (stays && !ids.every((id) => stays.has(id))) return { refused: "player_left_room" };
+    const left = stays && ids.find((id) => !stays.has(id));
+    if (left !== undefined) return { refused: "player_left_room", player: left };
     if (row?.opened) return { id: row.id, place: placeOf(row), over: row.over, who, duplicate: true, opened: true };
 
     const kind = kindFor(store, name);
@@ -125,8 +143,9 @@ export function makeRoom(store: Store, { key, kind: name, data, players, near }:
     );
     count(store, null, 1);
     for (const player of ids) sit(store, id, player, now);
+    spent(store, now, 5 + 3 * ids.length, 1); // By our count: these rows, with their indexes.
     return { id, place: { id, near: near ?? null }, over: kind.close.over, who, duplicate: false, opened: false };
-  }, "rooms");
+  });
 }
 
 const opening = new WeakMap<Store, Map<string, Promise<Refusal | null>>>();
@@ -176,8 +195,8 @@ export const followsFirst = (store: Store, key: string) => {
   const row = openRoomOf(store, key);
   return row?.word?.startsWith(FOLLOW) ? row.id : null;
 };
-/** A room that runs goes on when the day is full. Only somebody new in it asks for room. */
-export function ticketFor(store: Store, key: string, player: string, budget: Room, now: number): { place: RoomPlace; over: number; who: string } | Refusal {
+/** A room that runs goes on when the day is full, also for somebody who is new in it. */
+export function ticketFor(store: Store, key: string, player: string, now: number): { place: RoomPlace; over: number; who: string } | Refusal {
   const row = openRoomOf(store, key);
   if (!row) return { refused: [roomOf(store, key)].some((one) => one && one.word !== "end") ? "module_silent" : "no_module_room" };
   if (row.word) return { refused: "module_silent" };
@@ -186,9 +205,9 @@ export function ticketFor(store: Store, key: string, player: string, budget: Roo
   const said = (who: string) => ({ place: placeOf(row), over: row.over, who });
   const [has] = store.all<{ who: string }>(`SELECT who FROM module_guest WHERE room = ? AND external_id = ? AND ${STAYS}`, row.id, player);
   if (has) return store.change(now, () => (plays(store, player), said(has.who)));
-  if (store.all("SELECT 1 FROM module_guest WHERE room = ?1 AND (external_id = ?2 OR who = ?2)", row.id, player).length) return { refused: "player_left_room" };
+  if (store.all("SELECT 1 FROM module_guest WHERE room = ?1 AND (external_id = ?2 OR who = ?2)", row.id, player).length) return { refused: "player_left_room", player };
   if (store.all<{ n: number }>("SELECT count(*) AS n FROM module_guest WHERE room = ?", row.id)[0]!.n >= MODULE_ROOMS.players) return { refused: "module_room_full" };
-  return partCall(store, budget, "rooms", "server", now, () => (sit(store, row.id, player, now), said(player)));
+  return store.change(now, () => (sit(store, row.id, player, now), spent(store, now, 4, 1), said(player)));
 }
 
 /** Takes the tickets of one player back, or with `gone` takes them out of the room for good. `room` is null where there is nothing to say. */
@@ -246,9 +265,8 @@ export function roomCounts(store: Store): ModuleRooms {
 export function report(store: Store, id: string, { rows, requests, busy, owes, fault, over }: RoomReport, now: number): { ok: true } | null {
   const [row] = store.all<Row>("SELECT * FROM module_room WHERE id = ?", id);
   return store.change(now, () => {
-    const step = store.room?.step;
-    if (rows) store.book("rooms", rows);
-    store.use("rooms", Math.round(requests * Math.max(1, (step && step.rows / step.requests) || 1))); // As the rows that they are worth.
+    if (rows) store.book(null, rows);
+    if (rows || requests) spent(store, now, rows, requests);
     store.use("requests", requests);
     store.use("busy_ms", busy);
     if (!row || row.word === "end") return null;
@@ -375,13 +393,13 @@ function kindInWords({ off, place, messages, message_bytes, close }: ModuleRoomK
   return [
     "Your module runs the match and decides everything in it, and we tell the players nothing by ourselves.",
     place === "near" ? NEAR_WARNING : "The match is stored in the EU until it's over.",
-    `A player can send ${messages} messages in ${MODULE_ROOMS.messages.seconds} seconds, of up to ${message_bytes.toLocaleString("en-US")} bytes each.`,
+    `A player can send ${messages} messages in ${MODULE_ROOMS.messages.seconds} seconds and ${(messages * MODULE_ROOMS.messages.hour).toLocaleString("en-US")} in an hour, of up to ${message_bytes.toLocaleString("en-US")} bytes each.`,
     `A connection closes with ${close.moved} when the player opens a newer one, ${close.over} when the room is over, ${close.noisy} after too many messages, and ${close.old} when the page has older rules.`,
   ].join(" ");
 }
 export const moduleRoomsForPage = ({ module_rooms }: Pick<Rules, "module_rooms">) => ({ module_rooms: module_rooms.map((one) => ({ ...sentListed(one), reads: kindInWords(one) })) });
 
-const PIECE = 500; // Rooms of one step of the clean-up.
+const PIECE = 50; // Rooms of one step of the clean-up, each with up to 1,000 guests.
 const idOf = "(SELECT external_id FROM player WHERE number = ?)";
 export const moduleRoomsLife: PartLife = {
   words: { module_rooms: (one) => kindInWords(one as ModuleRoomKind) },

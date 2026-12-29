@@ -104,6 +104,7 @@ describe("a new room", () => {
   it.each([
     ["no key", { ...sent, key: undefined }],
     ["a place that nobody has", { ...sent, near: "moon" }],
+    ["more players than fit in one call", { ...sent, players: Array.from({ length: MODULE_ROOMS.named + 1 }, (_, i) => ({ player: `swordfish${i}` })) }],
     ["a player twice", { ...sent, players: [{ player: "u_ann" }, { player: "u_ann" }] }],
     ["a website with a path", { ...sent, players: [{ player: "u_ann", origins: [`${PAGE}/swordfish`] }] }],
     ["too much for one player", { ...sent, players: [{ player: "u_ann", data: "swordfish".repeat(MODULE_ROOMS.ticket / 9) + "swordfish" }] }],
@@ -117,11 +118,11 @@ describe("a new room", () => {
   });
 
   it("takes 100 players with all that each may have", async () => {
-    const players = Array.from({ length: MODULE_ROOMS.players }, (_, i) => ({ player: `u_${i}`.padEnd(60, "x"), data: "x".repeat(MODULE_ROOMS.ticket - 2), rules: "r".repeat(MODULE_ROOMS.rules), origins: Array.from({ length: MODULE_ROOMS.origins }, (_, n) => `https://${"a".repeat(60)}.${"b".repeat(60)}.game${n}.example`) }));
+    const players = Array.from({ length: MODULE_ROOMS.named }, (_, i) => ({ player: `u_${i}`.padEnd(60, "x"), data: "x".repeat(MODULE_ROOMS.ticket - 2), rules: "r".repeat(MODULE_ROOMS.rules), origins: Array.from({ length: MODULE_ROOMS.origins }, (_, n) => `https://${"a".repeat(60)}.${"b".repeat(60)}.game${n}.example`) }));
     appSays({ openModuleRoom: ({ players }) => ({ place: PLACE, over: 4002, who: Object.fromEntries(players.map(({ player }) => [player, player])), duplicate: false }) });
     openRoom();
     const { status, body } = await call("POST", "", { ...sent, data: "x".repeat(MODULE_ROOMS.data - 2), players });
-    expect([status, Object.keys(body.tickets).length]).toEqual([200, MODULE_ROOMS.players]);
+    expect([status, Object.keys(body.tickets).length]).toEqual([200, MODULE_ROOMS.named]);
     expect((await connect(body.tickets[players[99]!.player], { origin: players[0]!.origins[3]! })).heard).toMatchObject([{ enter: { who: players[99]!.player } }]);
   });
 

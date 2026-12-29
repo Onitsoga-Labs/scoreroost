@@ -176,7 +176,8 @@ describe("a room", () => {
 
   it("takes only so many players, and an app only so many rooms", async () => {
     const game = await newGame();
-    await open(game, "one", Array.from({ length: MODULE_ROOMS.players - 1 }, (_, i) => `p${i}`));
+    await open(game, "one", Array.from({ length: MODULE_ROOMS.named }, (_, i) => `p${i}`));
+    await inApp(game, (_, store) => store.change(NOON, () => store.all("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO module_guest (room, who, external_id, since) SELECT (SELECT id FROM module_room), 'g' || i, 'g' || i, 1 FROM n", MODULE_ROOMS.players - MODULE_ROOMS.named - 1)));
     expect(await ticket(game, "one", "ann")).toMatchObject({ who: "ann" });
     expect(await ticket(game, "one", "bob")).toEqual({ refused: "module_room_full" });
     expect(await ticket(game, "one", "p1")).toMatchObject({ who: "p1" });
@@ -194,9 +195,46 @@ describe("a room", () => {
     const { place } = await open(game, "one", ["ann"]);
     const none = roomOf(0);
     expect(await open(game, "two", [], {}, none)).toMatchObject({ refused: "over_budget" });
-    expect(await ticket(game, "one", "new", none)).toMatchObject({ refused: "over_budget" });
-    expect(await ticket(game, "one", "ann", none)).toMatchObject({ who: "ann" });
+    for (const player of ["new", "ann"]) expect(await ticket(game, "one", player, none)).toMatchObject({ who: player });
     expect(await inApp(game, (object) => object.moduleRoomReport(place.id, REPORT))).toEqual({ ok: true });
+  });
+
+  it("has a share of the day of its own, by rows and by requests, which grows with the limits and leaves that of live rooms alone", async () => {
+    const game = await newGame();
+    const { place } = await open(game, "one", ["ann"]);
+    const rooms = () => inApp(game, (_, store) => store.today(store.now()).rooms);
+    const before = await rooms();
+    const small = { ...roomOf(1000), requests: 2000 };
+    const full = { refused: "share_used", part: "module_rooms" };
+    expect(await open(game, "two", [], {}, small)).toMatchObject({ duplicate: false });
+    await inApp(game, (object) => object.moduleRoomReport(place.id, { ...REPORT, requests: 1000 }));
+    expect(await open(game, "three", [], {}, small)).toEqual(full);
+    expect(await open(game, "three", [], {}, { ...small, requests: 4000 })).toMatchObject({ duplicate: false });
+    await inApp(game, (object) => object.moduleRoomReport(place.id, { ...REPORT, rows: 15_000 }));
+    const more = { ...roomOf(1000), requests: Infinity };
+    expect(await open(game, "four", [], {}, more)).toEqual(full);
+    // The same call again, and somebody new in a room that is open.
+    expect(await open(game, "one", ["ann"], {}, more)).toMatchObject({ duplicate: true });
+    expect(await ticket(game, "one", "new", more)).toMatchObject({ who: "new" });
+    expect(await rooms()).toBe(before);
+    vi.setSystemTime(NOON + DAY);
+    expect(await open(game, "four", [], {}, more)).toMatchObject({ duplicate: false });
+  });
+
+  it("opens without any limit too, also where games send scores", async () => {
+    const game = await newGame();
+    expect(await inApp(game, (object) => object.saveSetup(setup.parse({ streaks: [{ key: "days", title: "Days", on: "go", unchecked: true }] }) as never, LOTS))).not.toHaveProperty("refused");
+    expect(await open(game, "one", ["ann"], {}, { ...LOTS, rows: Infinity, strangers: Infinity, requests: Infinity })).toMatchObject({ duplicate: false });
+  });
+
+  it("says who can't play when it makes a room", async () => {
+    const game = await newGame();
+    await plays(game, "bob");
+    await inApp(game, (object) => object.restrict("bob", true, LOTS));
+    expect(await open(game, "one", ["ann", "bob"])).toEqual({ refused: "player_restricted", player: "bob" });
+    expect(await rows(game)).toEqual([]);
+    expect(await open(game, "one", ["ann"])).toMatchObject({ duplicate: false });
+    expect(await inApp(game, (_, store) => JSON.stringify(store.all("SELECT * FROM event_log WHERE result LIKE '%player_restricted%'")))).not.toContain("bob");
   });
 
   it("says what waits and what went wrong, and goes when it is over", async () => {
@@ -276,7 +314,7 @@ describe("a room", () => {
     expect(near.module_rooms[0].reads).toContain(NEAR_WARNING);
     const said = (await inApp(game, (object) => object.saveSetup(setup.parse({ module_rooms: [KIND, { key: "close", title: "Close", off: true }] }) as never, LOTS))) as any;
     expect(said.module_rooms.map(({ reads }: { reads: string }) => reads)).toEqual([
-      "Your module runs the match and decides everything in it, and we tell the players nothing by ourselves. The match is stored in the EU until it's over. A player can send 100 messages in 10 seconds, of up to 1,536 bytes each. A connection closes with 4003 when the player opens a newer one, 4002 when the room is over, 4004 after too many messages, and 4005 when the page has older rules.",
+      "Your module runs the match and decides everything in it, and we tell the players nothing by ourselves. The match is stored in the EU until it's over. A player can send 100 messages in 10 seconds and 10,000 in an hour, of up to 1,536 bytes each. A connection closes with 4003 when the player opens a newer one, 4002 when the room is over, 4004 after too many messages, and 4005 when the page has older rules.",
       "Off: no new room of this kind. Rooms that are open go on.",
     ]);
   });
@@ -310,8 +348,8 @@ describe("a player who is deleted", () => {
     expect(await erases(game, "ann", NOON)).toMatchObject({ status: 200, body: { deleted: false } });
     // No ticket for somebody who is gone.
     await inApp(game, (object) => object.erase("ann", Infinity, LOTS));
-    expect(await ticket(game, "one", "ann")).toEqual({ refused: "player_left_room" });
-    expect(await open(game, "three", ["ann"])).toEqual({ refused: "player_left_room" });
+    expect(await ticket(game, "one", "ann")).toEqual({ refused: "player_left_room", player: "ann" });
+    expect(await open(game, "three", ["ann"])).toEqual({ refused: "player_left_room", player: "ann" });
   });
 
   it("waits 5 seconds for a room that says nothing, and the alarm goes on", async () => {
@@ -435,7 +473,7 @@ describe("somebody who stays", () => {
     expect(await cut("ann", true)).toEqual({ told: true });
     expect(await cut("nobody", true)).toEqual({ told: true });
     expect(words()).toHaveLength(3);
-    expect(await ticket(game, "one", "ann")).toEqual({ refused: "player_left_room" });
+    expect(await ticket(game, "one", "ann")).toEqual({ refused: "player_left_room", player: "ann" });
     expect(await inApp(game, (_, store) => copyOf(store, "ann"))).not.toBeNull();
     expect(await inApp(game, (object) => object.cutModuleRoom("two", "ann", true))).toEqual({ refused: "no_module_room" });
     // Their row goes with them all the same.
@@ -450,7 +488,7 @@ describe("somebody who stays", () => {
     expect(await inApp(game, (object) => object.restrict("ann", true, LOTS))).toEqual({ restricted: true });
     await settled(game, ({ guests }) => guests.length === 2);
     expect(words()).toEqual([["gone", "ann"]]);
-    expect(await ticket(game, "one", "ann")).toEqual({ refused: "player_restricted" });
+    expect(await ticket(game, "one", "ann")).toEqual({ refused: "player_restricted", player: "ann" });
     for (const player of ["bob", "new"]) expect(await inApp(game, (object) => object.endSecrets(player))).toEqual({ ended: true });
     await settled(game, ({ guests }) => guests.every(({ word }) => word === null));
     expect(words().slice(1).sort()).toEqual([["cut", "bob"], ["cut", "new"]]);
@@ -468,7 +506,7 @@ describe("somebody who stays", () => {
     expect(words()).toEqual([["gone", "gus"]]);
     expect((await guests(game)).map(({ who, external_id }) => [who, external_id])).toEqual([["ann", "ann"], ["gus", "ann"]]);
     expect(await ticket(game, "one", "ann")).toMatchObject({ who: "gus" });
-    expect(await ticket(game, "one", "gus")).toEqual({ refused: "player_left_room" });
+    expect(await ticket(game, "one", "gus")).toEqual({ refused: "player_left_room", player: "gus" });
     expect(await erases(game, "ann")).toMatchObject({ status: 200 });
     expect(words().slice(1).sort()).toEqual([["gone", "ann"], ["gone", "gus"]]);
     expect(await guests(game)).toEqual([]);

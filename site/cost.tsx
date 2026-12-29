@@ -151,10 +151,10 @@ export const cost: Page = {
 
       <h3 id="module-rooms">What a module room uses</h3>
       <p>
-        A <a href="/docs/module-rooms">module room</a> asks your module once for each message, join, leave and timer. The time the module takes counts as running time, and a state that didn't change isn't written again. A <code>ping</code> doesn't wake the room. Each try to hand a result to your server is one request from your copy.
+        A <a href="/docs/module-rooms">module room</a> asks your module once for each message, join, leave and timer. The time the module takes counts as running time, and a state that didn't change is written again only now and then, with the count of the messages. A <code>ping</code> doesn't wake the room. Each try to hand a result to your server is one request from your copy.
       </p>
       <p>
-        One room has at most {count(MODULE_ROOMS.events)} events and lives for {MODULE_ROOMS.days} days. A spending limit can stop a new room, and a room that runs goes on. What Cloudflare charges for running your module isn't counted by any limit of your copy.
+        One room has at most {count(MODULE_ROOMS.events)} events and lives for {MODULE_ROOMS.days} days. Module rooms have a share of the day of their own, {MODULE_ROOMS.share}% of its rows and of its requests, counted apart from live rooms. When it's used up, or the whole app has used most of its rows, no new room opens until midnight UTC, and a room that runs goes on. What Cloudflare charges for running your module isn't counted by any limit of your copy.
       </p>
 
       <h2 id="a-day">What a day allows</h2>

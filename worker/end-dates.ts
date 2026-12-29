@@ -138,6 +138,7 @@ export const APP_TABLES: Record<string, End> = {
   room_seat: "goes with its player, or with its room",
   module_room: "when the room says that it is over and its last result arrived, or at its `ends`", // app-object/module-rooms.ts
   module_guest: "goes with its room. After a deletion, when the room has heard of it",
+  module_day: { column: "day", days: 1 }, // What the rooms used today. It names nobody.
   stand_in: { column: "ends", days: 0 }, // `keep_days` after it was saved, or sooner with its player. The developer's own say nothing of anybody and stay.
   search: { column: "ends", days: 0 }, // Sooner with its player, or when the player stops.
   rating: "goes with its player",

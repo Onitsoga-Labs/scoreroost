@@ -130,7 +130,7 @@ export const moduleRooms: Page = {
       </p>
       <Code what="Your game, in JavaScript">{sample("module_rooms", 3)}</Code>
       <p>
-        Each player you ask a ticket for takes one of the room's {MODULE_ROOMS.players} places for good, even if they never dial. So decide on your server who may come in, especially when a short code is enough to ask.
+        Each player you ask a ticket for takes one of the room's {count(MODULE_ROOMS.players)} places for good, even if they never dial. So decide on your server who may come in, especially when a short code is enough to ask.
       </p>
       <p>
         The <code>origins</code> of a ticket are the pages that can dial with it, up to {MODULE_ROOMS.origins}. Besides your <code>https</code> address that can be <code>http://localhost</code> with your port, <code>capacitor://localhost</code> for an iPhone app of a web game and <code>https://localhost</code> for an Android one. A client that sends no origin, such as a native app, passes.
@@ -140,6 +140,12 @@ export const moduleRooms: Page = {
       </p>
       <h3>Why a line closes</h3>
       <Table head={["Close code", "Name", "Why"]} rows={MODULE_ROOM_CLOSES} />
+      <p>
+        A line can close with 1011 because a message was lost. Keep each message in the page until your module has answered it, and send it again on the next line. Number them, so your module knows one it already had. Stop after a few tries: a message your module fails on closes every line that sends it.
+      </p>
+      <p>
+        If a player can't play, <Err of="player_restricted" /> and <Err of="player_left_room" /> name the <code>player</code>. If it was a new room, there is none now, so make it without them. The same <code>key</code> still works.
+      </p>
 
       <h2 id="results">Results</h2>
       <p>
@@ -194,12 +200,18 @@ export const moduleRooms: Page = {
 
       <Ending
         cost={[
-          <>Every message, join, leave and timer asks your module once. A state that didn't change isn't written again.</>,
+          <>Every message, join, leave and timer asks your module once. A state that didn't change is written again only now and then, with the count of the messages.</>,
           <>
             The module has {MODULE.cpu / 1000} second of computing for each event, and no network, secret or storage. <a href="/docs/cost#module-rooms">What a room uses at Cloudflare</a>
           </>,
           <>
-            A room has up to {MODULE_ROOMS.players} different players and {MODULE_ROOMS.lines} lines at once. {MODULE_ROOMS.waiting.each} messages of one player and {MODULE_ROOMS.waiting.all} in a room can wait, and the sender's newest is dropped.
+            A room has up to {count(MODULE_ROOMS.players)} different players and {MODULE_ROOMS.lines} lines at once. You name up to {MODULE_ROOMS.named} when you make it, and the others come with their ticket. {MODULE_ROOMS.waiting.each} messages of one player and {MODULE_ROOMS.waiting.all} in a room can wait. One more closes the sender's line with 1011.
+          </>,
+          <>
+            In {MODULE_ROOMS.messages.seconds} seconds a player can send as many messages as the kind's <code>messages</code>, and {MODULE_ROOMS.messages.hour} times as many in an hour. After that their lines close with <code>noisy</code> until the hour is over, and the match goes on.
+          </>,
+          <>
+            Module rooms can use {MODULE_ROOMS.share}% of the rows and {MODULE_ROOMS.share}% of the requests your app may use in a day. After that, or once the whole app has used most of its rows, a new room gets <Err of="share_used" /> until midnight UTC. Open rooms go on, and new players still get in. Raise your <a href="/docs/limits#day">spending limits</a> for rows and requests to give the rooms more.
           </>,
           <>
             It ends after {MODULE_ROOMS.quiet} days without a word of a player, after {MODULE_ROOMS.days} days at the latest, or after {count(MODULE_ROOMS.events)} events. With nobody there, it ends after {count(MODULE_ROOMS.alone)} <code>timer</code> and <code>done</code> events in a row. More than {MODULE_ROOMS.timers} timer events in 10 seconds, and the next one waits a second. After {MODULE_ROOMS.dones} results in a row in the answer to <code>done</code>, the next one waits, up to a minute.

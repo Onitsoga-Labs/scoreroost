@@ -1509,7 +1509,7 @@ export const newModuleRoom = z.strictObject({
   key: moduleRoomKey,
   kind: ruleKey,
   data: heldData(MODULE_ROOMS.data).default(null),
-  players: z.array(z.strictObject(ticketFor)).max(MODULE_ROOMS.players).refine((all) => unique(all, ({ player }) => player), "Name each player once.").default([]),
+  players: z.array(z.strictObject(ticketFor)).max(MODULE_ROOMS.named).refine((all) => unique(all, ({ player }) => player), "Name each player once.").default([]),
   near: z.enum(NEAR).optional(), // Only for a kind with `place: "near"`, which needs it.
 });
 export type NewModuleRoom = z.output<typeof newModuleRoom>;

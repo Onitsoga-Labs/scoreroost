@@ -338,7 +338,7 @@ const TAKE_AWAY: Record<string, [method: string, args: (made: Fixture) => unknow
  * `setDevice` needs a key in D1 before it writes, and `removeDevice` a device: test/push.test.ts.
  * `rulesFailed` writes over one row of a webhook, after a question that got no good answer: test/rules.test.ts.
  * `setChildren` takes away where players play when an app is made for children, and writes one mark: test/sources.test.ts.
- * `openModuleRoom` and `moduleRoomTicket` ask for room only for a new room and for somebody new in one. The others of a module room take away, or are what such a room and an upload say: test/module-room-deletion.test.ts.
+ * `openModuleRoom` asks for room only for a new room, and `moduleRoomTicket` for none: a room that is open takes its players on a full day too. The others of a module room take away, or are what such a room and an upload say: test/module-room-deletion.test.ts.
  * `moduleFailed` does the same to the row of the module, once a minute: test/rules.test.ts.
  * `setMailCode` writes one row for each mail, and the number of mails is the limit: test/player-mail.test.ts.
  */
