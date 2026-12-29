@@ -71,7 +71,13 @@ async function signsInAfterSomebodyLeft() {
       for (let i = 0; i < 400 && !(await so()); i++) await new Promise((done) => setTimeout(done, 25));
       return so();
     };
-    const me = (signal?: AbortSignal) => fetch(new URL("/api/me", url), { signal, headers: { Host: "scores.example.com" } }).catch(() => {});
+    // About one request in 60 fails inside Miniflare on a busy machine, before our program gets it. The answer then names a file of Miniflare, and the request goes out again.
+    const me = async (signal?: AbortSignal) => {
+      for (let i = 0; i < 20; i++) {
+        const said = await fetch(new URL("/api/me", url), { signal, headers: { Host: "scores.example.com" } }).then((answer) => answer.text()).catch(() => "");
+        if (!said.includes("/miniflare/dist/")) return;
+      }
+    };
     const leaves = new AbortController();
     const first = me(leaves.signal);
     if (!(await until(async () => (await asked()) > 0))) throw new Error("A page never asked the database, so this check says nothing: scripts/starts.ts.");
