@@ -259,7 +259,7 @@ function About({ one, reload }: { one: CrashInfo; reload: () => Promise<void> })
         <p className="crash-name" dir="auto">{titleOf(one)}</p>
         <Says one={one} />
         <Is one={one} />
-        {isRest(one) && <p className="quiet">These are many different crashes that found no place in the list, so only their number is kept. An app takes {CRASHES.fresh} new crashes an hour, and the next ones get a place in the hour after. When the list is full, new ones also get one when you delete or fix others.</p>}
+        {isRest(one) && <p className="quiet">These are many different crashes that found no place in the list, so only their number is kept. A new crash gets no place when the app already took {CRASHES.fresh} new ones in that hour, when {CRASHES.visitor.fresh} new ones came from the same address that day, such as one phone or one home, or when the list is full. If it comes again later, it can still get one.</p>}
         {one.state === "ignored" && <p className="quiet">Its reports aren't counted while it is ignored.</p>}
         <dl className="facts small-facts">
           <div><dt>Kind</dt><dd>{KIND[one.kind] ?? one.kind}</dd></div>

@@ -63,7 +63,7 @@ export function Push() {
                       <Rang days={page.days} />
                     </div>
                   ),
-                  test: change && (() => <Try />),
+                  test: change && (() => <Try groups={groupsOf(setup)} />),
                   settings,
                 }}
               />
@@ -166,15 +166,22 @@ export const saidIn = ({ channel, status, reason }: PushTested["results"][number
 
 const PLAYER = idForm(128);
 
-function Try() {
+const GROUP = /^[A-Za-z0-9_-]{1,32}$/;
+/** The groups of the texts that ring, the first text first. */
+export const groupsOf = ({ templates }: Pick<Rewards, "templates">) => [...new Set(templates.flatMap(({ group, to, off }) => (group && !off && to?.includes("push") ? [group] : [])))];
+
+function Try({ groups }: { groups: string[] }) {
   const { at } = useApp();
   const [player, setPlayer] = useState("");
+  const [group, setGroup] = useState(groups[0] ?? "");
   const [asked, setAsked] = useState(false);
   const [said, setSaid] = useState<PushTested["results"]>();
   const id = player.trim();
   const wrong = id && !PLAYER.test(id) ? "This is not a player id." : undefined;
+  const channel = group.trim();
+  const wrongGroup = channel && !GROUP.test(channel) ? "Use 1 to 32 letters, numbers, _ or -." : undefined;
   const ring = useAct(async () => {
-    const { results } = await api<PushTested>(`${at}/push/test`, { method: "POST", body: { player: id } });
+    const { results } = await api<PushTested>(`${at}/push/test`, { method: "POST", body: { player: id, ...(channel && { group: channel }) } });
     setAsked(false);
     setSaid(results);
     return results;
@@ -182,9 +189,10 @@ function Try() {
   return (
     <Part sign="testApp" title="Ring your own device" alone>
       <p className="quiet">Say yes to push in your game first. Then this rings on every device that you have there, with a text of ours. An app can send 20 tests an hour.</p>
-      <form className="ask" onSubmit={(e: FormEvent) => (e.preventDefault(), id && !wrong && setAsked(true))}>
+      <form className="stack" onSubmit={(e: FormEvent) => (e.preventDefault(), id && !wrong && !wrongGroup && setAsked(true))}>
         <Field label="Your player id" hint="Your own id for the player. Never an email address." className="mono" autoComplete="off" autoCapitalize="none" spellCheck={false} value={player} onChange={(to) => (setPlayer(to), setSaid(undefined))} wrong={wrong} />
-        <Button type="submit" disabled={!id || !!wrong}>Send a test</Button>
+        <Field label="Group (optional)" hint={<>On Android, this is the ID of the notification channel in your game. Without it the test uses the default channel, so it can arrive silently. {groups.length > 1 && `Your texts use ${groups.join(", ")}. `}<a href="/docs/push#android">How Android decides</a></>} className="mono" autoComplete="off" autoCapitalize="none" spellCheck={false} value={group} onChange={(to) => (setGroup(to), setSaid(undefined))} wrong={wrongGroup} />
+        <div><Button type="submit" disabled={!id || !!wrong || !!wrongGroup}>Send a test</Button></div>
       </form>
       <div aria-live="polite">
         {said && !said.length && <p>Nothing rang. This player said no to push, or was never asked, or has no device here.</p>}

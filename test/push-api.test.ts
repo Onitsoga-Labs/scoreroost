@@ -89,6 +89,10 @@ describe("a whole app from one setup file", () => {
     expect((await ask("PUT", at, secret, { news: true })).body).toMatchObject({ push: true, news: true, language: "de", zone: "Europe/Berlin", devices: [{ id, channel: "fcm", app: PROJECT }] });
     expect(JSON.stringify((await ask("GET", at, secret)).body)).not.toContain("made-up-phone-token");
     expect((await ask("POST", "/push/test", secret, { player: "u_ann" })).body).toEqual({ results: [{ id, channel: "fcm", status: 200, reason: "sent" }] });
+    // With a group it rings in that channel of the game, and without one in the default channel.
+    expect((await ask("POST", "/push/test", secret, { player: "u_ann", group: "turns" })).body.results).toMatchObject([{ reason: "sent" }]);
+    expect(shown(asked).slice(-2).map(({ android }) => android.notification.channel_id)).toEqual([undefined, "turns"]);
+    expect((await ask("POST", "/push/test", secret, { player: "u_ann", group: "no spaces" })).body.error).toBe("bad_request");
 
     // A guest of the game in a browser, with the key of the copy.
     const guest = await guestOf(made);
@@ -126,7 +130,7 @@ describe("a whole app from one setup file", () => {
     expect((await mine(made, "POST", "/opened", guest.secret, { news: 1 })).body).toEqual({ counted: true });
     for (const no of ["DNT", "Sec-GPC"]) expect((await mine(made, "POST", "/opened", guest.secret, { news: 1 }, { [no]: "1" })).body).toEqual({ counted: false });
     const { days } = (await ask("GET", "/push/stats?days=1", secret)).body;
-    expect(Object.fromEntries(days.map(({ kind, sent, opened }: any) => [kind, [sent, opened]]))).toEqual({ direct: [1, 0], news: [1, 1], server: [2, 1], test: [1, 0] });
+    expect(Object.fromEntries(days.map(({ kind, sent, opened }: any) => [kind, [sent, opened]]))).toEqual({ direct: [1, 0], news: [1, 1], server: [2, 1], test: [2, 0] });
     expect(await page(ann, "GET", `/${app.id}/push`)).toEqual({ status: 200, body: { on: true, days, keys: expect.arrayContaining([{ channel: "web", names: [], wrong: null }, { channel: "fcm", names: [PROJECT], wrong: null }]) } });
 
     // One text off, the news off, and then all of it. The copy of the player has no trace of the phone any more.

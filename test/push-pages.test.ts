@@ -232,12 +232,21 @@ describe("the page Push", () => {
     expect(sent()).toMatchObject([{ url: "/api/apps/a1/push/test", body: { player: "u_1" } }]);
     const said = words(test.out);
     for (const text of ["only that shows if it rang", "sandbox: true", "This address is over", "refused with 418"]) expect(said, text).toContain(text);
+    // The channel on Android. It starts with the one of the first text that rings.
+    input(test.out, "Group (optional)").onChange("no spaces");
+    await settle();
+    expect(input(test.out, "Group (optional)").wrong).toBeTruthy();
+    input(test.out, "Group (optional)").onChange("turns");
+    await settle();
     answer = () => ({ results: [] });
     submit(test.out);
     await settle();
     one(test.out, "Ask").props.onYes();
     await settle();
     expect(words(test.out)).toContain("Nothing rang.");
+    expect(sent().at(-1)!.body).toEqual({ player: "u_1", group: "turns" });
+    const text = (group: string | null, to: string[], off = false) => ({ group, to, off });
+    expect(pages.groupsOf({ templates: [text(null, ["push"]), text("inbox", ["inbox"]), text("old", ["push"], true), text("turns", ["push"]), text("turns", ["inbox", "push"])] } as any)).toEqual(["turns"]);
   });
 });
 

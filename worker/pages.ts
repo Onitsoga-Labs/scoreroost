@@ -707,7 +707,7 @@ pages.post("/:app/push/test", can("manage"), live, small, async (c) => {
   const asked = await body(c, pushTest);
   if ("no" in asked) return asked.no;
   await noted(c, "push.test");
-  return answer(c, await object(c).testPush(asked.ok.player, asked.ok.device, c.var.app.room));
+  return answer(c, await object(c).testPush(asked.ok.player, asked.ok.device, c.var.app.room, asked.ok.group));
 });
 
 /* Crash reports and A/B tests: app-object/crash.ts and experiment.ts. Their settings go through the setup. A stranger can write what is in a report, so no agent gets one. */

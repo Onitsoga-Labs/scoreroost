@@ -40,6 +40,6 @@ export function forAgent(app: { id: string; name: string }, at: string, crashes:
     ...crashes.map((one) => about(one, at, many ? 1 : 3)),
     `## When you're done`,
     "Tell me the cause, what you changed, and which version of the game will have the fix.",
-    `If you're connected to ScoreRoost over MCP, the tool \`crashes\` has the newest counts: \`{ "app": "${app.id}", "do": "list", "crash": "${first!.crash}" }\`. Once I say that the version with the fix is out, mark ${many ? "each one" : "it"} with \`"do": "fixed"\` and \`"fixed_in"\`. Without MCP, I mark ${many ? "them" : "it"} myself.`,
+    `If you're connected to ScoreRoost over MCP, the tool \`crashes\` has the newest counts (if you don't have that tool, I need to reconnect you): \`{ "app": "${app.id}", "do": "list", "crash": "${first!.crash}" }\`. Once I say that the version with the fix is out, mark ${many ? "each one" : "it"} with \`"do": "fixed"\` and \`"fixed_in"\`. Without MCP, I mark ${many ? "them" : "it"} myself.`,
   ].join("\n\n")}\n`;
 }

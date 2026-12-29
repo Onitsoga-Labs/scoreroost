@@ -704,12 +704,12 @@ export class AppObject extends DurableObject<Env> {
     return key ? { key: key.ids.public_key! } : { refused: "part_off" as const, part: "push" as const, message: "Push in browsers is off. Turn on `web` in `messages.push` of the setup, or save the setup again if it's on already." };
   }
   /** Rings now on the devices of one player. */
-  async testPush(id: string, device: string | undefined, budget: Room) {
+  async testPush(id: string, device: string | undefined, budget: Room, group: string | null = null) {
     this.store.call();
     const over = overBudget(this.store, budget, this.store.now());
     const wipes = this.#wipes;
     if (over) return over;
-    const said = await testPush(this.env, this.ctx.id.name!, this.store, id, device, () => wipes !== this.#wipes);
+    const said = await testPush(this.env, this.ctx.id.name!, this.store, id, device, group, () => wipes !== this.#wipes);
     if (wipes === this.#wipes) await this.#keep(); // A key that works again brings what waited for it.
     return said;
   }

@@ -1,7 +1,7 @@
 import { runDurableObjectAlarm } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type AppObject, appObject } from "../worker/app-object";
+import type { AppObject } from "../worker/app-object";
 import { countEvent } from "../worker/app-object/score";
 import { roomOver } from "../worker/app-object/rooms";
 import type { Store } from "../worker/app-object/store";
@@ -29,7 +29,7 @@ const read = (object: AppObject, id: string, asked: object = ALL, reader: object
 it("steps in the alarm of the app", async () => {
   const { game } = await filled(BRACKET, 2);
   await inApp(game, (store) => store.change(store.now(), () => (store.all("UPDATE meta SET clock = ?", START - Date.now()), (store.offset = START - Date.now()))));
-  await runDurableObjectAlarm(appObject(env, game.app));
+  await inApp(game, (_, object) => object.alarm()); // Not by its timer, which can have gone off just before.
   await inApp(game, (store) => expect(cupNow(store)).toMatchObject({ state: "running", round: 1 }));
 });
 

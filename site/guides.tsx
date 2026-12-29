@@ -2884,6 +2884,14 @@ const mcp: Page = {
         Your own role is the limit. An agent of a member can't do what only an owner or an admin can. To change the permission, connect the agent again and pick another one.
       </p>
 
+      <h2 id="again">When the agent has to sign in again</h2>
+      <p>
+        An agent renews its sign-in by itself, and an update of your copy doesn't end it. It has to sign in again after 90 days without a renewal, and when it sends an old sign-in that was used before. Then your copy ends its access, because somebody could have copied it. That can happen when the same agent is open in two windows. Connect it again, and nothing else is lost.
+      </p>
+      <p>
+        After an update, your copy can have new tools. An agent that stays connected may only see them after you connect it again.
+      </p>
+
       <h2 id="confirm">What the agent has to ask you first</h2>
       <p>
         Some calls are refused until the agent says that you agreed. The refusal says what will happen, with the names and numbers, and tells the agent to ask you. After your yes, it sends the same call again with <code>person_agreed</code>. These work that way:

@@ -362,6 +362,9 @@ export const push: Page = {
       <p>
         While your game is open, Android shows nothing by itself, so read the inbox. A press on a push opens your game, with <code>kind</code> in the extras of its intent, and <code>news</code> with the number of a news. A <code>group</code> of a message is the ID of a notification channel. Create that channel in your app first.
       </p>
+      <p>
+        The channel decides if a push makes a sound or slides down over the screen. Without a <code>group</code>, or with a channel that your app never created, Android uses the default channel, and the push can arrive silently. Give a channel high importance if its pushes should slide down. Your app can't raise that later, only the player can, so for a higher importance you need a channel with a new ID.
+      </p>
 
       <h2 id="apple">An iPhone, iPad or Mac app</h2>
       <p>

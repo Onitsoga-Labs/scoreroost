@@ -646,7 +646,7 @@ export type NewsList = { news: NewsLine[]; gift_rows: { signed_in: number; every
 /**
  * GET /api/apps/:app/push → PushPage, for everybody in the studio. `days`: the last 30, the oldest first, and only kinds that something happened to.
  * GET …/push/reach → { players, devices }: how many said yes to news by push, for who may `boards`. It reads every player, so ask it only before news goes out.
- * POST …/push/test { player, device? } → PushTested, for who may `manage`. It rings at once. No line means that the player gave no yes or has no device. 429 slow_down after 20 in an hour. 409 part_off, player_restricted. 404 no_player.
+ * POST …/push/test { player, device?, group? } → PushTested, for who may `manage`. It rings at once. No line means that the player gave no yes or has no device. 429 slow_down after 20 in an hour. 409 part_off, player_restricted. 404 no_player.
  */
 /** `on`: push is on in the setup. `names`: the bundle IDs or the project, and none for browsers. `wrong`: why Apple or Google refused the key last, until it works again. */
 export type PushPage = PushCounts & { on: boolean; keys: { channel: DeviceLine["channel"]; names: string[]; wrong: string | null }[] };

@@ -172,7 +172,7 @@ export const health: Page = {
       <h3 id="crash-limits">Limits</h3>
       <ul className="points">
         <li>
-          One visitor can send up to {CRASHES.visitor.hour} reports an hour, and {CRASHES.visitor.fresh} new crashes a day. A copy with little room takes fewer. In a test app, one visitor can send up to 30 a minute, and the limits of the app still apply.
+          One visitor can send up to {CRASHES.visitor.hour} reports an hour, and {CRASHES.visitor.fresh} new crashes a day. More new ones are counted under <code>other</code>. One visitor is one IP address or one home network, so a home or an office counts as one. A copy with little room takes fewer. In a test app, one visitor can send up to 30 a minute, and the limits of the app still apply.
         </li>
         <li>
           An app takes {CRASHES.hour.least} to {CRASHES.hour.most.toLocaleString("en")} reports an hour, depending on how much room your copy has. From 100 reports a day, a count is an estimate.

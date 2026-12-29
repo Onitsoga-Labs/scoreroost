@@ -68,8 +68,8 @@ async function noteKeys(env: Env, keys: PushKey[], wrong: Map<string, string>, c
   }
 }
 
-/** Rings at once on the devices of one player, with a text of ours, so that the developer sees what Apple or Google says. */
-export async function testPush(env: Env, app: string, store: Store, id: string, device: string | undefined, gone: () => boolean): Promise<Refusal | PushTested> {
+/** Rings at once on the devices of one player, with a text of ours, so that the developer sees what Apple or Google says. `group` is the channel on Android: without it the test sounds and shows as the default one does, and not as their messages. */
+export async function testPush(env: Env, app: string, store: Store, id: string, device: string | undefined, group: string | null, gone: () => boolean): Promise<Refusal | PushTested> {
   if (!pushOf(store)) return { refused: "part_off", part: "push" };
   const player = numberOf(store, id);
   if (player === undefined) return { refused: "no_player" };
@@ -84,7 +84,7 @@ export async function testPush(env: Env, app: string, store: Store, id: string, 
   const keys = await keysOf(env, app, store);
   if (gone()) return { results: [] };
   const all = devicesOf(store, player).filter((one) => device === undefined || one.id === device).map((one) => ({ device: one, key: keyOf(keys, one) }));
-  const ring: Ring = { title: "Test", text: "Push works on this device.", picture: null, icon: null, group: null, sound: true, badge: null, tag: "test", ends: now + HOUR, calm: false, about: { kind: "test" }, data: null, opens: pushOf(store)?.web_open ?? null };
+  const ring: Ring = { title: "Test", text: "Push works on this device.", picture: null, icon: null, group, sound: true, badge: null, tag: "test", ends: now + HOUR, calm: false, about: { kind: "test" }, data: null, opens: pushOf(store)?.web_open ?? null };
   const calls = all.flatMap(({ device, key }) => (key ? [{ device, key, ring }] : []));
   const said = await sendAll(calls, { db: env.DB, app, origin: store.origin, take: () => true, gone });
   if (gone()) return { results: [] };

@@ -71,7 +71,7 @@ gamePush.post("/:key/push/opened", small, async (c) => {
 
 serverPush.post("/push/test", small, async (c) => {
   const body = read(c, pushTest, await json(c));
-  return "no" in body ? body.no : answer(c, await object(c).testPush(body.ok.player, body.ok.device, c.var.app.room));
+  return "no" in body ? body.no : answer(c, await object(c).testPush(body.ok.player, body.ok.device, c.var.app.room, body.ok.group));
 });
 
 serverPush.get("/push/stats", async (c) => {

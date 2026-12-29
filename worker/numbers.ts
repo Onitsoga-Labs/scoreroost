@@ -108,9 +108,9 @@ export const PLAYER_CARDS = { game: 20, server: 50, goals: 6, numbers: 4 };
 export const RECENT = { players: { least: 1, most: 100, usual: 20 }, days: { least: 1, most: 90, usual: 7 }, together: 16, again_minutes: 60 };
 /**
  * Crash reports: worker/app-object/crash.ts. `bytes`: of one report. `message`, `stack` and `lines`: what is kept of one. `groups`: crashes that are not the same, and `fresh` new ones in an hour.
- * `hour`: reports of one app in an hour. `visitor`: reports of one address in an hour, never more than one `part` of those of the app, and `fresh` new crashes a day. `kinds`: pairs of version and platform on one day. `samples`: whole reports of one crash, each of another version.
+ * `hour`: reports of one app in an hour. `visitor`: reports of one address in an hour, never more than one `part` of those of the app, and `fresh` new crashes a day: one phone often fails in several ways at once, and a home or an office shares an address. `kinds`: pairs of version and platform on one day. `samples`: whole reports of one crash, each of another version.
  */
-export const CRASHES = { bytes: 16 * 1024, message: 300, stack: 4000, lines: 40, groups: 200, fresh: 10, hour: { least: 20, most: 1000 }, visitor: { hour: 20, part: 5, fresh: 2 }, kinds: 20, samples: 3 };
+export const CRASHES = { bytes: 16 * 1024, message: 300, stack: 4000, lines: 40, groups: 200, fresh: 10, hour: { least: 20, most: 1000 }, visitor: { hour: 20, part: 5, fresh: 5 }, kinds: 20, samples: 3 };
 /** How long a group of crashes stays with its counts, after its last report, and the sample report of each. */
 export const CRASH_DAYS = { counts: 90, sample: 30 };
 /**

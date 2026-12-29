@@ -118,28 +118,33 @@ describe("a report of a game", () => {
     expect(await listed(busy)).toEqual([]);
   });
 
-  it("counts for one visitor a few times an hour, by /48 for IPv6, and a third new crash goes to `other`", async () => {
+  it("counts for one visitor a few times an hour, by /48 for IPv6, and one new crash too many goes to `other`", async () => {
     atTen();
     noMinute();
     const made = await newApp("crash visitor");
-    for (const letter of ["a", "b", "c", "d"]) await crash(made, other(letter), { from: "2001:db8:1:1::1" });
-    expect((await listed(made)).map(({ crash, count }) => [crash === "other", count]).sort()).toEqual([[false, 1], [false, 1], [true, 2]]);
+    // One an hour: with little room a visitor sends only a few in the same one.
+    for (const letter of "abcdxyz".slice(0, CRASHES.visitor.fresh + 2)) {
+      vi.setSystemTime(Date.now() + HOUR);
+      await crash(made, other(letter), { from: "2001:db8:1:1::1" });
+    }
+    expect((await listed(made)).map(({ crash, count }) => [crash === "other", count]).sort()).toEqual([...Array(CRASHES.visitor.fresh).fill([false, 1]), [true, 2]]);
     const total = async () => (await listed(made)).reduce((all, { count }) => all + count, 0);
+    const before = (await total()) - 1; // The last one came in this hour.
     // The same house, with another network of it.
     for (let i = 0; i < 40; i++) expect((await crash(made, other("a"), { from: "2001:db8:1:2::9" })).status).toBe(204);
     const most = await total();
-    expect(most).toBeGreaterThanOrEqual(4);
-    expect(most).toBeLessThanOrEqual(CRASHES.visitor.hour);
+    expect(most - before).toBeGreaterThanOrEqual(4);
+    expect(most - before).toBeLessThanOrEqual(CRASHES.visitor.hour);
     await crash(made, other("a"), { from: "2001:db8:2::1" });
     expect(await total()).toBe(most + 1);
     // The next hour gives reports back, and the new crashes only the next day.
     vi.setSystemTime(Date.now() + HOUR);
     await crash(made, other("e"), { from: "2001:db8:1:1::1" });
     expect(await total()).toBe(most + 2);
-    expect(await listed(made)).toHaveLength(3);
+    expect(await listed(made)).toHaveLength(CRASHES.visitor.fresh + 1);
     vi.setSystemTime(Date.now() + DAY);
     await crash(made, other("e"), { from: "2001:db8:1:1::1" });
-    expect(await listed(made)).toHaveLength(4);
+    expect(await listed(made)).toHaveLength(CRASHES.visitor.fresh + 2);
   });
 
   it("keeps the new crashes of one visitor few when many come at the same moment", async () => {
@@ -147,6 +152,9 @@ describe("a report of a game", () => {
     noMinute();
     const made = await newApp("crash at once");
     await Promise.all([..."abcdefghijkl"].map((letter) => crash(made, other(letter))));
+    // With little room a visitor sends only a few in an hour.
+    vi.setSystemTime(Date.now() + HOUR);
+    await Promise.all([..."opqrstuvwxyz"].map((letter) => crash(made, other(letter))));
     const groups = await listed(made);
     expect(groups.filter(({ crash }) => crash !== "other")).toHaveLength(CRASHES.visitor.fresh);
     // Another visitor still finds room, and a report of a known crash uses up nothing.

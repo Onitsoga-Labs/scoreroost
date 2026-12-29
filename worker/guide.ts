@@ -4921,7 +4921,7 @@ const sent = await fetch("{api}/v1/messages", {
 const test = await fetch("{api}/v1/push/test", {
   method: "POST",
   headers: { Authorization: \`Bearer \${process.env.SCOREROOST_KEY}\`, "Content-Type": "application/json" },
-  body: JSON.stringify({ player: "u_1001" }),
+  body: JSON.stringify({ player: "u_1001", group: "turns" }), // The group of the message that you want to try.
 }).then((r) => r.json());
 // test.results has a line for each device: { id, channel, status, reason }.
 \`\`\`
@@ -4930,6 +4930,8 @@ const test = await fetch("{api}/v1/push/test", {
 - No line: the player gave no yes, or has no device.
 - \`no_key\`: no key of the studio is for this app any more. \`silent\`: no response came. Another reason is a word of Apple or Google, or the status. A device that they refuse is removed.
 - An app can send 20 tests an hour.
+- On Android, \`group\` is the ID of a notification channel, and the channel decides if a push makes a sound or slides down over the screen. A test without \`group\`, or with a channel that the game never made, uses the default channel. So it can arrive silently although your own messages don't.
+- Make each channel in the game before the first push, with the importance that it needs: high slides down. An app can't raise the importance of a channel later, only the player can. For a higher one, make a channel with a new ID and use that as \`group\`.
 
 \`push_stats\` shows an agent what rang, and so does \`GET {api}/v1/push/stats?days=30\` with a key that reads: for each UTC day and kind \`sent\`, \`failed\`, \`dropped\` and \`opened\`. A message that the player saw in the open game counts as \`sent\`, although nothing rang: the numbers never say who was playing. \`wrong\` in \`push_stats\` says why Apple or Google refused a key.
 
@@ -6725,7 +6727,7 @@ addEventListener("unhandledrejection", (event) => saidYes() && reportCrash(event
 
 ## What is counted
 
-- One visitor can send up to ${CRASHES.visitor.hour} reports an hour, and ${CRASHES.visitor.fresh} new crashes a day. A copy with little room takes fewer. In a test app one visitor can send up to 30 a minute, and the limits of the app still apply.
+- One visitor can send up to ${CRASHES.visitor.hour} reports an hour, and ${CRASHES.visitor.fresh} new crashes a day. More new ones are counted under \`other\`. One visitor is one IP address or one home network, so a home or an office counts as one. A copy with little room takes fewer. In a test app one visitor can send up to 30 a minute, and the limits of the app still apply.
 - An app takes ${CRASHES.hour.least} to ${CRASHES.hour.most} reports an hour, by how much room your copy has. It keeps ${CRASHES.groups} crashes. When all places are taken, the one that matters least goes.
 - An app takes ${CRASHES.fresh} new crashes an hour. More than that are counted under \`other\` until the next hour.
 - What finds no place is counted under \`other\`, without a text.

@@ -501,7 +501,7 @@ const gameInboxPath = z.strictObject({ key: z.string(), message: s.messageId });
 const gameNewsPath = z.strictObject({ key: z.string(), news: s.messageId });
 const ID_NOTES = { message: "The `id` of the message.", news: "The `id` of the news." };
 const GAME_ID_NOTES = { ...ID_NOTES, key: "A live public key of the app." };
-const MESSAGE_FIELDS = "`title` (up to 80 characters) and `text` (up to 500) are each one text, or an object with one for each language, such as `{ \"en\": \"Hi\", \"de\": \"Hallo\" }`. You can add `icon` (the name of a drawing, or an icon that you uploaded), `picture` (`picture:` and the id of a banner that you uploaded for this app), a `group` for your own filter, `data` (small values that only your game reads) and a `gift` of 1 to 5 parts: `{ currency, amount }` or `{ item, amount }`. If it rings, `sound: false` leaves out the sound, but on Android the notification channel in your game decides. No email or IP address.";
+const MESSAGE_FIELDS = "`title` (up to 80 characters) and `text` (up to 500) are each one text, or an object with one for each language, such as `{ \"en\": \"Hi\", \"de\": \"Hallo\" }`. You can add `icon` (the name of a drawing, or an icon that you uploaded), `picture` (`picture:` and the id of a banner that you uploaded for this app), a `group` for your own filter, which is also the ID of the notification channel on Android, `data` (small values that only your game reads) and a `gift` of 1 to 5 parts: `{ currency, amount }` or `{ item, amount }`. If it rings, `sound: false` leaves out the sound, but on Android the notification channel in your game decides. No email or IP address.";
 const NEWS_NOTES = {
   message: MESSAGE_FIELDS,
   segment: "The key of a player segment, to reach only the players in it. Left out or `null`, everybody. Not together with a `gift`.",
@@ -3694,8 +3694,8 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         by: ["secret"],
         body: s.pushTest,
         maxKb: 4,
-        notes: { player: "Your id of the player. Use your own account.", device: "The `id` of one device. Left out, all of the player's devices." },
-        example: { body: { player: "u_1001" }, answer: { results: [{ id: DEVICE_ID, channel: "fcm", status: 200, reason: "sent" }] } },
+        notes: { player: "Your id of the player. Use your own account.", device: "The `id` of one device. Left out, all of the player's devices.", group: "The `group` of the message that you want to try. On Android it's the ID of the notification channel. Left out, the test goes to the default channel." },
+        example: { body: { player: "u_1001", group: "turns" }, answer: { results: [{ id: DEVICE_ID, channel: "fcm", status: 200, reason: "sent" }] } },
         reasons: ["bad_request", "too_large", "no_player", "player_restricted", "part_off", "over_budget", "slow_down"],
       },
       {

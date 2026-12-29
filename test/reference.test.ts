@@ -42,6 +42,7 @@ import { liveApp, madeStudio, secretFor, worker } from "./agent";
 import { accountFile, askedOfGoogle, giveGoogleKey } from "./google";
 import { part, png } from "./picture-files";
 import { limitRows, room } from "./room";
+import { alarmsByOurClock } from "./wait";
 
 const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 const ask = async (path: string, init: RequestInit = {}, base = "https://scoreroost.test") => {
@@ -59,9 +60,10 @@ type Made = Awaited<ReturnType<typeof newApp>>;
 
 // The examples name one moment, so the clock stands still there for the whole file.
 // Nothing leaves the test: a webhook of the examples is answered here.
-beforeAll(() => {
+beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(EXAMPLE_NOW));
+  await alarmsByOurClock(env.APPS.getByName("alarms"));
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => (input === RULES_HOOK ? judge(JSON.parse(String(init!.body)).type) : null) ?? askedOfGoogle(input as string, init) ?? (String(input).startsWith("https://fcm.") ? Response.json({ name: "made-up" }) : new Response(null, { status: 204 })));
 });
 afterAll(() => {

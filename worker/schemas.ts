@@ -1691,7 +1691,7 @@ export type PushDevice = z.output<typeof pushDevice>;
 export const pushDeviceId = z.string().regex(/^[\w-]{32}$/);
 /** A player opened a news, or a message of this kind, from the push. */
 export const pushOpened = z.strictObject({ news: z.int().min(1).optional(), kind: z.enum([...TRIGGERS, "direct"]).optional() }).refine(({ news, kind }) => (news === undefined) !== (kind === undefined), "Send `news` or `kind`, and only one of them.");
-export const pushTest = z.strictObject({ player: playerId, device: pushDeviceId.optional() });
+export const pushTest = z.strictObject({ player: playerId, device: pushDeviceId.optional(), group: messageLook.group.unwrap().optional() });
 export const pushStatsPart = z.strictObject({ days: z.coerce.number().int().min(1).max(90).default(30) });
 /* Social. */
 /** An invite to play, and a link that a player shares. `data` reaches other players, so it is codes only. */
