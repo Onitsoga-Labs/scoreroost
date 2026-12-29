@@ -44,7 +44,7 @@ export const moduleRooms: Page = {
         In a module room, one function of yours decides everything that happens. A player's message goes to it, and it says what to remember, who gets which message and when the clock rings. ScoreRoost sends the players nothing by itself.
       </p>
       <p>
-        Use it when a match needs its own messages or its own order of turns. If <a href="/docs/rooms">live rooms</a> can run your game and your server only has to <a href="/docs/match-rules">check each move</a>, that's less to write. One real game has played test matches in module rooms on Cloudflare's real network. No game runs its live matches in them yet.
+        Use it when a match needs its own messages or its own order of turns. If <a href="/docs/rooms">live rooms</a> can run your game and your server only has to <a href="/docs/match-rules">check each move</a>, that's less to write. One real game runs its live matches in module rooms, since December 2026.
       </p>
       <ForAdults of="module_rooms" />
 
