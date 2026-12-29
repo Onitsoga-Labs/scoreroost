@@ -3,7 +3,8 @@ import { Link, useParams } from "react-router";
 import { DAY, HISTORY_DAYS, MINUTE, minuteName } from "../../worker/app-object/day";
 import type { KeyLine, OpsApp, OpsAppInfo, OpsApps } from "../../worker/contract";
 import { api, useData } from "../api";
-import { Button, Empty, Field, Id, Loaded, Meter, Page, Part, Pick, State, When, Wrong, LastCame, count, useTell } from "../ui";
+import { Words, why } from "../app";
+import { Button, Empty, Field, Fold, Icon, Id, Loaded, Meter, Page, Part, Pick, State, When, Wrong, LastCame, count } from "../ui";
 import { KeyFor } from "../keys";
 import "./desk.css";
 import { AuditTable, Behind, Risk, Scroll, Status, StudioId, about, bytes, num, useSend } from "./kit";
@@ -41,7 +42,6 @@ const People = () => (
 /** Back to any minute of the last 30 days. The server saves a copy of that minute first, which then stands in the list above. */
 function Minute({ app, path, reload }: { app: OpsAppInfo; path: string; reload: () => void }) {
   const [typed, setTyped] = useState("");
-  const tell = useTell();
   const now = Date.now();
   const from = Math.max(now - HISTORY_DAYS * DAY, app.created) + MINUTE;
   const time = new Date(typed).getTime();
@@ -72,9 +72,9 @@ function Minute({ app, path, reload }: { app: OpsAppInfo; path: string; reload: 
           title={`Restore ${app.name} to ${utc}?`}
           yes="Restore it"
           typed={app.name}
+          says={`${app.name} is back to how it was at ${utc}.`}
           run={async () => {
             await api(`${path}/restore`, { method: "POST", body: { date: minuteName(time) } });
-            tell("The app is restored.");
             setTyped("");
             reload();
           }}
@@ -134,7 +134,7 @@ export function AppList() {
                         <th scope="col" className="n">Events today</th>
                         <th scope="col">Used today</th>
                         <th scope="col" className="n">Refused today</th>
-                        <th scope="col" className="n">Cost</th>
+                        <th scope="col" className="n">Cost today</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -145,7 +145,7 @@ export function AppList() {
                           {num("Events today", app.events)}
                           <Used of={usedOf(app)} />
                           {num("Refused today", app.refused)}
-                          <td className="n" data-name="Cost">{about(app.cost)}</td>
+                          <td className="n" data-name="Cost today">{about(app.cost)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -176,7 +176,6 @@ export function AppPage() {
 }
 
 function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: () => void }) {
-  const tell = useTell();
   const send = useSend();
   const gone = app.status === "deleting";
   const days = dayLines(app.days);
@@ -184,48 +183,41 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
   const reasons: Record<string, number> = {};
   for (const day of app.days) for (const [reason, n] of Object.entries(day.reasons)) reasons[reason] = (reasons[reason] ?? 0) + n;
   const { live } = app;
+  const works = app.keys.filter((key) => key.works).length;
   return (
     <>
-      <dl className="facts small-facts">
-        <div><dt>State</dt><dd><Status is={app.status} /></dd></div>
-        <div><dt>App</dt><dd><Id>{app.id}</Id></dd></div>
-        <div><dt>Studio</dt><dd><StudioId>{app.workspace}</StudioId></dd></div>
-        <div><dt>Owner</dt><dd>{app.user ? <Link to={`/ops/developers/${encodeURIComponent(app.user)}`}>open</Link> : "none"}</dd></div>
-        <div><dt>Created</dt><dd><When time={app.created} /></dd></div>
-      </dl>
-      {app.status === "live" && (
-        <div>
-          <Risk
-            label="Suspend app"
-            sign="stop"
-            title={`Suspend ${app.name}?`}
-            yes="Suspend it"
-            run={async () => {
-              await api(path, { method: "PATCH", body: { status: "suspended" } });
-              tell("The app is suspended.");
-              reload();
-            }}
-          >
-            <p>Its secret keys are refused from the next request, so its game cannot send scores. Nothing is removed, and you can resume it.</p>
-          </Risk>
-        </div>
-      )}
       {app.status === "suspended" && (
-        <div className="stack">
-          <div>
-            <Button icon="check" {...send.button} onClick={() => send.act(path, { status: "live" }, () => (tell("The app is live again."), reload()), "PATCH")}>Resume app</Button>
+        <div className="note bad">
+          <Icon name="warning-circle" />
+          <div className="stack tight">
+            <p><b>This app is suspended.</b> Its secret keys are refused, so its game can't send scores.</p>
+            <div>
+              <Button icon="check" {...send.button} onClick={() => send.act(path, { status: "live" }, `${app.name} is live again.`, reload, "PATCH")}>Resume app</Button>
+            </div>
           </div>
         </div>
       )}
-      <Part sign="clock" title="Now">
-        {live ? <dl className="facts">
-          <div><dt>Server events, last minute</dt><dd>{count(live.last_minute)}</dd></div>
-          <div><dt>Server events, last hour</dt><dd>{live.last_hour >= 100 ? "100 or more" : count(live.last_hour)}</dd></div>
-          <div><dt>Last event</dt><dd><LastCame time={live.last_event_at} /></dd></div>
-          <div><dt>Next timer</dt><dd><When time={live.next_timer} never="none" /></dd></div>
-        </dl> : <p className="quiet">{gone ? "The app is being deleted." : "The app did not answer. The errors page says why."}</p>}
-      </Part>
-      <Part sign="limit" title="Spending limits">
+      <dl className="facts small-facts">
+        <div><dt>State</dt><dd><Status is={app.status} /></dd></div>
+        <div><dt>Studio</dt><dd><StudioId>{app.workspace}</StudioId></dd></div>
+        <div><dt>Owner</dt><dd>{app.user ? <Link to={`/ops/developers/${encodeURIComponent(app.user)}`}>Open their page</Link> : "none"}</dd></div>
+        <div><dt>Created</dt><dd><When time={app.created} /></dd></div>
+        <div><dt>App id</dt><dd><Id>{app.id}</Id></dd></div>
+      </dl>
+      <Part sign="clock" title="Today">
+        <dl className="facts">
+          <div><dt>Events</dt><dd>{count(app.events)}</dd></div>
+          <div><dt>Refused</dt><dd>{count(app.refused)}</dd></div>
+          {live && (
+            <>
+              <div><dt>Last event</dt><dd><LastCame time={live.last_event_at} /></dd></div>
+              <div><dt>Server events, last minute</dt><dd>{count(live.last_minute)}</dd></div>
+              <div><dt>Server events, last hour</dt><dd>{live.last_hour >= 100 ? "100 or more" : count(live.last_hour)}</dd></div>
+              <div><dt>Next background run</dt><dd><When time={live.next_timer} never="none" /></dd></div>
+            </>
+          )}
+        </dl>
+        {!live && <p className="quiet">{gone ? "The app is being deleted." : "The app did not answer. The errors page says why."}</p>}
         <div className="desk-limit">
           <p>
             <b>{Math.floor(usedOf(app) * 100)}%</b> <span className="quiet">of what it may write today is used.</span>
@@ -233,12 +225,12 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
           <Meter at={usedOf(app)} />
         </div>
       </Part>
-      <Part title="Size">
+      <Part sign="cost" title="Size and cost">
         <dl className="facts">
           <div><dt>Players this month</dt><dd>{count(app.month_players)}</dd></div>
           <div><dt>Rows written today</dt><dd>{count(app.rows)}</dd></div>
           <div><dt>Storage</dt><dd>{bytes(app.storage)}</dd></div>
-          <div><dt>Cost</dt><dd><Link to="/ops/usage">{about(app.cost)}</Link></dd></div>
+          <div><dt>Cost today</dt><dd><Link to="/ops/usage">{about(app.cost)}</Link></dd></div>
         </dl>
         <Behind />
       </Part>
@@ -282,51 +274,22 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
           <p className="quiet">No event in these days.</p>
         )}
       </Part>
-      <Part sign="stop" title="Refused, by reason">
+      <Part sign="stop" title="Refused in the last 30 days">
         {Object.keys(reasons).length ? (
-          <table className="table">
-            <thead>
-              <tr>
-                <th scope="col">Reason</th>
-                <th scope="col" className="n">In the last 30 days</th>
-              </tr>
-            </thead>
-            <tbody>
-              {Object.entries(reasons).sort(([, a], [, b]) => b - a).map(([reason, n]) => (
-                <tr key={reason}>
-                  <td data-name="Reason"><code className="long">{reason}</code></td>
-                  {num("Times", n)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <ul className="holds">
+            {Object.entries(reasons).sort(([, a], [, b]) => b - a).map(([reason, n]) => (
+              <li key={reason}>
+                <div className="stack tight">
+                  {/* The first sentence says what happened. The rest is for the developer, and the docs say it too. */}
+                  <p><Words>{why(reason).split(/(?<=\.) /)[0]!}</Words></p>
+                  <code className="quiet small long">{reason}</code>
+                </div>
+                <b>{n === 1 ? "once" : `${count(n)} times`}</b>
+              </li>
+            ))}
+          </ul>
         ) : (
           <p className="quiet">Nothing was refused.</p>
-        )}
-      </Part>
-      <Part sign="key" title="Secret keys">
-        {app.keys.length ? (
-          <Scroll label="Secret keys">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">For</th>
-                  <th scope="col">Starts with</th>
-                  <th scope="col">Created</th>
-                  <th scope="col">Last used</th>
-                  <th scope="col"><span className="sr">Revoke</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {app.keys.map((key) => (
-                  <Key key={`${key.prefix}${key.created}`} line={key} path={path} reload={reload} />
-                ))}
-              </tbody>
-            </table>
-          </Scroll>
-        ) : (
-          <p className="quiet">This app has no key, so its game cannot send scores yet.</p>
         )}
       </Part>
       <Part sign="backup" title="Backups">
@@ -352,9 +315,9 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
                         title={`Restore ${app.name} to ${backup.date}?`}
                         yes="Restore it"
                         typed={app.name}
+                        says={`${app.name} is back to the copy of ${backup.date}.`}
                         run={async () => {
                           await api(`${path}/restore`, { method: "POST", body: { date: backup.date } });
-                          tell("The app is restored.");
                           reload();
                         }}
                       >
@@ -373,15 +336,60 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
         )}
         {!gone && <Minute app={app} path={path} reload={reload} />}
       </Part>
-      <Part sign="audit" title="Changes" side={<Link to={`/ops/audit?app=${encodeURIComponent(app.id)}`}>Open in the audit</Link>}>
+      <Fold title="Secret keys" side={<span className="quiet small">{works === 1 ? "1 in use" : `${works} in use`}</span>}>
+        {app.keys.length ? (
+          <Scroll label="Secret keys">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th scope="col">Name</th>
+                  <th scope="col">For</th>
+                  <th scope="col">Starts with</th>
+                  <th scope="col">Created</th>
+                  <th scope="col">Last used</th>
+                  <th scope="col"><span className="sr">Revoke</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                {app.keys.map((key) => (
+                  <Key key={`${key.prefix}${key.created}`} line={key} path={path} reload={reload} />
+                ))}
+              </tbody>
+            </table>
+          </Scroll>
+        ) : (
+          <p className="quiet">This app has no key, so its game cannot send scores yet.</p>
+        )}
+      </Fold>
+      <Fold title="Changes">
         {app.trail.length ? <AuditTable lines={app.trail} /> : <p className="quiet">No change is on record.</p>}
-      </Part>
+        <p className="small"><Link to={`/ops/audit?app=${encodeURIComponent(app.id)}`}>Open in the audit</Link></p>
+      </Fold>
+      {app.status === "live" && (
+        <Part sign="stop" title="Stop this app">
+          <p className="quiet">A suspended app keeps its data, and its game can't send scores until you resume it.</p>
+          <div>
+            <Risk
+              label="Suspend app"
+              sign="stop"
+              title={`Suspend ${app.name}?`}
+              yes="Suspend it"
+              says={`${app.name} is suspended.`}
+              run={async () => {
+                await api(path, { method: "PATCH", body: { status: "suspended" } });
+                reload();
+              }}
+            >
+              <p>Its secret keys are refused from the next request, so its game cannot send scores. Nothing is removed, and you can resume it.</p>
+            </Risk>
+          </div>
+        </Part>
+      )}
     </>
   );
 }
 
 function Key({ line, path, reload }: { line: KeyLine; path: string; reload: () => void }) {
-  const tell = useTell();
   return (
     <tr>
       <td data-name="Name"><b className="long">{line.name}</b></td>
@@ -397,9 +405,9 @@ function Key({ line, path, reload }: { line: KeyLine; path: string; reload: () =
               label="Revoke"
               title={`Revoke the key ${line.name}, ${line.prefix}?`}
               yes="Revoke it"
+              says={`The key ${line.name} is revoked.`}
               run={async () => {
                 await api(`${path}/keys/revoke`, { method: "POST", body: { name: line.name, prefix: line.prefix } });
-                tell("The key is revoked.");
                 reload();
               }}
             >

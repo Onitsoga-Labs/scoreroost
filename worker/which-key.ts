@@ -12,7 +12,6 @@ export type Kind = "secret" | "public" | "player" | "guest" | "copy" | "ticket";
  * Never a restore, which would lose it. Where the same call can also say yes, its handler asks `noYes`. The limits hold for it as for the others.
  * `comes_back`: a player comes back to a match that runs. It passes when a spending limit is full, or that would decide the match. The app's object refuses it for every other room.
  * `any_version`: a version of the game that is too old may still send it, because the player has paid already. For the same reason it still passes when a limit stops strangers.
- * `comes_back`: a player comes back to a match that runs. It passes when a spending limit is full, or that would decide the match. The app's object refuses it for every other room.
  * `kinds`: which secret keys with fewer rights open it too. A full key opens every call for `secret`. A call that says nothing here is for a full key only.
  * A key that only reads gets no call that makes or gives out a token, a code or a secret, also when that writes nothing: GET /v1/webhooks has the secrets of the webhooks.
  * A key that only sends reads no list, and deletes no player, score or save. For a player whom it can name, it makes a player token and a score card, and an event can change or remove their look and name and answers with their places, streaks and points.

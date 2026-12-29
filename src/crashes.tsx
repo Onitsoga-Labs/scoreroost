@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { CrashInfo, CrashLine, Crashes as List, Rewards } from "../worker/contract";
+import { DAY } from "../worker/app-object/day";
 import { CRASHES, CRASH_DAYS } from "../worker/numbers";
 import { VERSION } from "../worker/versions";
 import { short, useApp } from "./app";
@@ -10,7 +11,8 @@ import "./health.css";
 import { PublicCall } from "./keys";
 import { Turn } from "./player-settings";
 import { Gone, platformName } from "./shared";
-import { Ask, Button, Code, Empty, Field, Go, Icon, Loaded, Meter, Page, Part, Pick, State, When, Wrong, count, useTell } from "./ui";
+import { tell } from "./tell";
+import { Ask, Button, Code, Empty, Field, Fold, Go, Icon, Loaded, Meter, Page, Part, Pick, State, When, Wrong, count } from "./ui";
 
 /*
  * Crashes and errors that a game reports. Every text in here is by a stranger: it shows as plain text, with no HTML, no Markdown and no link made out of it.
@@ -20,7 +22,6 @@ const STATES = { open: "Open", fixed: "Fixed", ignored: "Ignored", all: "All" };
 type Shown = keyof typeof STATES;
 const NONE: Record<Shown, string> = { open: "No open crash", fixed: "No crash is marked as fixed", ignored: "No crash is ignored", all: "No crash yet" };
 const KIND: Record<string, string> = { crash: "Crash", error: "Error" };
-const DAY = 86_400_000;
 const DAYS = 30;
 
 /** Those that found no place. They are many different ones, and only counted. */
@@ -34,17 +35,16 @@ const Is = ({ one: { state, fixed_in, again } }: { one: CrashLine }) =>
 /** The switch of the part. It stands on this page only, so that it is beside what it brings. */
 function OnOff({ on, reload }: { on: boolean; reload: () => Promise<void> }) {
   const { app, at, reload: again } = useApp();
-  const tell = useTell();
   const save = useAct(async (crashes: boolean) => {
     await api(`${at}/setup`, { method: "POST", body: { crashes, check: false } });
     await reload();
     void again();
     tell(crashes ? "Crash reports are on." : "Crash reports are off.", { label: "Undo", run: () => void save.act(!crashes) });
-  });
+  }, null);
   return (
     <div className="turns">
       <Turn id="reports" name="Crash reports" about="Your game can report its crashes and errors, and you see what went wrong, in which version and how often. A report names no player." on={on} needs="crashes" disabled={!app.may.manage || app.status !== "live" || save.busy} onChange={save.act}>
-        {!on && app.for_children && <p className="quiet">This app is made for children, so crash reports stay off. <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></p>}
+        {!on && app.for_children && <p className="quiet">This app is made for children, so crash reports stay off. <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></p>}
         {!app.may.manage && <p className="quiet small">An owner or an admin of {app.workspace.name} can turn them on or off.</p>}
         {save.problem && <Wrong>{save.problem.message}</Wrong>}
       </Turn>
@@ -108,8 +108,8 @@ const None = ({ state }: { state: Shown }) => (
   <Empty sign="crash" title={NONE[state]}>
     {state === "open" ? (
       <>
-        <p className="quiet">A crash shows here a moment after your game reported it. To try it, send this from your own page:</p>
-        <PublicCall end="crashes" lines={sample} />
+        <p className="quiet">A crash shows here a moment after your game reported it.</p>
+        <Fold title="Try it with one call"><PublicCall end="crashes" lines={sample} /></Fold>
         <p><a href="/docs/health">The whole code for your game</a></p>
       </>
     ) : (
@@ -154,18 +154,17 @@ function Lines({ list }: { list: CrashLine[] }) {
 /** Many at once: those that came once, which is what a flood of made-up ones looks like, or all of them. */
 function Clear({ after }: { after: () => Promise<void> }) {
   const { app, at, reload } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState<"all" | "once">();
   const remove = useAct(async (which: "all" | "once") => {
     const { removed } = await api<{ removed: number }>(`${at}/crashes/delete`, { method: "POST", body: { [which]: true } });
     await after();
     void reload();
     setAsked(undefined);
-    tell(removed ? `${count(removed)} ${removed === 1 ? "crash is" : "crashes are"} deleted.` : "No crash fits, so nothing is deleted.");
-  });
+    return removed;
+  }, (removed) => (removed ? `${count(removed)} ${removed === 1 ? "crash is" : "crashes are"} deleted.` : "No crash fits, so nothing is deleted."));
   if (!app.may.clear) return null;
   return (
-    <Part sign="delete" title="Delete many at once">
+    <Fold title="Delete many at once" icon="trash">
       <p className="quiet">Anyone with your public key can send a made-up report. Many crashes that came once can look like that.</p>
       <div className="row">
         <Button kind="danger" onClick={() => setAsked("once")}>Delete those seen once</Button>
@@ -185,7 +184,7 @@ function Clear({ after }: { after: () => Promise<void> }) {
           <p>{asked === "all" ? "This deletes open, fixed and ignored crashes with their counts, not only those shown here. An ignored crash that comes again is new." : "This deletes crashes that came once and that no one marked."} You cannot undo it.</p>
         </Ask>
       )}
-    </Part>
+    </Fold>
   );
 }
 
@@ -291,7 +290,6 @@ function About({ one, reload }: { one: CrashInfo; reload: () => Promise<void> })
 /** What a person says about a crash. */
 function Marks({ one, reload }: { one: CrashInfo; reload: () => Promise<void> }) {
   const { app, at, reload: again } = useApp();
-  const tell = useTell();
   const go = useNavigate();
   const [asked, setAsked] = useState<"fixed" | "delete">();
   const [version, setVersion] = useState("");
@@ -302,14 +300,12 @@ function Marks({ one, reload }: { one: CrashInfo; reload: () => Promise<void> })
     await reload();
     void again(); // The number in the navigation too.
     setAsked(undefined);
-    tell(as.state === "fixed" ? `The crash is fixed in ${as.fixed_in}.` : as.state === "ignored" ? "The crash is ignored." : "The crash is open again.");
-  });
+  }, (_, as) => (as.state === "fixed" ? `The crash is fixed in ${as.fixed_in}.` : as.state === "ignored" ? "The crash is ignored." : "The crash is open again."));
   const remove = useAct(async () => {
     await api(`${at}/crashes/delete`, { method: "POST", body: { crash: one.crash } });
     void again();
-    tell("The crash is deleted.");
     go(`/app/${app.id}/crashes`, { replace: true });
-  });
+  }, () => "The crash is deleted.");
   const live = app.status === "live";
   const close = () => (setAsked(undefined), mark.clear(), remove.clear());
   return (

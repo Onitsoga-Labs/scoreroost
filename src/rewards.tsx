@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode, useRef, useState } from "react";
-import { useLocation, useParams } from "react-router";
+import { Link, useLocation, useParams } from "react-router";
 import { MOST } from "../worker/app-object/day";
 import type { CurrencyLine, GoalLine, Rewards as Setup, StreakLine } from "../worker/contract";
 import { goalKind } from "../worker/goal-words";
@@ -13,7 +13,7 @@ import { useLooks } from "./looks";
 import { Hours, Moment, Rules, hours, momentOf, toMinutes, written } from "./boards";
 import { CounterForm, LeagueForm, Total } from "./mechanics";
 import { Playing, Standing, type Try, useLights, useTry } from "./play";
-import { KINDS, type Kind, type Line, Sheet, toRule, useNames, wrongName } from "./reward-kit";
+import { KINDS, type Kind, type Line, More, Sheet, toRule, useNames, wrongName } from "./reward-kit";
 import { RuleForm, Tried } from "./rule-form";
 import { Gone, arrive, keyOf } from "./shared";
 import { SIGN } from "./signs";
@@ -21,13 +21,16 @@ import { FAKED, type Faked, NAME, SHORT, actionsOf, fakedAt } from "./setup-form
 import { Need } from "./privacy";
 import { GoalSteam, namesOf, useSteam, wrongApiName } from "./steam";
 import { useOtherApps } from "./studio";
-import { Ask, Button, Check, Empty, Field, Go, Icon, Loaded, Meter, Num, Page, Part, Pick, Picks, Sign, State, Switch, When, Wrong, count, numberOr, putIn, takeOut, useTell, wrongNumber } from "./ui";
+import { tell, tellFailure } from "./tell";
+import { Ask, Button, Check, Empty, Field, Fold, Go, Icon, Loaded, Meter, Num, Page, Part, Pick, Picks, Sign, State, Switch, Views, When, Wrong, count, numberOr, putIn, takeOut, wrongNumber } from "./ui";
+import { APP_VIEWS } from "./views";
 import "./rewards.css";
 
-/* Every kind of reward on one page. A kind that an app does not use takes no room on it: "New reward" has them all. */
-
+/* What players get for what they do: an overview with a made-up player who tries it, and a view for each kind. */
 
 const ALL = Object.keys(KINDS) as Kind[];
+/** The kinds in the order of their views. A view and its kind have the same name. */
+const VIEWS = APP_VIEWS.rewards.filter(({ at }) => at);
 
 const havePlayers = ({ players, levels }: GoalLine) => {
   if (!players.length) return "Nobody has it yet.";
@@ -35,7 +38,7 @@ const havePlayers = ({ players, levels }: GoalLine) => {
   return `${players.map(({ level, count: n }) => `${count(n)} at level ${level}`).join(", ")}.`;
 };
 
-/** The kinds, each with what it is for, an example and the way to make one. */
+/** The kinds, each with what it is for, an example and the way to make one. For a new reward. */
 function Choose({ data }: { data: Setup }) {
   const { app } = useApp();
   return (
@@ -49,11 +52,7 @@ function Choose({ data }: { data: Setup }) {
             <div className="stack tight">
               <p>{about}</p>
               <p className="quiet small"><b>For example.</b> <Words>{example}</Words></p>
-              {full && (
-                <p className="small">
-                  An app can have {most} {title.toLowerCase()}. One that no player has anything from can be changed into another.
-                </p>
-              )}
+              {full && <p className="small"><Full kind={kind} /></p>}
             </div>
             {!full && (
               <Go to={`/app/${app.id}/rewards/${kind}/+new`} icon="plus">
@@ -66,6 +65,8 @@ function Choose({ data }: { data: Setup }) {
     </ul>
   );
 }
+
+const Full = ({ kind }: { kind: Kind }) => <>An app can have {KINDS[kind].most} {KINDS[kind].title.toLowerCase()}. One that no player has anything from can be changed into another.</>;
 
 /** A rule that acts in another app reaches past this one, so only an owner or an admin saves it. worker/pages.ts. */
 const reaches = (line: Line) => "do" in line && line.do.some(({ app }) => app);
@@ -87,7 +88,6 @@ const EGGS: Partial<Record<Kind, (data: Setup, now: Try["now"]) => string | fals
 /** Switches that work at once. Each shows what the person wants before the server says yes, and goes back when it says no. */
 function useSwitches(reload: () => Promise<void>) {
   const { at } = useApp();
-  const tell = useTell();
   const [wanted, setWanted] = useState<Record<string, boolean>>({});
   const [failed, setFailed] = useState<Record<string, string>>({});
   const going = useRef(new Set<string>());
@@ -106,7 +106,9 @@ function useSwitches(reload: () => Promise<void>) {
       // Easy to undo, so it needs no question.
       tell(`${line.title} is ${off ? "off" : "on"}.`, back ? undefined : { label: "Undo", run: () => void turn(kind, line, !off, true) });
     } catch (fault) {
-      setFailed((all) => ({ ...all, [id]: isProblem(fault) ? fault.message : BROKEN.message }));
+      const { message } = isProblem(fault) ? fault : BROKEN;
+      setFailed((all) => ({ ...all, [id]: message }));
+      tellFailure(message); // An Undo may come when its row is not on the screen.
     }
     going.current.delete(id);
     setWanted(without<boolean>(id));
@@ -114,103 +116,176 @@ function useSwitches(reload: () => Promise<void>) {
   return { turn, wanted, failed, reload };
 }
 
+/** Why this person can't make a reward now. */
+const whyNot = ({ may, workspace }: ReturnType<typeof useApp>["app"]) => (may.boards ? "This app takes no change now." : `An owner, an admin or a member of ${workspace.name} can make one.`);
+
 export function Rewards() {
   const { app, at } = useApp();
   const may = app.may.boards && app.status === "live";
   const setup = useData<Setup>(`${at}/setup`, 30_000);
-  const used = setup.data ? ALL.filter((kind) => setup.data![kind].length > 0) : [];
+  const base = `/app/${app.id}/rewards`;
+  const view = useLocation().pathname.slice(base.length + 1).replace(/\/$/, "");
+  const kind = ALL.find((one) => one === view);
+  const data = setup.data;
+  // One place for the button that makes something: the head of the page. An empty view has it in its middle.
+  let action: ReactNode = false;
+  if (may && data && kind) {
+    const many = data[kind].length;
+    action = many > 0 && many < KINDS[kind].most && <Go to={`${base}/${kind}/+new`} icon="plus">New {KINDS[kind].one}</Go>;
+  } else if (may && data && ALL.some((one) => data[one].length)) {
+    action = (
+      <div className="row reward-starts">
+        {app.test_of && <Go to={`${base}/+simulate`} kind="plain">Simulate players</Go>}
+        <Go to={`${base}/+templates`} kind="plain">Start from a template</Go>
+        <Go to={`${base}/+new`} icon="plus">
+          New reward
+        </Go>
+      </div>
+    );
+  }
   return (
-    <Page
-      title="Rewards"
-      about={<Words>What players get for what they do. Your server names it in the `actions` of an event.</Words>}
-      action={
-        may &&
-        used.length > 0 && (
-          <div className="row reward-starts">
-            {app.test_of && <Go to="+simulate" kind="plain">Simulate players</Go>}
-            <Go to="+templates" kind="plain">Start from a template</Go>
-            <Go to="+new" icon="plus">
-              New reward
-            </Go>
-          </div>
-        )
-      }
-    >
-      <Loaded from={setup} height="40rem">
-        {(data) =>
-          !used.length ? (
-            <Empty title="No reward yet">
-              {may ? (
-                <>
-                  <p className="quiet">Choose what a player gets for what they do, or start from a ready setup.</p>
-                  <div>
-                    <Go to="+templates" kind="main">Start from a template</Go>
-                  </div>
-                  <div className="whole">
-                    <Choose data={data} />
-                  </div>
-                </>
-              ) : (
-                <p className="quiet">{app.may.boards ? "This app takes no change now." : `An owner, an admin or a member of ${app.workspace.name} can make one.`}</p>
-              )}
-            </Empty>
-          ) : (
-            <>
-              {may ? <Playground data={data} used={used} reload={setup.reload} /> : <List data={data} used={used} />}
-              <Flow data={data} />
-              <Send data={data} />
-            </>
-          )
-        }
+    <Page title="Rewards" about="What players get for what they do, such as a streak or coins." action={action}>
+      <Loaded from={setup} height="24rem">
+        {(data) => <Kinds data={data} may={may} reload={setup.reload} />}
       </Loaded>
     </Page>
   );
 }
 
-/** The rewards beside the field where a made-up player tries them. */
-function Playground({ data, used, reload }: { data: Setup; used: Kind[]; reload: () => Promise<void> }) {
+/** The views. The made-up player lives here, so that what they did stays from one view to the next. */
+function Kinds({ data, may, reload }: { data: Setup; may: boolean; reload: () => Promise<void> }) {
+  const { app } = useApp();
   const play = useTry(data);
   const switches = useSwitches(reload);
   const lights = useLights<HTMLDivElement>(play);
+  const works = may ? { play, switches } : {};
   return (
-    <div className="playground">
-      <Playing data={data} play={play} />
-      <div ref={lights} className="stack wide">
-        <List data={data} used={used} play={play} switches={switches} />
-      </div>
+    <div ref={lights}>
+      <Views
+        label="Rewards"
+        base={`/app/${app.id}/rewards`}
+        views={APP_VIEWS.rewards}
+        of={Object.fromEntries(ALL.map((kind) => [kind, data[kind].length || undefined]))}
+        show={{ "": () => <Overview data={data} play={works.play} />, ...Object.fromEntries(ALL.map((kind) => [kind, () => <OfKind kind={kind} data={data} {...works} />])) }}
+      />
     </div>
   );
 }
 
-type Works = { play?: Try; switches?: ReturnType<typeof useSwitches> };
-function List({ data, used, ...works }: { data: Setup; used: Kind[] } & Works) {
+/** What there is of each kind, beside the field where a made-up player tries it. `play` is there for whoever may change the rewards. */
+function Overview({ data, play }: { data: Setup; play?: Try }) {
+  const { app } = useApp();
+  const base = `/app/${app.id}/rewards`;
+  const action = actionsOf(data)[0];
+  if (!ALL.some((kind) => data[kind].length))
+    return (
+      <Empty sign="rewards" title="No reward yet">
+        <p className="quiet">A reward is what a player gets for what they do, such as a streak for playing each day or a badge for a tenth win.</p>
+        {play ? (
+          <div className="row">
+            <Go to={`${base}/+templates`} kind="main">Start from a template</Go>
+            <Go to={`${base}/+new`} icon="plus">New reward</Go>
+          </div>
+        ) : (
+          <p className="quiet">{whyNot(app)}</p>
+        )}
+        <div className="whole"><Tally data={data} /></div>
+      </Empty>
+    );
   return (
     <>
-      {used.length > 1 && (
-        <nav className="row jump" aria-label="On this page">
-          {used.map((kind) => (
-            <a key={kind} className="button plain" href={`#${kind}`}>
-              <Sign of={KINDS[kind].sign} />
-              {KINDS[kind].title} <span className="mono">{data[kind].length}</span>
-            </a>
-          ))}
-        </nav>
+      <div className={play ? "playground" : undefined}>
+        <Part title="What your game has" alone>
+          <Tally data={data} play={play} />
+        </Part>
+        {play && <Playing data={data} play={play} />}
+      </div>
+      {action && (
+        <Fold title="How your server sends an action">
+          <p className="quiet">Rewards count the names in the <code>actions</code> of an event.</p>
+          <SendAction action={action} />
+        </Fold>
       )}
-      {used.map((kind) => {
-        const says = works.play ? EGGS[kind]?.(data, works.play.now) : false;
+    </>
+  );
+}
+
+const SHOWN = 3;
+/** One line for each kind: how many there are, which ones, and the way to them. After a step of the made-up player it says what moved. */
+function Tally({ data, play }: { data: Setup; play?: Try }) {
+  const { app } = useApp();
+  return (
+    <ul className="tally">
+      {VIEWS.map(({ at, label, sign }) => {
+        const kind = at as Kind;
+        const lines = data[kind] as Line[];
+        const off = lines.filter((line) => line.off).length;
+        const moved = [...(play?.shown?.lit ?? [])].filter((id) => id.startsWith(`${kind}-`)).length;
         return (
-          <Part key={kind} id={kind} sign={KINDS[kind].sign} title={KINDS[kind].title}>
-            {says && <p className="quiet small under-title">{says}</p>}
-            {kind === "rules" && <p className="quiet small under-title">They run in the order in which they were made.</p>}
-            {kind === "goals" && <Draw data={data} reload={works.switches?.reload} />}
-            <ul className="rewards">
-              {(data[kind] as Line[]).map((line) => (
-                <Reward key={line.key} kind={kind} line={line} {...works} />
-              ))}
-            </ul>
-          </Part>
+          <li key={kind}>
+            <Link to={`/app/${app.id}/rewards/${kind}`} state={{ view: true }}>
+              <Sign of={sign} />
+              <span>
+                <b>{label}</b>
+                <span className="quiet small long">
+                  {lines.length ? (
+                    <>
+                      {lines.slice(0, SHOWN).map(({ title }) => title).join(", ")}
+                      {lines.length > SHOWN && ` and ${count(lines.length - SHOWN)} more`}
+                      {off > 0 && `. ${count(off)} off.`}
+                    </>
+                  ) : (
+                    KINDS[kind].about
+                  )}
+                </span>
+                {moved > 0 && <span key={play!.shown!.turn} className="small moves">{count(moved)} moved by your last step</span>}
+              </span>
+              <span className={lines.length ? "many" : "quiet small"}>{lines.length ? count(lines.length) : "none"}</span>
+              <Icon name="arrow-right" />
+            </Link>
+          </li>
         );
       })}
+    </ul>
+  );
+}
+
+type Works = { play?: Try; switches?: ReturnType<typeof useSwitches> };
+/** The rewards of one kind. After the made-up player took a step, each says how that player stands. */
+function OfKind({ kind, data, play, switches }: { kind: Kind; data: Setup } & Works) {
+  const { app } = useApp();
+  const base = `/app/${app.id}/rewards`;
+  const { one, sign, title, most, about, example } = KINDS[kind];
+  const lines = data[kind] as Line[];
+  if (!lines.length)
+    return (
+      <Empty sign={sign} title={`No ${title.toLowerCase()} yet`}>
+        <p className="quiet">{about}</p>
+        <p className="quiet small"><b>For example.</b> <Words>{example}</Words></p>
+        {switches ? <div><Go to={`${base}/${kind}/+new`} kind="main" icon="plus">New {one}</Go></div> : <p className="quiet">{whyNot(app)}</p>}
+      </Empty>
+    );
+  const tried = !!play?.steps.length;
+  const says = tried && EGGS[kind]?.(data, play.now);
+  return (
+    <>
+      <Part sign={sign} title={title} alone>
+        <p className="quiet">{about}{kind === "rules" && " They run in the order in which they were made."}</p>
+        {lines.length >= most && <p className="small"><Full kind={kind} /></p>}
+        {tried && (
+          <p className="small">
+            Each row shows how your made-up player stands. <Link to={base} state={{ view: true }}>Play on</Link>
+            {says && <span className="quiet"> {says}</span>}
+          </p>
+        )}
+        {kind === "goals" && <Draw data={data} reload={switches?.reload} />}
+        <ul className="rewards">
+          {lines.map((line) => (
+            <Reward key={line.key} kind={kind} line={line} play={tried ? play : undefined} switches={switches} />
+          ))}
+        </ul>
+      </Part>
+      {kind === "currencies" && <Flow data={data} />}
     </>
   );
 }
@@ -218,15 +293,13 @@ function List({ data, used, ...works }: { data: Setup; used: Kind[] } & Works) {
 /** The daily draw: what is on today, how many are drawn and when the next ones come. `reload` is there for whoever may change it. */
 function Draw({ data: { goals, daily_draw_size: size }, reload }: { data: Setup; reload?: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const [number, setNumber] = useState("");
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { daily_draw_size: Number(number), check: false } });
     await reload!();
     setAsked(false);
-    tell("The daily draw is saved.");
-  });
+  }, () => `${count(Number(number))} ${Number(number) === 1 ? "quest is" : "quests are"} drawn each day now.`);
   const list = goals.filter(({ daily_draw, off }) => daily_draw && !off);
   if (!list.length) return null;
   const today = list.filter(({ drawn }) => drawn);
@@ -238,7 +311,7 @@ function Draw({ data: { goals, daily_draw_size: size }, reload }: { data: Setup;
           {today.length ? <>Today: {today.map(({ key, title }, i) => <Fragment key={key}>{i > 0 && ", "}<a className="long" href={`#goals-${key}`}>{title}</a></Fragment>)}.</> : "No quest is drawn today, because none in the draw is open."}
         </p>
         <p className="quiet small">
-          {count(size)} {size === 1 ? "is" : "are"} drawn each day from {list.length === 1 ? "the 1 quest" : `the ${count(list.length)} quests`} in the draw, the same for every player.{list.length <= size && " With so few in it, all that are open are on."} The next draw is <When time={list[0]!.next_draw_at} ahead={app.ahead} />, at midnight UTC.
+          Each day {count(size)} of the {count(list.length)} {list.length === 1 ? "quest" : "quests"} in the draw {size === 1 ? "is" : "are"} on, the same for every player.{list.length <= size && " With so few in it, all that are open are on."} The next draw is <When time={list[0]!.next_draw_at} ahead={app.ahead} />, at midnight UTC.
         </p>
       </div>
       {reload && <Button onClick={() => (setNumber(String(size)), setAsked(true))}>Change how many</Button>}
@@ -267,15 +340,17 @@ function Reward({ kind, line, play, switches }: { kind: Kind; line: Line } & Wor
       <div className="head">
         <div className="names">
           {"icon" in line && <Token icon={iconPath(line.icon, KINDS[kind].thing!)} levels={"steps" in line ? line.levels?.length : 0} level={("steps" in line && line.levels?.length) || 1} size={40} />}
-          <h3 className="long">{line.title}</h3>
-          <code className="quiet small long">{line.key}</code>
+          <div>
+            <h3 className="long">{line.title}</h3>
+            <p><code className="quiet small long">{line.key}</code></p>
+          </div>
           {open(line) && <State is="warn">not checked</State>}
           {"trial" in line && line.trial && !off && <State is="wait">on trial</State>}
         </div>
         {may ? (
           <div className="row acts" role="group" aria-label={line.title}>
             <Switch label={off ? "Off" : "On"} checked={!off} onChange={(on) => void switches.turn(kind, line, !on)} />
-            <Go to={`${kind}/${line.key}`} kind="plain">
+            <Go to={`/app/${app.id}/rewards/${kind}/${line.key}`} kind="plain">
               Change<span className="sr"> {line.title}</span>
             </Go>
           </div>
@@ -283,17 +358,17 @@ function Reward({ kind, line, play, switches }: { kind: Kind; line: Line } & Wor
           <State is={off ? "none" : "good"}>{off ? "off" : "on"}</State>
         )}
       </div>
-      <div className="stack tight does-what">
+      <div className={`stack tight does-what ${"icon" in line ? "pictured" : ""}`}>
         {"icon" in line && line.description && <p>{line.description}</p>}
         <p><Words>{short}</Words></p>
-        {"steps" in line && (goalKind(line) !== "achievement" || line.secret) && (
+        {"steps" in line && (
           <p className="signs small quiet">
             {goalKind(line) !== "achievement" && <GoalKind goal={line} />}
             {line.secret && <span className="kind"><Sign of="secret" />secret</span>}
             {line.daily_draw && !off && <State is={line.drawn ? "good" : "none"} icon={SIGN.dates}>{line.drawn ? "drawn today" : "not drawn today"}</State>}
+            <span>{havePlayers(line)}</span>
           </p>
         )}
-        {"players" in line && <p className="small quiet">{havePlayers(line)}</p>}
         {"trial" in line && line.trial && <Tried tried={line.tried} />}
         {"value" in line && line.value !== undefined && !off && <Total line={line} reload={switches?.reload} />}
         {switches && no && <p className="small">{no}</p>}
@@ -314,7 +389,6 @@ function Reward({ kind, line, play, switches }: { kind: Kind; line: Line } & Wor
 /** How much of each currency came and went, so that one who gives too much is seen. Sums only, without players. */
 function Flow({ data }: { data: Setup }) {
   const { app } = useApp();
-  if (!data.currencies.length) return null;
   const title = (list: { key: string; title: string }[], key: string) => list.find((one) => one.key === key)?.title ?? key;
   const from = (source: string) => {
     const at = source.indexOf(":");
@@ -369,18 +443,6 @@ function Flow({ data }: { data: Setup }) {
         );
       })}
     </Part>
-  );
-}
-
-/** The call that moves them, with an action that one of them listens to. */
-function Send({ data }: { data: Setup }) {
-  const action = actionsOf(data)[0];
-  if (!action) return null;
-  return (
-    <details>
-      <summary>How your server sends an action</summary>
-      <SendAction action={action} />
-    </details>
   );
 }
 
@@ -477,7 +539,7 @@ function StreakForm({ old, data }: { old?: StreakLine; data: Setup }) {
     ? names.ok ? { ...toRule(old), title: names.title, off: names.off, ...looks.settings, unchecked } : null
     : fits ? { key: names.key, title: names.title, off: names.off, ...looks.settings, unchecked, on, every, day_starts: dayStarts, freezes: { start: Number(start), max: Number(most), earn_every: Number(earn) }, warn_before: warn, days_off: every === "day" ? off : [] } : null;
   return (
-    <Sheet kind="streaks" old={old} item={item} taken={names.taken} needs={names.needs || (!on && "Add the action that counts.")} before={looks.withPictures} sure={unchecked && !old?.unchecked && sureOf("streak")} faked={(refused) => fakedAt(refused, { list: "streaks", key: names.key }, data)}>
+    <Sheet kind="streaks" old={old} item={item} picked={looks.picked} taken={names.taken} needs={names.needs || (!on && "Add the action that counts.")} before={looks.withPictures} sure={unchecked && !old?.unchecked && sureOf("streak")} faked={(refused) => fakedAt(refused, { list: "streaks", key: names.key }, data)}>
       {(faked) => (
         <>
           {names.fields}
@@ -485,31 +547,32 @@ function StreakForm({ old, data }: { old?: StreakLine; data: Setup }) {
             <>
               <Action value={on} onChange={setOn} label="Action that counts" />
               <Pick label="What has to be in a row" value={every} onChange={setEvery} options={[{ value: "day", label: "Days" }, { value: "week", label: "Weeks" }]} />
-              <fieldset className="field">
-                <legend>Freezes</legend>
-                <p className="hint">A missed {every} takes a freeze by itself, and the run goes on.</p>
-                <div className="pair">
-                  <Num label="At the start" least={0} most={5} value={start} onChange={setStart} />
-                  <Num label="Held at most" least={0} most={10} value={most} onChange={setMost} />
-                </div>
-                <Num label={`One more for each so many ${every}s in a run`} hint="0 gives none." least={0} most={365} value={earn} onChange={setEarn} />
-              </fieldset>
-              <details open={!!(old?.day_starts || old?.warn_before || old?.days_off.length)}>
-                <summary>{every === "day" ? "When the day starts, a warning and days off" : "When the week starts, and a warning"}</summary>
-                <div className="stack">
-                  <Hours label={`Hours after midnight that a ${every} starts, where the player is`} value={hours(dayStarts)} onChange={(text) => setDayStarts(toMinutes(text, 720))} />
-                  <div className="stack tight">
-                    <Hours label={`Warn your server this many hours before the ${every} ends`} value={hours(warn)} onChange={(text) => setWarn(toMinutes(text, 720))} />
-                    <p className="hint">0 is off. The warning goes to your webhooks as streak.at_risk.</p>
-                  </div>
-                  {every === "day" && <Picks label="Days off, which need no action" hint="Missing one takes no freeze and does not end the run. One day at least stays a playing day." options={WEEKDAYS} value={off} onChange={setOff} most={6} />}
-                </div>
-              </details>
             </>
           )}
-          {app.may.manage && <Sender checked={unchecked} onChange={setUnchecked} kept={!!old?.unchecked && old.held} about="For a game without a server. Players can fake it, so it's marked “not checked”, and no rule or player segment can use it." faked={faked} />}
-          {looks.fields}
-          {names.onOff}
+          <More has={old?.held ? "icon, description, on or off" : "freezes, day start, icon"} open={faked?.at === "sends" || undefined}>
+            {!old?.held && (
+              <>
+                <fieldset className="field">
+                  <legend>Freezes</legend>
+                  <p className="hint">A missed {every} takes a freeze by itself, and the run goes on.</p>
+                  <div className="pair">
+                    <Num label="At the start" least={0} most={5} value={start} onChange={setStart} />
+                    <Num label="Held at most" least={0} most={10} value={most} onChange={setMost} />
+                  </div>
+                  <Num label={`One more for each so many ${every}s in a run`} hint="0 gives none." least={0} most={365} value={earn} onChange={setEarn} />
+                </fieldset>
+                <Hours label={`Hours after midnight that a ${every} starts, where the player is`} value={hours(dayStarts)} onChange={(text) => setDayStarts(toMinutes(text, 720))} />
+                <div className="stack tight">
+                  <Hours label={`Warn your server this many hours before the ${every} ends`} value={hours(warn)} onChange={(text) => setWarn(toMinutes(text, 720))} />
+                  <p className="hint">0 is off. The warning goes to your webhooks as streak.at_risk.</p>
+                </div>
+                {every === "day" && <Picks label="Days off, which need no action" hint="Missing one takes no freeze and does not end the run. One day at least stays a playing day." options={WEEKDAYS} value={off} onChange={setOff} most={6} />}
+              </>
+            )}
+            {app.may.manage && <Sender checked={unchecked} onChange={setUnchecked} kept={!!old?.unchecked && old.held} about="For a game without a server. Players can fake it, so it's marked “not checked”, and no rule or player segment can use it." faked={faked} />}
+            {looks.fields}
+            {names.onOff}
+          </More>
         </>
       )}
     </Sheet>
@@ -566,7 +629,7 @@ function CurrencyForm({ old, data }: { old?: CurrencyLine; data: Setup }) {
     (bare >= 0 && (earn[bare]!.on ? `Write the points each time${which}.` : `Add the action${which}, or remove it.`)) ||
     (boosted && !(times.trim() && from.trim() && until.trim()) && "A boost needs all three of its fields.");
   return (
-    <Sheet kind="currencies" old={old} item={item} taken={names.taken} needs={needs} replay={data} before={looks.withPictures}>
+    <Sheet kind="currencies" old={old} item={item} picked={looks.picked} taken={names.taken} needs={needs} replay={data} before={looks.withPictures}>
       {names.fields}
       {!old?.held && (
         <>
@@ -620,25 +683,22 @@ function CurrencyForm({ old, data }: { old?: CurrencyLine; data: Setup }) {
           )}
         </div>
       </fieldset>
-      <details open={!!(old?.most || old?.boost)}>
-        <summary>A highest balance and a boost</summary>
-        <div className="stack">
-          <Num label="Highest balance" hint="Gains stop here. Empty is no limit." optional least={1} most={MOST} value={top} onChange={setTop} />
-          <fieldset className="field">
-            <legend>Boost</legend>
-            <p className="hint">For a time, the actions above give several times as much. In UTC. Leave all three empty for no boost.</p>
-            <div className="stack">
-              <Num label="Times as much" hint="From 2 to 10." optional least={2} most={10} value={times} onChange={setTimes} />
-              <div className="pair top">
-                <Moment label="Boost starts" value={from} onChange={setFrom} />
-                <Moment label="Boost ends" value={until} onChange={setUntil} />
-              </div>
+      <More has="a highest balance, a boost, icon">
+        <Num label="Highest balance" hint="Gains stop here. Empty is no limit." optional least={1} most={MOST} value={top} onChange={setTop} />
+        <fieldset className="field">
+          <legend>Boost</legend>
+          <p className="hint">For a time, the actions above give several times as much. In UTC. Leave all three empty for no boost.</p>
+          <div className="stack">
+            <Num label="Times as much" hint="From 2 to 10." optional least={2} most={10} value={times} onChange={setTimes} />
+            <div className="pair top">
+              <Moment label="Boost starts" value={from} onChange={setFrom} />
+              <Moment label="Boost ends" value={until} onChange={setUntil} />
             </div>
-          </fieldset>
-        </div>
-      </details>
-      {looks.fields}
-      {names.onOff}
+          </div>
+        </fieldset>
+        {looks.fields}
+        {names.onOff}
+      </More>
     </Sheet>
   );
 }
@@ -739,17 +799,19 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
   );
   const sender = (faked?: Faked) => alone && app.may.manage && <Sender checked={unchecked} onChange={setGame} kept={!!old?.unchecked && old.held} about="For a game without a server. Players can fake it, so it's marked “not checked” and can't give points or items." faked={faked} />;
   return (
-    <Sheet kind="goals" old={old} item={item} taken={names.taken} needs={needs} replay={data} word={word} before={looks.withPictures} sure={unchecked && !old?.unchecked && sureOf(word)} faked={(refused) => fakedAt(refused, { list: "goals", key: names.key, held: old?.held }, data)}>
+    <Sheet kind="goals" old={old} item={item} picked={looks.picked} taken={names.taken} needs={needs} replay={data} word={word} before={looks.withPictures} sure={unchecked && !old?.unchecked && sureOf(word)} faked={(refused) => fakedAt(refused, { list: "goals", key: names.key, held: old?.held }, data)}>
       {(faked) => (
         <>
           {names.fields}
-          {looks.fields}
           {!old?.held && (
             <>
-              <Pick label="Who does it" hint={who === "team" ? "Teams must be on in the settings of the app." : undefined} value={who} onChange={setWho} options={[{ value: "player", label: "Each player" }, { value: "team", label: "Each team together" }, { value: "everyone", label: "All players together" }]} />
               <Pick label="How often it is done" value={kind} onChange={setKind} options={[{ value: "once", label: "Once", about: "With one action, or up to 5 that all have to be done." }, { value: "levels", label: "Level by level", about: "One action, with a level at each count, such as 10, 100 and 1000." }]} />
               {who === "player" && <Pick label="When it starts again" hint={resets === "never" ? "Once it is reached, it stays." : "By UTC. It counts from 0 again, and it can be done again."} value={resets} onChange={setResets} options={[{ value: "never", label: "Never" }, { value: "day", label: "Each day" }, { value: "week", label: "Each week" }, { value: "month", label: "Each month" }]} />}
-              {draw}
+            </>
+          )}
+          {draw}
+          {!old?.held && (
+            <>
               <fieldset className="field">
                 <legend>What counts</legend>
                 {kind === "levels" ? (
@@ -784,7 +846,6 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
                   </div>
                 )}
               </fieldset>
-              {sender(faked)}
               {unchecked && !gives.length ? (
                 <fieldset className="field">
                   <legend>{FAKED.gives}</legend>
@@ -793,43 +854,45 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
               ) : (
                 <Gifts label={FAKED.gives} hint={`Optional. ${kind === "levels" ? "Each level gives it. " : ""}Up to 5 things.`} goods={data} kinds={["currency", "item"]} bundles most={5} refused={unchecked ? "Players can fake this, so it can't give points or items. Take them out here, or let only your server send the action." : undefined} drafts={gives} onChange={setGives} />
               )}
-              <details open={!!old && (!!old.freeze || old.after.length > 0 || !!old.starts || !!old.ends || old.secret)}>
-                <summary>A freeze, an order, dates and secret{" "}{(faked?.at === "freeze" || faked?.at === "after") && <State is="warn">needs a change</State>}</summary>
-                <div className="stack wide">
-                  {frozen.length > 0 && <Pick label={FAKED.freeze} value={freeze} onChange={setFreeze} options={[{ value: "", label: "None" }, ...frozen.map((streak) => ({ value: streak.key, label: streak.title }))]} />}
-                  {faked?.at === "freeze" && <Wrong>{faked.text}</Wrong>}
-                  {who === "player" && others.length > 0 && (
-                    <fieldset className="field">
-                      <legend>{FAKED.after}</legend>
-                      <p className="hint">It counts from the moment they are done.</p>
-                      <div>
-                        {others.map((goal) => (
-                          <Check key={goal.key} label={goal.title} checked={after.includes(goal.key)} onChange={(checked) => setAfter((all) => (checked ? [...all, goal.key] : all.filter((key) => key !== goal.key)))} />
-                        ))}
-                      </div>
-                      {faked?.at === "after" && <Wrong>{faked.text}</Wrong>}
-                    </fieldset>
-                  )}
-                  <fieldset className="field">
-                    <legend>Only for a time</legend>
-                    <p className="hint">In UTC. Leave both empty for an achievement. With a date it is a quest.</p>
-                    <div className="pair top">
-                      <Moment label="Starts" value={starts} onChange={setStarts} />
-                      <Moment label="Ends" value={ends} onChange={setEnds} />
-                    </div>
-                  </fieldset>
-                  <fieldset className="field">
-                    <legend>Secret</legend>
-                    <Check label="A player does not see it before they have it" about={daily_draw ? "Not for a quest in the daily draw, because the draw shows it." : undefined} checked={secret} disabled={daily_draw} onChange={setSecret} />
-                  </fieldset>
-                </div>
-              </details>
             </>
           )}
-          {old?.held && draw}
-          {old?.held && sender(faked)}
-          <GoalSteam names={atSteam} onChange={setAtSteam} counts={goes} alone={alone} others={elsewhere} has={has} />
-          {names.onOff}
+          <More has={old?.held ? "icon, description, on or off" : "who does it, icon, dates, secret"} open={(!!faked && faked.at !== "gives") || undefined}>
+            {!old?.held && <Pick label="Who does it" hint={who === "team" ? "Teams must be on in the settings of the app." : undefined} value={who} onChange={setWho} options={[{ value: "player", label: "Each player" }, { value: "team", label: "Each team together" }, { value: "everyone", label: "All players together" }]} />}
+            {looks.fields}
+            {sender(faked)}
+            {!old?.held && (
+              <>
+                {frozen.length > 0 && <Pick label={FAKED.freeze} value={freeze} onChange={setFreeze} options={[{ value: "", label: "None" }, ...frozen.map((streak) => ({ value: streak.key, label: streak.title }))]} />}
+                {faked?.at === "freeze" && <Wrong>{faked.text}</Wrong>}
+                {who === "player" && others.length > 0 && (
+                  <fieldset className="field">
+                    <legend>{FAKED.after}</legend>
+                    <p className="hint">It counts from the moment they are done.</p>
+                    <div>
+                      {others.map((goal) => (
+                        <Check key={goal.key} label={goal.title} checked={after.includes(goal.key)} onChange={(checked) => setAfter((all) => (checked ? [...all, goal.key] : all.filter((key) => key !== goal.key)))} />
+                      ))}
+                    </div>
+                    {faked?.at === "after" && <Wrong>{faked.text}</Wrong>}
+                  </fieldset>
+                )}
+                <fieldset className="field">
+                  <legend>Only for a time</legend>
+                  <p className="hint">In UTC. Leave both empty for an achievement. With a date it is a quest.</p>
+                  <div className="pair top">
+                    <Moment label="Starts" value={starts} onChange={setStarts} />
+                    <Moment label="Ends" value={ends} onChange={setEnds} />
+                  </div>
+                </fieldset>
+                <fieldset className="field">
+                  <legend>Secret</legend>
+                  <Check label="A player does not see it before they have it" about={daily_draw ? "Not for a quest in the daily draw, because the draw shows it." : undefined} checked={secret} disabled={daily_draw} onChange={setSecret} />
+                </fieldset>
+              </>
+            )}
+            <GoalSteam names={atSteam} onChange={setAtSteam} counts={goes} alone={alone} others={elsewhere} has={has} />
+            {names.onOff}
+          </More>
         </>
       )}
     </Sheet>

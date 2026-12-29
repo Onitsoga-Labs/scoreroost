@@ -4,13 +4,14 @@ import { MOST as FAR } from "../worker/app-object/day";
 import type { GoalGiven, LeagueGroup, PlayerInfo, PlayerProgress, PointsHistory, StreakChanged } from "../worker/contract";
 import { isQuest } from "../worker/goal-words";
 import { Words, useApp } from "./app";
-import { type Problem, api, useAct } from "./api";
+import { api, useAct } from "./api";
 import { light } from "./motion";
 import { type Changed, backOf, covered } from "./player-place";
 import { signed } from "./setup-form";
 import { usePost } from "./shared";
 import { SIGN } from "./signs";
-import { Ask, Button, Field, Figure, Fresh, Icon, Loaded, Meter, Named, Num, Part, Pick, State, Trouble, When, Wire, Wrong, addTo, count, useTell, wrongNumber } from "./ui";
+import { tell, tellProblem } from "./tell";
+import { Ask, Button, Field, Figure, Fold, Fresh, Icon, Loaded, Meter, Named, Num, Part, Pick, State, Trouble, When, Wire, Wrong, addTo, count, wrongNumber } from "./ui";
 import { iconIn } from "../worker/looks";
 import { Kind, OnWall } from "./badge";
 import "./player.css";
@@ -34,9 +35,9 @@ export const useUndone = (read: () => unknown) =>
     return () => undone.removeEventListener("undone", read);
   }, []);
 /** Undo asks the server by itself, and says how it ended. */
-export const undoing = <T,>(call: () => Promise<T>, words: (said: T) => string, tell: ReturnType<typeof useTell>) => ({
+export const undoing = <T,>(call: () => Promise<T>, words: (said: T) => string) => ({
   label: "Undo",
-  run: () => void call().then((said) => (undone.dispatchEvent(new Event("undone")), tell(words(said))), (problem: Problem) => tell(problem.message)),
+  run: () => void call().then((said) => (undone.dispatchEvent(new Event("undone")), tell(words(said))), tellProblem),
 });
 
 type Streak = PlayerProgress["streaks"][number];
@@ -61,22 +62,21 @@ export function Progress({ player }: { player: string }) {
   const progress = find.data;
   useUndone(find.reload);
   const may = app.may.manage && app.status === "live";
-  const tell = useTell();
   const [taking, setTaking] = useState<Goal>();
   const take = useAct(async (goal: Goal) => {
     const said = await api<{ removed: boolean }>(`${at}/players/remove-goal`, { method: "POST", body: { player, goal: goal.goal } });
     await find.reload();
     setTaking(undefined);
-    tell(said.removed ? `${goal.title} is taken back.` : "The player had nothing from that.");
-  });
+    return said.removed;
+  }, (removed, goal) => (removed ? `${goal.title} is taken back.` : "The player had nothing from that."));
   // `key`: one for one gift, so a second press after a lost answer counts once.
   const [giving, setGiving] = useState<{ goal: Goal; key: string }>();
   const give = useAct(async ({ goal, key }: { goal: Goal; key: string }) => {
     const said = await api<GoalGiven>(`${at}/players/give-goal`, { method: "POST", body: { player, key, goal: goal.goal, level: goal.level + 1 } });
     await find.reload();
     setGiving(undefined);
-    tell(said.duplicate || said.given ? `The player has ${nameOf(goal)}.` : "The player had it already.");
-  });
+    return said.duplicate || said.given;
+  }, (given, { goal }) => (given ? `The player has ${nameOf(goal)}.` : "The player had it already."));
   if (!progress) return <Loaded from={find} height="24rem">{() => null}</Loaded>;
   const { streaks, currencies, goals, counters = [], leagues = [] } = progress;
   // What the player has comes first.
@@ -331,17 +331,19 @@ function InLeague({ player, league }: { player: string; league: League }) {
 }
 
 /** A player's ledger of one currency, newest first. Read when it is first opened, and again after a change. */
-function History({ player, currency, title, latest }: { player: string; currency: string; title: string; latest: number }) {
+export function History({ player, currency, title, latest }: { player: string; currency: string; title: string; latest: number }) {
   const { app, at } = useApp();
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState<PointsHistory>();
   const list = useRef<HTMLUListElement>(null);
+  const last = useRef<string>(undefined); // Where the last read began, so that another try reads the same lines.
   const read = useAct(async (from?: string) => {
+    last.current = from;
     const page = await api<PointsHistory>(`${at}/players/history`, { method: "POST", body: { player, currency, limit: 20, from } });
     const put = () => setHistory((old) => ({ ...page, lines: [...(from && old ? old.lines : []), ...page.lines] }));
     if (from) addTo(list.current, put);
     else put();
-  });
+  }, null);
   // A change that comes while a page is on its way is read after it, or the list would stay without it.
   const seen = useRef<number>(undefined);
   useEffect(() => {
@@ -384,7 +386,7 @@ function History({ player, currency, title, latest }: { player: string; currency
               </Button>
             </div>
           )}
-          {read.problem && <Trouble problem={read.problem} retry={() => read.act()} />}
+          {read.problem && <Trouble problem={read.problem} retry={() => read.act(last.current)} />}
         </div>
       )}
     </details>
@@ -394,7 +396,6 @@ function History({ player, currency, title, latest }: { player: string; currency
 /** Gives a player freezes, or sets their run again after something that was not their fault. */
 function Mend({ player, streak, onChanged }: { player: string; streak: Streak; onChanged: () => Promise<unknown> }) {
   const { at } = useApp();
-  const tell = useTell();
   // A run that broke is why most people come here.
   const [what, setWhat] = useState<"freezes" | "run">(streak.state === "broken" ? "run" : "freezes");
   const [number, setNumber] = useState(what === "freezes" ? "1" : "");
@@ -413,7 +414,7 @@ function Mend({ player, streak, onChanged }: { player: string; streak: Streak; o
         : said.freezes === streak.freezes ? `${streak.title} holds ${holds(said.freezes)}, and that is the most it allows.`
         : `${streak.title} now holds ${holds(said.freezes)}.`,
     );
-  });
+  }, null);
   const changed = () => ((key.current = undefined), save.clear());
   const ready = !wrongNumber(number, 1, most);
   const [before, now] = streak.every === "week" ? ["last week", "this week"] : ["yesterday", "today"];
@@ -450,7 +451,6 @@ const MOST = 1_000_000_000; // As the API takes it.
  */
 function Change({ player, what, title, has, level, least, most = Infinity, shared, onChanged }: { player: string; what: What; title: string; has: number; level?: number | null; least: number; most?: number; shared?: true; onChanged: () => Promise<unknown> }) {
   const { at } = useApp();
-  const tell = useTell();
   const points = "currency" in what;
   const [way, setWay] = useState<"give" | "take">("give");
   const [amount, setAmount] = useState("");
@@ -479,8 +479,8 @@ function Change({ player, what, title, has, level, least, most = Infinity, share
     const moved = said.level === undefined || said.level === null || level === undefined || level === null || said.level === level ? "" : said.level > level ? ` Level ${said.level} is reached.` : ` The player is back on level ${said.level}.`;
     const back = backOf(said, level);
     const body = { player, key: crypto.randomUUID(), ...what, amount: back, reason: "undo" };
-    tell(`${words(said)}${moved}`, back ? undoing(() => api<Changed>(`${at}/players/points`, { method: "POST", body }), (said) => (said.duplicate ? "That change was made already." : words(said)), tell) : undefined);
-  });
+    tell(`${words(said)}${moved}`, back ? undoing(() => api<Changed>(`${at}/players/points`, { method: "POST", body }), (said) => (said.duplicate ? "That change was made already." : words(said))) : undefined);
+  }, null);
   const typed = <T extends string>(set: (value: T) => void) => (value: T) => ((key.current = undefined), save.clear(), set(value));
   const badReason = !!reason && !/^[A-Za-z0-9_-]{1,32}$/.test(reason);
   const none = fits && ends === has;
@@ -526,7 +526,7 @@ function Change({ player, what, title, has, level, least, most = Infinity, share
 function Group({ player, league, title }: { player: string; league: string; title: string }) {
   const { at } = useApp();
   const [group, setGroup] = useState<LeagueGroup>();
-  const find = useAct(async () => setGroup(await api<LeagueGroup>(`${at}/players/league`, { method: "POST", body: { player, league } })));
+  const find = useAct(async () => setGroup(await api<LeagueGroup>(`${at}/players/league`, { method: "POST", body: { player, league } })), null);
   return (
     <details onToggle={(e) => e.currentTarget.open && !group && find.act()}>
       <summary>The group in {title}</summary>
@@ -571,7 +571,7 @@ function Group({ player, league, title }: { player: string; league: string; titl
 }
 
 const FROM = {
-  nobody: "Everybody sees them.",
+  nobody: "Everyone sees them.",
   public: "Public lists, the embed and new score cards leave them out. Everyone else keeps their place. You still see them, and so do they.",
   everyone: "Only they see themselves, in the place that they would have. Every other read counts the board without them, also your lists.",
 };
@@ -587,7 +587,6 @@ export const HIDDEN = { nobody: "You don't hide this player any more.", public: 
 /** Saves with one press, because Undo is one press too. */
 export function Hide({ info, onHidden }: { info: PlayerInfo; onHidden: (from: From) => void }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const now: From = info.hidden ?? "nobody";
   // What the person chose last. The arrow keys go through the choices, so one can come while the one before is still on its way.
   const [wanted, setWanted] = useState<From>();
@@ -595,8 +594,8 @@ export function Hide({ info, onHidden }: { info: PlayerInfo; onHidden: (from: Fr
     const put = (from: From) => api(`${at}/players/hidden`, { method: "POST", body: { player: info.player, from } });
     await put(from);
     onHidden(from);
-    tell(HIDDEN[from], undoing(() => put(before), () => HIDDEN[before], tell));
-  });
+    tell(HIDDEN[from], undoing(() => put(before), () => HIDDEN[before]));
+  }, null);
   const choose = (from: From) => (save.clear(), setWanted(from));
   useEffect(() => {
     if (!wanted || save.busy) return;
@@ -622,18 +621,17 @@ export function Hide({ info, onHidden }: { info: PlayerInfo; onHidden: (from: Fr
 /** A pause while a question about the player is open: what is there is kept until its own end date, and nothing new is taken. Undo is one press, so it does not ask. */
 export function Restrict({ info, onChange }: { info: PlayerInfo; onChange: (since: string | undefined) => void }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const on = !!info.restricted_since;
   const put = (on: boolean) => api(`${at}/players/restricted`, { method: "POST", body: { player: info.player, on } });
   const said = (on: boolean) => (on ? "This player is only kept now." : "New results of this player count again.");
   const save = useAct(async (next: boolean) => {
     await put(next);
     onChange(next ? new Date(Date.now() + (app.ahead ?? 0)).toISOString() : undefined);
-    tell(said(next), undoing(() => put(!next), () => said(!next), tell));
-  });
+    tell(said(next), undoing(() => put(!next), () => said(!next)));
+  }, null);
   return (
     <Part sign="locked" title="Only keep this player">
-      <p className="quiet">{on ? "Nothing new about this player is saved. What is here is kept until its own end date, also on your boards." : "Stop saving anything new while you look into a question from the player. What is here is kept until its own end date, also on your boards, so hide them too if you have to."}</p>
+      <p className="quiet">{on ? "Nothing new about this player is saved. What is here stays until its own end date, even on your boards." : "Stop saving anything new while you look into a question from the player. What is here stays until its own end date, even on your boards, so hide them too if you have to."}</p>
       <div><Button {...save.button} onClick={() => save.act(!on)}>{on ? "Save new results again" : "Only keep this player"}</Button></div>
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
     </Part>
@@ -643,13 +641,12 @@ export function Restrict({ info, onChange }: { info: PlayerInfo; onChange: (sinc
 /** For a player whose secret somebody else has. */
 export function EndSecrets({ player }: { player: string }) {
   const { at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const end = useAct(async () => {
     const { ended } = await api<{ ended: boolean }>(`${at}/players/end-secrets`, { method: "POST", body: { player } });
     setAsked(false);
-    tell(ended ? "The player is signed out everywhere." : "This player had no secret to end.");
-  });
+    return ended;
+  }, (ended) => (ended ? "The player is signed out everywhere." : "This player had no secret to end."));
   return (
     <Part sign="leave" title="Sign out everywhere">
       <p className="quiet">Use it when somebody else got into this player's game. The game on every device loses its secret.</p>
@@ -671,10 +668,11 @@ export function MoveCode({ player }: { player: string }) {
     const said = await api<{ code: string }>(`${at}/players/move-code`, { method: "POST", body: { player, kind } });
     setCode({ kind, code: said.code });
     setAsked(false);
-  });
+  }, (_, kind) => `The ${kind} code is made. It shows once.`);
   return (
     <Part title="Move to a new device">
-      <p className="quiet">The player types a code on the new device, your server sends it to us, and we answer with their id. A new code takes the place of the last one of its kind.</p>
+      <p className="quiet">The player types a code on the new device. A new code ends the last one of its kind.</p>
+      <Fold title="How a code works"><p className="quiet small">Your server sends us the code that the player typed, and we answer with their ID. A move code works for 10 minutes, and a recovery code until it is used.</p></Fold>
       {code ? (
         <Fresh title={code.kind === "move" ? "A move code, for 10 minutes" : "A recovery code, with no end"} onDone={() => setCode(undefined)}>
           <p>Give it to this player only. We keep its hash, so nobody can show it again.</p>

@@ -1,6 +1,6 @@
-import { type ButtonHTMLAttributes, Component, type InputHTMLAttributes, type ReactNode, createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ButtonHTMLAttributes, Component, type InputHTMLAttributes, type ReactNode, createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { Link, useLocation } from "react-router";
+import { Link, Route, useLocation } from "react-router";
 import { drawn } from "../worker/drawn";
 import { DAY } from "../worker/app-object/day";
 import { type Problem, SIGNED_OUT, tellBroken } from "./api";
@@ -8,6 +8,8 @@ import { closeTo, go, keyToList, openFrom, roll, useMark } from "./motion";
 import { SIGN, type Thing } from "./signs";
 import { type Faced, faceOf } from "./studios";
 import { Mark } from "./mark";
+import { type Told, endTold, leavePage, tell, useTold } from "./tell";
+import type { View } from "./views";
 
 /* Phosphor icons (MIT, src/icons/LICENSE), built into the page. */
 const ICONS = drawn(import.meta.glob<string>("./icons/*.svg", { query: "?raw", import: "default", eager: true }));
@@ -164,7 +166,8 @@ export const Here = createContext<string | undefined>(undefined);
 export function Page({ title, logo, about, action, children }: { title: string; logo?: ReactNode; about?: ReactNode; action?: ReactNode; children: ReactNode }) {
   const under = useContext(UnderHead);
   const here = useContext(Here);
-  useEffect(() => void (document.title = `${title} | ScoreRoost`), [title]);
+  const [view, setView] = useState("");
+  useEffect(() => void (document.title = `${view && `${view}, `}${title} | ScoreRoost`), [title, view]);
   return (
     <div className="page">
       <header className="title">
@@ -173,10 +176,67 @@ export function Page({ title, logo, about, action, children }: { title: string; 
         {about && <p>{about}</p>}
       </header>
       {under}
-      {children}
+      <NameView value={setView}>{children}</NameView>
     </div>
   );
 }
+/** A view tells its page how it is called, for the title of the browser's tab. */
+const NameView = createContext<(name: string) => void>(() => {});
+
+/** The links to the views of one page, with the mark that slides to the open one. `of`: how many things wait or are in each. `side`: beside the content where there is room, for a page with many. */
+export function ViewLinks({ label, views, now, to, side, of = {} }: { label: string; views: View[]; now: string; to: (at: string) => string | { search: string; hash: string }; side?: boolean; of?: Record<string, number | undefined> }) {
+  const mark = useMark<HTMLSpanElement>((row) => row.querySelector<HTMLElement>("[aria-current]"));
+  const row = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const [box, link] = [row.current, row.current?.querySelector<HTMLElement>("[aria-current]")];
+    if (box && link) box.scrollTo({ left: link.offsetLeft - (box.clientWidth - link.offsetWidth) / 2 }); // On a phone the row is wider than the screen.
+  }, [now]);
+  return (
+    <nav className={`views ${side ? "side" : ""}`} aria-label={label} ref={row}>
+      {views.map(({ at, label, sign }) => (
+        <Link key={at} to={to(at)} state={{ view: true }} aria-current={at === now ? "page" : undefined}>
+          <Sign of={sign} />
+          {label}
+          {of[at] !== undefined && <span className="much">{count(of[at])}</span>}
+        </Link>
+      ))}
+      <span className="views-at" ref={mark} aria-hidden="true" />
+    </nav>
+  );
+}
+/** The routes of such a page: one for each view. The page stays as it is from one to the other. */
+export const viewRoutes = (path: string, views: View[], page: ReactNode) => views.map(({ at }) => <Route key={at} path={at ? `${path}/${at}` : path} element={page} />);
+/** A page of several views, each at an address of its own (views.ts). `show` has what stands in each one, and a view without an entry is not there for this person. */
+export function Views({ label, base, views, show, side, of }: { label: string; base: string; views: View[]; show: Record<string, (() => ReactNode) | false | undefined>; side?: boolean; of?: Record<string, number | undefined> }) {
+  const now = useLocation().pathname.slice(base.length + 1).replace(/\/$/, "");
+  const there = views.filter(({ at }) => show[at]);
+  const place = there.findIndex(({ at }) => at === now);
+  const open = there[place];
+  const name = useContext(NameView);
+  useEffect(() => name((now && open?.label) || ""), [now, open?.label]); // The first view is the page itself.
+  const last = useRef(place);
+  const way = place < last.current ? -1 : 1; // From the side on which its link stands.
+  useEffect(() => void (last.current = place), [place]);
+  return (
+    <div className={`viewed ${side ? "side" : ""}`}>
+      {there.length > 1 && <ViewLinks label={label} views={there} now={now} to={(at) => (at ? `${base}/${at}` : base)} side={side} of={of} />}
+      <div className="view" key={now} style={{ "--way": way } as React.CSSProperties}>
+        {open ? (show[now] as () => ReactNode)() : <Empty title="No page here"><p className="quiet">The address may be old, or this part is not open to you.</p></Empty>}
+      </div>
+    </div>
+  );
+}
+/** What only some people need, such as how something works: one line that opens. `side`: what must show while it is closed. */
+export const Fold = ({ title, icon, side, open, children }: { title: ReactNode; icon?: string; side?: ReactNode; open?: boolean; children: ReactNode }) => {
+  const was = useRef(open);
+  was.current ||= open; // A mistake in it opens it, and once that is put right it stays open under the person's hands.
+  return (
+    <details className="fold" open={was.current}>
+      <summary>{icon && <Icon name={icon} />}<span>{title}</span>{side}<Icon name="caret-down" /></summary>
+      <div>{children}</div>
+    </details>
+  );
+};
 /**
  * The petrol field of a page: what is live there, or what can be played. All else on a page stands on brown and is still.
  * One on a page at most: it goes along from page to page, and changes its size there. Controls and text inside take colors that fit (style.css).
@@ -208,7 +268,7 @@ export function keepAtTop(it: HTMLElement) {
   setTimeout(end, 4000);
 }
 /** Brings a part of this page into view, and the keyboard to its heading. Says whether the part is there. */
-export function goToPart(id: string) {
+function goToPart(id: string) {
   const part = document.getElementById(id);
   const heading = part?.querySelector<HTMLElement>("h2, h3");
   if (!part || !heading) return false;
@@ -273,10 +333,11 @@ export const Fresh = ({ title, sign, onDone, children }: { title: string; sign?:
     </div>
   </section>
 );
-export const Part = ({ title, sign, side, id, children }: { title: string; sign?: Thing; side?: ReactNode; id?: string; children: ReactNode }) => (
+/** `alone`: the only part of a view. The link to the view says its title already, so only a screen reader gets it again. */
+export const Part = ({ title, sign, side, id, alone, children }: { title: string; sign?: Thing; side?: ReactNode; id?: string; alone?: boolean; children: ReactNode }) => (
   <section className="part" id={id}>
-    <header>
-      <h2>{sign && <Sign of={sign} />}{title}</h2>
+    <header className={alone && !side ? "sr" : undefined}>
+      <h2 className={alone ? "sr" : undefined}>{sign && <Sign of={sign} />}{title}</h2>
       {side}
     </header>
     {children}
@@ -558,7 +619,7 @@ export const Check = ({ label, about, checked, onChange, disabled }: { label: st
   </label>
 );
 
-/** On or off, for what works at once. Offer an Undo in the message after it. */
+/** On or off, for what works at once. The message after it says what is true now, with an Undo. */
 export const Switch = ({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) => (
   <label className="switch">
     <input type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
@@ -608,11 +669,10 @@ export const Meter = ({ at }: { at: number }) => <span className="meter" aria-hi
 export function Copy({ text, what, square }: { text: string; what: string; square?: boolean }) {
   const [done, setDone] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const tell = useTell();
   const copy = () =>
     navigator.clipboard.writeText(text).then(
       () => (setDone(true), clearTimeout(timer.current), (timer.current = setTimeout(() => setDone(false), 1500))),
-      () => tell("Your browser did not let us copy. Select the text and copy it."),
+      () => tell("Your browser did not let us copy. Select the text and copy it.", undefined, "bad"),
     );
   const label = done ? "Copied" : `Copy ${what}`;
   return (
@@ -828,24 +888,19 @@ export function addTo(list: HTMLElement | null, add: () => void) {
 }
 
 /* One short message at a time, at the bottom. With an action, such as Undo, or with the way to sign in, it stays until it is closed or a newer one comes. An action goes when the page changes. */
-type Told = { text: string; action?: { label: string; run: () => void }; n: number };
-const Tell = createContext<(text: string, action?: Told["action"]) => void>(() => {});
-export const useTell = () => useContext(Tell);
 export function Teller({ children }: { children: ReactNode }) {
-  const [told, setTold] = useState<Told>();
-  const tell = useCallback((text: string, action?: Told["action"]) => setTold((old) => ({ text, action, n: (old?.n ?? 0) + 1 })), []);
+  const told = useTold();
   const { pathname } = useLocation();
-  useEffect(() => setTold((now) => (now?.action ? undefined : now)), [pathname]); // An Undo belongs to its page, and acts on what stands there.
-  const [end] = useState(() => (mine: Told) => setTold((now) => (now === mine ? undefined : now))); // A newer message stays.
+  useEffect(leavePage, [pathname]);
   return (
-    <Tell value={tell}>
+    <>
       {children}
-      <div role="status">{told && <Message key={told.n} told={told} end={end} />}</div>
-    </Tell>
+      <div role="status">{told && <Message key={told.n} told={told} />}</div>
+    </>
   );
 }
 /** Without an action it leaves by itself. The line under it is the time that is left, and it waits while a pointer or the keyboard is on the message. */
-function Message({ told, end }: { told: Told; end: (told: Told) => void }) {
+function Message({ told }: { told: Told }) {
   const box = useRef<HTMLDivElement>(null);
   const line = useRef<HTMLElement>(null);
   const time = useRef<Animation>(null);
@@ -854,8 +909,8 @@ function Message({ told, end }: { told: Told; end: (told: Told) => void }) {
   const close = () => {
     if (box.current?.contains(document.activeElement)) (from.current?.isConnected ? from.current : document.getElementById("work"))?.focus();
     const leaving = box.current && go(box.current, { opacity: [1, 0], translate: ["0 0", "0 0.5rem"] }, "leave", { fill: "both" });
-    if (leaving) leaving.finished.then(() => end(told), () => end(told));
-    else end(told);
+    if (leaving) leaving.finished.then(() => endTold(told), () => endTold(told));
+    else endTold(told);
   };
   const stays = !!told.action || told.text === SIGNED_OUT; // It holds something to press.
   useEffect(() => {
@@ -875,6 +930,7 @@ function Message({ told, end }: { told: Told; end: (told: Told) => void }) {
   return (
     <div
       className="told"
+      data-is={told.is}
       ref={box}
       onPointerEnter={() => hold("pointer", true)}
       onPointerLeave={() => hold("pointer", false)}
@@ -882,6 +938,7 @@ function Message({ told, end }: { told: Told; end: (told: Told) => void }) {
       onBlur={(e) => inside(e) || hold("keys", false)}
       onKeyDown={(e) => e.key === "Escape" && close()}
     >
+      {told.is === "good" ? <Drawn /> : <Icon name="warning-circle" />}
       <span>{told.text}{wayIn(told.text)}</span>
       {told.action && <Button onClick={() => (told.action!.run(), close())}>{told.action.label}</Button>}
       <Button kind="plain" icon="x" aria-label="Close this message" onClick={close} />

@@ -132,9 +132,9 @@ export async function watch(env: Env, now: number): Promise<string> {
   const late = jobs.filter((job) => job.late);
   if (errors.high) await alert("errors", `rise ${day}`, DAY, "far more errors than usual", `Errors in the last full hour: ${errors.last}\nUsual in an hour: ${errors.usual.toFixed(1)}\nA new version, a fault at Cloudflare or a flood of calls can be the reason.\n${desk("/errors")}`);
   for (const { job, last } of late) {
-    await alert("jobs", `late ${job} ${day}`, DAY, `the job ${job} is late`, `Job: ${job}\nLast start: ${last ? new Date(last).toISOString() : "never"}\n${desk("/errors")}`);
+    await alert("jobs", `late ${job} ${day}`, DAY, `the job ${job} is late`, `Job: ${job}\nLast start: ${last ? new Date(last).toISOString() : "never"}\n${desk("/errors/jobs")}`);
   }
-  if (backup.old) await alert("jobs", `backup ${day}`, DAY, "the backup is old", `Newest backup: ${backup.last ? new Date(backup.last).toISOString() : "none"}\n${desk("/errors")}`);
+  if (backup.old) await alert("jobs", `backup ${day}`, DAY, "the backup is old", `Newest backup: ${backup.last ? new Date(backup.last).toISOString() : "none"}\n${desk("/errors/jobs")}`);
   for (const { app, rows } of jumped) {
     await alert("apps", `jump ${app} ${day}`, DAY, "an app writes far more than before", `App: ${app}\nRows written today: ${rows}\n${desk(`/apps/${app}`)}`);
   }

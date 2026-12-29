@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router";
 import type { BoardLine, Saved } from "../worker/contract";
 import { Sample, SendAction, useApp } from "./app";
 import { api, useAct } from "./api";
 import { STARTS, keyFrom } from "./boards";
-import { newKey } from "./make-key";
+import { makeKey } from "./make-key";
 import { useMe } from "./shell";
 import { Button, Code, Icon, Part, Pick, Signed, State, Wrong, focusIt } from "./ui";
 
@@ -23,16 +23,20 @@ export function FirstSteps({ none, board, action }: { none: boolean; board?: Boa
     await api<Saved>(`${at}/boards`, { method: "POST", body: { boards: [{ key: keyFrom(title, app.boards), title, ...rules }], check: false } });
     setMoved(true);
     await reload();
-  });
-  const makeKey = useAct(async () => {
+    return title;
+  }, (title) => `The board “${title}” is made.`);
+  const made = useRef<Awaited<ReturnType<typeof makeKey>>>(undefined); // The same one goes out again after an answer that was lost, or a key would stay that nobody has.
+  const addKey = useAct(async () => {
     // A name that no live key has.
     const taken = new Set(live.map(({ name }) => name));
     const names = ["my terminal", ...Array.from({ length: 9 }, (_, i) => `my terminal ${i + 2}`)];
-    const made = await newKey(at, names.find((name) => !taken.has(name))!);
-    setKey(made.key);
+    const { key, prefix, hash } = (made.current ??= await makeKey());
+    await api(`${at}/keys`, { method: "POST", body: { name: names.find((name) => !taken.has(name))!, prefix, hash, kind: "full" } });
+    made.current = undefined;
+    setKey(key);
     setMoved(true);
     await reload();
-  });
+  }, () => "The secret key is made. Copy it now, because it shows only once.");
   const ask = (what: string) => <p className="quiet">Your role in {workspace.name} does not allow this. Ask an owner or an admin to {what}.</p>;
   const done = [!!board || !!action, live.length > 0, !none];
   const next = done.indexOf(false);
@@ -81,8 +85,8 @@ export function FirstSteps({ none, board, action }: { none: boolean; board?: Boa
                 ) : may.manage ? (
                   <>
                     <p className="quiet">Your game's server uses it to send results. Keep it out of the browser and out of the app.</p>
-                    {makeKey.problem && <Wrong>{makeKey.problem.message}</Wrong>}
-                    <div><Button kind="main" icon="key" {...makeKey.button} onClick={() => makeKey.act()}>Make a secret key</Button></div>
+                    {addKey.problem && <Wrong>{addKey.problem.message}</Wrong>}
+                    <div><Button kind="main" icon="key" {...addKey.button} onClick={() => addKey.act()}>Make a secret key</Button></div>
                   </>
                 ) : (
                   <p className="quiet">An owner or an admin of {workspace.name} can make one.</p>
@@ -100,9 +104,9 @@ export function FirstSteps({ none, board, action }: { none: boolean; board?: Boa
                 <State is="wait">Waiting for the first event. It falls onto the wire above by itself.</State>
                 {!key && may.manage && (
                   <>
-                    {makeKey.problem && <Wrong>{makeKey.problem.message}</Wrong>}
+                    {addKey.problem && <Wrong>{addKey.problem.message}</Wrong>}
                     <div className="row">
-                      <Button icon="key" {...makeKey.button} onClick={() => makeKey.act()}>Make another key</Button>
+                      <Button icon="key" {...addKey.button} onClick={() => addKey.act()}>Make another key</Button>
                       <span className="quiet small">For when the key is not at hand. We cannot show the old one again.</span>
                     </div>
                   </>

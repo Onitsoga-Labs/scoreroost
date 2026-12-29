@@ -13,12 +13,14 @@ import { useRows } from "./motion";
 import { Turn } from "./player-settings";
 import { Need } from "./privacy";
 import { undoing, useUndone } from "./progress";
-import { useNames, wrongName } from "./reward-kit";
+import { More, useDirty, useNames, wrongName } from "./reward-kit";
 import { signed } from "./setup-form";
 import { Gone, SaveRow, arrive, usePost } from "./shared";
 import "./settings.css";
 import "./items.css";
-import { Ask, Button, Check, Empty, Field, Go, Loaded, Num, Page, Part, Pick, Sign, State, Suggest, Trouble, When, Wrong, addTo, count, putIn, takeOut, useTell, wrongNumber } from "./ui";
+import { tell } from "./tell";
+import { Ask, Button, Check, Empty, Field, Fold, Go, Loaded, Num, Page, Part, Pick, Sign, State, Suggest, Trouble, When, Wrong, addTo, count, putIn, takeOut, wrongNumber } from "./ui";
+import { SaveRow as Unsaved } from "./unsaved";
 
 /* What players can own: the items of an app, a form for an item and for a bundle, and what one player has. worker/app-object/items.ts keeps them. */
 
@@ -40,7 +42,7 @@ export function Items() {
   return (
     <Page
       title="Items"
-      about="What players can own in your game: a hat, a key, a potion. They get one as a reward, from a gift code or from your server, or buy it with a currency of the game. No real money is used here."
+      about="What players can own, such as a hat or a potion. No real money is used here."
       action={may && page.data!.items.length > 0 && page.data!.items.length < ITEMS.items && <Go to="+new" icon="plus">New item</Go>}
     >
       <Loaded from={page} height="24rem">
@@ -50,7 +52,7 @@ export function Items() {
               <List items={items} owned={items_owned} owners={owners.data?.owners} goods={{ currencies: setup.data?.currencies ?? [], goals: setup.data?.goals ?? [], items }} may={may} />
             ) : (
               <Empty sign="item" title="No items yet">
-                <p className="quiet">Add a hat, a potion or a pack.</p>
+                <p className="quiet">A hat to wear, a potion to use up, or a pack of several. Players get one as a reward, from a gift code or from your server, or buy it with a currency of your game.</p>
                 {may ? (
                   <>
                     <Need of="items" />
@@ -60,6 +62,11 @@ export function Items() {
                   <p className="quiet">{whyNot(app)}</p>
                 )}
               </Empty>
+            )}
+            {items.length > 0 && (
+              <Fold title="How players get items">
+                <p className="quiet">As a reward, from a gift code, in a message or from your server. They can also buy one with a currency of your game, if you give it a price. <a href="/docs/items">How items work</a></p>
+              </Fold>
             )}
             <InGame use={item_use} reload={page.reload} />
           </>
@@ -72,21 +79,19 @@ export function Items() {
 /** The two settings of `item_use`: who can use items in the game, and whether others see what is worn. */
 function InGame({ use, reload }: { use: ItemUse; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const now = use ?? { from: "server" as const, show: false };
   const [wanted, setWanted] = useState<typeof now>();
   const [asked, setAsked] = useState(false);
-  const save = useAct(async (next: typeof now, said: string) => {
+  const save = useAct(async (next: typeof now, _: string) => {
     setWanted(next); // The switch shows it at once, and goes back when the server says no.
     try {
       await api(`${at}/setup`, { method: "POST", body: { item_use: next.from === "server" && !next.show ? null : next, check: false } });
       await reload();
       setAsked(false);
-      tell(said);
     } finally {
       setWanted(undefined);
     }
-  });
+  }, (_, __, said) => said);
   const { from, show } = wanted ?? now;
   const stuck = !app.may.manage || app.status !== "live";
   const FROM = { server: "Only your server uses items now.", signed_in: "Players who signed in can use items in the game.", everyone: "Every player can use items in the game." } as const;
@@ -247,7 +252,6 @@ const SORTS = {
 function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const { currencies, items } = goods;
   const names = useNames(items, old, "Players see it.", "Nobody can get, buy or wear it any more. Players keep what they have, and can use it up. A bundle that holds it is not sold.");
   const looks = useLooks("item", old && { description: old.description, icon: asSaved(old.icon), banner: asSaved(old.banner) }, { title: names.title, hint: "Optional. Say what it does in your game." });
@@ -302,25 +306,40 @@ function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
   const back = `/app/${app.id}/items`;
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { items: [await looks.withPictures(item!)], check: false } });
-    tell(`${names.title} is ${old ? "saved" : "made"}.`);
     go(`${back}#item-${names.key}`);
-  });
+  }, () => `${names.title} is ${old ? "saved" : "made"}.`);
+  const { dirty, typed } = useDirty(!!old, item, looks.picked);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (item && !refused) save.act();
   };
   return (
-    <Page logo={<Sign of="item" />} title={old ? `Change ${old.title}` : "New item"}>
-      <form className="sheet" onSubmit={submit}>
+    <Page logo={<Sign of="item" />} title={old ? `Change ${old.title}` : "New item"} action={<Go to={back} icon="arrow-left">Items</Go>}>
+      <form className="sheet" onSubmit={submit} onChange={typed}>
         <div className="stack wide">
           <Pick label="What it is" value={sort} onChange={setSort} options={(Object.keys(SORTS) as (keyof typeof SORTS)[]).map((value) => ({ value, ...SORTS[value] }))} />
           {names.fields}
-          {looks.fields}
-          {sort === "bundle" ? (
-            <Gifts label="What is in it" hint={`Up to ${ITEMS.held} things. A single item that the player owns already is left out.`} goods={{ ...goods, items: items.filter(({ key }) => key !== names.key) }} kinds={["item", "currency"]} drafts={holds} onChange={setHolds} />
-          ) : (
-            <>
-              {sort === "stack" && <Num label="How many a player can hold" hint="With more, the rest is left out." least={1} most={1e9} value={most} onChange={setMost} />}
+          {sort === "bundle" && <Gifts label="What is in it" hint={`Up to ${ITEMS.held} things. A single item that the player owns already is left out.`} goods={{ ...goods, items: items.filter(({ key }) => key !== names.key) }} kinds={["item", "currency"]} drafts={holds} onChange={setHolds} />}
+          {sort === "stack" && <Num label="How many a player can hold" hint="With more, the rest is left out." least={1} most={1e9} value={most} onChange={setMost} />}
+          <fieldset className="field">
+            <legend>Price</legend>
+            <Check label="Players can buy it" about="With a currency of your game. ScoreRoost checks the price and the balance." checked={sells} onChange={setSells} />
+            {sells && (
+              <div className="stack price">
+                {usable.length ? (
+                  <>
+                    <Pick label="Currency" value={currency} onChange={setCurrency} options={usable.map(({ key, title }) => ({ value: key, label: title }))} />
+                    <Num label={sort === "stack" ? "How much one costs" : "How much it costs"} least={1} most={1e9} value={amount} onChange={setAmount} />
+                  </>
+                ) : (
+                  <p className="quiet">This app has no currency yet. <Link to={`/app/${app.id}/rewards/currencies/+new`}>Make a currency</Link> first.</p>
+                )}
+              </div>
+            )}
+          </fieldset>
+          <More has={sort === "bundle" ? "icon, sale dates, kind, secret" : "icon, where it's worn, sale dates"} open={!!order || undefined}>
+            {looks.fields}
+            {sort !== "bundle" && (
               <fieldset className="field">
                 <legend>Where it's worn</legend>
                 <p className="hint">Optional. Your own word for a place, such as hat. A player wears one item in each, and an app can have {ITEMS.slots}. Name more places for one that fits several, such as a paint.</p>
@@ -338,42 +357,38 @@ function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
                   )}
                 </div>
               </fieldset>
-            </>
-          )}
-          <fieldset className="field">
-            <legend>Price</legend>
-            <Check label="Players can buy it" about="With a currency of your game. ScoreRoost checks the price and the balance." checked={sells} onChange={setSells} />
-            {sells && (
-              <div className="stack price">
-                {usable.length ? (
-                  <>
-                    <Pick label="Currency" value={currency} onChange={setCurrency} options={usable.map(({ key, title }) => ({ value: key, label: title }))} />
-                    <Num label={sort === "stack" ? "Price for one" : "Price"} least={1} most={1e9} value={amount} onChange={setAmount} />
-                    <p className="hint">Leave both times empty to sell it for good. They are in UTC. Players keep what they own after the sale.</p>
-                    <div className="pair top">
-                      <Moment label="Sale starts" value={starts} onChange={setStarts} />
-                      <Moment label="Sale ends" value={ends} onChange={setEnds} />
-                    </div>
-                    {order && <Wrong>{order}</Wrong>}
-                  </>
-                ) : (
-                  <p className="quiet">This app has no currency yet. <Link to={`/app/${app.id}/rewards/currencies/+new`}>Make a currency</Link> first.</p>
-                )}
-              </div>
             )}
-          </fieldset>
-          <Suggest label="Kind" hint="Optional. Your own word for a group, such as weapon, so that your shop can sort them." className="mono" value={kind} onChange={(to) => setKind(to.trim())} maxLength={32} choices={kinds.map((value) => ({ value }))} wrong={wrongName(kind)} />
-          <fieldset className="field">
-            <legend>Secret</legend>
-            <Check label="Leave it out of the public list" about="A player who owns it still sees it, and so does whoever looks into a bundle that holds it." checked={secret} onChange={setSecret} />
-          </fieldset>
-          {names.onOff}
+            {sells && usable.length > 0 && (
+              <fieldset className="field">
+                <legend>Sale dates</legend>
+                <p className="hint">Leave both times empty to sell it for good. They are in UTC. Players keep what they own after the sale.</p>
+                <div className="pair top">
+                  <Moment label="Sale starts" value={starts} onChange={setStarts} />
+                  <Moment label="Sale ends" value={ends} onChange={setEnds} />
+                </div>
+                {order && <Wrong>{order}</Wrong>}
+              </fieldset>
+            )}
+            <Suggest label="Kind" hint="Optional. Your own word for a group, such as weapon, so that your shop can sort them." className="mono" value={kind} onChange={(to) => setKind(to.trim())} maxLength={32} choices={kinds.map((value) => ({ value }))} wrong={wrongName(kind)} />
+            <fieldset className="field">
+              <legend>Secret</legend>
+              <Check label="Leave it out of the public list" about="A player who owns it still sees it, and so does whoever looks into a bundle that holds it." checked={secret} onChange={setSecret} />
+            </fieldset>
+            {names.onOff}
+          </More>
         </div>
         <aside className="reads">
           <h2>What it does</h2>
           <div aria-live="polite">{refused ? <Wrong>{refused}</Wrong> : item && reads ? <Rules reads={reads} /> : <p className="quiet">{lacks}</p>}</div>
           {!items.length && <Need of="items" />}
-          <SaveRow save={save} disabled={!item || !!refused} back={back}>{old ? "Save the item" : "Make the item"}</SaveRow>
+          {old ? (
+            <>
+              {save.problem && <Wrong>{save.problem.message}</Wrong>}
+              <Unsaved dirty={dirty} {...save.button} disabled={!item || !!refused}>Save the item</Unsaved>
+            </>
+          ) : (
+            <SaveRow save={save} disabled={!item || !!refused} back={back}>Make the item</SaveRow>
+          )}
         </aside>
       </form>
     </Page>
@@ -443,7 +458,6 @@ type ItemChanged = { duplicate: boolean; item: string; amount: number; changed: 
 /** Gives an item to a player, or takes one. What a bundle gave can't be taken back in one press, so only a plain item has an Undo. */
 function GiveItem({ player, all, has, onChanged }: { player: string; all: ItemLine[]; has: PlayerItems["items"]; onChanged: () => Promise<unknown> }) {
   const { at } = useApp();
-  const tell = useTell();
   const [way, setWay] = useState<"give" | "take">("give");
   const [item, setItem] = useState("");
   const [amount, setAmount] = useState("1");
@@ -468,8 +482,8 @@ function GiveItem({ player, all, has, onChanged }: { player: string; all: ItemLi
     setAmount("1");
     await onChanged();
     const back = crypto.randomUUID();
-    tell(words(said), said.duplicate || !said.changed || one?.holds || one?.off ? undefined : undoing(() => change(back, -said.changed, "undo"), words, tell));
-  });
+    tell(words(said), said.duplicate || !said.changed || one?.holds || one?.off ? undefined : undoing(() => change(back, -said.changed, "undo"), words));
+  }, null); // It says it itself, with an Undo.
   return (
     <details>
       <summary>Give or take an item</summary>
@@ -491,12 +505,14 @@ function ItemHistory({ player, turn }: { player: string; turn: number }) {
   const [open, setOpen] = useState(false);
   const [log, setLog] = useState<ItemLog>();
   const list = useRef<HTMLUListElement>(null);
+  const last = useRef<number>(undefined); // What was asked for, so that "Try again" asks for that and keeps the lines before.
   const read = useAct(async (from?: number) => {
+    last.current = from;
     const page = await api<ItemLog>(`${at}/players/items/log`, { method: "POST", body: { player, limit: 20, from } });
     const put = () => setLog((old) => ({ ...page, log: [...(from && old ? old.log : []), ...page.log] }));
     if (from) addTo(list.current, put);
     else put();
-  });
+  }, null); // It only reads.
   // A change that comes while a page is on its way is read after it, or the list would stay without it.
   const seen = useRef<number>(undefined);
   useEffect(() => {
@@ -505,7 +521,7 @@ function ItemHistory({ player, turn }: { player: string; turn: number }) {
     seen.current = turn;
     void read.act();
   }, [open, turn, read.busy]);
-  const trouble = (problem: Problem) => <Trouble problem={problem} retry={() => read.act()} />;
+  const trouble = (problem: Problem) => <Trouble problem={problem} retry={() => read.act(last.current)} />;
   return (
     <details onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>History of items</summary>

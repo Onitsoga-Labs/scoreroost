@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link } from "react-router";
 import { DAY, MOST } from "../worker/app-object/day";
 import type { Played, Rewards } from "../worker/contract";
 import { PLAY_STEPS } from "../worker/numbers";
@@ -135,7 +136,7 @@ export function Playing({ data, play }: { data: Rewards; play: Try }) {
       </div>
       {problem ? <Trouble problem={problem} retry={problem.code === "half_used" ? undefined : play.again} /> : <div role="status" className="outcome"><Outcome key={shown?.turn} shown={shown} data={data} /></div>}
       {steps.length > 0 && <Trail steps={steps} counted={shown?.steps ?? 0} />}
-      <p className="quiet small">Your real rewards count each step, and nothing is saved or sent. Tries count against today's limit. They stop when half of it is used, and real events go on.</p>
+      <p className="quiet small">Your real rewards count each step, and nothing is saved or sent. Tries use today's limit and stop at half of it, so real events go on.</p>
     </Stage>
   );
 }
@@ -143,12 +144,15 @@ export function Playing({ data, play }: { data: Rewards; play: Try }) {
 const FEW = 8;
 /** What the last step moved, the values first. */
 function Outcome({ shown, data }: { shown: Try["shown"]; data: Rewards }) {
+  const { app } = useApp();
   const list = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => [...(list.current?.children ?? [])].forEach((one, i) => go(one, { opacity: [0, 1], translate: ["0 0.5rem", "0 0"] }, "move", { delay: i * 40 })), []);
-  if (!shown) return <p className="quiet">Press the first button. What it moves shows here, and lights up below.</p>;
+  if (!shown) return <p className="quiet">Press the first button. What it moves shows here.</p>;
   const { said } = shown;
   const moves = movesOf(said, data);
   const still = said.refused.map(({ list, key, why }) => ({ id: list && `${list}-${key}`, title: (list && data[list].find((one) => one.key === key)?.title) ?? key, why }));
+  // A row is in the view of its kind, and the start of its name says which one.
+  const to = (id: string, title: string) => <Link className="long" to={`/app/${app.id}/rewards/${id.slice(0, id.indexOf("-"))}#${id}`} state={{ view: true }}>{title}</Link>;
   return (
     <>
       {moves.length ? (
@@ -156,10 +160,10 @@ function Outcome({ shown, data }: { shown: Try["shown"]; data: Rewards }) {
           {moves.slice(0, FEW).map(({ id, value, name }, i) => (
             <li key={i}>
               <b>{value}</b>
-              {id ? <a className="long" href={`#${id}`}>{name}</a> : <span className="long"><Words>{name}</Words></span>}
+              {id ? to(id, name) : <span className="long"><Words>{name}</Words></span>}
             </li>
           ))}
-          {moves.length > FEW && <li><b>+{moves.length - FEW}</b><span>more below</span></li>}
+          {moves.length > FEW && <li><b>+{moves.length - FEW}</b><span>more</span></li>}
         </ul>
       ) : (
         <p className="nothing">{said.refused[0]?.why === "unheard" ? <>Nothing listens to <code>{said.refused[0].key}</code>.</> : "Nothing moved."}</p>
@@ -168,7 +172,7 @@ function Outcome({ shown, data }: { shown: Try["shown"]; data: Rewards }) {
         <details>
           <summary>{still.length} stood still</summary>
           <ul className="stack tight small">
-            {still.map(({ id, title, why }) => <li key={id}><a className="long" href={`#${id}`}>{title}</a>. {WHY[why]}</li>)}
+            {still.map(({ id, title, why }) => <li key={id}>{to(id!, title)}. {WHY[why]}</li>)}
           </ul>
         </details>
       )}

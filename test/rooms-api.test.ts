@@ -5,11 +5,11 @@ import { appObject } from "../worker/app-object";
 import type { App, Actor } from "../worker/apps";
 import { FEATURES, lineOf } from "../worker/consent";
 import { judge } from "../worker/guard";
-import { CANNOT, guide } from "../worker/guide";
+import { CANNOT, MODULE_ROOMS_SETUP, guide } from "../worker/guide";
 import { ENTER, LiveRoom } from "../worker/live-room";
 import { REASONS } from "../worker/reasons";
 import { setup } from "../worker/schemas";
-import { Agent, Person, SITE, api, countingLimit, liveApp, madeStudio, secretFor, studioOf, worker } from "./agent";
+import { Agent, Person, SITE, api, countingLimit, liveApp, madeStudio, ownerOf, secretFor, studioOf, worker } from "./agent";
 import EXAMPLE from "./rooms-setup.json";
 import { turns } from "./wait";
 
@@ -143,7 +143,7 @@ describe("a whole example app", () => {
     expect(copy.rooms).toMatchObject([{ room, seat: 1, moves: [{ round: 1, at: expect.any(String), move: { card: 3 } }] }]);
     expect(JSON.stringify(copy)).not.toContain('"card":9');
     expect((await server(game, "GET", `/players/${bob.player}`)).body.rooms[0].moves).toHaveLength(1);
-    const reads = { secret: await secretFor({ user: "owner of x", workspace: game.app.workspace, role: "owner" }, game.app, "read") };
+    const reads = { secret: await secretFor({ user: `owner of ${game.app.workspace}`, workspace: game.app.workspace, role: "owner" }, game.app, "read") };
     expect(JSON.stringify((await server(reads, "GET", `/players/${bob.player}`)).body)).not.toContain('"card"');
   });
 
@@ -361,7 +361,7 @@ describe("an agent", () => {
     expect((await agent.use("rooms", { app: id })).body.next).toContain("Read the guide `rooms`");
     expect((await agent.use("save_setup", { ...sent, person_agreed: ["matchmaking"] })).body.saved).toBe(true);
     const app = (await env.DB.prepare("SELECT id, workspace, jurisdiction, name FROM app WHERE id = ?").bind(id).first<App>())!;
-    const game = { app, secret: await secretFor({ user: "x", workspace: app.workspace, role: "owner" }, app), key: "" };
+    const game = { app, secret: await secretFor(await ownerOf(app.workspace), app), key: "" };
     await names(game, "secret_player_1", "secret_player_2");
     const { room } = (await server(game, "POST", "/rooms", { key: "a", kind: "final", players: ["secret_player_1", "secret_player_2"], ref: "secret_player_1", data: { word: "hidden_word" } })).body;
     await inStore(game, "UPDATE room SET state = 'waits', outcome_json = '{\"why\":\"server\",\"counts\":\"later\",\"result\":null,\"seats\":[0,1]}'");
@@ -371,6 +371,20 @@ describe("an agent", () => {
     expect((await agent.use("close_room", { app: id, room: "0".repeat(32) })).body.error).toBe("no_room");
     expect((await agent.use("close_room", { app: id, room })).body).toEqual({ closed: true });
     expect((await agent.use("rooms", { app: id })).body.waits).toBe(0);
+  });
+
+  it("sees the rooms that a module runs, also in an app without any other kind", async () => {
+    const [ann, agent] = [new Person("module-agent@scoreroost.test"), new Agent()];
+    await agent.ask(ann);
+    const { app: id } = (await agent.use("create_app", { name: "Guess" })).body;
+    const app = (await env.DB.prepare("SELECT id, workspace, jurisdiction, name FROM app WHERE id = ?").bind(id).first<App>())!;
+    const game = { app, secret: await secretFor(await ownerOf(app.workspace), app), key: "" };
+    expect((await server(game, "POST", "/setup", MODULE_ROOMS_SETUP)).status).toBe(200);
+    await inStore(game, "INSERT INTO module_room (id, key, asked, kind, over, version, opened, made, ends) VALUES ('r', 'secret_key', 'x', 'guess', 1, 'v', 1, 1, 9e12)");
+    const { body } = await agent.use("rooms", { app: id });
+    expect(body).toMatchObject({ module_rooms: { kinds: ["guess"], open: 1, results: { waiting: 0, since: null }, fault: null } });
+    expect(body.next).toBeUndefined();
+    expect(JSON.stringify(body)).not.toContain("secret_key");
   });
 });
 

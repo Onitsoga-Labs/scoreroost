@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { Rewards, SavedRewards } from "../worker/contract";
 import { useApp } from "./app";
@@ -8,7 +8,8 @@ import { Replay } from "./replay";
 import { FAKED, type Faked, NAME } from "./setup-form";
 import { SaveRow } from "./shared";
 import { useOtherApps } from "./studio";
-import { Ask, Check, Field, Page, Sign, Wrong, useTell } from "./ui";
+import { Ask, Check, Field, Fold, Go, Page, Sign, Wrong } from "./ui";
+import { SaveRow as Unsaved, useUnsaved } from "./unsaved";
 
 /* What every form of a reward uses. */
 
@@ -33,14 +34,33 @@ export function toRule(line: Line) {
   return rule;
 }
 
+/** What most people leave as it is, behind one line. `has`: a few words on what is there. `open`: something in it needs a look. */
+export const More = ({ has, open, children }: { has: string; open?: boolean; children: ReactNode }) => (
+  <Fold title="More settings" side={<span className="quiet small">{has}</span>} open={open}>
+    <div className="stack wide">{children}</div>
+  </Fold>
+);
+
+/**
+ * Whether a form holds something that no save took yet. A change counts what a save would send now (`sends`) against what it would have sent at first.
+ * A new thing also counts any typing, because a half-written one sends nothing. `picked`: a picture that waits for the save. Give `typed` to the form.
+ */
+export function useDirty(old: boolean, sends: unknown, picked?: boolean) {
+  const now = JSON.stringify(sends);
+  const first = useRef(now);
+  const [typing, setTyping] = useState(false);
+  const dirty = !!picked || now !== first.current || (!old && typing);
+  useUnsaved(!old && dirty); // The row of a change says it itself.
+  return { dirty, typed: () => setTyping(true) };
+}
+
 /** The frame of the forms. `item` is what a save would send, or null while the form cannot be right. `needs` names what is still missing. With `under`, the words stand under the form. `word`: a closer word than that of the kind. `before` makes what only a save makes, and gives what is sent. `sure`: a question before the save. `faked` finds the place in the form for a refusal of what players can fake, and the fields get it. */
-export function Sheet({ kind, old, item, taken, needs, under, replay, word, before, sure, faked, children }: { kind: Kind; old?: Line; item: { key: string } | null; taken: boolean; needs?: string | false; under?: boolean; replay?: Rewards; word?: string; before?: (item: { key: string }) => Promise<object>; sure?: { title: string; text: ReactNode } | false; faked?: (refused: Problem) => Faked | undefined; children: ReactNode | ((faked?: Faked) => ReactNode) }) {
+export function Sheet({ kind, old, item, taken, needs, under, replay, word, before, sure, faked, picked, children }: { kind: Kind; old?: Line; item: { key: string } | null; taken: boolean; needs?: string | false; under?: boolean; replay?: Rewards; word?: string; before?: (item: { key: string }) => Promise<object>; picked?: boolean; sure?: { title: string; text: ReactNode } | false; faked?: (refused: Problem) => Faked | undefined; children: ReactNode | ((faked?: Faked) => ReactNode) }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const { held, sign } = KINDS[kind];
   const one = word ?? KINDS[kind].one;
-  const back = `/app/${app.id}/rewards`;
+  const back = `/app/${app.id}/rewards/${kind}`;
   // The server explains it, so that this page and the engine cannot disagree.
   const { said, wrong, refused } = useCheck<SavedRewards>(`${at}/setup`, item && !taken ? JSON.stringify({ [kind]: [item], check: true }) : "");
   const { names } = useOtherApps();
@@ -48,9 +68,9 @@ export function Sheet({ kind, old, item, taken, needs, under, replay, word, befo
   const reads = said?.[kind]?.[0]?.reads ?? old?.reads;
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { [kind]: [before ? await before(item!) : item], check: false } });
-    tell(`The ${one} is ${old ? "saved" : "made"}.`);
     go(`${back}#${kind}-${item!.key}`);
-  });
+  }, () => `The ${one} is ${old ? "saved" : "made"}.`);
+  const { dirty, typed } = useDirty(!!old, item, picked);
   const [asked, setAsked] = useState(false);
   const place = refused && faked?.(refused);
   // It names one thing, the first from the top. A field that is wrong says so itself.
@@ -62,8 +82,8 @@ export function Sheet({ kind, old, item, taken, needs, under, replay, word, befo
     else save.act();
   };
   return (
-    <Page logo={<Sign of={sign} />} title={old ? `Change ${old.title}` : `New ${one}`}>
-      <form className={`sheet ${under ? "under-form" : ""}`} onSubmit={submit}>
+    <Page logo={<Sign of={sign} />} title={old ? `Change ${old.title}` : `New ${one}`} action={<Go to={back} icon="arrow-left">{KINDS[kind].title}</Go>}>
+      <form className={`sheet ${under ? "under-form" : ""}`} onSubmit={submit} onChange={typed}>
         <div className="stack wide">
           {old?.held && held && <p className="quiet">Players have something from this, so {held}. For that, make a new one with another key.</p>}
           {typeof children === "function" ? children(place) : children}
@@ -72,7 +92,14 @@ export function Sheet({ kind, old, item, taken, needs, under, replay, word, befo
           <h2>What this {one} does</h2>
           <div aria-live="polite">{place ? <p>Change “{FAKED[place.at]}” first. The reason is beside it.</p> : wrong ? <Wrong>{wrong}</Wrong> : reads ? <Rules reads={names(reads, ids)} /> : lacks && <p className="quiet">{lacks}{(needs || taken) && " Then you read here what it does."}</p>}</div>
           {reads && !wrong && <p role="status">{lacks}</p>}
-          <SaveRow save={asked ? { ...save, problem: undefined } : save} disabled={!item || taken || !!wrong} back={back}>{old ? `Save the ${one}` : `Make the ${one}`}</SaveRow>
+          {old ? (
+            <>
+              {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
+              <Unsaved dirty={dirty} {...save.button} disabled={!item || taken || !!wrong}>{`Save the ${one}`}</Unsaved>
+            </>
+          ) : (
+            <SaveRow save={asked ? { ...save, problem: undefined } : save} disabled={!item || taken || !!wrong} back={back}>{`Make the ${one}`}</SaveRow>
+          )}
         </aside>
       </form>
       {asked && sure && (

@@ -21,7 +21,7 @@ const later = (seconds: number) => vi.setSystemTime(Date.now() + 1000 * seconds)
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-22T21:14:00Z"));
-  const actor: Actor = { user: "arcade", workspace: "arcade", role: "owner" };
+  const actor: Actor = { user: "owner of arcade", workspace: "arcade", role: "owner" };
   await madeStudio("arcade");
   const app = (await createApp(env.DB, actor, "Arcade"))!;
   await addKey(env.DB, actor, app, { name: "server", prefix: secret.slice(0, 12), hash: hashOfKey(secret) });

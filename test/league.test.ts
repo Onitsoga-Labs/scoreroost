@@ -524,7 +524,7 @@ describe("a player's life in a league", () => {
 
 /* ---- The calls ---- */
 
-const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 const ask = async (path: string, key: string | null, method = "GET", body?: object, headers: Record<string, string> = {}) => {
   const res = await exports.default.fetch(`https://scoreroost.test${path}`, {
     method,

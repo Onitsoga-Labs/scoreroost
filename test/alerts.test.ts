@@ -672,11 +672,15 @@ describe("a page that breaks", () => {
   });
 
   it("knows each page of the app by its pattern", () => {
-    expect(["/app", "/app/", "/app/account", "/app/s/+new", "/app/s/x1/people", "/app/x1", "/app/x1/boards/+new", "/app/x1/boards/daily", "/app/x1/rewards/goal/first", "/app/x1/players/segments/rich", "/ops/people/u1", "/nowhere/eve"].map(pageOf)).toEqual(["/app", "/app", "/app/account", "/app/s/+new", "/app/s/:studio/people", "/app/:app", "/app/:app/boards/+new", "/app/:app/boards/:board", "/app/:app/rewards/:kind/:key", "/app/:app/players/segments/:key", "/ops/*", "other"]);
+    expect(["/app", "/app/", "/app/account", "/app/s/+new", "/app/s/x1/people", "/app/x1", "/app/x1/boards/+new", "/app/x1/boards/daily", "/app/x1/rewards/goal/first", "/app/x1/rewards/+simulate", "/app/x1/rewards/goals", "/app/x1/players/segments/rich", "/ops/people/u1", "/nowhere/eve"].map(pageOf)).toEqual(["/app", "/app", "/app/account", "/app/s/+new", "/app/s/:studio/people", "/app/:app", "/app/:app/boards/+new", "/app/:app/boards/:board", "/app/:app/rewards/:kind/:key", "/app/:app/rewards/+simulate", "/app/:app/rewards/:view", "/app/:app/players/segments/:key", "/ops/*", "other"]);
     // Each route of the app is the end of one of our names. A new page fails here until it is on the list. A route that only sends the browser on is no page.
     const [main] = Object.values(import.meta.glob<string>("../src/main.tsx", { query: "?raw", import: "default", eager: true }));
     const routes = [...main!.matchAll(/<Route path="([^"]+)"(?! element=\{<Navigate)/g)].map(([, path]) => path!).filter((path) => path !== "*" && path !== "/kit"); // The page of all controls is in no build.
-    expect(routes.length).toBeGreaterThan(30);
+    expect(routes.length).toBeGreaterThan(25);
+    // A page with views has an address for each (src/views.ts).
+    const [views] = Object.values(import.meta.glob<{ APP_VIEWS: object; STUDIO_VIEWS: object }>("../src/views.ts", { eager: true }));
+    for (const [at, of] of [["/app/x1", views!.APP_VIEWS], ["/app/s/x1", views!.STUDIO_VIEWS]] as const)
+      for (const [page, list] of Object.entries(of) as [string, { at: string }[]][]) for (const one of list) expect(pageOf([at, page, one.at].filter(Boolean).join("/")), `${page}/${one.at}`).not.toBe("other");
     for (const route of routes) expect(PAGE_NAMES.some((name) => name === route || name.endsWith(`/${route}`)), route).toBe(true);
   });
 });

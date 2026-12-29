@@ -819,7 +819,7 @@ const TABLES = `
     data_json TEXT,
     created INTEGER NOT NULL,
     ends INTEGER NOT NULL, -- Taken back: the moment of that.
-    taken INTEGER NOT NULL DEFAULT 0 -- How often the code was sent. One player can send it again, and nothing says who.
+    taken INTEGER NOT NULL DEFAULT 0 -- How often the code was sent. One player can send it again, and nothing says who. On a busy day only who counts for somebody is added.
   ) STRICT, WITHOUT ROWID;
   CREATE INDEX invite_link_player ON invite_link (player);
 

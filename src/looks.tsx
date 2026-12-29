@@ -18,7 +18,7 @@ export type Chosen = { value: string | null; file?: Blob };
 export function BannerField({ shown, file, hint, onChange }: { shown: string | null; file?: Blob; hint: string; onChange: (file?: Blob) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const address = useAddress(file) ?? shown;
-  const read = useAct(async (chosen: File) => onChange((await redraw(chosen, "banner")).fill));
+  const read = useAct(async (chosen: File) => onChange((await redraw(chosen, "banner")).fill), null); // Nothing is sent: the picture shows here.
   return (
     <div className="stack banner-field">
       {address && <img src={address} alt="The banner" width="1200" height="400" />}
@@ -73,5 +73,5 @@ export function useLooks(kind: Thing, old: Partial<Looks> | undefined, { title, 
   );
   /** The pictures go out first, so that the save can name them. */
   const withPictures = async <Item extends object>(item: Item) => ({ ...item, icon: await named("icon", icon), banner: await named("banner", banner) });
-  return { fields, description: description.trim(), settings: { description: description.trim() || null, icon: icon.value, banner: banner.value }, withPictures };
+  return { fields, picked: !!(icon.file || banner.file), description: description.trim(), settings: { description: description.trim() || null, icon: icon.value, banner: banner.value }, withPictures };
 }

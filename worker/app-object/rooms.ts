@@ -304,10 +304,11 @@ export function joinRoom(store: Store, who: Holder, { code, match }: { code?: st
   const mine = row && seatOf(store, row.id, player);
   if (row && mine && mine.seat >= 0) return joinedOf(store, row, mine.seat);
   const kind = row && kindOf(store, row);
-  const [began] = row ? store.all<{ player: number }>("SELECT player FROM room_seat WHERE room = ? AND party = ?", row.id, BEGAN) : [];
+  // Who began it, also when they left. In the next room of friends that is everybody.
+  const hosts = row ? store.all<{ player: number }>("SELECT player FROM room_seat WHERE room = ? AND party IN (?, ?)", row.id, BEGAN, FRIENDS) : [];
   const [handle] = store.all<{ handle: string }>("SELECT handle FROM player WHERE number = ?", player).map((one) => one.handle);
   const seat = row && kind ? freeSeat(store, row.id, kind.seats.most) : undefined;
-  if (!row || !kind || row.state !== "open" || mine?.party === REMOVED || seat === undefined || (began && blocksOf(store, began.player).includes(handle!))) return no(store, { refused: "wrong_room_code" });
+  if (!row || !kind || row.state !== "open" || mine?.party === REMOVED || seat === undefined || hosts.some((one) => blocksOf(store, one.player).includes(handle!))) return no(store, { refused: "wrong_room_code" });
   if (isOff(store, player)) return no(store, { refused: "player_restricted" });
   if (hasMost(store, player, kind, false)) return no(store, { refused: "too_many_rooms" });
   return partCall(store, budget, "rooms", isMade(store, player) ? "guest" : "player", now, () => {

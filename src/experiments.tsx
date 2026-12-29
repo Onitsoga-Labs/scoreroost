@@ -1,6 +1,7 @@
 import { type FormEvent, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { ConfigLine, Experiments as List, Rewards, SavedRewards, Stats } from "../worker/contract";
+import { DAY, isDay } from "../worker/app-object/day";
 import { EXPERIMENTS } from "../worker/numbers";
 import { variantName } from "../worker/verdict";
 import { useApp } from "./app";
@@ -12,13 +13,13 @@ import { Need } from "./privacy";
 import { useNames } from "./reward-kit";
 import { type Draft, actionsOf, draftOf, kindOfValue, readDraft } from "./setup-form";
 import { Gone, SaveRow, arrive, keyOf } from "./shared";
-import { Ask, Button, Empty, Field, Go, Loaded, Meter, Num, Page, Pick, Picks, Sign, State, Suggest, Wrong, count, numberOr, takeOut, putIn, useTell, wrongNumber } from "./ui";
+import { useUnsaved } from "./unsaved";
+import { Ask, Button, Empty, Field, Go, Loaded, Meter, Num, Page, Pick, Picks, Sign, State, Suggest, Wrong, count, numberOr, takeOut, putIn, wrongNumber } from "./ui";
 
 /* A/B tests on live config: some players get other values, and the page says which ones did more. worker/app-object/experiment.ts counts, and worker/verdict.ts says how sure a result is. */
 
 type Test = List["experiments"][number];
 type Goal = Test["goal"];
-const DAY = 86_400_000;
 const letter = (variant: string) => variant.toUpperCase();
 const daysOf = ({ starts, until }: Test) => (Date.parse(until) - Date.parse(starts)) / DAY;
 /** As a save takes it. The first variant is what everybody has, so nobody sends it. */
@@ -61,7 +62,7 @@ export function Tests() {
                 <Empty sign="test" title="No A/B test yet">
                   <p className="quiet">Try two enemy speeds at once, for example, and see with which one more players finish the level. Players get their variant by themselves, once your game reads its values for each player. <a href="/docs/health#tests">How to build it</a></p>
                   {app.for_children ? (
-                    <p className="quiet">This app is made for children, so it can't test on its players. <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></p>
+                    <p className="quiet">This app is made for children, so it can't test on its players. <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></p>
                   ) : (
                     <>
                       <Need of="experiments" />
@@ -83,7 +84,6 @@ const percent = ({ seen, did }: { seen: number; did: number }) => (seen ? `${((d
 
 function Line({ one, config, change, reload }: { one: Test; config: ConfigLine[]; change: boolean; reload: () => Promise<void> }) {
   const { at } = useApp();
-  const tell = useTell();
   const place = useLocation();
   const named = place.hash === `#test-${one.experiment}`;
   const [asked, setAsked] = useState<"stop" | Test["variants"][number]>();
@@ -98,14 +98,12 @@ function Line({ one, config, change, reload }: { one: Test; config: ConfigLine[]
     await api(`${at}/setup`, { method: "POST", body: { experiments: [{ ...sentOf(one), off: true }], check: false } });
     await reload();
     setAsked(undefined);
-    tell(planned ? "The test is removed." : "The test is stopped.");
-  });
+  }, () => (planned ? "The test is removed." : "The test is stopped."));
   const use = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { config: linesOf(pick!).map(({ key, for: by }) => ({ key, value: pick!.values[key], for: by })), check: false } });
     await reload();
     setAsked(undefined);
-    tell(`Everyone gets the values of ${letter(pick!.variant)} now.`);
-  });
+  }, () => `Everyone gets the values of ${letter(pick!.variant)} now.`);
   const act = pick ? use : stop;
   const back = "back" in one.goal;
   return (
@@ -212,7 +210,6 @@ export function EditTest() {
   );
 }
 
-const isDay = (text: string) => /^\d{4}-\d{2}-\d{2}$/.test(text) && new Date(`${text}T00:00Z`).toJSON()?.slice(0, 10) === text;
 const COUNTS = {
   action: ["Do an action", "Such as finishing a level. Your game or your server sends it."],
   goal: ["Reach an achievement or a quest", "One that each player reaches alone."],
@@ -223,7 +220,6 @@ type Drafts = { drafts: Record<string, Draft> };
 function Form({ old, all, free, setup, month }: { old?: Test; all: Test[]; free: ConfigLine[]; setup: Rewards; month?: number }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const names = useNames(all.map(({ experiment }) => ({ key: experiment })), old && { key: old.experiment, title: old.title }, "For your studio. A player finds it only in the copy of their own data.");
   const [keys, setKeys] = useState<string[]>(() => (old ? Object.keys(old.variants[0]!.values).filter((key) => free.some((one) => one.key === key)) : free.length === 1 ? [free[0]!.key] : []));
   const now = (key: string) => free.find((one) => one.key === key)!.value;
@@ -235,6 +231,9 @@ function Form({ old, all, free, setup, month }: { old?: Test; all: Test[]; free:
   const tomorrow = new Date(Date.now() + (app.ahead ?? 0) + DAY).toISOString().slice(0, 10);
   const [starts, setStarts] = useState(old?.starts ?? tomorrow);
 
+  const typed = JSON.stringify([names.key, names.title, keys, variants, counts, what, share, days, starts]);
+  const [start] = useState(typed);
+  useUnsaved(typed !== start);
   const wrongDay = starts && !isDay(starts) ? "Write a day such as 2027-01-31." : starts && starts < tomorrow ? WHY.starts_too_early : undefined;
 
   const draft = ({ drafts }: Drafts, key: string) => drafts[key] ?? draftOf(now(key));
@@ -255,9 +254,8 @@ function Form({ old, all, free, setup, month }: { old?: Test; all: Test[]; free:
   const back = `/app/${app.id}/config/+tests`;
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { experiments: [item], check: false } });
-    tell(old ? "The test is saved." : `The test starts on ${starts}.`);
     go(`${back}#test-${names.key}`);
-  });
+  }, () => `The test starts on ${starts}.`);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (item && no === undefined && !nothing) save.act();

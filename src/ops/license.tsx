@@ -5,7 +5,8 @@ import { DAY, dateOf } from "../../worker/app-object/day";
 import { FREE_UNDER, GROWTH_DAYS } from "../../worker/license-words";
 import { LIST, WEBSITE } from "../../worker/website";
 import { api, type Problem, isProblem, useAct, useData } from "../api";
-import { Ask, Button, Field, Loaded, Page, Part, State, count, useTell } from "../ui";
+import { useUnsaved } from "../unsaved";
+import { Ask, Button, Field, Loaded, Page, Part, State, count } from "../ui";
 import { Risk } from "./kit";
 import { JoinList } from "./list";
 
@@ -41,13 +42,11 @@ export function License() {
 }
 
 function Now({ it, reload }: { it: OpsLicense; reload: () => Promise<void> }) {
-  const tell = useTell();
   const { license } = it;
   const [is, short, long] = says(it, Date.now());
   const remove = async () => {
     await api("/api/ops/license", { method: "DELETE" });
     await reload();
-    tell("The license is gone from this copy.");
   };
   return (
     <>
@@ -63,7 +62,7 @@ function Now({ it, reload }: { it: OpsLicense; reload: () => Promise<void> }) {
         )}
         {it.state !== "none" && (
           <div>
-            <Risk label="Remove the license" sign="delete" title="Remove the license?" yes="Remove it" run={remove}>
+            <Risk label="Remove the license" sign="delete" title="Remove the license?" yes="Remove it" says="The license is gone from this copy." run={remove}>
               <p>{it.hides_name ? "Players see our name again within a minute. " : ""}Keep the key somewhere else first: this page never shows it.</p>
             </Risk>
           </div>
@@ -93,32 +92,36 @@ function Now({ it, reload }: { it: OpsLicense; reload: () => Promise<void> }) {
 
 /** A wrong key changes nothing. One that would take something away asks first. */
 function Paste({ saved, reload }: { saved: boolean; reload: () => Promise<void> }) {
-  const tell = useTell();
   const [key, setKey] = useState("");
   const [wrong, setWrong] = useState("");
   const [worse, setWorse] = useState<string>();
+  useUnsaved(!!key.trim());
   const send = async (sure: boolean) => {
     await api("/api/ops/license", { method: "PUT", body: { key, sure } });
     await reload();
     setKey("");
     setWorse(undefined);
-    tell("The license is saved.");
   };
-  const save = useAct(async () => {
-    try {
-      await send(false);
-    } catch (problem) {
-      const { code, message }: Problem = isProblem(problem) ? problem : { code: "", message: "Something broke. Try again." };
-      if (code === "license_ends_earlier") setWorse("This license ends earlier than the saved one.");
-      else if (code === "license_starts_later") setWorse("This license has not started. Until its first day players see our name again.");
-      else setWrong(message);
-      throw problem; // So that the button says it did not happen.
-    }
-  });
+  const save = useAct(
+    async () => {
+      try {
+        await send(false);
+        return true;
+      } catch (problem) {
+        const { code, message }: Problem = isProblem(problem) ? problem : { code: "", message: "Something broke. Try again." };
+        // The question that opens is the answer to these two.
+        if (code === "license_ends_earlier") return setWorse("This license ends earlier than the saved one.");
+        if (code === "license_starts_later") return setWorse("This license has not started. Until its first day players see our name again.");
+        setWrong(message);
+        throw problem; // So that the button says it did not happen.
+      }
+    },
+    (saved) => (saved ? "The license is saved." : undefined),
+  );
   const replace = useAct(async () => {
     await send(true);
     save.clear();
-  });
+  }, "The license is saved.");
   return (
     <Part sign="add" title={saved ? "Another key" : "Paste a key"}>
       <p className="quiet">No key yet? <Form>Tell us about your studio</Form> on our website, and we'll write back by email. <a href="/docs/license">About the license</a></p>

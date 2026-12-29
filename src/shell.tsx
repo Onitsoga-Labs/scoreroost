@@ -9,7 +9,10 @@ import "./shell.css";
 import { SIGN } from "./signs";
 import { Ending, MailFails, Strip } from "./strip";
 import { NEW_STUDIO, atStudio, listEvery, notesOf, studioAt } from "./studios";
-import { Brand, Broken, Button, Here, Icon, Loaded, Logo, UnderHead, count, useTell } from "./ui";
+import { tellProblem } from "./tell";
+import { Brand, Broken, Button, Here, Icon, Loaded, Logo, UnderHead, count } from "./ui";
+import { Leaving, forgetChanges, mayLeave } from "./unsaved";
+import { APP_VIEWS, STUDIO_VIEWS, type View } from "./views";
 
 /** What this build is, such as v1.237. vite.config.ts writes it in. */
 declare const __APP_VERSION__: string;
@@ -24,7 +27,7 @@ const StudioContext = createContext<{ studio?: WorkspaceLine; studios: Workspace
 export const useStudio = () => useContext(StudioContext);
 
 /** The browser loads a new page after it, so nothing of this person stays in memory. `out`: the page says so where Cloudflare still knows them. */
-export const signOut = (next = "/signin?out") => api("/auth/sign-out", { method: "POST", body: {} }).then(() => location.assign(next));
+export const signOut = (next = "/signin?out") => api("/auth/sign-out", { method: "POST", body: {} }).then(() => (forgetChanges(), location.assign(next)));
 
 export const To = ({ to, icon, end, children }: { to: string; icon: ReactNode; end?: boolean; children: ReactNode }) => (
   <NavLink className="go" to={to} end={end}>
@@ -45,8 +48,7 @@ const typing = (it: EventTarget | null) => it instanceof HTMLElement && (it.isCo
 export function Frame({ home, pages, last, places, app, homes = [], children }: { home: string; pages: ReactNode; last: ReactNode; places: Place[]; app?: { id: string; name: string }; homes?: Home[]; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [finding, setFinding] = useState(false);
-  const { pathname } = useLocation();
-  const tell = useTell();
+  const { pathname, state } = useLocation();
   const work = useRef<HTMLElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   const before = useRef(pathname);
@@ -58,7 +60,8 @@ export function Frame({ home, pages, last, places, app, homes = [], children }: 
   useEffect(() => {
     setOpen(false);
     const there = location.hash && work.current?.contains(document.activeElement); // The # names a part of the page, and the page went there itself.
-    if (before.current !== pathname && !there) work.current?.focus(); // A new page: the keyboard and the screen reader start at its content.
+    const onView = state?.view && !!document.activeElement?.closest(".views"); // The browser's own way back keeps that mark, also from another page.
+    if (before.current !== pathname && !there && !onView) work.current?.focus(); // A new page: the keyboard and the screen reader start at its content. From view to view they stay on the link.
     before.current = pathname;
     if (!there) scrollTo(0, 0);
   }, [pathname]);
@@ -115,7 +118,7 @@ export function Frame({ home, pages, last, places, app, homes = [], children }: 
           {pages}
           <div className="last">
             {last}
-            <button type="button" className="go" onClick={() => signOut().catch((problem) => tell(problem.message))}>
+            <button type="button" className="go" onClick={() => mayLeave(() => void signOut().catch(tellProblem)) && signOut().catch(tellProblem)}>
               <Icon name="sign-out" />
               Sign out
             </button>
@@ -125,6 +128,7 @@ export function Frame({ home, pages, last, places, app, homes = [], children }: 
         <span className="at" ref={mark} aria-hidden="true" />
       </div>
       <main className="work" id="work" ref={work} tabIndex={-1}><Here value={iconAt(places, pathname)}><Broken at={pathname}>{children}</Broken></Here></main>
+      <Leaving />
       {finding && <Palette places={places} last={recent} app={app} homes={homes} onGo={() => setOpen(false)} onClose={() => setFinding(false)} />}
     </div>
   );
@@ -320,6 +324,20 @@ export function Shell() {
   );
 }
 
+/** Which views of an app this person may open, as the pages themselves decide it (settings.tsx, push.tsx). */
+const opensIn = (may: AppInfo["may"] | undefined, { test, status }: AppLine) => (page: string, view: string) => {
+  if (page === "push" && view === "test") return !!may?.manage && status === "live";
+  if (page === "analytics" && view === "online") return false; // It is there only while online status is on, and the search does not know that.
+  if (page !== "settings") return true;
+  if (view === "profile") return !!may?.manage && !test;
+  if (["players", "accounts", "privacy"].includes(view)) return !!may?.manage;
+  if (view === "steam") return !!may?.manage || (!!may?.clear && !test);
+  return view !== "data" || !!may?.clear;
+};
+/** The views inside these pages. They show once somebody types, or the list would be long. */
+export const viewsOf = (pages: readonly (readonly [string, string, string, ...string[]])[], views: Record<string, View[]>, at: string, name: string, open: (page: string, view: string) => boolean = () => true): Place[] =>
+  pages.flatMap(([page, , label]) => (views[page] ?? []).filter((one) => one.at && open(page, one.at)).map((one) => ({ id: `${at}/${page}/${one.at}`, label: one.label, also: one.also, kind: `${label}, ${name}`, icon: SIGN[one.sign], to: `${at}/${page}/${one.at}`, view: true })));
+
 /** What the search finds in the app. Only what this person may do. `studio`: the open one. */
 export function placesOf({ line, info, may, all, studio, studios, ops }: { line?: AppLine; info?: AppInfo; may?: AppInfo["may"]; all: AppLine[]; studio?: WorkspaceLine; studios: WorkspaceLine[]; ops: boolean }): Place[] {
   const at = `/app/${line?.id}`;
@@ -333,6 +351,7 @@ export function placesOf({ line, info, may, all, studio, studios, ops }: { line?
       ? [
           { id: at, label: line.name, also: "overview home today", kind: "Overview", icon: SIGN.app, logo: line, to: at, group: line.name },
           ...PAGES.map(([page, icon, label, also]) => ({ id: `${at}/${page}`, label, also, kind, icon, to: `${at}/${page}`, group: line.name })),
+          ...viewsOf(PAGES, APP_VIEWS, at, line.name, opensIn(may, line)),
           ...(info?.boards ?? []).map(({ key, title }) => ({ id: `board ${key}`, label: title, also: key, kind: `Board, ${kind}`, icon: SIGN.board, to: `${at}/boards/${key}`, group: "Boards" })),
         ]
       : []),
@@ -342,13 +361,14 @@ export function placesOf({ line, info, may, all, studio, studios, ops }: { line?
     ...(may?.manage ? [{ id: "new key", label: "New key", also: "make create add secret public token", kind, icon: SIGN.key, to: `${at}/keys`, group: DO }] : []),
     ...(may?.boards && clock ? [{ id: "clock", label: "Move the clock of the test app", also: "time forward day week", kind: clock.name, icon: SIGN.clock, to: `/app/${clock.id}#clock`, group: DO }] : []),
     ...(may?.boards && line?.test ? [{ id: "simulate", label: "Simulate players", also: "economy balance", kind, icon: SIGN.simulate, to: `${at}/rewards/+simulate`, group: DO }] : []),
-    ...(may?.manage ? [{ id: "privacy", label: "Privacy of this app", also: "notice policy gdpr consent banner children text", kind, icon: SIGN.locked, to: `${at}/settings#privacy`, group: DO }] : []),
+    ...(may?.manage ? [{ id: "privacy", label: "Privacy of this app", also: "notice policy gdpr consent banner children text", kind, icon: SIGN.locked, to: `${at}/settings/privacy`, group: DO }] : []),
     ...(studio?.may.manage ? [{ id: "add-person", label: "Add a person", also: "invite member people role login", kind: "People", icon: "plus", to: `${home}/people#add`, group: DO }] : []),
     ...all.filter((app) => app !== line).map((app) => ({ id: `/app/${app.id}`, label: app.name, also: app.test ? "test app" : "app", kind: (studios.length > 1 && nameOf(app.workspace)) || (app.test ? "Test app" : "App"), icon: SIGN.app, logo: app, to: `/app/${app.id}`, group: "Apps" })),
     ...(studio && home
       ? [
           { id: home, label: "Apps", also: "all list new make", kind: studio.name, icon: SIGN.app, to: home, group: "Go to" },
           ...studioPages(studio).map(([page, icon, label, also]) => ({ id: `${home}/${page}`, label, also, kind: studio.name, icon, to: `${home}/${page}`, group: "Go to" })),
+          ...viewsOf(STUDIO_PAGES, STUDIO_VIEWS, home, studio.name, (_, view) => (view === "sign-in" ? studio.may.manage : view === "push" ? studio.may.clear : view === "limits" ? !studio.frozen : view === "data" ? studio.may.clear && !studio.frozen : true)),
         ]
       : []),
     // The open one is there for its name. While nothing is typed, its pages stand above.

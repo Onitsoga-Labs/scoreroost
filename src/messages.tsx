@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation } from "react-router";
+import { Link, useLocation } from "react-router";
 import type { NewsLine, NewsList, Rewards, TemplateLine } from "../worker/contract";
 import { INBOX_DAYS, NEWS_DAYS } from "../worker/end-dates";
 import { MESSAGE_LIMITS, MOST_LANGUAGES, USUAL, textIn } from "../worker/messages";
@@ -8,10 +8,13 @@ import { api, useAct, useData } from "./api";
 import { giftWords } from "./gift-picker";
 import { aboutText, byMoment, isMoment, languageName, stateOf, toSave, withText } from "./message-draft";
 import "./messages.css";
+import { Turn } from "./player-settings";
 import { Need } from "./privacy";
 import { NewsRang } from "./push-fields";
 import { arrive } from "./shared";
-import { Ask, Button, Empty, Field, Go, Loaded, Num, Page, Part, Sign, State, Switch, When, Wrong, count, useNextLine, useTell, wrongNumber } from "./ui";
+import { Ask, Button, Empty, Field, Fold, Go, Loaded, Num, Page, Part, Sign, State, Switch, Views, When, Wrong, count, useNextLine, wrongNumber } from "./ui";
+import { SaveRow } from "./unsaved";
+import { APP_VIEWS } from "./views";
 
 /*
  * What the developer writes to players: news for all of them, texts that the app sends by itself, and messages to a few.
@@ -23,8 +26,10 @@ type Setup = Rewards;
 export function Messages() {
   const { app, at } = useApp();
   const live = app.status === "live";
-  const setup = useData<Setup>(`${at}/setup`, 30_000);
+  // The settings are not read again by a clock: that would take away what somebody types in them.
+  const setup = useData<Setup>(`${at}/setup`);
   const news = useData<NewsList>(`${at}/messages`, 30_000);
+  const base = `/app/${app.id}/messages`;
   const on = !!setup.data?.messages;
   const from = { data: setup.data && news.data && { setup: setup.data, news: news.data.news }, problem: setup.problem ?? news.problem, reload: () => (void setup.reload(), void news.reload()) };
   return (
@@ -34,27 +39,34 @@ export function Messages() {
       action={
         on && live && app.may.boards && (
           <div className="row">
-            {app.may.manage && <Go to="+send">Message a few players</Go>}
-            <Go to="+new" icon="plus">Write news</Go>
+            {app.may.manage && <Go to={`${base}/+send`}>Message a few players</Go>}
+            <Go to={`${base}/+new`} kind="main" icon="plus">Write news</Go>
           </div>
         )
       }
     >
       <Loaded from={from} height="24rem">
-        {({ setup: data, news: lines }) =>
-          data.messages ? (
-            <div className="stack wide">
-              <NewsPart lines={lines} setup={data} reload={news.reload} />
-              <TextsPart setup={data} reload={setup.reload} />
-              <HowItWorks key={`${data.messages.inbox_days} ${data.languages}`} setup={data} reload={setup.reload} />
-            </div>
+        {({ setup: data, news: lines }) => {
+          const open = lines.filter(({ state }) => state === "live");
+          return data.messages ? (
+            <Views
+              label="Messages"
+              base={base}
+              views={APP_VIEWS.messages}
+              of={{ "": lines.filter(({ state }) => state !== "ended").length || undefined, "+texts": data.templates.length || undefined }}
+              show={{
+                "": () => <NewsPart lines={lines} setup={data} reload={news.reload} />,
+                "+texts": () => <TextsPart setup={data} reload={setup.reload} />,
+                "+settings": () => <HowItWorks key={`${data.messages!.inbox_days} ${data.languages}`} setup={data} reload={setup.reload} />,
+              }}
+            />
           ) : (
             <div className="stack wide">
-              <Off texts={data.templates.filter(({ off }) => !off).length} drafts={lines.filter(({ state }) => state === "draft").length} live={lines.filter(({ state }) => state === "live").length} reload={setup.reload} />
-              {lines.some(({ state }) => state === "live") && <NewsPart lines={lines.filter(({ state }) => state === "live")} setup={data} reload={news.reload} />}
+              <Off texts={data.templates.filter(({ off }) => !off).length} drafts={lines.filter(({ state }) => state === "draft").length} live={open.length} reload={setup.reload} />
+              {open.length > 0 && <NewsPart lines={open} setup={data} reload={news.reload} />}
             </div>
-          )
-        }
+          );
+        }}
       </Loaded>
     </Page>
   );
@@ -63,13 +75,11 @@ export function Messages() {
 /** The first look. One press turns it on, and nothing is sent by that alone, unless texts from before are there. */
 function Off({ texts, drafts, live: open, reload }: { texts: number; drafts: number; live: number; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const live = app.status === "live";
   const turn = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { messages: { inbox_days: USUAL.inbox_days }, check: false } });
     await reload();
-    tell("Messages are on.");
-  });
+  }, "Messages are on.");
   return (
     <Empty sign="message" title="Messages to players are off">
       <p className="quiet">Write news for everyone, remind a player before a streak ends, or answer someone who sent you feedback. Any of it can have a gift. Your game shows the messages, so build an inbox into it first.</p>
@@ -91,29 +101,27 @@ function Off({ texts, drafts, live: open, reload }: { texts: number; drafts: num
 
 function NewsPart({ lines, setup, reload }: { lines: NewsLine[]; setup: Setup; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState<NewsLine>();
   const end = useAct(async ({ id, state }: NewsLine) => {
     await api(`${at}/news/delete`, { method: "POST", body: { id } });
     await reload();
     setAsked(undefined);
-    tell(state === "draft" ? "The draft is deleted." : "The news has ended.");
-  });
+  }, (_, { state }) => (state === "draft" ? "The draft is deleted." : "The news has ended."));
   const next = useNextLine("news", end.busy);
   const open = lines.filter(({ state }) => state !== "ended");
   const over = lines.filter(({ state }) => state === "ended");
   const change = app.may.boards && app.status === "live";
   const line = (one: NewsLine, i: number) => <News key={one.id} one={one} setup={setup} change={change} onEnd={() => (next.from(i), setAsked(one))} />;
   return (
-    <Part id="news" title={setup.messages ? "News" : "News from before"}>
+    <Part id="news" title={setup.messages ? "News" : "News from before"} alone={!!setup.messages}>
       {open.length > 0 ? (
         <ul className="holds news-lines" ref={next.list}>{open.map(line)}</ul>
       ) : lines.length > 0 ? (
         <p className="quiet">No news is live now.</p>
       ) : (
         <Empty sign="message" title="Nothing sent yet">
-          <p className="quiet">Write your first news, or let a streak remind its player.</p>
-          {change ? <div><Go to="+new" kind="main" icon="plus">Write news</Go></div> : <p className="quiet">{app.may.boards ? "This app takes no change now." : `A member, an admin or an owner of ${app.workspace.name} can write it.`}</p>}
+          <p className="quiet">News is what every player finds in the inbox, such as an event this weekend. The app can also <Link to={`/app/${app.id}/messages/+texts`}>send a text by itself</Link>.</p>
+          {!change && <p className="quiet">{app.may.boards ? "This app takes no change now." : `A member, an admin or an owner of ${app.workspace.name} can write it.`}</p>}
         </Empty>
       )}
       {over.length > 0 && (
@@ -169,7 +177,7 @@ function News({ one, setup, change, onEnd }: { one: NewsLine; setup: Setup; chan
       </div>
       {change && now !== "ended" && (
         <div className="row">
-          {setup.messages && <Go to={String(one.id)}>{now === "draft" ? "Continue" : "Change"}<span className="sr"> {title}</span></Go>}
+          {setup.messages && <Go to={`/app/${app.id}/messages/${one.id}`}>{now === "draft" ? "Continue" : "Change"}<span className="sr"> {title}</span></Go>}
           <Button kind="plain" icon={now === "draft" ? "trash" : undefined} onClick={onEnd}>{now === "draft" ? "Delete" : "End"}<span className="sr"> {title}</span></Button>
         </div>
       )}
@@ -183,8 +191,9 @@ function TextsPart({ setup, reload }: { setup: Setup; reload: () => Promise<void
   const { app } = useApp();
   const change = app.may.manage && app.status === "live";
   const { templates } = setup;
+  const make = `/app/${app.id}/messages/text/+new`;
   return (
-    <Part id="texts" title="Sent by the app" side={change && templates.length > 0 && templates.length < MESSAGE_LIMITS.templates && <Go to="text/+new" icon="plus">New text</Go>}>
+    <Part title="Sent by the app" alone side={change && templates.length > 0 && templates.length < MESSAGE_LIMITS.templates && <Go to={make} icon="plus">New text</Go>}>
       {templates.length > 0 ? (
         <>
           <ul className="holds news-lines">{byMoment(templates).map((one) => <Text key={one.key} one={one} setup={setup} change={change} reload={reload} />)}</ul>
@@ -196,7 +205,7 @@ function TextsPart({ setup, reload }: { setup: Setup; reload: () => Promise<void
       ) : (
         <>
           <p className="quiet">The app can send a text when something happens to a player, for example when a streak ends soon or a counter is full again.</p>
-          {change ? <div><Go to="text/+new" icon="plus">New text</Go></div> : <p className="quiet small">{app.may.manage ? "This app takes no change now." : `An owner or an admin of ${app.workspace.name} can add one.`}</p>}
+          {change ? <div><Go to={make} icon="plus">New text</Go></div> : <p className="quiet small">{app.may.manage ? "This app takes no change now." : `An owner or an admin of ${app.workspace.name} can add one.`}</p>}
         </>
       )}
     </Part>
@@ -204,8 +213,7 @@ function TextsPart({ setup, reload }: { setup: Setup; reload: () => Promise<void
 }
 
 function Text({ one, setup, change, reload }: { one: TemplateLine; setup: Setup; change: boolean; reload: () => Promise<void> }) {
-  const { at } = useApp();
-  const tell = useTell();
+  const { app, at } = useApp();
   const place = useLocation();
   const named = place.hash === `#text-${one.key}`;
   const [wanted, setWanted] = useState<boolean>(); // What the person wants, until the server said yes or no.
@@ -217,23 +225,23 @@ function Text({ one, setup, change, reload }: { one: TemplateLine; setup: Setup;
       const fresh = templates.find(({ key }) => key === one.key) ?? one;
       await api(`${at}/setup`, { method: "POST", body: { messages: { inbox_days: messages?.inbox_days ?? USUAL.inbox_days, templates: withText(templates, { ...toSave(fresh), off }) }, check: false } });
       await reload();
-      tell(`The text ${one.key} is ${off ? "off" : "on"}.`);
     } finally {
       setWanted(undefined);
     }
-  });
+  }, (_, off) => `The text ${one.key} is ${off ? "off" : "on"}.`);
   const off = wanted ?? one.off;
   return (
     <li id={`text-${one.key}`} ref={named ? (row) => arrive(row, place.key) : undefined} tabIndex={named ? -1 : undefined}>
       <div className="stack tight">
         <h3>{aboutText(one)}</h3>
-        <p className="long" dir="auto">{textIn(one.title, null, setup.languages)}</p>
-        <p className="quiet small long"><code>{one.key}</code>. <Words>{one.reads}</Words></p>
+        <Fold title={<span className="long" dir="auto">“{textIn(one.title, null, setup.languages)}”</span>}>
+          <p className="quiet small long"><Words>{one.reads}</Words> Its key is <code>{one.key}</code>.</p>
+        </Fold>
         {turn.problem && <Wrong>{turn.problem.message}</Wrong>}
       </div>
       <div className="row">
         {change ? <Switch label={off ? "Off" : "On"} checked={!off} disabled={turn.busy} onChange={(on) => turn.act(!on)} /> : <State is={off ? "none" : "good"}>{off ? "off" : "on"}</State>}
-        {change && isMoment(one.on) && <Go to={`text/${one.key}`}>Change<span className="sr"> {one.key}</span></Go>}
+        {change && isMoment(one.on) && <Go to={`/app/${app.id}/messages/text/${one.key}`}>Change<span className="sr"> {one.key}</span></Go>}
       </div>
     </li>
   );
@@ -253,41 +261,48 @@ export function wrongTags(text: string) {
 
 function HowItWorks({ setup, reload }: { setup: Setup; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const now = setup.messages!;
-  const [languages, setLanguages] = useState(setup.languages.join(", "));
+  const written = setup.languages.join(", ");
+  const [languages, setLanguages] = useState(written);
   const [days, setDays] = useState(String(now.inbox_days));
   const [asked, setAsked] = useState(false);
   const wrong = wrongTags(languages);
-  const same = tagsIn(languages).join() === setup.languages.join() && Number(days) === now.inbox_days;
+  const sameTags = tagsIn(languages).join() === setup.languages.join();
+  const sameDays = Number(days) === now.inbox_days;
   const fits = !wrong && !!days.trim() && !wrongNumber(days, 1, INBOX_DAYS);
+  // Only what the person changed goes back as they typed it. The rest is read again, so that a change of somebody else stays.
   const save = useAct(async () => {
-    await api(`${at}/setup`, { method: "POST", body: { messages: { inbox_days: Number(days) }, languages: tagsIn(languages), check: false } });
+    const fresh = sameDays ? ((await api<Setup>(`${at}/setup`)).messages ?? now) : { inbox_days: Number(days) };
+    await api(`${at}/setup`, { method: "POST", body: { messages: { inbox_days: fresh.inbox_days }, ...(!sameTags && { languages: tagsIn(languages) }), check: false } });
     await reload();
-    tell("The settings for messages are saved.");
-  });
+  }, "The settings for messages are saved.");
   const off = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { messages: null, check: false } });
     setAsked(false);
     await reload();
-    tell("Messages are off.");
-  });
+  }, "Messages are off.");
   if (!app.may.manage || app.status !== "live")
     return (
-      <Part title="Settings">
-        <p className="quiet">You write in {setup.languages.map(languageName).join(", ")}. A message without an end of its own is deleted after {now.inbox_days} {now.inbox_days === 1 ? "day" : "days"}.</p>
+      <Part sign="appSettings" title="Settings" alone>
+        <ul className="dots">
+          <li>You write in {setup.languages.map(languageName).join(", ")}.</li>
+          <li>A message without an end of its own is deleted after {now.inbox_days} {now.inbox_days === 1 ? "day" : "days"}.</li>
+          {!app.may.manage && <li>An owner or an admin of {app.workspace.name} can change this.</li>}
+        </ul>
       </Part>
     );
   return (
-    <Part title="Settings" id="settings">
-      <form className="stack" onSubmit={(e) => (e.preventDefault(), fits && !same && save.act())}>
-        <Field label="Languages you write in" hint="Short forms with commas between them, such as en, de, pt-br. A player who reads none of them gets the first one." className="mono" value={languages} onChange={setLanguages} autoComplete="off" autoCapitalize="none" spellCheck={false} wrong={wrong} />
-        <Num label="Days until a message is deleted" hint={`Counted from the day it was sent, from 1 to ${INBOX_DAYS}. A message can have an end of its own.`} least={1} most={INBOX_DAYS} value={days} onChange={setDays} />
-        {save.problem && <Wrong>{save.problem.message}</Wrong>}
-        <div><Button type="submit" {...save.button} disabled={!fits || same}>Save the settings</Button></div>
-      </form>
-      <Need of="inbox" />
-      <div><Button kind="plain" onClick={() => setAsked(true)}>Turn messages off</Button></div>
+    <Part sign="appSettings" title="Settings" alone>
+      <div className="turns">
+        <Turn id="messages" needs="inbox" name="Messages to players" on disabled={off.busy} onChange={() => setAsked(true)} about={<>Players read them in an inbox inside your game. <a href="/docs/messages">How to build the inbox</a></>}>
+          <form className="stack" onSubmit={(e) => (e.preventDefault(), fits && !(sameTags && sameDays) && save.act())}>
+            <Field label="Languages you write in" hint="Such as en, de, pt-br. A player who reads none of them gets the first one." className="mono" value={languages} onChange={setLanguages} autoComplete="off" autoCapitalize="none" spellCheck={false} wrong={wrong} />
+            <Num label="Days until a message is deleted" hint={`From 1 to ${INBOX_DAYS}, counted from the day it was sent. A message can end sooner or later on its own.`} least={1} most={INBOX_DAYS} value={days} onChange={setDays} />
+            {save.problem && <Wrong>{save.problem.message}</Wrong>}
+            <SaveRow dirty={!(sameTags && sameDays)} disabled={!fits} {...save.button} onUndo={() => (setLanguages(written), setDays(String(now.inbox_days)), save.clear())}>Save the settings</SaveRow>
+          </form>
+        </Turn>
+      </div>
       {asked && (
         <Ask title="Turn messages off?" yes="Turn messages off" busy={off.busy} problem={off.problem} onYes={off.act} onNo={() => (setAsked(false), off.clear())}>
           <p>Nothing new is sent, and players no longer see your news. They can still read and delete the messages they have, but not take a gift.</p>

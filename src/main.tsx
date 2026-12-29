@@ -20,6 +20,7 @@ import "./push.css";
 import "./rewards.css";
 import "./live-rooms.css";
 import "./tournaments.css";
+import "./views.css";
 import "./style.css";
 import { AppPages, Overview, useApp } from "./app";
 import { AppList } from "./apps";
@@ -30,7 +31,9 @@ import { page } from "./page";
 import { People } from "./people";
 import { OpenContext, Shell } from "./shell";
 import { NewStudioPage, Start, StudioPages } from "./studio-list";
-import { Broken, Lost, NoPage, Teller } from "./ui";
+import { keepAnswers } from "./api";
+import { Broken, Lost, NoPage, Teller, viewRoutes } from "./ui";
+import { APP_VIEWS, STUDIO_VIEWS } from "./views";
 
 /* The pages of a studio and of an app come when somebody opens one. What the first page needs is in the first file. */
 const AccountPage = page(() => import("./account").then((file) => file.AccountPage));
@@ -52,7 +55,6 @@ const Items = page(() => import("./items").then((file) => file.Items));
 const Keys = page(() => import("./keys").then((file) => file.Keys));
 const Players = page(() => import("./players").then((file) => file.Players));
 const Teams = page(() => import("./teams").then((file) => file.Teams));
-const ProfileOfApp = page(() => import("./profile").then((file) => file.ProfileOfApp));
 const Feedback = page(() => import("./feedback").then((file) => file.Feedback));
 const EditProduct = page(() => import("./purchases").then((file) => file.EditProduct));
 const Purchases = page(() => import("./purchases").then((file) => file.Purchases));
@@ -108,6 +110,7 @@ function Opened() {
 // After sign-out, Back must not show an old page from the browser's memory, with ids or a key on it.
 addEventListener("pageshow", (e) => e.persisted && location.reload());
 
+keepAnswers();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
@@ -125,7 +128,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="people" element={<People />} />
                 <Route path="agents" element={<Agents />} />
                 <Route path="changes" element={<ChangesPage />} />
-                <Route path="settings" element={<StudioSettings />} />
+                {viewRoutes("settings", STUDIO_VIEWS.settings, <StudioSettings />)}
                 <Route path="*" element={<NoPage />} />
               </Route>
               <Route path="account" element={<Suspense><AccountPage /></Suspense>} />
@@ -138,7 +141,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="boards/:board" element={<BoardPage />} />
                   <Route path="boards/:board/edit" element={<EditBoard />} />
                   <Route path="boards/:board/share" element={<Share />} />
-                  <Route path="rooms" element={<RoomsPage />} />
+                  {viewRoutes("rooms", APP_VIEWS.rooms, <RoomsPage />)}
                   <Route path="rooms/+new" element={<EditRoomKind />} />
                   <Route path="rooms/:key" element={<EditRoomKind />} />
                   <Route path="rooms/ladders/+new" element={<EditLadder />} />
@@ -149,7 +152,7 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="tournaments/:key" element={<EditTournament />} />
                   <Route path="tournaments/run/:id" element={<EditionPage />} />
                   <Route path="tournaments/run/:id/:match" element={<CupMatchPage />} />
-                  <Route path="rewards" element={<Rewards />} />
+                  {viewRoutes("rewards", APP_VIEWS.rewards, <Rewards />)}
                   <Route path="rewards/+new" element={<NewReward />} />
                   <Route path="rewards/+templates" element={<Templates />} />
                   <Route path="rewards/+simulate" element={<Simulator />} />
@@ -169,31 +172,30 @@ createRoot(document.getElementById("root")!).render(
                   <Route path="gift-codes/+new" element={<EditGiftCodes />} />
                   <Route path="gift-codes/:batch" element={<EditGiftCodes />} />
                   <Route path="players" element={<Players />} />
-                  <Route path="analytics" element={<Analytics />} />
+                  {viewRoutes("analytics", APP_VIEWS.analytics, <Analytics />)}
                   <Route path="players/teams" element={<Teams />} />
                   <Route path="players/segments" element={<SegmentList />} />
                   <Route path="players/segments/+new" element={<EditSegment />} />
                   <Route path="players/segments/:key" element={<EditSegment />} />
                   <Route path="players/segments/:key/players" element={<SegmentPlayers />} />
                   <Route path="feedback" element={<Feedback />} />
-                  <Route path="purchases" element={<Purchases />} />
+                  {viewRoutes("purchases", APP_VIEWS.purchases, <Purchases />)}
                   <Route path="purchases/+new" element={<EditProduct />} />
                   <Route path="purchases/:key" element={<EditProduct />} />
-                  <Route path="messages" element={<Messages />} />
+                  {viewRoutes("messages", APP_VIEWS.messages, <Messages />)}
                   <Route path="messages/+new" element={<EditNews />} />
                   <Route path="messages/+send" element={<SendMessage />} />
                   <Route path="messages/text/+new" element={<EditText />} />
                   <Route path="messages/text/:key" element={<EditText />} />
                   <Route path="messages/:news" element={<EditNews />} />
-                  <Route path="push" element={<Push />} />
+                  {viewRoutes("push", APP_VIEWS.push, <Push />)}
                   <Route path="crashes" element={<Crashes />} />
                   <Route path="crashes/:crash" element={<Crash />} />
-                  <Route path="creations" element={<Creations />} />
+                  {viewRoutes("creations", APP_VIEWS.creations, <Creations />)}
                   <Route path="creations/:code" element={<OneCreation />} />
                   <Route path="events" element={<Events />} />
-                  <Route path="keys" element={<Keys />} />
-                  <Route path="settings" element={<Settings />} />
-                  <Route path="settings/profile" element={<ProfileOfApp />} />
+                  {viewRoutes("keys", APP_VIEWS.keys, <Keys />)}
+                  {viewRoutes("settings", APP_VIEWS.settings, <Settings />)}
                 </Route>
               </Route>
               <Route path="*" element={<NoPage />} />

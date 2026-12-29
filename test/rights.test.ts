@@ -22,7 +22,7 @@ const ask = async (path: string, init: RequestInit = {}) => {
 };
 async function newApp(workspace: string) {
   await madeStudio(workspace);
-  const who: Actor = { user: `user of ${workspace}`, workspace, role: "owner" };
+  const who: Actor = { user: `owner of ${workspace}`, workspace, role: "owner" };
   return liveApp(who);
 }
 type Made = Awaited<ReturnType<typeof newApp>>;

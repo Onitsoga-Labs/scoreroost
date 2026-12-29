@@ -5,7 +5,8 @@ import type { Role } from "../worker/gate";
 import { api, useAct, useData } from "./api";
 import "./rooms.css";
 import { useApps, useStudio } from "./shell";
-import { Ask, Button, Check, Code, Field, Fresh, Loaded, Page, Pick, Signed, State, When, Wrong, useTell } from "./ui";
+import { Ask, Button, Check, Code, Field, Fresh, Loaded, Page, Pick, Signed, State, When, Wrong } from "./ui";
+import { SaveRow } from "./unsaved";
 
 /** What each role means, from the list in worker/gate.ts. */
 export const ROLES: Record<Role, { label: string; about: string }> = {
@@ -32,14 +33,12 @@ export function People() {
 
 /** The way out of a studio for everybody but its owner. It stands under Account too, because we may have stopped the rest for this person. */
 export function Leave({ id, name, onLeft }: { id: string; name: string; onLeft: () => unknown }) {
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const leave = useAct(async () => {
     await api(`/api/people/${encodeURIComponent(id)}/leave`, { method: "POST", body: {} });
     await onLeft();
     setAsked(false);
-    tell(`You left ${name}.`);
-  });
+  }, `You left ${name}.`);
   return (
     <>
       <Button kind="danger" icon="sign-out" aria-label={`Leave ${name}`} onClick={() => setAsked(true)}>Leave</Button>
@@ -57,8 +56,9 @@ function Team({ workspace, refresh }: { workspace: Workspace; refresh: () => Pro
   const [as, setAs] = useState<Exclude<Role, "owner">>("member");
   const at = `/api/people/${encodeURIComponent(id)}`;
   return (
-    <>
+    <div className="stack wide">
       {role !== "owner" && <p className="quiet">You are here as {ROLES[role].label.toLowerCase()}. {ROLES[role].about}</p>}
+      {people ? <Members at={at} workspace={workspace} people={people} refresh={refresh} /> : <p className="quiet">An owner or an admin of this studio can see who is in it.</p>}
       {may.manage && (
         <AddPerson
           hint="By the email address that they sign in with. They are in the studio at once, with nothing to register or accept."
@@ -71,39 +71,35 @@ function Team({ workspace, refresh }: { workspace: Workspace; refresh: () => Pro
           <Pick label="What they may do" value={as} onChange={setAs} options={choices("admin", "member", "viewer")} />
         </AddPerson>
       )}
-      {people ? <Members at={at} workspace={workspace} people={people} refresh={refresh} /> : <p className="quiet">An owner or an admin of this studio can see who is in it.</p>}
-    </>
+    </div>
   );
 }
 
 /** The new name shows everywhere at once: the rail and the list of apps have it too. */
 export function StudioName({ id, name }: { id: string; name: string }) {
   const { reload } = useApps();
-  const tell = useTell();
   const [title, setTitle] = useState(name);
   const rename = useAct(async () => {
     await api(`/api/people/${encodeURIComponent(id)}`, { method: "PATCH", body: { name: title.trim() } });
     await reload();
-    tell("The name is saved.");
-  });
+  }, () => `The studio is now called ${title.trim()}.`);
+  const dirty = title.trim() !== name;
   return (
-    <form className="ask" onSubmit={(e) => (e.preventDefault(), title.trim() && rename.act())}>
-      <Field label="Name of the studio" hint="Its people see it in their menu." value={title} onChange={setTitle} maxLength={60} autoComplete="off" wrong={rename.problem?.message} />
-      <Button type="submit" {...rename.button} disabled={!title.trim() || title.trim() === name}>Save the name</Button>
+    <form className="stack" onSubmit={(e) => (e.preventDefault(), title.trim() && dirty && rename.act())}>
+      <Field label="Name of the studio" hint="Its people see it in their menu." value={title} onChange={(to) => (setTitle(to), rename.clear())} maxLength={60} autoComplete="off" wrong={rename.problem?.message} />
+      <SaveRow dirty={dirty} {...rename.button} disabled={!title.trim()} onUndo={() => (setTitle(name), rename.clear())}>Save the name</SaveRow>
     </form>
   );
 }
 
 function Members({ at, workspace: { name, may }, people, refresh }: { at: string; workspace: Workspace; people: Member[]; refresh: () => Promise<void> }) {
-  const tell = useTell();
   const [asked, setAsked] = useState<{ who: Member; change: boolean }>();
   const [role, setRole] = useState<Role>("member");
   const change = useAct(async ({ user, email }: Member) => {
     await api(`${at}/members/${encodeURIComponent(user)}`, { method: "PATCH", body: { role } });
     await refresh();
     setAsked(undefined);
-    tell(`${email} is now ${ROLES[role].label.toLowerCase()}.`);
-  });
+  }, (_, { email }) => `${email} is now ${ROLES[role].label.toLowerCase()}.`);
   const close = () => (setAsked(undefined), change.clear());
   return (
     <>
@@ -154,15 +150,13 @@ function Members({ at, workspace: { name, may }, people, refresh }: { at: string
 
 /** Takes a person away. The keys that they made here work on, unless the box is ticked: a game may use them. */
 function Remove({ at, email, waits, studio, refresh, onEnd }: { at: string; email: string; waits: boolean; studio: string; refresh: () => Promise<void>; onEnd: () => void }) {
-  const tell = useTell();
   const left = useData<LeftKeys>(`${at}/keys`);
   const [stop, setStop] = useState(false);
   const remove = useAct(async () => {
     await api(at, { method: "DELETE", body: { stop_keys: stop } });
     await refresh();
     onEnd();
-    tell(stop ? `${email} is removed, and their keys are stopped.` : `${email} is removed.`);
-  });
+  }, () => (stop ? `${email} is removed, and their keys are stopped.` : `${email} is removed.`));
   return (
     <Ask sign="delete" title="Remove this person?" yes="Remove the person" disabled={!left.data && !left.problem} busy={remove.busy} problem={remove.problem} onYes={remove.act} onNo={onEnd}>
       <p><span className="mono long">{email}</span> {waits ? "never signed in, and cannot any more." : `loses every app of ${studio} at once.`} You can add them again.</p>
@@ -213,7 +207,6 @@ export const Told = ({ email, sent, ready, cloudflare, onDone }: Added & { email
 
 /** A form for one more person, for a studio and for the desk. `send` adds them. `children`: what else to choose. */
 export function AddPerson({ hint, send, children }: { hint: string; send: (email: string) => Promise<Added>; children?: ReactNode }) {
-  const tell = useTell();
   const [email, setEmail] = useState("");
   const [told, setTold] = useState<(Added & { email: string }) | null>(); // Null once the person has read it.
   const [missing, setMissing] = useState<string>();
@@ -222,9 +215,9 @@ export function AddPerson({ hint, send, children }: { hint: string; send: (email
     const to = email.trim().toLowerCase();
     const added = await send(to);
     setEmail("");
-    if (toTell(added, door)) setTold({ email: to, ...added });
-    else tell(`${to} is added. We mailed them where to sign in.`);
-  });
+    if (!toTell(added, door)) return to;
+    setTold({ email: to, ...added }); // It says it itself, with what is left to do.
+  }, (to) => to && `${to} is added. We mailed them where to sign in.`);
   const { hash } = useLocation();
   useEffect(() => {
     if (hash === "#add") document.querySelector<HTMLElement>(".add-person input")?.focus(); // The search leads here.

@@ -7,6 +7,7 @@ import { paired, useApps, useStudio } from "./shell";
 import { atStudio } from "./studios";
 import { far } from "./test-app";
 import { Button, Empty, Field, Figure, Go, LastCame, Loaded, Logo, Page, Part, Sign, Stage, State, Tag, Wrong, count } from "./ui";
+import { useUnsaved } from "./unsaved";
 
 /** Every app of the open studio: first those that run, with what came in today, then those that wait for something, with the next step. */
 export function AppList() {
@@ -74,7 +75,7 @@ function Live({ app, test }: Pair) {
       <dl>
         <div className="most"><dt>{app.events === 1 ? "event" : "events"}</dt><dd><Link to={`${at}/events`}><Figure n={app.events} /></Link></dd></div>
         <div><dt>{app.players === 1 ? "player" : "players"}</dt><dd><Link to={`${at}/players`}><Figure n={app.players} /></Link></dd></div>
-        <div className={app.refused ? "refused" : ""}><dt>refused</dt><dd>{app.refused ? <Link to={`${at}/events?show=refused`}><Figure n={app.refused} /></Link> : 0}</dd></div>
+        <div><dt>refused</dt><dd>{app.refused ? <Link to={`${at}/events?show=refused`}><Figure n={app.refused} /></Link> : 0}</dd></div>
       </dl>
     </li>
   );
@@ -134,11 +135,12 @@ function NewApp({ onStop }: { onStop?: () => void }) {
   const { reload } = useApps();
   const studio = useStudio().studio!;
   const go = useNavigate();
+  useUnsaved(!!name.trim());
   const make = useAct(async () => {
     const { id } = await api<{ id: string }>("/api/apps", { method: "POST", body: { name: name.trim(), workspace: studio.id } });
     reload();
     go(`/app/${id}`);
-  });
+  }, () => `${name.trim()} is made. Next comes its first event.`);
   return (
     <form className="stack" onSubmit={(e) => (e.preventDefault(), name.trim() && make.act())}>
       <Field label="Name of the game" hint="Players never see it. For test scores, make a test app later, in the settings of this one." value={name} onChange={setName} maxLength={60} autoComplete="off" autoFocus={!!onStop} required />

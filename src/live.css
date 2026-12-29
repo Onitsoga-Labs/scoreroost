@@ -15,7 +15,7 @@
 .live > header + p { margin-top: calc(-1 * var(--s-3)); }
 .live .one { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(0, 1fr) auto; gap: var(--s-3) var(--s-5); align-items: start; min-height: 3.25rem; }
 .live.unplayed .one { min-height: 0; }
-.live .one > .state { grid-column: 1 / -1; white-space: normal; }
+.live .one > .state:only-child { grid-column: 1 / -1; white-space: normal; }
 .live .who { display: grid; justify-items: start; }
 .live .who > :first-child { color: var(--ink); font-size: var(--t-4); font-weight: 600; line-height: 1.3; }
 .live .who > .many { font-size: var(--t-2); }
@@ -24,14 +24,23 @@
 .work > .note { margin-bottom: var(--s-5); } /* A trouble with the app itself, over its page. */
 .hold { scroll-margin-top: var(--s-4); }
 .hold:focus { outline: none; }
-.hold.coming { min-height: 100vh; } /* A link to it lands at its head, also before its list is here. */
 
-.today { display: grid; gap: var(--s-1); }
-.today > p:first-child, .keys-now { max-width: none; font-size: var(--t-5); line-height: 1.35; letter-spacing: -0.01em; }
-.today > p:first-child a { color: var(--ink); font-weight: 600; }
+.today { display: grid; gap: var(--s-2); }
+.today .state { white-space: normal; }
+.today > .sum { max-width: none; font-size: var(--t-5); line-height: 1.35; letter-spacing: -0.01em; }
+.today > .sum a { color: var(--ink); font-weight: 600; }
 .today a:hover { color: var(--egg); }
 .today .figure { font-family: inherit; }
 .today a > .figure > [aria-hidden] { text-decoration: underline 1px; } /* The line of a link does not reach into a box of its own. */
+/* What waits for a person: one line each, with its way at the end. */
+.waits { display: grid; max-width: 44rem; margin-top: var(--s-3); border-top: 1px solid var(--line); }
+.waits li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); align-items: center; min-height: var(--tap); padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
+.waits .icon { color: var(--ink-2); }
+.waits a { display: inline-flex; align-items: center; min-height: var(--tap); }
+.cap { display: inline-block; }
+.cap::first-letter { text-transform: uppercase; }
+#refused { scroll-margin-top: var(--s-5); }
+#refused .fold { max-width: none; }
 .refusals { display: grid; border-top: 1px solid var(--line); }
 .refusals li { display: grid; grid-template-columns: minmax(2.5rem, auto) minmax(0, 1fr) auto; gap: var(--s-2) var(--s-4); align-items: center; padding: var(--s-4) 0; border-bottom: 1px solid var(--line); }
 .refusals .n { align-self: start; min-width: 2.5rem; font-size: var(--t-4); line-height: 1.2; }
@@ -56,22 +65,23 @@
 .feed-top { position: sticky; z-index: 3; top: 0; display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); min-height: 3.5rem; border-bottom: 1px solid var(--edge); background: var(--nest); }
 .button.new { border-color: var(--egg); color: var(--egg); }
 .feed li { border-bottom: 1px solid var(--line); background: var(--nest); } /* A line that moves down covers the new one under it. */
-.feed summary { width: auto; display: grid; grid-template-columns: 8rem minmax(6rem, 13rem) minmax(0, 1fr); gap: var(--s-1) var(--s-4); align-items: baseline; padding: var(--s-3); color: var(--ink); text-decoration: none; transition: background-color var(--touch); }
+.feed summary { width: auto; display: grid; grid-template-columns: minmax(6rem, 13rem) minmax(0, 1fr) auto; gap: var(--s-1) var(--s-4); align-items: baseline; padding: var(--s-3); color: var(--ink); text-decoration: none; transition: background-color var(--touch); }
 .feed summary:hover { background: var(--raised); }
 .feed details[open] > summary { background: var(--raised); }
 .feed summary b { max-width: none; }
+/* The answer of a chart in words. */
+.says { max-width: 68ch; font-size: var(--t-3); }
+.feed .did > span:not(.state) { color: var(--ink-2); }
+.feed .did code { font-size: var(--t-1); }
+.feed-when { padding: var(--s-6) 0 var(--s-2); }
+.feed-when h2 { font-size: var(--t-3); }
+.feed ul > .feed-when:first-child { padding-top: var(--s-4); }
+.feed-more { display: flex; align-items: center; gap: var(--s-4); padding-top: var(--s-5); }
 .feed .did .state { align-items: baseline; flex-wrap: nowrap; }
 .feed .did .icon { align-self: start; margin-top: 0.15em; }
 .event { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5) var(--s-6); padding: var(--s-4) var(--s-3) var(--s-5); }
 .event > .stack { align-content: start; }
 .event .state { align-items: baseline; }
-
-/* The state of the keys page, each part a link to its place. */
-.keys-now a { color: var(--ink); font-weight: 600; }
-.keys-now a:hover { color: var(--egg); }
-.keys-now a.warn { color: var(--warn); }
-.keys-now a.bad { color: var(--bad); }
-.keys-now .icon { width: 1em; height: 1em; margin-right: 0.25em; vertical-align: -0.12em; }
 
 /* A value of live config for player segments, under the value for everybody. */
 .config-for { display: grid; gap: var(--s-1); }
@@ -108,8 +118,9 @@
   .table.config td[data-name="Changed"] { font-size: var(--t-1); }
   .table.config td::before { content: none; }
   .feed summary { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 0; }
-  .feed summary > :first-child { order: 1; }
-  .feed summary .did { grid-column: 1 / -1; order: 2; display: grid; }
+  .feed summary .did { grid-column: 1 / -1; order: 1; display: grid; }
+  .waits li { grid-template-columns: auto minmax(0, 1fr); }
+  .waits a { grid-column: 2; }
   .event { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
   .pointed { padding: var(--s-4); }
 }

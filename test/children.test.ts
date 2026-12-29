@@ -21,7 +21,7 @@ async function keyFor(actor: Actor, app: App) {
 }
 async function newApp(workspace: string) {
   await madeStudio(workspace);
-  const actor: Actor = { user: `user of ${workspace}`, workspace, role: "owner" };
+  const actor: Actor = { user: `owner of ${workspace}`, workspace, role: "owner" };
   return keyFor(actor, (await createApp(env.DB, actor, "Game"))!);
 }
 type Made = Awaited<ReturnType<typeof newApp>>;

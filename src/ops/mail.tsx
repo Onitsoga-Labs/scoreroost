@@ -3,7 +3,8 @@ import type { MailNow, MailWhy, OpsMail, TestMail } from "../../worker/contract"
 import { Words } from "../app";
 import { type Problem, api, isProblem, useAct } from "../api";
 import { CodeStep } from "../shared";
-import { Button, Field, Icon, State, When, Wrong, focusIt, useTell } from "../ui";
+import { useUnsaved } from "../unsaved";
+import { Button, Field, Icon, State, When, Wrong, focusIt } from "../ui";
 
 /* Who sends the mails of the copy, who gets its alerts, and whether email works. The settings and the first setup show the same form. */
 
@@ -46,7 +47,6 @@ const Why = ({ title, now, why: { says, next, link }, children }: { title: strin
 export function AlertMail({ it, reload, onward, skip }: { it: OpsMail; reload: () => Promise<void>; onward?: () => Promise<unknown>; skip?: ReactNode }) {
   const { mail, from, owner, alert_to, alert_to_fails, tests_left } = it;
   const now = alert_to ?? owner;
-  const tell = useTell();
   const [sender, setSender] = useState(() => from ?? idea());
   const [text, setText] = useState(now);
   const [sent, setSent] = useState<{ to: string; at?: number }>(); // Without `at` the person has a code from before, and we do not know its age.
@@ -55,15 +55,21 @@ export function AlertMail({ it, reload, onward, skip }: { it: OpsMail; reload: (
   const [moves, setMoves] = useState(0); // What was pressed is gone then, so the keyboard goes to the line that says where the alerts go.
   const to = text.trim().toLowerCase();
   const by = sender.trim().toLowerCase();
-  const send = useAct(async (to: string) => {
-    setWhy(null);
-    const said = await api<TestMail>("/api/ops/mail/test", { method: "POST", body: { to, ...(by !== from && { from: by }) } });
-    await reload();
-    if (said.sent) (setSent({ to, at: Date.now() }), setCode(""), check.clear());
-    else (setSent(undefined), setWhy(said.why));
-  });
+  useUnsaved(!sent && (to !== now || (!!from && by !== from)));
+  const send = useAct(
+    async (to: string) => {
+      setWhy(null);
+      const said = await api<TestMail>("/api/ops/mail/test", { method: "POST", body: { to, ...(by !== from && { from: by }) } });
+      await reload();
+      if (said.sent) (setSent({ to, at: Date.now() }), setCode(""), check.clear());
+      else (setSent(undefined), setWhy(said.why));
+      return said.sent;
+    },
+    // One that did not go out stands on the page, with what to do.
+    (sent) => (!sent ? undefined : by === from ? "The test mail is sent." : `Mail now comes from ${by}. The test mail is sent.`),
+  );
   const leave = () => (setSent(undefined), setMoves(moves + 1));
-  const on = useAct(async () => onward?.());
+  const on = useAct(async () => onward?.(), null); // The first setup says it.
   const check = useAct(async () => {
     try {
       await api("/api/ops/mail/confirm", { method: "POST", body: { to: sent!.to, code: code.trim() } });
@@ -72,19 +78,17 @@ export function AlertMail({ it, reload, onward, skip }: { it: OpsMail; reload: (
       if (isProblem(problem) && problem.code === "wrong_code" && sent!.at && Date.now() - sent!.at > CODE_LASTS) throw { ...problem, message: "This code is too old. Each one works for 10 minutes, so send a new one." };
       throw problem;
     }
-    tell(`Alerts go to ${sent!.to}.`);
     await reload();
     setText(sent!.to);
     leave();
     if (onward) void on.act(); // Not a part of this try: the code is used up, and "Go on" can be pressed again.
-  });
+  }, () => `Alerts go to ${sent!.to}.`);
   const back = useAct(async () => {
     await api("/api/ops/mail/alert-to", { method: "DELETE" });
     await reload();
     setText(owner);
     setMoves(moves + 1);
-    tell("Alerts go to your sign-in address.");
-  });
+  }, "Alerts go to your sign-in address.");
   const none = tests_left <= 0;
   const left = none ? "You sent every test mail of today. You can send more after midnight UTC." : tests_left <= 3 ? `You can send ${tests_left === 1 ? "1 more test mail" : `${tests_left} more test mails`} today.` : null;
   const works = mail.state === "works";
@@ -128,8 +132,8 @@ export function AlertMail({ it, reload, onward, skip }: { it: OpsMail; reload: (
       {mail.codes && <p><State is="warn">Codes to other people</State> <span className="small">{mail.codes}</span></p>}
       <form className="stack" onSubmit={(e) => (e.preventDefault(), ready && void send.act(to))}>
         <Field label="Send from" hint="Any address on a domain that you have at Cloudflare. It needs no mailbox." type="email" value={sender} onChange={(typed) => (setSender(typed), setWhy(null), send.clear())} placeholder="scores@example.com" autoComplete="off" spellCheck={false} maxLength={254} wrong={wrongAddress(sender)} />
-        <Field label="Send alerts to" hint="Your own inbox. An address counts once you type the code from its test mail." type="email" value={text} onChange={(typed) => (setText(typed), setWhy(null), send.clear())} autoComplete="email" spellCheck={false} maxLength={254} wrong={wrongAddress(text)} />
-        {!from && <p className="quiet small">Without a domain at Cloudflare, your copy can't send email. Whatever goes wrong shows here on the desk too.</p>}
+        <Field label="Send alerts to" hint="Your own inbox. Type the code from its test mail to confirm it." type="email" value={text} onChange={(typed) => (setText(typed), setWhy(null), send.clear())} autoComplete="email" spellCheck={false} maxLength={254} wrong={wrongAddress(text)} />
+        {!from && <p className="quiet small">Without a domain at Cloudflare, your copy can't send email. Everything that goes wrong still shows here on the desk.</p>}
         <div className="row">
           {onward && works && <Button kind="main" {...on.button} onClick={on.act}>Go on</Button>}
           <Button type="submit" kind={onward && !works ? "main" : undefined} icon="envelope-simple" busy={send.busy} failed={!!send.problem || !!why} disabled={!ready}>{by === from ? "Send a test mail" : "Save and send a test mail"}</Button>
@@ -149,22 +153,24 @@ export function AlertMail({ it, reload, onward, skip }: { it: OpsMail; reload: (
 function PlayersFrom({ it: { from, players_from, tests_left }, to, reload, moved }: { it: OpsMail; to: string; reload: () => Promise<void>; moved: () => void }) {
   const [text, setText] = useState(players_from ?? "");
   const [why, setWhy] = useState<MailWhy | null>(null);
-  const tell = useTell();
   const by = text.trim().toLowerCase();
-  const save = useAct(async () => {
-    setWhy(null);
-    const said = await api<TestMail>("/api/ops/mail/test", { method: "POST", body: { to, players_from: by } });
-    setWhy(said.why);
-    if (said.sent) tell(`Players get their codes from ${by}. A test mail is on its way to ${to}.`);
-    await reload();
-    if (said.sent) moved();
-  });
+  useUnsaved(by !== (players_from ?? ""));
+  const save = useAct(
+    async () => {
+      setWhy(null);
+      const said = await api<TestMail>("/api/ops/mail/test", { method: "POST", body: { to, players_from: by } });
+      setWhy(said.why);
+      await reload();
+      if (said.sent) moved();
+      return said.sent;
+    },
+    (sent) => (sent ? `Players get their codes from ${by}. A test mail is on its way to ${to}.` : undefined),
+  );
   const share = useAct(async () => {
     await api("/api/ops/mail/players-from", { method: "DELETE" });
-    tell("Players get their codes from the same address as all other mail.");
     await reload();
     moved();
-  });
+  }, "Players get their codes from the same address as all other mail.");
   const ready = isAddress(by) && by !== from && by !== players_from && tests_left > 0;
   return (
     <details open={!!players_from || undefined}>

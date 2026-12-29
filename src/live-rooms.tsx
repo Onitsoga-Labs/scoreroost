@@ -6,13 +6,15 @@ import { USUAL, needsOwn } from "../worker/messages";
 import { LADDER, ROOMS } from "../worker/numbers";
 import { Words, useApp } from "./app";
 import { type Problem, api, isProblem, useAct, useData } from "./api";
-import { ModuleParts } from "./module-rooms";
+import { ModuleNow, ModuleParts } from "./module-rooms";
 import { CheckFirst, Need } from "./privacy";
 import { SIGN } from "./signs";
 import { arrive, usePaged } from "./shared";
 import "./settings.css";
 import "./live-rooms.css";
-import { Ask, Button, Empty, Figure, Go, Id, Loaded, Meter, Num, Page, Part, Pick, State, Switch, When, Wrong, count, useTell, wrongNumber } from "./ui";
+import { tell } from "./tell";
+import { Ask, Button, Empty, Figure, Fold, Go, Id, Loaded, Meter, Num, Page, Part, Pick, State, Switch, Views, When, Wrong, count, wrongNumber } from "./ui";
+import { APP_VIEWS } from "./views";
 
 /* Live rooms: the kinds of match, the ladders, what runs now and one match. The ratings of a player are in ratings.tsx. worker/app-object/rooms.ts keeps them. */
 
@@ -26,74 +28,94 @@ const MINUTE = 60_000; // The server counts every room of 7 days for this.
 
 export function RoomsPage() {
   const { app, at } = useApp();
+  const base = `/app/${app.id}/rooms`;
+  const onModule = useLocation().pathname.endsWith("/+module");
   const setup = useData<Rewards>(`${at}/setup`);
-  const numbers = useData<Rooms>(`${at}/rooms`, MINUTE);
+  const numbers = useData<Rooms>(onModule ? null : `${at}/rooms`, MINUTE);
   const may = mayRooms(app);
-  const has = !!setup.data && (setup.data.rooms.length > 0 || setup.data.ladders.length > 0);
   return (
-    <Page
-      title="Rooms"
-      about={<>Players meet in a room and play a match, live or over days. Your game or your server knows the rules, and the room keeps the seats, the turns and the clock. <a href="/docs/rooms">How rooms work</a></>}
-      action={may && has && setup.data!.rooms.length < ROOMS.kinds && <Go to="+new" icon="plus">New room kind</Go>}
-    >
+    <Page title="Rooms" about={<>Players meet in a room and play a match, live or over days. <a href="/docs/rooms">How rooms work</a></>}>
       <Loaded from={setup} height="24rem">
-        {({ rooms, ladders }) =>
-          has ? (
-            <>
-              <Loaded from={numbers} height="8rem">{(now) => <Now now={now} />}</Loaded>
-              <Kinds list={rooms} now={numbers.data} reload={setup.reload} />
-              {rooms.some((one) => isLong(one) || leavesTeams(one)) && <TurnMessages setup={setup.data!} />}
-              <ModuleParts setup={setup.data!} reload={setup.reload} />
-              <Ladders list={ladders} now={numbers.data} reload={setup.reload} />
-              <Matches titles={Object.fromEntries(rooms.map(({ key, title }) => [key, title]))} waits={numbers.data?.waits} />
-            </>
-          ) : (
-            <>
-            <Empty sign="room" title="No room kinds yet">
-              <p className="quiet">Players can meet in a match here: with a code for friends, or with strangers of about the same strength. A room kind says how many play, who moves when and how a result counts. Rooms are off until you make one.</p>
-              <Need of="rooms" />
-              <CheckFirst of="rooms" />
-              {may ? <div><Go to="+new" kind="main" icon="plus">New room kind</Go></div> : <p className="quiet">{whyNoRooms(app)}{app.for_children && app.may.manage && <> <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></>}</p>}
-            </Empty>
-            <ModuleParts setup={setup.data!} reload={setup.reload} />
-            </>
-          )
-        }
+        {(data) => {
+          const { rooms, ladders, module_rooms } = data;
+          const titles = Object.fromEntries(rooms.map(({ key, title }) => [key, title]));
+          return (
+            <Views label="Rooms" base={base} views={APP_VIEWS.rooms} show={{
+              "": () =>
+                rooms.length || ladders.length || module_rooms.length ? (
+                  <>
+                    {module_rooms.length > 0 && <ModuleNow />}
+                    {(rooms.length > 0 || ladders.length > 0) && (
+                      <>
+                        <Loaded from={numbers} height="8rem">{(now) => <Now now={now} />}</Loaded>
+                        <Matches titles={titles} waits={numbers.data?.waits} />
+                        <Loaded from={numbers} height="8rem">{(now) => <LastWeek now={now} />}</Loaded>
+                      </>
+                    )}
+                  </>
+                ) : (
+                  <Empty sign="room" title="No room kinds yet">
+                    <p className="quiet">Players can meet in a match here: with a code for friends, or with strangers of about the same strength. A room kind says how many play, who moves when and how a result counts. Rooms are off until you make one.</p>
+                    <Need of="rooms" />
+                    <CheckFirst of="rooms" />
+                    {may ? <div><Go to={`${base}/+new`} kind="main" icon="plus">New room kind</Go></div> : <p className="quiet">{whyNoRooms(app)}{app.for_children && app.may.manage && <> <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></>}</p>}
+                  </Empty>
+                ),
+              "+kinds": () => (
+                <>
+                  <Kinds list={rooms} now={numbers.data} reload={setup.reload} />
+                  {rooms.some((one) => isLong(one) || leavesTeams(one)) && <TurnMessages setup={data} />}
+                </>
+              ),
+              "+ladders": () => <Ladders list={ladders} now={numbers.data} reload={setup.reload} />,
+              "+module": () => <ModuleParts setup={data} reload={setup.reload} />,
+            }} />
+          );
+        }}
       </Loaded>
     </Page>
   );
 }
 
-/** What runs now, and how the matches of 7 days ended. No player is in it. */
+/** What runs now. Each number opens its matches below. No player is in it. */
 function Now({ now }: { now: Rooms }) {
+  const open = (state: RoomState, n: number) => <Link to={{ search: state === "waits" ? "" : `?state=${state}` }} replace preventScrollReset state={{ view: true }}><Figure n={n} /></Link>;
+  return (
+    <Part sign="online" title="Now">
+      <dl className="facts">
+        <div><dt>Waiting for players</dt><dd>{open("open", now.open)}</dd></div>
+        <div><dt>Being played</dt><dd>{open("running", now.running)}</dd></div>
+        <div><dt>Waiting for a result</dt><dd>{open("waits", now.waits)}</dd></div>
+      </dl>
+    </Part>
+  );
+}
+
+/** How the matches of 7 days ended. */
+function LastWeek({ now }: { now: Rooms }) {
   const part = (n: number) => <>{count(n)}{now.ended_7d > 0 && <span className="quiet small"> {Math.round((n / now.ended_7d) * 100)}%</span>}</>;
   return (
-    <>
-      <Part sign="online" title="Now">
-        <dl className="facts">
-          <div><dt>Waiting for players</dt><dd><Figure n={now.open} /></dd></div>
-          <div><dt>Being played</dt><dd><Figure n={now.running} /></dd></div>
-          <div><dt>Waiting for a result</dt><dd><Figure n={now.waits} /></dd></div>
-        </dl>
-      </Part>
-      <Part sign="stats" title="The last 7 days">
-        {now.ended_7d ? (
-          <>
-            <dl className="facts">
-              <div><dt>Matches ended</dt><dd>{count(now.ended_7d)}</dd></div>
-              <div><dt>Games disagreed</dt><dd>{part(now.disputed_7d)}</dd></div>
-              <div><dt>Stopped when a player left</dt><dd>{part(now.stopped_7d)}</dd></div>
-              <div><dt>Took too long</dt><dd>{part(now.too_long_7d)}</dd></div>
-              {!!now.rules_failed_7d && <div><dt>No good answer from your rules</dt><dd>{part(now.rules_failed_7d)}</dd></div>}
-            </dl>
-            {now.disputed_7d > 0 && <p className="quiet small">Games that disagree can mean cheating, or a mistake in your game. If it happens a lot, play a match yourself and compare what both games send.</p>}
-            {!!now.rules_failed_7d && <p className="quiet small">Your own rules judge each move of some matches, and these ended because no answer came or it didn't fit. They don't count. <WhatFailed /></p>}
-          </>
-        ) : (
-          <p className="quiet">No match has ended yet.</p>
-        )}
-      </Part>
-    </>
+    <Part sign="stats" title="The last 7 days">
+      {now.ended_7d ? (
+        <>
+          <dl className="facts">
+            <div><dt>Matches ended</dt><dd><Link to={{ search: "?state=over" }} replace preventScrollReset state={{ view: true }}>{count(now.ended_7d)}</Link></dd></div>
+            <div><dt>Games disagreed</dt><dd>{part(now.disputed_7d)}</dd></div>
+            <div><dt>Stopped when a player left</dt><dd>{part(now.stopped_7d)}</dd></div>
+            <div><dt>Took too long</dt><dd>{part(now.too_long_7d)}</dd></div>
+            {!!now.rules_failed_7d && <div><dt>No good answer from your rules</dt><dd>{part(now.rules_failed_7d)}</dd></div>}
+          </dl>
+          {!!now.rules_failed_7d && <p className="quiet small">Your own rules judge some matches. These ended without counting, because no answer came or it didn't fit. <WhatFailed /></p>}
+          {now.disputed_7d > 0 && (
+            <Fold title="Why games disagree">
+              <p className="quiet small">It can mean cheating, or a mistake in your game. If it happens a lot, play a match yourself and compare what both games send.</p>
+            </Fold>
+          )}
+        </>
+      ) : (
+        <p className="quiet">No match has ended yet.</p>
+      )}
+    </Part>
   );
 }
 
@@ -101,14 +123,13 @@ function Now({ now }: { now: Rooms }) {
 function WhatFailed() {
   const { app, at } = useApp();
   const { data } = useData<RulesModule>(`${at}/rules-module`);
-  return <Link to={`/app/${app.id}/${data?.module?.can.judge ? "rooms#rules" : "keys#webhooks"}`}>See the last answer that failed</Link>;
+  return <Link to={`/app/${app.id}/${data?.module?.can.judge ? "rooms/+module" : "keys/webhooks"}`}>See the last answer that failed</Link>;
 }
 
 type List = "rooms" | "ladders" | "tournaments" | "module_rooms";
 /** On and off for one line. The line is read again first, because a save writes all of it and the page's copy can be old. Also for tournaments.tsx. */
 export function useOnOff(list: List, reload: () => Promise<void>) {
   const { at } = useApp();
-  const tell = useTell();
   const [turning, setTurning] = useState<{ key: string; off: boolean }>();
   const act = useAct(async ({ key, title }: { key: string; title: string }, off: boolean, back?: boolean) => {
     setTurning({ key, off });
@@ -118,7 +139,7 @@ export function useOnOff(list: List, reload: () => Promise<void>) {
     await api(`${at}/setup`, { method: "POST", body: { [list]: [{ ...line, off }], check: false } });
     await reload();
     tell(`${title} is ${off ? "off" : "on"}.`, back ? undefined : { label: "Undo", run: () => void act.act({ key, title }, !off, true) });
-  });
+  }, null);
   /** What stands beside a line: the switch, and what went wrong with it. */
   return (one: { key: string; title: string; off?: boolean }) => {
     const mine = turning?.key === one.key;
@@ -141,19 +162,24 @@ function Kinds({ list, now, reload }: { list: RoomKindLine[]; now?: Rooms; reloa
   const { app } = useApp();
   const may = mayRooms(app);
   const beside = useOnOff("rooms", reload);
+  const add = may && <Go to={`/app/${app.id}/rooms/+new`} icon="plus">New room kind</Go>;
   return (
-    <Part sign="room" title="Room kinds" id="kinds">
+    <Part alone sign="room" title="Room kinds" side={list.length > 0 && list.length < ROOMS.kinds && add}>
+      <p className="quiet">A room kind says how many play, who moves when and who says how it ended.</p>
       {list.length ? (
         <>
           <ul className="holds">{list.map((one) => <Kind key={one.key} one={one} now={now?.kinds[one.key]} beside={may ? beside(one) : undefined} />)}</ul>
           <Need of="rooms" />
           <CheckFirst of="rooms" />
+          <Fold title="What a room does">
+            <p className="quiet small">Your game or your server knows the rules, and the room keeps the seats, the turns and the clock.</p>
+          </Fold>
           <p className="quiet small">{list.length} of {ROOMS.kinds} room kinds. A room kind can't be deleted, only turned off. {!may && whyNoRooms(app)}</p>
         </>
       ) : (
         <>
           <p className="quiet">No room kind yet, so no one can play. {!may && whyNoRooms(app)}</p>
-          {may && <div><Go to="+new" kind="main" icon="plus">New room kind</Go></div>}
+          {may && <div><Go to={`/app/${app.id}/rooms/+new`} kind="main" icon="plus">New room kind</Go></div>}
         </>
       )}
     </Part>
@@ -162,6 +188,7 @@ function Kinds({ list, now, reload }: { list: RoomKindLine[]; now?: Rooms; reloa
 
 type Beside = ReturnType<ReturnType<typeof useOnOff>>;
 function Kind({ one, now, beside }: { one: RoomKindLine; now?: Rooms["kinds"][string]; beside?: Beside }) {
+  const { app } = useApp();
   return (
     <li {...useNamed(`room-${one.key}`)}>
       <div className="stack tight">
@@ -171,7 +198,7 @@ function Kind({ one, now, beside }: { one: RoomKindLine; now?: Rooms["kinds"][st
         {!one.off && now && <p className="small">{count(now.running)} being played, {count(now.open)} waiting for players, {count(now.ended_7d)} ended in 7 days</p>}
         {beside?.wrong}
       </div>
-      {beside && <div className="row">{beside.turn}<Go to={one.key}>Change<span className="sr"> {one.title}</span></Go></div>}
+      {beside && <div className="row">{beside.turn}<Go to={`/app/${app.id}/rooms/${one.key}`}>Change<span className="sr"> {one.title}</span></Go></div>}
     </li>
   );
 }
@@ -204,14 +231,17 @@ function TurnMessages({ setup: { messages, templates, rooms } }: { setup: Reward
   const soon = text("turn_ends");
   const [turns, teams] = [rooms.some(isLong), rooms.some(leavesTeams)];
   return (
-    <Part sign="message" title={turns ? "Messages about turns" : "Messages about matches"} id="turns">
-      <p className="quiet">In a match over days, players close the game between turns. {turns ? "These texts bring them back." : "This text tells them what happened since."} Messages wait in the inbox, and also ring on a phone if you choose push and the player said yes.</p>
+    <Part sign="message" title={turns ? "Messages about turns" : "Messages about matches"}>
+      <p className="quiet">In a match over days, players close the game between turns. {turns ? "These texts bring them back." : "This text tells them what happened since."}</p>
       {!messages && <p>Messages to players are off, so players hear nothing while the game is closed. {may && <Link to={at}>Turn messages on</Link>}</p>}
       <ul className="holds">
         {turns && line("your_turn", "It's their turn", "When a turn begins and the player isn't in the match.")}
         {turns && line("turn_ends", "Their turn ends soon", `${soon ? `${soon.hours_before ?? USUAL.hours_before} hours` : "Some hours"} before the time is over, if they still have to move. You choose how many.`)}
         {teams && line("stand_in", "Someone played against what they left behind", "After such a match. The newest one takes the place of the one before, so there's never a pile of them.")}
       </ul>
+      <Fold title="Where they arrive">
+        <p className="quiet small">Messages wait in the inbox, and also ring on a phone if you choose push and the player said yes.</p>
+      </Fold>
     </Part>
   );
 }
@@ -221,10 +251,10 @@ function Ladders({ list, now, reload }: { list: LadderLine[]; now?: Rooms; reloa
   const may = mayRooms(app);
   const beside = useOnOff("ladders", reload);
   return (
-    <Part sign="ladder" title="Ladders" id="ladders">
+    <Part alone sign="ladder" title="Ladders">
       <p className="quiet">A ladder gives each player a rating from their matches. It starts at {count(LADDER.start)}, and beating a stronger player moves it more. A board of your app shows the ratings.</p>
       {list.length > 0 && <ul className="holds">{list.map((one) => <Ladder key={one.key} one={one} steps={now?.ladders.find(({ ladder }) => ladder === one.key)?.steps} beside={may ? beside(one) : undefined} />)}</ul>}
-      {may && list.length < ROOMS.ladders && <div><Go to="ladders/+new" icon="plus">New ladder</Go></div>}
+      {may && list.length < ROOMS.ladders && <div><Go to={`/app/${app.id}/rooms/ladders/+new`} icon="plus">New ladder</Go></div>}
       {!may && !list.length && <p className="quiet">No ladder yet.</p>}
     </Part>
   );
@@ -269,7 +299,7 @@ function Ladder({ one, steps, beside }: { one: LadderLine; steps?: Rooms["ladder
             <p className="small quiet">No one has a rating yet.</p>
           ))}
       </div>
-      {beside && <div className="row">{beside.turn}<Go to={`ladders/${one.key}`}>Change<span className="sr"> {one.title}</span></Go></div>}
+      {beside && <div className="row">{beside.turn}<Go to={`/app/${app.id}/rooms/ladders/${one.key}`}>Change<span className="sr"> {one.title}</span></Go></div>}
     </li>
   );
 }
@@ -289,16 +319,16 @@ function Matches({ titles, waits }: { titles: Record<string, string>; waits?: nu
   const asked = query.get("state");
   const state = isState(asked) ? asked : "waits";
   return (
-    <Part sign="event" title="Matches" id="matches">
+    <Part sign="event" title="Matches">
       <Pick label="Which matches" hideLabel value={state} onChange={(to) => setQuery(to === "waits" ? {} : { state: to }, { replace: true, preventScrollReset: true })} options={(Object.keys(STATE) as RoomState[]).map((value) => ({ value, label: STATE[value].label }))} />
-      {state === "waits" && <p className="quiet small">{waits ? `Your server should answer these with the result. If it's down, an owner or an admin can do it here. After ${ROOMS.record.days} days without an answer, a match doesn't count.` : "Only matches where your server gives the result at the end wait here."}</p>}
+      {state === "waits" && <p className="quiet small">{waits ? `Your server should send the result. After ${ROOMS.record.days} days without one, a match doesn't count. An owner or an admin can also give it here.` : "Only matches where your server gives the result at the end wait here."}</p>}
       <MatchList key={state} state={state} titles={titles} />
     </Part>
   );
 }
 
 function MatchList({ state, titles }: { state: RoomState; titles: Record<string, string> }) {
-  const { at } = useApp();
+  const { app, at } = useApp();
   const pages = usePaged<RoomList, RoomLine>((from) => `${at}/rooms?${new URLSearchParams({ state, ...(from && { from }) })}`, ({ list }) => list, ({ room }) => room);
   return (
     <Loaded from={pages.first} height="8rem">
@@ -314,7 +344,7 @@ function MatchList({ state, titles }: { state: RoomState; titles: Record<string,
                     <b className="long">{titles[kind] ?? "A kind that is gone"}</b>
                     <p className="quiet small">Made <When time={made_at} />{ref && <>, your reference <code className="long">{ref}</code></>}</p>
                   </div>
-                  <Go to={`match/${room}`}>Open<span className="sr"> the match of {titles[kind]}, made {made_at.slice(0, 16).replace("T", " ")}</span></Go>
+                  <Go to={`/app/${app.id}/rooms/match/${room}`}>Open<span className="sr"> the match of {titles[kind]}, made {made_at.slice(0, 16).replace("T", " ")}</span></Go>
                 </li>
               ))}
             </ul>
@@ -349,7 +379,6 @@ type Line = NonNullable<RoomPage["lines"]>[number];
 export function MatchPage() {
   const { room } = useParams();
   const { app, at } = useApp();
-  const tell = useTell();
   const kinds = useData<Rewards>(`${at}/setup`).data?.rooms; // For the title of its kind. Without it the key stands there.
   const pages = usePaged<Read, Line, HTMLTableSectionElement>((from) => `${at}/rooms/${encodeURIComponent(room!)}${from ? `?from=${from}` : ""}`, ({ lines }) => lines ?? [], ({ n }) => n);
   const [asked, setAsked] = useState(false);
@@ -357,8 +386,7 @@ export function MatchPage() {
     await api(`${at}/rooms/${encodeURIComponent(room!)}/close`, { method: "POST", body: {} });
     await pages.first.reload();
     setAsked(false);
-    tell("The match is closed, and its record is deleted.");
-  });
+  }, pages.first.data?.state === "over" ? "The moves of the match are deleted." : "The match is closed, and its record is deleted.");
   const back = <Go to={`/app/${app.id}/rooms`} icon="arrow-left">Rooms</Go>;
   if (pages.first.problem?.code === "no_room" || pages.first.problem?.code === "bad_request")
     return (
@@ -392,7 +420,10 @@ export function MatchPage() {
               {state === "waits" && (app.may.manage && app.status === "live" ? <Decide key={seats.length} page={data} room={room!} reload={pages.first.reload} /> : <p className="quiet">{app.status === "live" ? `An owner or an admin of ${app.workspace.name} can give the result.` : "This app takes no change now."}</p>)}
               {data.lines ? (
                 <Part sign="audit" title="Record">
-                  <p className="quiet">Everything that happened, in order. An ended match keeps it for {ROOMS.record.hours} hours, and one that waits for a result for up to {ROOMS.record.days} days. A move is as the game sent it, so don't trust it blindly.</p>
+                  <p className="quiet">Everything that happened, in order.</p>
+                  <Fold title="How long it is kept">
+                    <p className="quiet small">An ended match keeps it for {ROOMS.record.hours} hours, and one that waits for a result for up to {ROOMS.record.days} days. A move is as the game sent it, so don't trust it blindly.</p>
+                  </Fold>
                   {lines.length ? <Record lines={lines} rows={pages.rows} /> : <p className="quiet">There's no record. No one has connected yet, or it's deleted.</p>}
                   {pages.foot(data)}
                 </Part>
@@ -452,7 +483,6 @@ function Seats({ page: { seats, stand_in: left, outcome } }: { page: Pick<RoomPa
 /** A person answers in the place of the server. The first answer stands, so it asks before it sends one. */
 function Decide({ page: { seats, outcome, ranked }, room, reload }: { page: Pick<RoomPage, "seats" | "outcome" | "ranked">; room: string; reload: () => Promise<void> }) {
   const { at } = useApp();
-  const tell = useTell();
   const said = outcome?.result ?? [];
   // The seat of a player who was deleted since has to be in it too, and only the refusal of the server knows that.
   const [named, setNamed] = useState(() => seats.map(({ seat }) => seat));
@@ -467,14 +497,14 @@ function Decide({ page: { seats, outcome, ranked }, room, reload }: { page: Pick
     try {
       const answer = await api<{ duplicate: boolean }>(`${at}/rooms/${encodeURIComponent(room)}/result`, { method: "POST", body: what === "void" ? { void: true } : { result } });
       await reload();
-      tell(answer.duplicate ? "Someone gave a result before you, and that one counts." : what === "void" ? "The match doesn't count." : "The result counts.");
+      return answer;
     } catch (problem) {
       if (isProblem(problem) && problem.code === "result_missing_seat" && Array.isArray(problem.seats)) setNamed(problem.seats as number[]);
       throw problem;
     } finally {
       setAsked(undefined); // What went wrong is about a field, so it stands beside the form.
     }
-  });
+  }, (answer, what) => (answer.duplicate ? "Someone gave a result before you, and that one counts." : what === "void" ? "The match doesn't count." : "The result counts."));
   const submit = (e: FormEvent) => (e.preventDefault(), !wrong && setAsked("result"));
   const playerOf = (seat: number) => seats.find((one) => one.seat === seat)?.player ?? "a deleted player";
   return (

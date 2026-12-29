@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { createHash, randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppObject } from "../worker/app-object";
-import { addKey, createApp, createTestApp } from "../worker/apps";
+import { type Actor, PREFIX, addKey, createApp, createTestApp, hashOfKey, rotateKey } from "../worker/apps";
 import type { Account, Apps, WorkspaceLine } from "../worker/contract";
 import { deletePerson } from "../worker/deletion";
 import type { Role } from "../worker/gate";
@@ -11,7 +11,7 @@ import { runJob } from "../worker/jobs";
 import { addPublicKey } from "../worker/public-keys";
 import { moveStudios } from "../worker/studio-state";
 import { Agent, Person, SITE, api, saidBy } from "./agent";
-import { turns } from "./wait";
+import { heldBack, turns, until } from "./wait";
 
 const DAY = 86_400_000;
 type Mail = { to: string; subject: string; text: string };
@@ -597,6 +597,48 @@ it("stops the keys that a person made in this studio when they are removed, if s
   expect(await works()).toEqual(["hers", "own"]);
   expect((await lines(ws)).slice(-3)).toEqual([`${ann.id} key.revoke`, `${ann.id} public_key.revoke`, `${ann.id} member.remove ${bob.id}`]);
   expect(await first("SELECT revoked FROM api_key WHERE prefix = ?", old)).toEqual({ revoked: 5 });
+});
+
+describe("somebody who was removed", () => {
+  const fresh = () => {
+    const key = `sr_sk_${randomBytes(32).toString("base64url")}`;
+    return { prefix: key.slice(0, PREFIX), hash: hashOfKey(key) };
+  };
+  const keys = async (app: string) => (await env.DB.prepare("SELECT name, prefix, revoked FROM api_key WHERE app = ?1 UNION ALL SELECT name, key, revoked FROM public_key WHERE app = ?1 ORDER BY 1").bind(app).all()).results;
+
+  it("gets no key in with a call that began before", async () => {
+    const { ann, bob, ws } = await pair();
+    const app = (await createApp(env.DB, { user: ann.id, workspace: ws, role: "owner" }, "Game"))!;
+    const removed: unknown[] = [];
+    // The gate has passed once the route reads the body, and the studio of the app is asked last before that.
+    const prepare = vi.spyOn(env.DB, "prepare");
+    const body = heldBack({ name: "late", ...fresh(), kind: "full" }, async () => {
+      await until(() => prepare.mock.calls.some(([query]) => /FROM app\b/.test(query)));
+      await settle();
+      removed.push((await call(ann, "DELETE", `/people/${ws}/members/${bob.id}`, { stop_keys: true })).body);
+    });
+    const res = await bob.open(`/api/apps/${app.id}/keys`, { method: "POST", body, headers: { Origin: SITE, "Content-Type": "application/json", "Sec-Fetch-Mode": "cors" } });
+    expect([res.status, await res.json()]).toEqual([403, { error: "not_allowed", message: expect.any(String) }]);
+    expect(removed).toEqual([{ removed: true }]);
+    expect(await keys(app.id)).toEqual([]);
+  });
+
+  it("makes no key, turns none and stops none, in whatever way the call comes", async () => {
+    const { ann, bob, ws } = await pair();
+    const app = (await createApp(env.DB, { user: ann.id, workspace: ws, role: "owner" }, "Game"))!;
+    const [his, old]: [Actor, ReturnType<typeof fresh>] = [{ user: bob.id, workspace: ws, role: "admin" }, fresh()];
+    const turn = (overlap: boolean) => rotateKey(env.DB, his, app, { name: "server", prefix: old.prefix, new_prefix: next.prefix, hash: next.hash, overlap });
+    const next = fresh();
+    expect(await addKey(env.DB, his, app, { name: "server", ...old })).toMatchObject({ fresh: true });
+    const before = await keys(app.id);
+    for (const change of ["DELETE FROM member WHERE workspace = ? AND user = ?", "INSERT INTO member (role, created, workspace, user) VALUES ('member', 0, ?, ?)"]) {
+      await run(change, ws, bob.id);
+      for (const said of [await addKey(env.DB, his, app, { name: "more", ...fresh() }), await turn(false), await turn(true), await addPublicKey(env.DB, his, app, { name: "web", origins: [] })]) expect(said).toBe("not_allowed");
+      expect(await keys(app.id)).toEqual(before);
+    }
+    await put(ws, bob, "admin");
+    expect(await turn(false)).toMatchObject({ fresh: true, old_stops: null });
+  });
 });
 
 it("names a studio in a mail without anything that a mail program makes a link of", async () => {

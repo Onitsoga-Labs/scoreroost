@@ -133,7 +133,7 @@ export const yourData: Page = {
     <>
       <h1>Export your players and scores</h1>
       <p>Download everything in your studio as one file: every app with its boards, players, scores and passkeys. Each line is a JSON object, so you can load it into a database of your own.</p>
-      <p>In your copy, an owner or an admin opens the studio's Settings and presses “Export the studio”. To export a single app, use that app's Settings. If you signed in more than 10 minutes ago, you sign in again first, because the file has every player in it.</p>
+      <p>In your copy, an owner or an admin opens “Your data” in the studio's Settings and presses “Export the studio”. To export a single app, open “Data and deletion” in that app's Settings. If you signed in more than 10 minutes ago, you sign in again first, because the file has every player in it.</p>
       <p>Each export is listed under Changes with the person or the copy key that fetched it.</p>
       <Code what="The start and the end of a file">{[
         { studio: { format: 1, id: "Kd81nQ0zPwX4mB7c", name: "Night Owl", made_at: "2026-12-22T18:31:00.000Z", sign_in: { google: [], apple: [], play_games: [], steam: [] } } },

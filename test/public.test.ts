@@ -3,6 +3,7 @@ import { createCipheriv, createHmac } from "node:crypto";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { type Actor, type App, createApp } from "../worker/apps";
 import { birdName } from "../worker/bird-name";
+import { judge } from "../worker/guard";
 import { PublicBoards } from "../worker/public";
 import { addPublicKey, changePublicKey, publicKeysOf, revokePublicKey, sealPlayer } from "../worker/public-keys";
 import { REASONS } from "../worker/reasons";
@@ -12,7 +13,7 @@ import { publicReads } from "../worker/public";
 import { madeStudio, secretFor } from "./agent";
 
 const GAME = "https://game.example";
-const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 const ask = async (path: string, init: RequestInit = {}, base = "https://scoreroost.test") => {
   const res = await exports.default.fetch(`${base}/v1${path}`, init);
   const text = await res.text();
@@ -184,11 +185,33 @@ describe("public reads", () => {
     expect(await status()).toEqual(good);
     expect((await ask(`${one.path}/top`, {}, "http://scoreroost.test")).body.error).toBe("https_required");
     expect(await revokePublicKey(env.DB, actor("states"), one.app, one.key)).toBe(true);
+    const gone = [401, "bad_public_key", "no-store"];
     vi.setSystemTime(now + 3999);
     expect(await status()).toEqual(good);
     vi.setSystemTime(now + 4000);
-    expect(await status()).toEqual([401, "bad_public_key", "no-store"]);
+    // Also for the reads after the one that asked.
+    for (let i = 0; i < 3; i++) expect(await status()).toEqual(gone);
     for (const wrong of ["sr_pk_", `${mine.key}x`, mine.key.slice(0, -1), `sr_pk_${"A".repeat(32)}`]) expect((await ask(`/public/${wrong}/boards/open/top`)).status).toBe(401);
+  });
+
+  it("never answers from an older memory of a key than 5 seconds, also while others ask again", async () => {
+    const one = await newApp("busy");
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    const status = async () => (await ask(`${one.path}/top`)).body.error;
+    expect(await status()).toBeUndefined();
+    // The day of the app is full: the last read that is let through is one of these 5 seconds.
+    await env.DB.prepare("UPDATE app SET limits_json = ? WHERE id = ?").bind(JSON.stringify({ requests: { n: 0, per: "day" } }), one.app.id).run();
+    await judge(env.DB);
+    vi.setSystemTime(now + 4000);
+    for (let i = 0; i < 3; i++) expect(await status()).toBe("over_budget");
+    await env.DB.prepare("UPDATE app SET limits_json = NULL WHERE id = ?").bind(one.app.id).run();
+    await judge(env.DB);
+    expect(await status()).toBeUndefined(); // It opens at once.
+    // Nobody reads for an hour, and the key is stopped meanwhile. Many come back at the same moment.
+    expect(await revokePublicKey(env.DB, actor("busy"), one.app, one.key)).toBe(true);
+    vi.setSystemTime(now + 3_600_000);
+    expect(await Promise.all(Array.from({ length: 5 }, status))).toEqual(Array(5).fill("bad_public_key"));
   });
 
   it("remembers a key for 5 seconds, for the reads that the cache answers and for nothing else", async () => {

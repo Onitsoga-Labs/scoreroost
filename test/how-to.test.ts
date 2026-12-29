@@ -122,7 +122,7 @@ async function functionsOf(secret: string, done: (user: string, attempt: string)
 describe("the functions for Supabase and Firebase", () => {
   it("send a lesson that counts for the streak, XP, the achievement and the league, once, with a key for sending", async () => {
     vi.setSystemTime(at("2027-04-05T10:00:00Z"));
-    const actor = { user: "user of how-to", workspace: "how-to", role: "owner" as const };
+    const actor = { user: "owner of how-to", workspace: "how-to", role: "owner" as const };
     await madeStudio(actor.workspace);
     const { app, secret } = await liveApp(actor);
     const saved = await worker(`${APP}/v1/setup`, { method: "POST", headers: { Authorization: `Bearer ${secret}` }, body: JSON.stringify(LESSONS) });
@@ -153,7 +153,7 @@ describe("the functions for Supabase and Firebase", () => {
   });
 
   it("and the player goes with the account, with a full key", async () => {
-    const actor = { user: "user of how-to-gone", workspace: "how-to-gone", role: "owner" as const };
+    const actor = { user: "owner of how-to-gone", workspace: "how-to-gone", role: "owner" as const };
     await madeStudio(actor.workspace);
     const { app, secret } = await liveApp(actor);
     const headers = { Authorization: `Bearer ${secret}` };

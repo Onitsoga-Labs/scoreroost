@@ -13,7 +13,7 @@ import { type Actor, type App, createTestApp } from "../worker/apps";
 import { backUp, restoreApp } from "../worker/backup";
 import { deleteApp, deleteStudio } from "../worker/deletion";
 import { ONLINE } from "../worker/numbers";
-import { Agent, Person, SITE, countingLimit, liveApp, madeStudio, secretFor, worker } from "./agent";
+import { Agent, Person, SITE, countingLimit, liveApp, madeStudio, ownerOf, secretFor, worker } from "./agent";
 import { appNow, limitRows, room } from "./room";
 import { turns } from "./wait";
 
@@ -470,7 +470,7 @@ describe("ends at once", () => {
     const { app: id } = (await agent.use("create_app", { name: "Keys" })).body;
     const app = await appNow(id);
     const { workspace } = (await env.DB.prepare("SELECT workspace FROM app WHERE id = ?").bind(id).first<{ workspace: string }>())!;
-    const actor = actorOf(workspace);
+    const actor = await ownerOf(workspace);
     const { addPublicKey } = await import("../worker/public-keys");
     const { key } = (await addPublicKey(env.DB, actor, app, { name: "game", origins: [] })) as { key: string };
     const game = { app, key, secret: await secretFor(actor, app), actor };

@@ -11,10 +11,11 @@ import { Home } from "./ops/overview";
 import { People, Person } from "./ops/people";
 import { Studio, Studios } from "./ops/studios";
 import { Audit, Errors, Settings, Usage, UsageDay } from "./ops/system";
-import { Frame, OpenErrors, To } from "./shell";
+import { Frame, OpenErrors, To, viewsOf } from "./shell";
 import { SIGN } from "./signs";
 import { MailFails } from "./strip";
-import { Loaded, Lost, NoPage, UnderHead, moreIcons } from "./ui";
+import { Loaded, Lost, NoPage, UnderHead, moreIcons, viewRoutes } from "./ui";
+import { DESK_VIEWS } from "./views";
 
 moreIcons(import.meta.glob<string>("./ops/icons/*.svg", { query: "?raw", import: "default", eager: true }));
 
@@ -55,7 +56,7 @@ function Shell() {
   return (
     <Frame
       home="/ops"
-      places={[...pages.map(([to, icon, label]) => ({ id: to, label, icon, to, kind: "Owner's desk", group: "Owner's desk" })), { id: "/app", label: "Your apps", icon: "arrow-left", to: "/app", group: "Go to" }]}
+      places={[...pages.map(([to, icon, label]) => ({ id: to, label, icon, to, kind: "Owner's desk", group: "Owner's desk" })), ...viewsOf(pages.map(([to, icon, label]) => [to.slice(5), icon, label]), DESK_VIEWS, "/ops", "Owner's desk"), { id: "/app", label: "Your apps", icon: "arrow-left", to: "/app", group: "Go to" }]}
       pages={
         <div>
           <h2>Owner's desk</h2>
@@ -91,11 +92,11 @@ export default function Desk() {
         <Route path="directory" element={<Directory />} />
         <Route path="usage" element={<Usage />} />
         <Route path="usage/:day" element={<UsageDay />} />
-        <Route path="limits" element={<SpendingLimits />} />
-        <Route path="errors" element={<Errors />} />
+        {viewRoutes("limits", DESK_VIEWS.limits, <SpendingLimits />)}
+        {viewRoutes("errors", DESK_VIEWS.errors, <Errors />)}
         <Route path="audit" element={<Audit />} />
         <Route path="license" element={<License />} />
-        <Route path="settings" element={<Settings />} />
+        {viewRoutes("settings", DESK_VIEWS.settings, <Settings />)}
         <Route path="*" element={<NoPage />} />
       </Route>
     </Routes>

@@ -3,7 +3,7 @@ import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appObject } from "../worker/app-object";
 import * as s from "../worker/schemas";
-import { type Element, all, mount, one, settle, words } from "./hooks";
+import { type Element, all, mount, one, settle, viewOf, words } from "./hooks";
 import { room } from "./room";
 
 /* The pages of what players build and share, pressed without a browser (test/hooks.ts). The server is made up: each test says what it answers. */
@@ -25,7 +25,7 @@ vi.mock("react-router", async (original) => ({
 }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: reloadApp }) }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
 const PAGES = import.meta.glob<Record<string, any>>("../src/{creations,boards,privacy}.tsx");
 const page = (name = "creations") => PAGES[`../src/${name}.tsx`]!();
@@ -129,7 +129,7 @@ describe("the lists", () => {
     app.may.messages = words;
     const view = show<any>(() => Creations());
     await settle();
-    return inside(one(loaded(loaded(view.out)), "Now"));
+    return inside(one(loaded(viewOf(loaded(view.out))), "Now"));
   };
 
   it("start with what needs a person", async () => {
@@ -295,7 +295,7 @@ describe("the privacy part of the settings", () => {
     answer = ({ url }) => (url.endsWith("/counts") ? NONE : url.endsWith("/profile") ? { profile: null, left: { messages: 0, saves: 0, proofs: 0, creations: { count: 2, ends_at: "2027-01-20T00:00:00.000Z" } } } : { google: [], apple: [], play_games: [], steam: [] });
     app.for_children = true;
     const times = async (creations: object | null) => {
-      const part = show<any>(() => PrivacyPart({ setup: { creations, quiet_days: 730, feedback_days: 90, ledger_days: 400, log_days: 7 }, steam: { data: { state: "off" }, reload: async () => {} }, reload: async () => {} }));
+      const part = show<any>(() => PrivacyPart({ setup: { creations, quiet_days: 730, feedback_days: 90, ledger_days: 400, log_days: 7 }, reload: async () => {} }));
       await settle();
       const view = inside(one(part.out, "Times"));
       await settle();
@@ -329,7 +329,7 @@ describe("the settings", () => {
     answer = ({ url }) => (url.endsWith("/setup") ? { creations: ON, creations_end_at: null } : url.endsWith("/counts") ? NONE : { creations: [], next: null });
     const view = show<any>(() => Creations());
     await settle();
-    const form = inside(one(inside(one(loaded(view.out), "Settings")).out, "SettingsForm"));
+    const form = inside(one(inside(viewOf(loaded(view.out), "+settings")).out, "SettingsForm"));
     const needs = () => all(form.out, ({ type }) => type?.name === "Need").map(({ props }) => props.of);
     expect(needs()).toEqual([]);
     one(form.out, "Pick", ({ label }) => label === "When others see a new one").props.onChange("after_check");

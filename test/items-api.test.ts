@@ -8,7 +8,7 @@ import type { Actor } from "../worker/apps";
 import { ITEMS_SETUP } from "../worker/guide";
 import { sealGuest, sealPlayer, sealSignedIn } from "../worker/public-keys";
 import { REASONS } from "../worker/reasons";
-import { Agent, Person, SITE, api, countingLimit, liveApp, madeStudio, secretFor, worker } from "./agent";
+import { Agent, Person, SITE, api, countingLimit, liveApp, madeStudio, ownerOf, secretFor, worker } from "./agent";
 
 /* Items and gift codes through the whole Worker: the calls of a server, of a game, of the pages and of an agent. The engine is in items.test.ts and gift-codes.test.ts, and each refusal in reference.test.ts. */
 
@@ -288,7 +288,7 @@ describe("the pages and an agent", () => {
     const made = await page(people[0], "POST", "", { name: "Items on pages", workspace: workspace.id });
     expect(made.status).toBe(200);
     const { id } = made.body;
-    const actor = { user: "x", workspace: workspace.id, role: "owner" } as Actor;
+    const actor = await ownerOf(workspace.id);
     const app = { ...(await env.DB.prepare("SELECT * FROM app WHERE id = ?").bind(id).first()), id, workspace: workspace.id } as unknown as Game["app"];
     one = { app, actor, secret: await secretFor(actor, app), key: "" };
     expect((await server(one, "POST", "/setup", { ...ITEMS_SETUP, item_use: null })).body.saved).toBe(true);

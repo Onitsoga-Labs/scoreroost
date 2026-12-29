@@ -4,7 +4,7 @@ import type { MailNow, WorkspaceLine } from "../worker/contract";
 import { api, useAct } from "./api";
 import { useApps } from "./shell";
 import { type Act, atStudio, endingOf, stripOf } from "./studios";
-import { Ask, Button, Go, State, Wrong, useTell } from "./ui";
+import { Ask, Button, Go, State, Wrong } from "./ui";
 
 const DOES: Record<Act, { label: string; path: string; method: string; done: (name: string) => string }> = {
   take: { label: "Become its owner", path: "/take", method: "POST", done: (name) => `You are the owner of ${name} now.` },
@@ -22,7 +22,7 @@ export function Ending({ last_day, studio }: { last_day?: string; studio?: Works
       <State is={says.is}><span>{says.says}{studio && !studio.may.clear && !studio.frozen && " Its owner or an admin can download this studio."}</span></State>
       {studio?.may.clear && (
         <div className="row">
-          <Go to={`${atStudio(studio.id)}/settings#export`} icon="download-simple">Download <bdi>{studio.name}</bdi></Go>
+          <Go to={`${atStudio(studio.id)}/settings/data`} icon="download-simple">Download <bdi>{studio.name}</bdi></Go>
         </div>
       )}
     </section>
@@ -34,7 +34,7 @@ export const MailFails = ({ mail }: { mail?: MailNow }) =>
   mail?.state === "fails" && (
     <section className="note strip" aria-label="Email from this copy">
       <State is="bad"><span><b>Email from this copy fails.</b> {mail.says}</span></State>
-      <div className="row"><Go to="/ops/settings#alerts">See what to do</Go></div>
+      <div className="row"><Go to="/ops/settings/mail">See what to do</Go></div>
     </section>
   );
 
@@ -42,17 +42,15 @@ export const MailFails = ({ mail }: { mail?: MailNow }) =>
 export function Strip({ studio, named }: { studio: WorkspaceLine; named?: boolean }) {
   const { id, name } = studio;
   const { reload } = useApps();
-  const tell = useTell();
   const go = useNavigate();
   const [asked, setAsked] = useState<"take" | "accept" | "decline">();
   const run = useAct(async (act: Act) => {
-    const { path, method, done } = DOES[act];
+    const { path, method } = DOES[act];
     await api(`/api/studios/${encodeURIComponent(id)}${path}`, { method, body: method === "POST" ? {} : undefined });
     await reload();
     setAsked(undefined);
     if (act === "take" || act === "accept") go(`${atStudio(id)}/settings`, { state: { yours: true } }); // There the new owner reads which keys to rotate.
-    tell(done(name));
-  });
+  }, (_, act) => DOES[act].done(name));
   const strip = stripOf(studio, Date.now());
   if (!strip) return null;
   const { is, says, acts } = strip;

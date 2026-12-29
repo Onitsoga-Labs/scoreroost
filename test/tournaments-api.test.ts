@@ -8,7 +8,7 @@ import { CANNOT, guide } from "../worker/guide";
 import { addPublicKey, sealGuest } from "../worker/public-keys";
 import { REASONS } from "../worker/reasons";
 import { setup } from "../worker/schemas";
-import { Agent, Person, SITE, api, countingLimit, liveApp, madeStudio, secretFor, studioOf, worker } from "./agent";
+import { Agent, Person, SITE, api, countingLimit, liveApp, madeStudio, ownerOf, secretFor, studioOf, worker } from "./agent";
 import EXAMPLE from "./tournaments-setup.json";
 
 /* The calls of tournaments, through the whole Worker: a whole example app in one setup file, from the sign-up to the prizes. All names and ids are made up. */
@@ -417,7 +417,7 @@ describe("an agent", () => {
     expect((await agent.use("get_status", { app: id })).body).not.toHaveProperty("tournaments");
     expect((await agent.use("save_setup", { app: id, ...EXAMPLE })).body).toMatchObject({ saved: true });
     const app = (await env.DB.prepare("SELECT id, workspace, jurisdiction, name FROM app WHERE id = ?").bind(id).first<App>())!;
-    const actor: Actor = { user: "x", workspace: app.workspace, role: "owner" };
+    const actor = await ownerOf(app.workspace);
     const game = { app, actor, key: "", secret: await secretFor(actor, app) };
     const cup = await edition(game, "league-night");
     for (const player of ["secret_player_1", "secret_player_2"]) {

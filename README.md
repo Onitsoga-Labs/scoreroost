@@ -14,6 +14,11 @@
 </p>
 
 <p align="center">
+  <a href="https://kanbanmcp.com/p/A8-I1A1kWK_Lq7ZMLRwKyU97NfY0qIRMiwVB3XUnXjk?layout=rows&empty=hide"><img src=".github/readme/board.svg" height="36" alt="KanbanMCP: see where we stand"></a><br>
+  <sub>Built in the open. The live board shows what's next, what's being checked and what's done.</sub>
+</p>
+
+<p align="center">
   <a href="#everything-inside">Features</a> ·
   <a href="#let-them-play-each-other">Multiplayer</a> ·
   <a href="#ideas-to-steal">Ideas to steal</a> ·
@@ -370,19 +375,22 @@ node examples/read-board.mjs
 
 ## Fresh out of the egg
 
-**ScoreRoost is young, and this is v1.274.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. The first game has only just started to use a copy, and no push, store purchase, match or tournament has been tried on a real phone or store yet. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
+**ScoreRoost is young, and this is v1.275.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. The first game has only just started to use a copy. It plays its live matches in module rooms, which its own code runs. The ready-made match rooms, tournaments, push and store purchases have never been tried in a real game. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
 
 ## Built in the open
 
-We plan and build ScoreRoost on a public [KanbanMCP](https://kanbanmcp.com) board. People and AI agents work the same cards there, and you can read each one: what's next, what's being checked and what's done.
+We plan and build ScoreRoost on a public [KanbanMCP](https://kanbanmcp.com) board, where people and AI agents work on the same cards. You need no account to look around.
 
-**[Open the live board →](https://kanbanmcp.com/p/A8-I1A1kWK_Lq7ZMLRwKyU97NfY0qIRMiwVB3XUnXjk?layout=rows&empty=hide)**
+- **The rows** show where each piece of work is: what's next, what's being checked and what's done.
+- **A card** says what the problem is, what we did about it and how we tested it.
+
+**[Open the live board →](https://kanbanmcp.com/p/A8-I1A1kWK_Lq7ZMLRwKyU97NfY0qIRMiwVB3XUnXjk?layout=rows&empty=hide)** or [see it on our website](https://scoreroost.com/progress). If something is missing there, [open an issue](https://github.com/Onitsoga-Labs/scoreroost/issues/new/choose).
 
 KanbanMCP is ours too. If you build with coding agents, try it for your own project.
 
 ## Help out
 
-Bug reports and ideas are welcome, and [CONTRIBUTING.md](CONTRIBUTING.md) says how. Contributions are a gift to the project, so nobody gets paid for them. If you found a security problem, tell us in private: [SECURITY.md](SECURITY.md).
+Bug reports and ideas are welcome, and [CONTRIBUTING.md](CONTRIBUTING.md) says how. We ask everyone to follow the [code of conduct](CODE_OF_CONDUCT.md). Contributions are a gift to the project, so nobody gets paid for them. If you found a security problem, tell us in private: [SECURITY.md](SECURITY.md). [ACCESSIBILITY.md](ACCESSIBILITY.md) says what works with a keyboard or a screen reader, and what doesn't yet.
 
 <details>
 <summary><b>Work on the code</b></summary>

@@ -753,7 +753,7 @@ function serve(who: Connection) {
     "push_stats",
     {
       title: "Show how push goes",
-      does: "Whether push is on in the app, which keys it has, and what rang in the last 30 days, by UTC day and kind. `keys`: `channel` is `apns` (Apple), `fcm` (Firebase) or `web` (browsers), `names` has the bundle IDs or the Firebase project, and `wrong` says why Apple or Google refused the key last, or is `null`. `sent` and `failed` count devices. `dropped` counts messages that didn't go out, because of a limit, a no or their end. `opened` is what the game reported. It never says who has a device, and no tool rings one device. A person turns push on, changes it and adds the keys in the app. A connection that may manage everything can do it with save_setup, and with make_link for a key, after the person said yes. Read the guide `push` before you write code for it.",
+      does: "Whether push is on in the app, which keys it has, and what rang in the last 30 days, by UTC day and kind. `keys`: `channel` is `apns` (Apple), `fcm` (Firebase) or `web` (browsers), `names` has the bundle IDs or the Firebase project, and `wrong` says why Apple or Google refused the key last, or is `null`. `sent` and `failed` count devices. `sent` also counts the devices of a player who saw the message in the open game, where nothing rings, so the numbers never say who was playing. `dropped` counts messages that didn't go out, because of a limit, a no or their end. `opened` is what the game reported. It never says who has a device, and no tool rings one device. A person turns push on, changes it and adds the keys in the app. A connection that may manage everything can do it with save_setup, and with make_link for a key, after the person said yes. Read the guide `push` before you write code for it.",
       input: z.strictObject({ app }),
     },
     async ({ app: id }) =>
@@ -771,14 +771,15 @@ function serve(who: Connection) {
     "rooms",
     {
       title: "Show the live matches",
-      does: "How many live matches are open, run, wait for the result of the developer's server, or ended in the last 7 days, for each room kind, and how the ratings of each ladder are spread. `waiting` has the ids of up to 50 matches that wait: when they pile up, the server does not answer the webhook `room.finished`. `disputed_7d` are matches where the games did not agree. It never says who played or what they did. Read the guide `rooms` before you write code for matches.",
+      does: "How many live matches are open, run, wait for the result of the developer's server, or ended in the last 7 days, for each room kind, and how the ratings of each ladder are spread. `waiting` has the ids of up to 50 matches that wait: when they pile up, the server does not answer the webhook `room.finished`. `disputed_7d` are matches where the games did not agree. `module_rooms` is there when the app has kinds of them: how many rooms the person's own module runs now, how many results wait for the webhook `room.result`, and what last went wrong. The other counts leave them out. It never says who played or what they did. Read the guide `rooms` before you write code for matches.",
       input: z.strictObject({ app }),
     },
     async ({ app: id }) =>
       inApp(id, async (_app, object) => {
-        const [numbers, waits] = await Promise.all([object.roomNumbers(), object.serverRooms({ state: "waits" })]);
+        const [numbers, waits, setup, inModule] = await Promise.all([object.roomNumbers(), object.serverRooms({ state: "waits" }), object.setup(), object.moduleRooms()]);
+        const { module_rooms = [] } = setup as { module_rooms?: { key: string }[] };
         // Without `ref`: the server can have put the id of a player there.
-        return say({ ...numbers, waiting: waits.rooms.map(({ room, kind, made_at }) => ({ room, kind, made_at })), ...(!Object.keys(numbers.kinds).length && { next: "This app has no room kind yet. Read the guide `rooms`." }) });
+        return say({ ...numbers, waiting: waits.rooms.map(({ room, kind, made_at }) => ({ room, kind, made_at })), ...(module_rooms.length ? { module_rooms: { kinds: module_rooms.map(({ key }) => key), ...inModule } } : !Object.keys(numbers.kinds).length && { next: "This app has no room kind yet. Read the guide `rooms`." }) });
       }),
   );
 

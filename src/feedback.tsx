@@ -4,9 +4,10 @@ import type { FeedbackDone, FeedbackKind, FeedbackLine, FeedbackList, FeedbackMe
 import { FEEDBACK_DAYS } from "../worker/end-dates";
 import { MESSAGE_LIMITS } from "../worker/messages";
 import { useApp } from "./app";
-import { type Problem, api, useAct, useData } from "./api";
+import { api, useAct, useData } from "./api";
 import { usePaged } from "./shared";
-import { Ask, Button, Empty, Field, Go, Icon, Loaded, Page, Part, Pick, State, Switch, When, Wrong, count, useTell } from "./ui";
+import { tell, tellProblem } from "./tell";
+import { Ask, Button, Empty, Field, Fold, Go, Icon, Loaded, Page, Part, Pick, State, Switch, When, Wrong, count } from "./ui";
 import "./feedback.css";
 
 /*
@@ -44,56 +45,62 @@ export function Message({ one, who, children }: { one: FeedbackMessage; who?: Re
 /** What can be done with one message, for the page of all messages and for that of one player. `after` reads again. `answers`: whether the app has an inbox for an answer. */
 export function useMessages(after: () => Promise<unknown>, answers: boolean) {
   const { app, at, reload } = useApp();
-  const tell = useTell();
   const live = app.status === "live";
   const [on, setOn] = useState(""); // The message that is worked on, or that the last try was about.
   const [asked, setAsked] = useState<FeedbackMessage>();
   const [answering, setAnswering] = useState<FeedbackMessage>();
   const [text, setText] = useState("");
+  const [textOf, setTextOf] = useState(""); // Whose answer it is. It stays while the question is closed.
   const again = async () => (await after(), void reload()); // The number in the navigation too.
   const finish = useAct(async (id: string, done: boolean) => {
     setOn(id);
     await api<FeedbackDone>(`${at}/feedback/done`, { method: "POST", body: { id, done } });
     await again();
     tell(done ? "The message is done." : "The message is new again.", { label: "Undo", run: () => void undo(id, !done) });
-  });
+  }, null);
   // By itself and not through `finish`: the line may have left the list, and a refusal would show nowhere.
   const undo = (id: string, done: boolean) =>
     api<FeedbackDone>(`${at}/feedback/done`, { method: "POST", body: { id, done } })
       .then(() => (tell(done ? "The message is done." : "The message is new again."), again()))
-      .catch((problem: Problem) => tell(problem.message));
+      .catch(tellProblem);
   const remove = useAct(async (id: string) => {
     await api(`${at}/feedback/delete`, { method: "POST", body: { id } });
     await again();
     setAsked(undefined);
-    tell("The message is deleted.");
-  });
+  }, () => "The message is deleted.");
   const stop = useAct(async (player: string, no: boolean) => {
     await api(`${at}/players/feedback`, { method: "POST", body: { player, stop: no } });
     await after();
     tell(no ? "This player can send you nothing more." : "This player can send you messages again.", { label: "Undo", run: () => void stop.act(player, !no) });
-  });
+  }, null);
   const long = text.trim().length > MESSAGE_LIMITS.text;
   const answer = useAct(async (id: string) => {
     await api(`${at}/feedback/answer`, { method: "POST", body: { id, text: text.trim() } });
     await again();
     setAnswering(undefined);
     setText("");
-    tell("Your answer is in the player's inbox.");
-  });
+  }, () => "Your answer is in the player's inbox.");
   return {
     finish,
     stop,
     problem: stop.problem,
-    acts: (one: FeedbackMessage) => (
+    /** `more`: what else can be done, for the few times that somebody needs it. */
+    acts: (one: FeedbackMessage, more?: ReactNode) => (
       <>
         {app.may.boards && live && (
           <Button icon={one.done_at ? undefined : "check"} busy={finish.busy && on === one.id} failed={!!finish.problem && on === one.id} disabled={finish.busy && on !== one.id} onClick={() => finish.act(one.id, !one.done_at)}>
             {one.done_at ? "Not done" : "Done"}
           </Button>
         )}
-        {app.may.boards && live && answers && !one.answered_at && <Button onClick={() => (answering?.id !== one.id && setText(""), answer.clear(), setAnswering(one))}>Answer</Button>}
-        {app.may.clear && <Button kind="plain" icon="trash" onClick={() => setAsked(one)}>Delete</Button>}
+        {app.may.boards && live && answers && !one.answered_at && <Button onClick={() => (textOf !== one.id && setText(""), setTextOf(one.id), answer.clear(), setAnswering(one))}>Answer</Button>}
+        {(app.may.clear || more) && (
+          <Fold title={<>More<span className="sr"> for this message</span></>}>
+            <div className="row">
+              {more}
+              {app.may.clear && <Button kind="plain" icon="trash" onClick={() => setAsked(one)}>Delete</Button>}
+            </div>
+          </Fold>
+        )}
         {finish.problem && on === one.id && <Wrong>{finish.problem.message}</Wrong>}
       </>
     ),
@@ -133,7 +140,7 @@ export function Feedback() {
       </Page>
     );
   return (
-    <Page title="Feedback" about={`What players write to you from inside your game. Only the people of ${app.workspace.name} read it.${setup?.messages ? " You can answer each message once." : ""}`}>
+    <Page title="Feedback" about="What players write to you from inside your game.">
       <div className="msg-sift">
         <Pick label="Which messages" hideLabel value={state} onChange={(state) => show({ state })} options={(Object.keys(STATES) as State[]).map((value) => ({ value, label: STATES[value] }))} />
         <Pick label="What kind" hideLabel value={kind ?? "every"} onChange={(kind) => show({ kind: kind === "every" ? "" : kind })} options={[{ value: "every", label: "Every kind" }, { value: "bug", label: "Bugs" }, { value: "idea", label: "Ideas" }, { value: "other", label: "Other" }]} />
@@ -173,7 +180,7 @@ function Messages({ state, kind, clean, setup }: { state: State; kind?: Feedback
           return off ? (
             <Empty sign="feedback" title="Messages from players are off">
               <p className="quiet">Build a form into your game, and a list where players see and delete what they sent. Then turn messages on.</p>
-              {app.may.manage ? <div><Go to={`/app/${app.id}/settings#feedback`} kind="main">Open the settings</Go></div> : <p className="quiet">An owner or an admin of {app.workspace.name} can turn them on.</p>}
+              {app.may.manage ? <div><Go to={`/app/${app.id}/settings/players#feedback`} kind="main">Open the settings</Go></div> : <p className="quiet">An owner or an admin of {app.workspace.name} can turn them on.</p>}
               <p><a href="/docs/feedback">How to build it</a></p>
             </Empty>
           ) : (
@@ -187,21 +194,24 @@ function Messages({ state, kind, clean, setup }: { state: State; kind?: Feedback
             {off && (
               <div className="note">
                 <Icon name="prohibit" />
-                <p>Messages are off, so no new one arrives. These stay until their last day.{app.may.manage && <> <Link to={`/app/${app.id}/settings#feedback`}>Turn them on again</Link></>}</p>
+                <p>Messages are off, so no new one arrives. These stay until their last day.{app.may.manage && <> <Link to={`/app/${app.id}/settings/players#feedback`}>Turn them on again</Link></>}</p>
               </div>
             )}
             {setup && !setup.messages && app.may.boards && <p className="quiet small">To answer players, turn on <Link to={`/app/${app.id}/messages`}>messages to players</Link> first.</p>}
-            <p className="quiet small" role="status">{count(data.of)} {data.of === 1 ? "message" : "messages"}, the newest first. A message is deleted {setup?.feedback_days ?? FEEDBACK_DAYS.sent} days after it was sent, and a done one after {FEEDBACK_DAYS.done} days at most.{data.marked > 0 && ` The AI check marked ${count(data.marked)}${clean ? ", and they're hidden" : ""}.`}</p>
+            <p className="quiet small" role="status">{count(data.of)} {data.of === 1 ? "message" : "messages"}, the newest first.{data.marked > 0 && ` The AI check marked ${count(data.marked)}${clean ? ", and they're hidden" : ""}.`}</p>
             {messages.problem && <Wrong>{messages.problem.message}</Wrong>}
             <ul className="msgs" ref={rows} onClickCapture={(e) => (place.current = [...rows.current!.children].findIndex((line) => line.contains(e.target as Node)))}>
               {list.map((one) => (
                 <Message key={one.id} one={one} who={<From one={one} />}>
-                  {messages.acts(one)}
-                  {app.may.manage && live && <Button kind="plain" icon={one.stopped ? undefined : "prohibit"} disabled={messages.stop.busy} onClick={() => messages.stop.act(one.player, !one.stopped)}>{one.stopped ? "Allow messages" : "Stop this player"}<span className="sr">: {one.player}</span></Button>}
+                  {messages.acts(one, app.may.manage && live && <Button kind="plain" icon={one.stopped ? undefined : "prohibit"} disabled={messages.stop.busy} onClick={() => messages.stop.act(one.player, !one.stopped)}>{one.stopped ? "Allow messages" : "Stop this player"}<span className="sr">: {one.player}</span></Button>)}
                 </Message>
               ))}
             </ul>
             {pages.foot(data)}
+            <Fold title="Who reads these, and how long they stay">
+              <p className="quiet">Only the people of {app.workspace.name} read them.{setup?.messages && " You can answer each message once."}</p>
+              <p className="quiet">A message is deleted {setup?.feedback_days ?? FEEDBACK_DAYS.sent} days after it was sent, and a done one after {FEEDBACK_DAYS.done} days at most.</p>
+            </Fold>
             {app.may.clear && <Clear guests={data.empty_guests} after={pages.again} />}
             {messages.question}
           </div>
@@ -224,17 +234,16 @@ const From = ({ one }: { one: FeedbackLine }) => {
 /** Many at once: those of guests with nothing else, which is what a flood looks like, or all of them. */
 function Clear({ guests, after }: { guests: number; after: () => Promise<unknown> }) {
   const { app, at, reload } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState<"all" | "empty_guests">();
   const remove = useAct(async (which: "all" | "empty_guests") => {
     const { removed } = await api<{ removed: number }>(`${at}/feedback/delete`, { method: "POST", body: { [which]: true } });
     await after();
     void reload();
     setAsked(undefined);
-    tell(`${count(removed)} ${removed === 1 ? "message is" : "messages are"} deleted.`);
-  });
+    return removed;
+  }, (removed) => `${count(removed)} ${removed === 1 ? "message is" : "messages are"} deleted.`);
   return (
-    <Part sign="delete" title="Delete many at once">
+    <Fold title="Delete many at once" icon="trash" open={guests > 0}>
       {guests > 0 && <p className="quiet">{count(guests)} {guests === 1 ? "message is" : "messages are"} from guests that your game made and who have nothing else: no score, no points and no other progress. A flood of messages looks like that.</p>}
       <div className="row">
         {guests > 0 && <Button kind="danger" onClick={() => setAsked("empty_guests")}>Delete those of empty guests</Button>}
@@ -254,7 +263,7 @@ function Clear({ guests, after }: { guests: number; after: () => Promise<unknown
           <p>{asked === "all" ? "Every message of this app goes: new and done, of every kind, whatever this page shows now." : "New and done ones go, of every kind."} You cannot undo it.</p>
         </Ask>
       )}
-    </Part>
+    </Fold>
   );
 }
 

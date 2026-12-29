@@ -8,7 +8,7 @@ import { useRows } from "./motion";
 import "./rooms.css";
 import { useMe, useStudio } from "./shell";
 import { SIGN } from "./signs";
-import { Ask, Button, Code, Empty, Field, Fresh, Loaded, Page, Part, Pick, SignInAgain, State, When, Wrong, focusIt, useTell } from "./ui";
+import { Ask, Button, Code, Empty, Field, Fold, Fresh, Loaded, Page, Part, Pick, SignInAgain, State, When, Wrong, focusIt } from "./ui";
 
 /** As in the docs, in site/guides.tsx: a test holds them against each other. The other agents take a file, which the docs show. */
 export const WAYS = {
@@ -26,16 +26,14 @@ export function Agents() {
   const agents = useData<StudioAgents>(at, 30_000);
   const [asked, setAsked] = useState<StudioAgent>();
   const [way, setWay] = useState<Way>("claude");
-  const tell = useTell();
   const stop = useAct(async ({ user, client }: StudioAgent) => {
     await api(`${at}/${encodeURIComponent(user)}/${encodeURIComponent(client)}`, { method: "DELETE" });
     setAsked(undefined);
-    tell("The agent is stopped.");
     agents.reload();
-  });
+  }, "The agent is stopped.");
   const { steps } = WAYS[way];
   return (
-    <Page title="Agents" about="Your coding agent makes the app and its boards, and writes the calls. You say what each board does.">
+    <Page title="Agents" about="Your coding agent sets up the app and its boards, and writes the calls in your game.">
       <section className="let-in">
         <Pick label="Which agent" hideLabel value={way} onChange={setWay} options={(Object.keys(WAYS) as Way[]).map((value) => ({ value, label: WAYS[value].label }))} />
         <ol className="steps">
@@ -55,21 +53,20 @@ export function Agents() {
         {way === "other" && <p className="quiet small"><a href="/docs/mcp">Settings for Cursor, VS Code and Gemini CLI</a></p>}
         {studio!.may.boards && <AgentKey at={at} mcp={mcp} full={(agents.data?.agents ?? []).filter(({ you, ends }) => you && ends).length >= MOST_AGENT_KEYS} onMade={agents.reload} />}
       </section>
-      <Part sign="agent" title="Who is in" side={where && <span className="quiet long">{where}</span>}>
+      <Part sign="agent" title="Agents that are connected" side={where && <span className="quiet long">{where}</span>}>
         <Loaded from={agents} height="8rem">
           {({ agents }) =>
             agents.length ? (
               <AgentTable agents={agents} third="Let in by" says={(agent) => (agent.you ? "you" : <span className="mono long">{agent.email}</span>)} onStop={setAsked} />
             ) : (
-              <Empty title="No agent is in">
+              <Empty title="No agent is connected">
                 <p className="quiet">The first one shows here by itself, after your yes.</p>
               </Empty>
             )
           }
         </Loaded>
-        <p className="quiet small">Your own agents in every studio stand under <Link to="/app/account#agents">Account</Link>.</p>
-        <details>
-          <summary>What an agent may do, and what it never gets</summary>
+        <p className="quiet small">For your own agents in all your studios, open <Link to="/app/account#agents">Account</Link>.</p>
+        <Fold title="What an agent may do, and what it never gets">
           <div className="stack rules">
             <p>With “only read” it looks at apps, boards, rewards, the top of a board and the last events. With “set up and read” it also makes and changes them, with their keys and webhooks.</p>
             <p>With “manage everything” it also changes the settings of the studio and its apps and the spending limits, publishes news, turns push on, and adds your keys at Apple, Google and Steam. We tell it to ask you before each step that costs money, reaches players or cannot be taken back. It never gets more rights than your role has.</p>
@@ -77,7 +74,7 @@ export function Agents() {
             <p>It reaches every app of one studio, and no other studio that you are in. The AI service behind it receives what it reads.</p>
             <p>It cannot send a result, import, pay, or delete a player, an app or an account. It invites and removes nobody. Its tools never show it a player's id or a secret. A key of yours goes from your computer straight to this copy, through a link that works once.</p>
           </div>
-        </details>
+        </Fold>
       </Part>
       {asked && (
         <StopAgent agent={asked} whom={asked.you ? "you" : "that person"} busy={stop.busy} problem={stop.problem} onYes={() => stop.act(asked)} onNo={() => (setAsked(undefined), stop.clear())} />
@@ -114,7 +111,7 @@ function AgentKey({ at, mcp, full, onMade }: { at: string; mcp: string; full: bo
     setMade(await newAgentKey(at, { name: name.trim(), may, days }));
     setName("");
     onMade();
-  });
+  }, () => `The agent key “${name.trim()}” is made. Copy it now.`);
   if (made) return <MadeKey made={made} mcp={mcp} onDone={() => setMade(null)} />;
   return (
     <details>

@@ -4,20 +4,18 @@ import { LADDER } from "../worker/numbers";
 import { api, useAct } from "./api";
 import { useApp } from "./app";
 import { usePost } from "./shared";
-import { Ask, Button, Part, State, Trouble, count, useTell } from "./ui";
+import { Ask, Button, Part, State, Trouble, count } from "./ui";
 
 /** The ratings of one player, with the way back to the start for an owner or an admin. */
 export function RatingsOf({ player }: { player: string }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const read = usePost(() => api<{ ratings: RatingLine[] }>(`${at}/players/ratings`, { method: "POST", body: { player } }));
   const [asked, setAsked] = useState<RatingLine>();
   const reset = useAct(async ({ ladder }: RatingLine) => {
     await api(`${at}/players/rating`, { method: "POST", body: { player, ladder } });
     await read.reload();
     setAsked(undefined);
-    tell(`The rating is ${count(LADDER.start)} again.`);
-  });
+  }, `The rating is ${count(LADDER.start)} again.`);
   if (read.problem) return <Part sign="ladder" title="Ratings"><Trouble problem={read.problem} retry={read.reload} /></Part>;
   if (!read.data?.ratings.length) return null; // Most apps have no ladder, so this stays quiet while it reads too.
   const may = app.may.manage && app.status === "live";

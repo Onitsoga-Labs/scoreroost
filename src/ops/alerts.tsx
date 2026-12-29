@@ -2,7 +2,8 @@ import { useState } from "react";
 import type { AlertKind, AlertRules, OpsAlerts } from "../../worker/contract";
 import { ALERTS } from "../../worker/numbers";
 import { api, useAct } from "../api";
-import { Button, Num, Pick, State, Wrong, count, useTell, wrongNumber } from "../ui";
+import { SaveRow } from "../unsaved";
+import { Button, Num, Pick, State, Wrong, count, wrongNumber } from "../ui";
 
 /* Which alerts come by mail, and when. What the desk shows is never a setting. */
 
@@ -23,7 +24,6 @@ export function Kinds({ it: { rules, defaults, alerts, waiting }, reload }: { it
   const [hour, setHour] = useState(String(rules.hour));
   const [quiet, setQuiet] = useState(String(rules.quiet_hours));
   const [most, setMost] = useState(String(rules.error_mails));
-  const tell = useTell();
   const daily = Object.values(kinds).includes("daily");
   const { least, most: top } = ALERTS.error_mails;
   const at = daily || !wrongNumber(hour, 0, 23) ? hour : String(rules.hour); // A slip in the field for the hour must not hold up a form that does not show it any more.
@@ -32,11 +32,14 @@ export function Kinds({ it: { rules, defaults, alerts, waiting }, reload }: { it
   const plain = ({ kinds, hour, quiet_hours, error_mails }: AlertRules) => [KINDS.map(([kind]) => kinds[kind]), hour, quiet_hours, error_mails];
   const changed = !same(plain(next), plain(rules));
   const usual = same(plain(rules), plain(defaults));
-  const save = useAct(async (to: object, said: string) => {
-    await api("/api/ops/alerts", { method: "PUT", body: to });
-    tell(said);
-    await reload();
-  });
+  const save = useAct(
+    async (to: object, _said: string) => {
+      await api("/api/ops/alerts", { method: "PUT", body: to });
+      await reload();
+    },
+    (_, _to, said) => said,
+  );
+  const undo = () => (setKinds(rules.kinds), setHour(String(rules.hour)), setQuiet(String(rules.quiet_hours)), setMost(String(rules.error_mails)));
   const back = async () => {
     setKinds(defaults.kinds);
     setHour(String(defaults.hour));
@@ -75,10 +78,12 @@ export function Kinds({ it: { rules, defaults, alerts, waiting }, reload }: { it
           <Num label="Most mails about errors in an hour" hint={`From ${least} to ${top}, for all errors together. The last one says that more can be on the desk.`} least={least} most={top} value={most} onChange={setMost} />
         </div>
       </details>
-      <div className="row">
-        <Button type="submit" {...save.button} disabled={!changed || wrong}>Save the choices</Button>
-        {!usual && <Button kind="plain" icon="arrows-clockwise" disabled={save.busy} onClick={back}>Back to the defaults</Button>}
-      </div>
+      <SaveRow dirty={changed} {...save.button} disabled={wrong} onUndo={undo}>Save the choices</SaveRow>
+      {!usual && (
+        <div>
+          <Button kind="plain" icon="arrows-clockwise" disabled={save.busy} onClick={back}>Back to the defaults</Button>
+        </div>
+      )}
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
     </form>
   );

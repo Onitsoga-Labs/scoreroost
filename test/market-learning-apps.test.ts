@@ -8,7 +8,7 @@ import { madeStudio, secretFor } from "./agent";
 /* /learning-apps shows one event of a lesson with its answer, two weeks of a streak, a repair, and what the simulator says. The real API gets the same. */
 
 const DAY = 86_400_000;
-const actor: Actor = { user: "learn", workspace: "learn", role: "owner" };
+const actor: Actor = { user: "owner of learn", workspace: "learn", role: "owner" };
 let keys = 0;
 type App = Awaited<ReturnType<typeof createApp>>;
 async function api(app: App) {

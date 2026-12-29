@@ -10,7 +10,8 @@ import type { Thing } from "./signs";
 import "./live.css";
 import { Webhooks } from "./webhooks";
 import type { SecretKind } from "../worker/which-key";
-import { Ask, Button, Code, Empty, Field, Fresh, Icon, Id, Loaded, Page, Part, Pick, Signed, State, When, Wrong, count, since, focusIt, useNextLine, useTell, useWayTo } from "./ui";
+import { Ask, Button, Code, Empty, Field, Fold, Fresh, Go, Icon, Id, Loaded, Page, Part, Pick, Signed, State, Views, When, Wrong, count, focusIt, useNextLine } from "./ui";
+import { APP_VIEWS } from "./views";
 
 /** What a secret key opens, in the order of the choice. worker/which-key.ts has each call. */
 const OPENS: { value: SecretKind; sign: Thing; label: string; about: string }[] = [
@@ -27,34 +28,39 @@ export function keyIn(hash: string) {
   return text.startsWith("sr_sk_") ? { prefix: text.slice(0, START), whole: text.length > START } : undefined;
 }
 
-/** The state of the page in two short parts: the first is about the secret keys, the second about the webhooks. */
-export function stateOf(keys: KeyLine[], hooks: AppInfo["hooks"] = []) {
-  const live = keys.filter(({ works }) => works);
-  const used = Math.max(0, ...live.map(({ last_used }) => last_used ?? 0));
+/** What the webhooks do not get through, for the views that are not theirs. */
+export function hookTrouble(hooks: AppInfo["hooks"]) {
   const { failing, stopped } = troubleOf(hooks);
   const webhooks = (n: number) => `${n} ${n === 1 ? "webhook" : "webhooks"}`;
-  const trouble = [failing.length && `${webhooks(failing.length)} ${failing.length === 1 ? "does" : "do"} not arrive`, stopped.length && `${webhooks(stopped.length)} turned off by us`].filter(Boolean).join(", ");
-  return {
-    keys: !live.length ? "No secret key works" : `${live.length} secret ${live.length === 1 ? "key" : "keys"}, ${used ? `last used ${since(used)}` : "not used yet"}`,
-    hooks: trouble || (hooks.length ? `${webhooks(hooks.length)}, none failing` : "No webhook"),
-    is: stopped.length ? "bad" : failing.length ? "warn" : undefined,
-  };
+  const text = [failing.length && `${webhooks(failing.length)} ${failing.length === 1 ? "does" : "do"} not arrive`, stopped.length && `${webhooks(stopped.length)} turned off by us`].filter(Boolean).join(", ");
+  return text ? { text, is: stopped.length ? "bad" : "warn" } : undefined;
 }
+
+/** A secret key that was just made. `old_stops` comes with a rotation: when the old one stops, or null when it has stopped. */
+type Made = { name: string; key: string; kind: SecretKind; old_stops?: number | null };
 
 export function Keys() {
   const { app } = useApp();
-  const [hooks, setHooks] = useState<AppInfo["hooks"]>(); // The list below is read more often than the app.
-  useWayTo("secret-keys", "signing-keys", "webhooks");
-  const state = stateOf(app.keys, hooks ?? app.hooks);
+  const { pathname } = useLocation();
+  const base = `/app/${app.id}/keys`;
+  // Null once the person has it. Until then it is only here, over all views, so no look at another one loses it.
+  const [made, setMade] = useState<Made | null>();
+  const trouble = !pathname.endsWith("/webhooks") && hookTrouble(app.hooks);
   return (
     <Page title="Keys and webhooks" about={app.may.manage ? undefined : `An owner or an admin of ${app.workspace.name} can make, change and stop keys and webhooks.`}>
-      <p className="keys-now">
-        <Link to="#secret-keys">{state.keys}</Link>. <Link to="#webhooks" className={state.is}>{state.is && <Icon name="warning-circle" />}{state.hooks}</Link>.
-      </p>
-      <SecretKeys />
-      <PublicKeys />
-      <SigningKeys />
-      <div id="webhooks" className={hooks ? "hold" : "hold coming"}><Webhooks onRead={setHooks} /></div>
+      {made && <NewKey made={made} onDone={() => setMade(null)} />}
+      {trouble && (
+        <div className={`note ${trouble.is}`}>
+          <Icon name="warning-circle" />
+          <p>{trouble.text}. <Link to={`${base}/webhooks`} state={{ view: true }}>See the webhooks</Link></p>
+        </div>
+      )}
+      <Views label="Keys and webhooks" base={base} views={APP_VIEWS.keys} show={{
+        "": () => <SecretKeys made={made} onMade={setMade} />,
+        public: () => <PublicKeys />,
+        signing: () => <SigningKeys />,
+        webhooks: () => <Webhooks />,
+      }} />
     </Page>
   );
 }
@@ -129,54 +135,57 @@ export function TryKey({ value, kind }: { value: string; kind: SecretKind }) {
   );
 }
 
+/** The new secret, shown once. */
+function NewKey({ made, onDone }: { made: Made; onDone: () => void }) {
+  return (
+    <Fresh sign="key" title={made.old_stops !== undefined ? `Copy the new “${made.name}” now` : `Copy “${made.name}” now`} onDone={onDone}>
+      {made.old_stops !== undefined && <p><b>{made.old_stops ? <>The old one stops <When time={made.old_stops} />.</> : "The old one is refused from now on."}</b></p>}
+      {made.kind !== "full" && <p><b>{made.kind === "send" ? "This key only sends." : "This key only reads."}</b> {opens(made.kind).about}</p>}
+      <p>We keep its first 12 characters and a hash, so nobody can show it again. Put it where your server keeps its secrets.</p>
+      <Code what="the key" wrap>{made.key}</Code>
+      <TryKey value={made.key} kind={made.kind} />
+    </Fresh>
+  );
+}
+
 const MOST_NAME = 60;
-function SecretKeys() {
+function SecretKeys({ made, onMade }: { made?: Made | null; onMade: (made: Made) => void }) {
   const { app, at, reload } = useApp();
   const { manage, clear } = app.may;
-  const tell = useTell();
   const [name, setName] = useState("");
   const [kind, setKind] = useState<SecretKind>("full");
-  const [made, setMade] = useState<{ name: string; key: string; kind: SecretKind; old_stops?: number | null } | null>(); // Null once the person has it. Until then it is only here, so nothing may take its place.
   const [asked, setAsked] = useState<KeyLine>();
   const [turn, setTurn] = useState<{ old: KeyLine; next: Awaited<ReturnType<typeof makeKey>> }>(); // The new key is made once, so that a second try after a lost answer sends the same one.
   const [stops, setStops] = useState<"now" | "day">("now");
   const make = useAct(async () => {
-    const { key } = await newKey(at, name.trim(), kind);
-    setMade({ name: name.trim(), key, kind });
+    const made = await newKey(at, name.trim(), kind);
+    onMade(made);
     setName("");
     setKind("full");
     reload();
-  });
+    return made;
+  }, ({ name }) => `The secret key “${name}” is made.`);
   const stop = useAct(async ({ name, prefix }: KeyLine) => {
     await api(`${at}/keys/revoke`, { method: "POST", body: { name, prefix } });
     await reload();
     setAsked(undefined);
-    tell("The key is stopped.");
-  });
+  }, (_, { name, revoked }) => (revoked ? `The old “${name}” is stopped.` : `“${name}” is stopped. Servers that use it are refused.`));
   const rotate = useAct(async ({ old: { name, prefix, kind }, next }: NonNullable<typeof turn>) => {
     const { old_stops } = await api<{ old_stops: number | null }>(`${at}/keys/rotate`, { method: "POST", body: { name, prefix, new_prefix: next.prefix, hash: next.hash, overlap: stops === "day" } });
     setTurn(undefined);
-    setMade({ name, key: next.key, kind, old_stops });
+    onMade({ name, key: next.key, kind, old_stops });
     reload();
-  });
+    return old_stops;
+  }, (stops, { old }) => `“${old.name}” has a new secret. ${stops ? "The old one works for 24 more hours." : "The old one is refused."}`);
   const place = ({ name }: KeyLine) => app.keys.findIndex((key) => key.name === name); // A rotated key stays where it was, and its old one comes after it.
   const live = app.keys.filter(({ works }) => works).sort((a, b) => place(a) - place(b) || b.created - a.created);
   const old = app.keys.filter(({ works }) => !works);
   const unsure = rotate.problem?.code === "offline" || rotate.problem?.code === "internal" || rotate.problem?.code === "busy"; // No answer came, so the key may have changed.
   const taken = live.some((key) => key.name === name.trim());
   return (
-    <Part sign="key" title="Secret keys" id="secret-keys">
+    <Part alone sign="key" title="Secret keys">
       <p className="quiet">Your game's server signs in with a secret key. Use one for each place, so that you can stop one without the others.</p>
       <Pointed onStop={clear ? setAsked : undefined} />
-      {made && (
-        <Fresh sign="key" title={made.old_stops !== undefined ? `Copy the new “${made.name}” now` : `Copy “${made.name}” now`} onDone={() => setMade(null)}>
-          {made.old_stops !== undefined && <p><b>{made.old_stops ? <>The old one stops <When time={made.old_stops} />.</> : "The old one is refused from now on."}</b></p>}
-          {made.kind !== "full" && <p><b>{made.kind === "send" ? "This key only sends." : "This key only reads."}</b> {opens(made.kind).about}</p>}
-          <p>We keep its first 12 characters and a hash, so nobody can show it again. Put it where your server keeps its secrets.</p>
-          <Code what="the key" wrap>{made.key}</Code>
-          <TryKey value={made.key} kind={made.kind} />
-        </Fresh>
-      )}
       {live.length ? (
         <table className="table">
           <thead>
@@ -216,9 +225,18 @@ function SecretKeys() {
           <p className="quiet">Without one, no server can send a result to this app.</p>
         </Empty>
       )}
+      {manage && !made && (
+        <Fold icon="key" title="New secret key" open={!live.length || made === null}>
+          <form className="stack" onSubmit={(e) => (e.preventDefault(), name.trim() && !taken && make.act())}>
+            <Field label="Name of a new secret key" hint="Say where it is used, such as “live server”." value={name} onChange={setName} maxLength={MOST_NAME} autoComplete="off" autoFocus={made === null} wrong={taken ? "A live key has that name. For a new secret under the same name, rotate it." : undefined} />
+            <Pick label="What it is for" hint="You can't change this later. Choose the least that the server needs, so a leaked key opens less." value={kind} onChange={setKind} options={OPENS} />
+            {make.problem && <Wrong>{make.problem.message}</Wrong>}
+            <div><Button type="submit" kind="main" icon="key" {...make.button} disabled={!name.trim() || taken}>Make a secret key</Button></div>
+          </form>
+        </Fold>
+      )}
       {old.length > 0 && (
-        <details>
-          <summary>{old.length} stopped {old.length === 1 ? "key" : "keys"}</summary>
+        <Fold title={`${old.length} stopped ${old.length === 1 ? "key" : "keys"}`}>
           <ul className="holds">
             {old.map((key) => (
               <li key={`${key.prefix} ${key.name}`}>
@@ -229,21 +247,13 @@ function SecretKeys() {
               </li>
             ))}
           </ul>
-        </details>
+        </Fold>
       )}
       {app.keys.length > 0 && <KeyUse />}
-      {manage && !made && (
-        <form className="stack" onSubmit={(e) => (e.preventDefault(), name.trim() && !taken && make.act())}>
-          <Field label="Name of a new secret key" hint="Say where it is used, such as “live server”." value={name} onChange={setName} maxLength={MOST_NAME} autoComplete="off" autoFocus={made === null} wrong={taken ? "A live key has that name. For a new secret under the same name, rotate it." : undefined} />
-          <Pick label="What it is for" hint="You can't change this later. Choose the least that the server needs, so a leaked key opens less." value={kind} onChange={setKind} options={OPENS} />
-          {make.problem && <Wrong>{make.problem.message}</Wrong>}
-          <div><Button type="submit" kind="main" icon="key" {...make.button} disabled={!name.trim() || taken}>Make a secret key</Button></div>
-        </form>
-      )}
       {!turn && rotate.problem && <Wrong>{rotate.problem.message}{unsure && " The key may have changed. If its row is new, rotate it again, because nobody has its secret."}</Wrong>}
       <div className="note">
         <Icon name="key" />
-        <p>A secret key that is for everything can read, change and delete all of this app. If any secret key ever shows up in a chat, a log or a commit, rotate it, and let the old one stop right away.</p>
+        <p>A key for everything can read, change and delete all of this app. If any secret key shows up in a chat, a log or a commit, rotate it, and let the old one stop right away.</p>
       </div>
       {turn && (
         <Ask sign="again" title={`Rotate “${turn.old.name}”?`} yes="Rotate the key" calm={stops === "day"} busy={rotate.busy} problem={rotate.problem} onYes={() => rotate.act(turn)} onNo={() => (setTurn(undefined), rotate.problem && reload(), rotate.clear())}>
@@ -311,9 +321,9 @@ export function PublicCall({ end, lines }: { end: "config" | "counters" | "crash
           <div className="stack tight">
             <Code what={lines ? "the code" : "the address"} wrap>{lines ? lines(url) : url}</Code>
             {key ? (
-              <p className="quiet small">A web page can call it if its address is on the list of the public key. <Link to={`/app/${app.id}/keys`}>See the public keys</Link></p>
+              <p className="quiet small">A web page can call it if its address is on the list of the public key. <Link to={`/app/${app.id}/keys/public`}>See the public keys</Link></p>
             ) : (
-              <p className="small">This app has no public key yet. <Link to={`/app/${app.id}/keys`}>{app.may.manage ? "Make a public key" : "See the keys"}</Link></p>
+              <p className="small">This app has no public key yet. <Link to={`/app/${app.id}/keys/public`}>{app.may.manage ? "Make a public key" : "See the keys"}</Link></p>
             )}
           </div>
         );
@@ -334,7 +344,6 @@ function PublicKeys() {
   const { app, at } = useApp();
   const { manage, clear } = app.may;
   const keys = useData<{ keys: PublicKeyLine[] }>(`${at}/public-keys`);
-  const tell = useTell();
   const [name, setName] = useState("");
   const [sites, setSites] = useState("");
   const [asked, setAsked] = useState<{ key: PublicKeyLine; change: boolean }>();
@@ -344,27 +353,21 @@ function PublicKeys() {
     setName("");
     setSites("");
     await keys.reload();
-    tell("The public key is made. You can copy it from the list.");
-  });
+  }, "The public key is made. You can copy it from the list.");
   const change = useAct(async ({ key }: PublicKeyLine) => {
     await api(`${at}/public-keys`, { method: "PATCH", body: { key, origins: sitesIn(changed) } });
     await keys.reload();
     setAsked(undefined);
-    tell("The websites are saved.");
-  });
+  }, (_, { name }) => `The websites of “${name}” are saved.`);
   const stop = useAct(async ({ key }: PublicKeyLine) => {
     await api(`${at}/public-keys/revoke`, { method: "POST", body: { key } });
     await keys.reload();
     setAsked(undefined);
-    tell("The public key is stopped.");
-  });
+  }, (_, { name }) => `“${name}” is stopped. Games with it are refused.`);
   const close = () => (setAsked(undefined), change.clear(), stop.clear());
   return (
-    <Part sign="key" title="Public keys">
-      <p className="quiet">A web page or a phone game reads your public boards with a public key. It is no secret, so it can stand in your code. To show a player their own place, your server makes a player token for them with a secret key.</p>
-      <p className="quiet">A public key can also send scores and actions, but only for boards, streaks and achievements that you mark for it. Players can fake those.</p>
-      <p className="quiet">Your game can also let players sign in with Google, Apple, Game Center, Google Play Games or Steam. {manage ? <Link to={`/app/s/${encodeURIComponent(app.workspace.id)}/settings#sign-in`}>Add the ids in the studio settings</Link> : "An owner or an admin adds the ids in the studio settings."}</p>
-      <p className="quiet">With <Link to={`/app/${app.id}/settings#online`}>online status</Link> on, your game also connects with a public key, and anyone who has the key can read how many players are online.</p>
+    <Part alone sign="key" title="Public keys">
+      <p className="quiet">A web page or a phone game reads your public boards with a public key. It is no secret, so it can stand in your code.</p>
       {!app.boards.some((board) => board.public) && <p className="quiet">No board of this app is public yet, so your game can't read one with a public key. <Link to={`/app/${app.id}/boards`}>Choose a board</Link></p>}
       <Loaded from={keys} height="8rem">
         {({ keys }) => {
@@ -401,29 +404,29 @@ function PublicKeys() {
                   <p className="quiet">You need one only when a game reads a board, or sends scores, without your server between.</p>
                 </Empty>
               )}
-              {old.length > 0 && (
-                <details>
-                  <summary>{old.length} stopped public {old.length === 1 ? "key" : "keys"}</summary>
-                  {lines(old)}
-                </details>
-              )}
+              {old.length > 0 && <Fold title={`${old.length} stopped public ${old.length === 1 ? "key" : "keys"}`}>{lines(old)}</Fold>}
             </>
           );
         }}
       </Loaded>
       {manage && (
-        <details>
-          <summary>New public key</summary>
-        <form className="stack" onSubmit={(e) => (e.preventDefault(), name.trim() && !wrongSites(sites) && make.act())}>
-          <Field label="Name of a new public key" hint="Say where it is used, such as “website”." value={name} onChange={setName} maxLength={60} autoComplete="off" />
-          <Sites value={sites} onChange={setSites} />
-          {make.problem && <Wrong>{make.problem.message}</Wrong>}
-          <div>
-            <Button type="submit" icon="key" {...make.button} disabled={!name.trim() || !!wrongSites(sites)}>Make a public key</Button>
-          </div>
-        </form>
-        </details>
+        <Fold icon="key" title="New public key" open={!!keys.data && !keys.data.keys.some(({ revoked }) => revoked === null)}>
+          <form className="stack" onSubmit={(e) => (e.preventDefault(), name.trim() && !wrongSites(sites) && make.act())}>
+            <Field label="Name of a new public key" hint="Say where it is used, such as “website”." value={name} onChange={setName} maxLength={60} autoComplete="off" />
+            <Sites value={sites} onChange={setSites} />
+            {make.problem && <Wrong>{make.problem.message}</Wrong>}
+            <div>
+              <Button type="submit" icon="key" {...make.button} disabled={!name.trim() || !!wrongSites(sites)}>Make a public key</Button>
+            </div>
+          </form>
+        </Fold>
       )}
+      <Fold title="What else a public key does">
+        <p className="quiet">To show a player their own place, your server makes a player token for them with a secret key.</p>
+        <p className="quiet">A public key can also send scores and actions, but only for boards, streaks and achievements that you mark for it. Players can fake those.</p>
+        <p className="quiet">Your game can also let players sign in with Google, Apple, Game Center, Google Play Games or Steam. {manage ? <Link to={`/app/s/${encodeURIComponent(app.workspace.id)}/settings/sign-in`}>Add the ids in the studio settings</Link> : "An owner or an admin adds the ids in the studio settings."}</p>
+        <p className="quiet">With <Link to={`/app/${app.id}/settings/players#online`}>online status</Link> on, your game also connects with a public key, and anyone who has the key can read how many players are online.</p>
+      </Fold>
       {asked?.change && (
         <Ask title={`Websites of “${asked.key.name}”`} calm yes="Save the websites" disabled={!!wrongSites(changed)} busy={change.busy} problem={change.problem} onYes={() => change.act(asked.key)} onNo={close}>
           <Sites value={changed} onChange={setChanged} />
@@ -445,7 +448,6 @@ export function SigningKeys() {
   const { manage, clear } = app.may;
   const live = app.status === "live";
   const keys = useData<Signing>(`${at}/signing-keys`);
-  const tell = useTell();
   const [shown, setShown] = useState<Record<number, string>>({});
   const [on, setOn] = useState<number>(); // The version that the last "Show" was about.
   const [asked, setAsked] = useState<SigningKeyLine>();
@@ -455,82 +457,90 @@ export function SigningKeys() {
     next.from(keys.data!.keys.length); // The last key that fits takes this button away, and the keyboard goes to its line.
     const { version } = await post<SigningKeyLine>("", {});
     await keys.reload();
-    tell(`Signing key ${version} is made.${version > 1 ? " The older ones still work." : ""}`);
-  });
+    return version;
+  }, (version) => `Signing key ${version} is made.${version > 1 ? " The older ones still work." : ""}`);
   const show = useAct(async (version: number) => {
     setOn(version);
     const { key } = await post<{ key: string }>("/show", { version });
     setShown((all) => ({ ...all, [version]: key }));
-  });
+  }, null);
   const end = useAct(async ({ version }: SigningKeyLine) => {
     next.from(keys.data!.keys.findIndex((one) => one.version === version));
     await post("/end", { version });
     hide(version);
     await keys.reload();
     setAsked(undefined);
-    tell(`Signing key ${version} is ended.`);
-  });
+  }, (_, { version }) => `Signing key ${version} is ended.`);
   const next = useNextLine("signing-keys", make.busy || end.busy);
   const open = app.boards.filter(({ unchecked, archived }) => unchecked && !archived);
-  // Most apps have no use for it.
-  if (!open.length && !keys.data?.keys.length && !keys.problem) return null;
   const signed = open.filter((board) => board.signed);
+  // Most apps have no use for it.
+  const idle = !open.length && keys.data?.keys.length === 0;
   return (
-    <Part id="signing-keys" sign="signingKey" title="Signing keys" side={<a href="/docs/no-server#signed">How to sign a score</a>}>
-      <p className="quiet">Your game signs its scores with a signing key, so a request that somebody edited is refused. The key is built into the game, so somebody who takes the game apart can still find it.</p>
-      <p className="quiet">{signed.length ? <>These boards need a signature: {signed.map(({ key, title }, i) => <span key={key}>{i > 0 && ", "}<Link to={`/app/${app.id}/boards/${key}`}>{title}</Link></span>)}.</> : "No board needs a signature yet. You turn it on in the settings of a board, under “Who sends the scores”."}</p>
-      <Loaded from={keys} height="6rem">
-        {({ keys }) => (
-          <>
-            {keys.length ? (
-              <ul className="holds" ref={next.list}>
-                {keys.map((line) => {
-                  const { version, made } = line;
-                  const key = shown[version];
-                  return (
-                    <li key={version}>
-                      <div className="stack tight">
-                        <div className="row"><h3>Signing key {version}</h3><span className="quiet small">made <When time={made} /></span></div>
-                      </div>
-                      {clear && (
-                        <div className="row">
-                          {key ? (
-                            <Button onClick={() => hide(version)}>Hide<span className="sr"> signing key {version}</span></Button>
-                          ) : (
-                            <Button icon="eye" busy={show.busy && on === version} failed={!!show.problem && on === version} disabled={show.busy && on !== version} onClick={() => show.act(version)}>Show<span className="sr"> signing key {version}</span></Button>
+    <Part alone id="signing-keys" sign="signingKey" title="Signing keys">
+      {idle ? (
+        <Empty sign="signingKey" title="Nothing to sign yet">
+          <p className="quiet">A game that sends its own scores can sign them, so that a request somebody edited is refused. First mark a board for that, in its settings.</p>
+          <Go to={`/app/${app.id}/boards`}>Choose a board</Go>
+        </Empty>
+      ) : (
+        <>
+          <p className="quiet">Your game signs its scores with a signing key, so a request that somebody edited is refused. The key is built into the game, so somebody who takes the game apart can still find it. <a href="/docs/no-server#signed">How to sign a score</a></p>
+          <p className="quiet">{signed.length ? <>These boards need a signature: {signed.map(({ key, title }, i) => <span key={key}>{i > 0 && ", "}<Link to={`/app/${app.id}/boards/${key}`}>{title}</Link></span>)}.</> : "No board needs a signature yet. You turn it on in the settings of a board, under “Who sends the scores”."}</p>
+          <Loaded from={keys} height="6rem">
+            {({ keys }) => (
+              <>
+                {keys.length ? (
+                  <ul className="holds" ref={next.list}>
+                    {keys.map((line) => {
+                      const { version, made } = line;
+                      const key = shown[version];
+                      return (
+                        <li key={version}>
+                          <div className="stack tight">
+                            <div className="row"><h3>Signing key {version}</h3><span className="quiet small">made <When time={made} /></span></div>
+                          </div>
+                          {clear && (
+                            <div className="row">
+                              {key ? (
+                                <Button onClick={() => hide(version)}>Hide<span className="sr"> signing key {version}</span></Button>
+                              ) : (
+                                <Button icon="eye" busy={show.busy && on === version} failed={!!show.problem && on === version} disabled={show.busy && on !== version} onClick={() => show.act(version)}>Show<span className="sr"> signing key {version}</span></Button>
+                              )}
+                              <Button kind="danger" icon="prohibit" onClick={() => (end.clear(), setAsked(line))}>End<span className="sr"> signing key {version}</span></Button>
+                            </div>
                           )}
-                          <Button kind="danger" icon="prohibit" onClick={() => (end.clear(), setAsked(line))}>End<span className="sr"> signing key {version}</span></Button>
-                        </div>
-                      )}
-                      {key && <Code what={`signing key ${version}`} wrap>{key}</Code>}
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <p className="quiet">No signing key yet. The first board that needs a signature makes one, or you make it here and build it into your game first.</p>
+                          {key && <Code what={`signing key ${version}`} wrap>{key}</Code>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                ) : (
+                  <p className="quiet">No signing key yet. The first board that needs a signature makes one, or you make it here and build it into your game first.</p>
+                )}
+                {show.problem && <Wrong>{show.problem.message}</Wrong>}
+                {!clear && <p className="quiet small">An owner or an admin of {app.workspace.name} can see the keys.</p>}
+                {manage && live && (
+                  keys.length >= SIGNING_KEYS ? (
+                    <p className="quiet small">{SIGNING_KEYS} signing keys can work at once. End one to make another.</p>
+                  ) : (
+                    <>
+                      <div><Button icon="key" {...make.button} onClick={() => make.act()}>Make a signing key</Button></div>
+                      {keys.length > 0 && <Fold title="How to replace a key"><p className="quiet small">A new key ends no old one. Build the new one into your next release, and end the old one when few players still have the old build.</p></Fold>}
+                    </>
+                  )
+                )}
+                {make.problem && <Wrong>{make.problem.message}</Wrong>}
+              </>
             )}
-            {show.problem && <Wrong>{show.problem.message}</Wrong>}
-            {!clear && <p className="quiet small">An owner or an admin of {app.workspace.name} can see the keys.</p>}
-            {manage && live && (
-              keys.length >= SIGNING_KEYS ? (
-                <p className="quiet small">{SIGNING_KEYS} signing keys can work at once. End one to make another.</p>
-              ) : (
-                <div className="stack tight">
-                  {keys.length > 0 && <p className="quiet small">A new key ends no old one. Build the new one into your next release, and end the old one when few players still have the old build.</p>}
-                  <div><Button icon="key" {...make.button} onClick={() => make.act()}>Make a signing key</Button></div>
-                </div>
-              )
-            )}
-            {make.problem && <Wrong>{make.problem.message}</Wrong>}
-          </>
-        )}
-      </Loaded>
-      {asked && (
-        <Ask sign="stop" title={`End signing key ${asked.version}?`} yes="End the key" busy={end.busy} problem={end.problem} onYes={() => end.act(asked)} onNo={() => setAsked(undefined)}>
-          <p>{signed.length ? "Every build of your game that signs with it can't send scores to boards that need a signature any more." : "No board needs a signature now. If you turn it on later, builds that sign with this key can't send scores there."} An ended key can't come back.</p>
-          <p className="quiet">It was made <When time={asked.made} />.</p>
-        </Ask>
+          </Loaded>
+          {asked && (
+            <Ask sign="stop" title={`End signing key ${asked.version}?`} yes="End the key" busy={end.busy} problem={end.problem} onYes={() => end.act(asked)} onNo={() => setAsked(undefined)}>
+              <p>{signed.length ? "Every build of your game that signs with it can't send scores to boards that need a signature any more." : "No board needs a signature now. If you turn it on later, builds that sign with this key can't send scores there."} An ended key can't come back.</p>
+              <p className="quiet">It was made <When time={asked.made} />.</p>
+            </Ask>
+          )}
+        </>
       )}
     </Part>
   );

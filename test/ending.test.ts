@@ -404,7 +404,7 @@ describe("what the pages say", () => {
     expect(line()).toBe("");
     expect(line("")).toBe("");
     const owner = line(LAST, { id: "s1", name: "Night Owl", may: may(true), frozen: false });
-    for (const text of ["10 April 2027", "midnight UTC", "10 May 2027", "/settings#export", "Night Owl"]) expect(owner).toContain(text);
+    for (const text of ["10 April 2027", "midnight UTC", "10 May 2027", "/settings/data", "Night Owl"]) expect(owner).toContain(text);
     expect(owner).not.toContain("<button");
     const viewer = line(LAST, { id: "s1", name: "Night Owl", may: may(false), frozen: false });
     expect(viewer).toContain("Its owner or an admin can download this studio.");

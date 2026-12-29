@@ -10,7 +10,7 @@ import { madeStudio, secretFor } from "./agent";
 
 const MONDAY = Date.parse("2030-06-10T18:00:00Z"); // Far ahead of the real time, so that no alarm goes off by itself.
 const DAY = 24 * 60 * 60_000;
-const actor: Actor = { user: "market", workspace: "market", role: "owner" };
+const actor: Actor = { user: "owner of market", workspace: "market", role: "owner" };
 
 /** A test app of its own, with a call that has its key. */
 async function testApp(name: string) {
@@ -29,7 +29,7 @@ beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(MONDAY);
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 204 }));
-  await madeStudio("market", "market");
+  await madeStudio("market");
 });
 afterAll(() => {
   vi.restoreAllMocks();

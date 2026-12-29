@@ -451,7 +451,7 @@ describe("the data of passkeys", () => {
 /** An app with a key, as a developer has it. */
 async function newApp(workspace: string) {
   await madeStudio(workspace);
-  const actor: Actor = { user: `user of ${workspace}`, workspace, role: "owner" };
+  const actor: Actor = { user: `owner of ${workspace}`, workspace, role: "owner" };
   const app = (await createApp(env.DB, actor, "Game"))!;
   const secret = await secretFor(actor, app);
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {

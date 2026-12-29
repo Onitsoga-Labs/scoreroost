@@ -24,7 +24,9 @@ import { Gone, keyOf, usePaged } from "./shared";
 import { BoardSteam, useSteam, wrongLeaderboard } from "./steam";
 import { TeamsOfBoard } from "./teams";
 import { SIGN } from "./signs";
-import { Ask, Button, Check, Empty, Field, Figure, Go, Icon, Loaded, Named, Num, Page, Part, Pick, Sign, Stage, State, Trouble, Wrong, count, goToPart, numberOr, takeOut, useTell, wrongNumber } from "./ui";
+import { SaveRow, useUnsaved } from "./unsaved";
+import type { View } from "./views";
+import { Ask, Button, Check, Empty, Field, Figure, Go, Icon, Loaded, Named, Num, Page, Part, Pick, Sign, Stage, State, Trouble, ViewLinks, Wrong, count, numberOr, takeOut, wrongNumber } from "./ui";
 import { UnusualScores } from "./unusual";
 import { WaitingScores } from "./waiting";
 
@@ -44,7 +46,7 @@ export function Boards() {
   return (
     <Page
       title="Boards"
-      about={app.boards.some(({ archived }) => !archived) && `Each wire is a board, and each egg is a player who has a place on it now. The best stands on the right. A wire shows the first ${MANY} at most.`}
+      about={app.boards.some(({ archived }) => !archived) && `Each wire is a board, and each egg is a player on it now, with the best on the right. A wire shows the first ${MANY}.`}
       action={app.boards.length > 0 && may.boards && <Go to="+new" kind="main" icon="plus">New board</Go>}
     >
       {app.boards.length ? (
@@ -85,7 +87,7 @@ function Nest({ board }: { board: BoardLine }) {
         <p className="quiet small">{first(keeps(board))}, {board.order === "high" ? "more" : "less"} is better</p>
         <div className="did">
           <code className="quiet">{board.key}</code>
-          {board.archived ? <State is="none">archived</State> : board.locked ? <State is="good">in use</State> : <State is="none">can still change</State>}
+          {board.archived ? <State is="none">archived</State> : !board.locked && <State is="none">no result yet</State>}
           {board.public && <State is="none" icon={SIGN.viewer}>public</State>}
           {board.teams && <State is="none" icon={SIGN.team}>teams</State>}
           {board.unchecked && <State is="warn">not checked</State>}
@@ -214,7 +216,6 @@ const NoBoard = () => <Gone title="No board here" text="This app has no board wi
 function BoardForm({ old }: { old?: BoardLine }) {
   const { app, at, reload } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const boards = `/app/${app.id}/boards`;
   const [start, setStart] = useState<Start>("high");
   const [draft, setDraft] = useState<Draft>(() => {
@@ -226,6 +227,9 @@ function BoardForm({ old }: { old?: BoardLine }) {
   const [ownKey, setOwnKey] = useState(!!old);
   const [ownTitle, setOwnTitle] = useState(!!old);
   const looks = useLooks("board", old, { title: draft.title });
+  const [before] = useState(JSON.stringify([draft, looks.settings]));
+  const [chosen, setChosen] = useState(false); // A picture that goes out with the save is not in the settings yet.
+  const dirty = chosen || JSON.stringify([draft, looks.settings]) !== before;
   const set = (change: Partial<Draft>) => setDraft((now) => ({ ...now, ...change }));
   const begin = (name: Start) => {
     const { title, rules } = STARTS[name];
@@ -266,9 +270,9 @@ function BoardForm({ old }: { old?: BoardLine }) {
   const save = useAct(async () => {
     await api<Saved>(`${at}/boards`, { method: "POST", body: { boards: [await looks.withPictures({ ...toSend(draft), ...looks.settings })], check: false } });
     await reload(); // The board's page finds it in the app.
-    tell(old ? "The board is saved." : "The board is made.");
     go(`${boards}/${draft.key}`);
-  });
+  }, () => (old ? `${draft.title.trim()} is saved, and its new settings count now.` : `${draft.title.trim()} is ready for scores.`));
+  useUnsaved(!old && dirty);
   const from = draft.list_from.trim();
   const wrongFrom = from !== "" && !/^-?\d+$/.test(from);
   const submit = (e: FormEvent) => {
@@ -288,11 +292,12 @@ function BoardForm({ old }: { old?: BoardLine }) {
   const mark = open && app.may.manage;
   // Anybody with the public key can write to such a board, so the server takes every change of it from an owner or an admin only.
   const barred = !!old?.unchecked && !app.may.manage;
+  const stops = barred || taken || wrongFrom || wrongStart || wrongDays || wrongOnce || wrongGame || wrongFair || wrongKeep || wrongPrizes || !!wrongSteam || !!wrong;
   const names = { day: "day", week: "week", month: "month", season: "season" };
   const { period } = draft;
 
   return (
-    <Page title={old ? `Change ${old.title}` : "New board"}>
+    <Page title={old ? `Change ${old.title}` : "New board"} action={<Go to={old ? `${boards}/${old.key}` : boards} icon="arrow-left">{old ? "Back to the board" : "All boards"}</Go>}>
       {!old && (
         <div className="starts">
           <Pick label="Start from" value={start} onChange={begin} options={Object.entries(STARTS).map(([value, { label, about }]) => ({ value: value as Start, label, about }))} />
@@ -344,7 +349,7 @@ function BoardForm({ old }: { old?: BoardLine }) {
                 <p className="quiet">The game sends the scores itself. They can be faked, and the board says so.</p>
               )}
               {game && (
-                <div className="stack nested apart">
+                <div className="stack under apart">
                   <Num label={best === "most" ? "Highest possible score" : "Lowest possible score"} hint={`This board needs it. We refuse a score ${best === "most" ? "above" : "below"} it.`} least={-FAR} most={FAR} value={draft[best]} onChange={(end) => set({ [best]: end })} />
                   <Num label="Shortest run, in seconds" hint="This board needs it. The game asks for a run code at the start, and we refuse a score that comes sooner than this." least={1} most={86_400} value={draft.least_seconds} onChange={(least_seconds) => set({ least_seconds })} />
                   <Check label="Scores need a signature" about="Stops edited requests. Somebody who takes your game apart can still find the key." checked={!!draft.signed} onChange={(signed) => set({ signed })} />
@@ -359,14 +364,15 @@ function BoardForm({ old }: { old?: BoardLine }) {
           )}
           <fieldset className="field">
             <legend>{old ? "Open or closed" : "Who can read it"}</legend>
-            <p className="hint">You can change this at any time.</p>
-            <Check label="Public" about="Anybody with a public key of this app can read its scores and the small values that you send with them. Public names or random ones stand in place of player ids." checked={!!draft.public} onChange={(open) => set({ public: open, page: open && !!draft.page })} />
+                        <Check label="Public" about="Anyone with a public key of this app can read its scores and the small values that you send with them. They see public or made-up names, and no player IDs." checked={!!draft.public} onChange={(open) => set({ public: open, page: open && !!draft.page })} />
             {draft.public && <Need of="boards" />}
-            {draft.public && !lists && (app.may.manage || old?.page) && <Check label="A page with a link" about="The board also gets a page with us, with the name and logo of your app. Anybody with the link can open it. Only the owner and admins can turn it on." checked={!!draft.page} onChange={(page) => set({ page })} />}
+            {draft.public && !lists && (app.may.manage || old?.page) && <Check label="A page with a link" about="The board gets a page with the name and logo of your app. Anyone with the link can open it. Only the owner and admins can turn it on." checked={!!draft.page} onChange={(page) => set({ page })} />}
             {old && <Check label="Archived" about={moves ? "It takes no new results, so its list becomes empty as time passes. You can open it again." : "It takes no new results. Its list can still be read, and you can open it again."} checked={!!draft.archived} onChange={(archived) => set({ archived })} />}
           </fieldset>
-          {looks.fields}
           <div>
+            <More title="Description, icon and banner" start={false}>
+              <div className="stack" onChange={(e) => (e.target as Partial<HTMLInputElement>).type === "file" && setChosen(true)}>{looks.fields}</div>
+            </More>
             {open && (
               <More title={`${game ? "Groups" : timed ? "Ties, groups" : "Ties and groups"}${timed ? " and opening hours" : ""}`} start={!!old && (draft.ties !== "shared" || !!draft.segment || !!draft.buckets || !!draft.one_period || !!draft.teams || !!draft.opens_before || !!draft.closes_after)}>
                 {!game && <Pick label="When two scores are equal" value={draft.ties} onChange={(ties) => set({ ties })} options={[{ value: "shared", label: "They share the place" }, { value: "tiebreak", label: "A second number decides" }]} />}
@@ -392,7 +398,7 @@ function BoardForm({ old }: { old?: BoardLine }) {
               <More title={`Old ${period}s`} wrong={wrongKeep} start={draft.keep_periods !== null}>
                 <Check label={`Delete old ${period}s`} about={`Without this, every ${period} is kept. Deleted results are gone for good.${app.may.manage ? "" : " Only an owner or an admin can change it."}`} checked={draft.keep_periods !== null} disabled={!app.may.manage} onChange={(on) => set({ keep_periods: on ? String(KEEP_PERIODS.usual) : null })} />
                 {draft.keep_periods !== null && (
-                  <div className="stack nested apart">
+                  <div className="stack under apart">
                     <Num label={`How many past ${period}s to keep`} hint={`From ${KEEP_PERIODS.least} to ${count(KEEP_PERIODS.most)}. The current ${period} always stays, and prizes are paid before a ${period} is deleted.`} least={KEEP_PERIODS.least} most={KEEP_PERIODS.most} value={draft.keep_periods} disabled={!app.may.manage} onChange={(keep_periods) => set({ keep_periods })} />
                   </div>
                 )}
@@ -415,7 +421,7 @@ function BoardForm({ old }: { old?: BoardLine }) {
               {!lists && <Check label="Mark unusual scores" about="A score far better than usual gets a mark, and you decide what to do. It still counts, and we don't tell the player." checked={draft.unusual !== null} disabled={!!app.for_children && draft.unusual === null} onChange={(on) => set({ unusual: on ? String(UNUSUAL.usual) : null })} />}
               {app.for_children && !lists && <p className="quiet small">This app is made for children, so marks on unusual scores stay off.</p>}
               {draft.unusual !== null && !lists && (
-                <div className="stack nested apart">
+                <div className="stack under apart">
                   <Num label="How many times further out than usual" hint="A lower number marks more scores." least={UNUSUAL.least} most={UNUSUAL.most} value={draft.unusual} onChange={(unusual) => set({ unusual })} />
                   <Need of="unusual_scores" />
                 </div>
@@ -426,16 +432,11 @@ function BoardForm({ old }: { old?: BoardLine }) {
         </div>
         <aside className="does">
           {open && <Trial moves={moves} mode={draft.mode} order={draft.order} shown={draft.shown} next={timed && !once && !(draft.one_period && draft.mode !== "total") ? names[draft.period as keyof typeof names] : undefined} />}
-          <div className="stack send">
-            <div className="row">
-              <Button type="submit" kind="main" {...save.button} disabled={barred || taken || wrongFrom || wrongStart || wrongDays || wrongOnce || wrongGame || wrongFair || wrongKeep || wrongPrizes || !!wrongSteam || !!wrong}>{old ? "Save the board" : "Make the board"}</Button>
-              <Go to={old ? `${boards}/${old.key}` : boards} kind="plain">Cancel</Go>
-            </div>
-            {barred && <p className="quiet small">Only an owner or an admin of {app.workspace.name} can change this board.</p>}
-            {open && once && !(from1 && until1) && <p className="quiet small">An event needs a start and an end.</p>}
-            {wrongGame && <p className="quiet small">Under “Who sends the scores”, two numbers are needed first.</p>}
-            {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
-          </div>
+          {barred && <p className="quiet small">Only an owner or an admin of {app.workspace.name} can change this board.</p>}
+          {open && once && !(from1 && until1) && <p className="quiet small">An event needs a start and an end.</p>}
+          {wrongGame && <p className="quiet small">Under “Who sends the scores”, two numbers are needed first.</p>}
+          {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
+          {old ? <SaveRow dirty={dirty} {...save.button} disabled={stops}>Save the board</SaveRow> : <div className="save-row"><Button type="submit" kind="main" {...save.button} disabled={stops}>Make the board</Button></div>}
           <div className="stack">
             <h2><Sign of="board" />What this board does</h2>
             <div aria-live="polite">{wrong ? <Wrong>{wrong}</Wrong> : <Rules reads={said?.boards[0]!.reads ?? old?.reads ?? ""} />}</div>
@@ -451,7 +452,7 @@ function BoardForm({ old }: { old?: BoardLine }) {
       )}
       {asked === "game" && (
         <Ask title="Let the game send the scores?" yes={old ? "Save the board" : "Make the board"} calm busy={save.busy} problem={save.problem} onYes={save.act} onNo={() => (setAsked(undefined), save.clear())}>
-          <p>Anybody with a public key of this app can send scores here, and they can be faked. The app and our embed mark it “Not checked”. Not for games made for children.</p>
+          <p>Anyone with a public key of this app can send scores here, and they can be faked. The app and our embed mark it “Not checked”. Not for games made for children.</p>
           <Need of="guest" />
         </Ask>
       )}
@@ -631,9 +632,21 @@ function named(board: BoardLine, day: string) {
   return dated(day, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 }
 
+const VIEWS: View[] = [
+  { at: "", label: "Ranking", sign: "board", also: "" },
+  { at: "teams", label: "Teams", sign: "team", also: "" },
+  { at: "spread", label: "Spread", sign: "limit", also: "" },
+  { at: "past", label: "Past lists", sign: "dates", also: "" },
+  { at: "waiting", label: "Waiting", sign: "waiting", also: "" },
+  { at: "unusual", label: "Unusual", sign: "unusual", also: "" },
+  { at: "rules", label: "Rules", sign: "docs", also: "" },
+];
+
 export function BoardPage() {
   const { app } = useApp();
   const { board: key } = useParams();
+  const { hash } = useLocation();
+  const [query] = useSearchParams();
   const [marked, setMarked] = useState(0);
   const [waits, setWaits] = useState({ of: 0, soon: false });
   const [turn, setTurn] = useState(0); // A yes can mark a score, and then the list of marks is read again.
@@ -642,10 +655,20 @@ export function BoardPage() {
   if (!board) return <NoBoard />;
   const change = may.boards && (!board.unchecked || may.manage);
   const waiting = board.unchecked && !board.archived; // Another board may open here, and the count of the last one stays in `waits`.
+  const there: Record<string, boolean | undefined> = { "": true, rules: true, teams: board.teams, spread: board.buckets, past: hasPeriods(board) && board.period !== "once", waiting: waiting && (board.proof || waits.of > 0), unusual: !!board.unusual };
+  const views = VIEWS.filter(({ at }) => there[at]);
+  const view = views.find(({ at }) => at === query.get("view"))?.at ?? "";
+  /** The creation and the player that somebody follows stay in the address. */
+  const to = (at: string) => {
+    const next = new URLSearchParams(query);
+    if (at) next.set("view", at);
+    else next.delete("view");
+    return { search: next.size ? `?${next}` : "", hash };
+  };
   return (
     <Page
       title={board.title}
-      about={`Keeps ${keeps(board)}. ${board.order === "high" ? "More" : "Less"} is better.${board.public ? " Anybody with a public key of this app can read it." : ""}`}
+      about={`Keeps ${keeps(board)}. ${board.order === "high" ? "More" : "Less"} is better.${board.public ? " Anyone with a public key of this app can read it." : ""}`}
       action={
         <div className="row">
           {board.public && !board.creations && <Go to="share" icon={SIGN.share}>Share</Go>}
@@ -662,34 +685,32 @@ export function BoardPage() {
       {board.unchecked && (
         <div className="note">
           <Icon name="warning-circle" />
-          <p><b>Not checked.</b> The game sends these scores itself, so they can be faked.{may.manage && <> <Link to={`/app/${app.id}/players`}>Remove players that the game made</Link></>}</p>
+          <p><b>Not checked.</b> The game sends these scores itself, so they can be faked.{may.manage && <> <Link to={`/app/${app.id}/players?made`}>Remove players that the game made</Link></>}</p>
         </div>
       )}
-      {waiting && waits.of > 0 && (
+      {waiting && waits.of > 0 && view !== "waiting" && (
         <div className={waits.soon ? "note warn" : "note"}>
           <Icon name={waits.soon ? SIGN.warning : SIGN.waiting} />
-          <div className="stack tight">
-            <p>{waits.of === 1 ? "One score waits" : `${count(waits.of)} scores wait`} for your server.{waits.soon && <b> The oldest one is deleted within a day.</b>}</p>
-            <div><Button onClick={() => goToPart("waiting")}>Look at {waits.of === 1 ? "it" : "them"}</Button></div>
-          </div>
+          <p>{waits.of === 1 ? "One score waits" : `${count(waits.of)} scores wait`} for your server.{waits.soon && <b> The oldest one is deleted within a day.</b>} <Link to={to("waiting")} state={{ view: true }}>Look at {waits.of === 1 ? "it" : "them"}</Link></p>
         </div>
       )}
-      {!!board.unusual && marked > 0 && (
-        <div className="note">
-          <Icon name={SIGN.unusual} />
-          <div className="stack tight">
-            <p>{marked === 1 ? "One score is" : `${marked} scores are`} marked as unusual.</p>
-            <div><Button onClick={() => goToPart("unusual")}>Look at {marked === 1 ? "it" : "them"}</Button></div>
-          </div>
+      <div className="viewed">
+        <ViewLinks label="About this board" views={views} now={view} to={to} of={{ waiting: waits.of || undefined, unusual: marked || undefined }} />
+        <div className="view">
+          {view !== "waiting" && view !== "unusual" && view !== "rules" && (board.creations ? <PlacesOfCreation key={board.key} board={board} view={view} back={to("")} /> : <Places key={board.key} board={board} view={view} back={to("")} />)}
+          {/* These two are there from the start, because the numbers beside their links come from them. */}
+          {waiting && <div hidden={view !== "waiting"}><div className="view"><WaitingScores key={`waiting ${board.key}`} board={board} named={(period) => named(board, period)} onCount={setWaits} onMark={() => setTurn((n) => n + 1)} /></div></div>}
+          {!!board.unusual && <div hidden={view !== "unusual"}><div className="view"><UnusualScores key={`unusual ${board.key} ${turn}`} board={board} named={(period) => named(board, period)} onCount={setMarked} /></div></div>}
+          {view === "rules" && (
+            <div className="view">
+              <Part sign="docs" title="The rules of this board">
+                <Rules reads={board.reads} />
+                {change && <div><Go to="edit" icon={SIGN.change}>Change them</Go></div>}
+              </Part>
+            </div>
+          )}
         </div>
-      )}
-      {board.creations ? <PlacesOfCreation key={board.key} board={board} /> : <Places key={board.key} board={board} />}
-      {waiting && <WaitingScores key={`waiting ${board.key}`} board={board} named={(period) => named(board, period)} onCount={setWaits} onMark={() => setTurn((n) => n + 1)} />}
-      {!!board.unusual && <UnusualScores key={`unusual ${board.key} ${turn}`} board={board} named={(period) => named(board, period)} onCount={setMarked} />}
-      <details>
-        <summary>All the rules of this board</summary>
-        <Rules reads={board.reads} />
-      </details>
+      </div>
     </Page>
   );
 }
@@ -752,7 +773,8 @@ function useFound(path: string, body: string | null, beat: unknown) {
 type Shown = { query: string; top: Top; id: string; far?: Found };
 
 /** A board with a list for each creation shows one of them. Its code stands in the address, so that a link can name it. */
-function PlacesOfCreation({ board }: { board: BoardLine }) {
+type InView = { board: BoardLine; view: string; back: { search: string; hash: string } };
+function PlacesOfCreation({ board, view, back }: InView) {
   const { app } = useApp();
   const [query, setQuery] = useSearchParams();
   const creation = query.get("creation") ?? "";
@@ -766,7 +788,7 @@ function PlacesOfCreation({ board }: { board: BoardLine }) {
         <Button type="submit" disabled={!code || code === creation}>Show its list</Button>
       </form>
       {creation ? (
-        <Places key={creation} board={board} creation={creation} />
+        <Places key={creation} board={board} view={view} back={back} creation={creation} />
       ) : (
         <Empty sign="creation" title="A list for each creation">
           <p className="quiet">Every creation has places of its own here. Write its code above to see them. <Link to={`/app/${app.id}/creations`}>See the creations</Link></p>
@@ -776,7 +798,7 @@ function PlacesOfCreation({ board }: { board: BoardLine }) {
   );
 }
 
-function Places({ board, creation }: { board: BoardLine; creation?: string }) {
+function Places({ board, view, back, creation }: InView & { creation?: string }) {
   const { app, at } = useApp();
   const now = Date.now() + (app.ahead ?? 0); // A test app has a clock of its own.
   const present = periodAt(board, now);
@@ -787,6 +809,11 @@ function Places({ board, creation }: { board: BoardLine; creation?: string }) {
   const day = picked ?? present;
   const open = (period: string) => setDay(period === present ? undefined : period);
   const picker = useRef<HTMLDivElement>(null);
+  const opened = useRef(false); // A past list was opened from its view, so the keyboard goes on at the days.
+  useEffect(() => {
+    if (!view && opened.current) picker.current?.focus({ preventScroll: true });
+    opened.current = false;
+  }, [view]);
   const [typed, setTyped] = useState("");
   const [segment, setSegment] = useState("");
   const wrongSegment = typed !== "" && !/^[A-Za-z0-9_-]{1,32}$/.test(typed);
@@ -805,7 +832,8 @@ function Places({ board, creation }: { board: BoardLine; creation?: string }) {
   const setFollow = (id: string) => go({ hash: id && `#${encodeURIComponent(id)}` }, { replace: true });
 
   const [apart, setApart] = useState(false); // The followed player is not on the first page, so two reads take turns.
-  const top = useData<Top>(`${base}/top?${query}`, apart ? 10_000 : 5000);
+  const closed = !!board.archived && !passes; // No result comes in and none leaves, so one read is enough.
+  const top = useData<Top>(view ? null : `${base}/top?${query}`, closed ? undefined : apart ? 10_000 : 5000);
   const far = !!follow && !!top.data && !top.data.list.some(({ player }) => player === follow);
   if (far !== apart) setApart(far);
   const found = useFound(`${base}/find`, far ? JSON.stringify({ player: follow, period, segment: segment || undefined, creation }) : null, top.data);
@@ -829,7 +857,7 @@ function Places({ board, creation }: { board: BoardLine; creation?: string }) {
     const { list, next } = await page(from);
     setMore({ query, list: [...(below?.list ?? []), ...list], next, pages: (below?.pages ?? 0) + 1 });
     setReached(list.find(({ player }) => !lines.some((line) => line.player === player)) ?? list[0]);
-  });
+  }, null);
   const section = useRef<HTMLElement>(null);
   // "Show more" is gone after the last page, so the keyboard goes on at the first new line.
   const [reached, setReached] = useState<PlaceLine>(); // A line and not its id, so that each press counts.
@@ -849,12 +877,40 @@ function Places({ board, creation }: { board: BoardLine; creation?: string }) {
       setMore({ query, list: all, next: from, pages: below.pages });
     }
     setKept(live);
-  });
+  }, null);
   const from = below ? below.next : shown?.top.next;
   const empty = !!live && !live.top.list.length;
 
+  const which =
+    board.period === "once" ? (
+      <p className="when">
+        <b>{now < beginOf(board, day) ? "Not begun yet" : now < endOf(board, day) ? "On now" : "Over"}</b> <span className="quiet small">{named(board, day)}</span>
+      </p>
+    ) : passes ? (
+      <p className="when">
+        <b>{first(passes)}</b> <span className="quiet small">{top.data?.since ? `since ${dated(top.data.since, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} UTC` : "\u00a0"}</span>
+      </p>
+    ) : hasPeriods(board) && (
+      <div className="days" role="group" aria-label={`Which ${word}`} ref={picker} tabIndex={-1}>
+        <Button icon="arrow-left" aria-label="Earlier" disabled={isFirst(board, day)} onClick={() => step(-1)} />
+        <p aria-live="polite">
+          <b>{day !== present ? named(board, day) : day > dateOf(now) ? "The first season" : word === "day" ? "Today" : `This ${word}`}</b>
+          <span className="quiet small">{day === present ? named(board, day) : day > present ? "Not begun yet" : "Over"}{board.one_period && !isFirst(board, day) ? ` and the ${word} before` : ""}</span>
+        </p>
+        <Button icon="arrow-right" aria-label="Later" disabled={day >= last} onClick={() => step(1)} />
+      </div>
+    );
+  if (view)
+    return (
+      <div className="view" key={view}>
+        {view !== "past" && which && <div className="row which">{which}{segment && view === "spread" && <span className="quiet small">Only the segment <span className="mono">{segment}</span></span>}</div>}
+        {view === "teams" && <TeamsOfBoard key={period} board={board} base={base} period={period} />}
+        {view === "spread" && <Spread base={base} query={query} step={board.order === "high" ? -1 : 1} shown={board.shown} every={closed ? undefined : 30_000} />}
+        {view === "past" && <Past board={board} base={base} before={present} open={day} onOpen={(period) => (open(period), (opened.current = true), go(back, { state: { view: true } }))} />}
+      </div>
+    );
   return (
-    <>
+    <div className="view">
       <Perch
         query={query}
         board={board}
@@ -865,26 +921,7 @@ function Places({ board, creation }: { board: BoardLine; creation?: string }) {
         refused={refused}
         refuse={refuse}
         found={found}
-        side={
-          board.period === "once" ? (
-            <p className="when">
-              <b>{now < beginOf(board, day) ? "Not begun yet" : now < endOf(board, day) ? "On now" : "Over"}</b> <span className="quiet small">{named(board, day)}</span>
-            </p>
-          ) : passes ? (
-            <p className="when">
-              <b>{first(passes)}</b> <span className="quiet small">{top.data?.since ? `since ${dated(top.data.since, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} UTC` : "\u00a0"}</span>
-            </p>
-          ) : hasPeriods(board) && (
-            <div className="days" role="group" aria-label={`Which ${word}`} ref={picker} tabIndex={-1}>
-              <Button icon="arrow-left" aria-label="Earlier" disabled={isFirst(board, day)} onClick={() => step(-1)} />
-              <p aria-live="polite">
-                <b>{day !== present ? named(board, day) : day > dateOf(now) ? "The first season" : word === "day" ? "Today" : `This ${word}`}</b>
-                <span className="quiet small">{day === present ? named(board, day) : day > present ? "Not begun yet" : "Over"}{board.one_period && !isFirst(board, day) ? ` and the ${word} before` : ""}</span>
-              </p>
-              <Button icon="arrow-right" aria-label="Later" disabled={day >= last} onClick={() => step(1)} />
-            </div>
-          )
-        }
+        side={which}
         segment={
           board.segment && (
             <form className="segment" onSubmit={(e) => (e.preventDefault(), wrongSegment || setSegment(typed))}>
@@ -904,7 +941,7 @@ function Places({ board, creation }: { board: BoardLine; creation?: string }) {
               ) : board.proof ? (
                 <p className="quiet">The list fills when your server says yes to a score that your game sent.</p>
               ) : board.unchecked ? (
-                <p className="quiet">The list fills as your game sends scores with a <Link to={`/app/${app.id}/keys`}>public key</Link>.</p>
+                <p className="quiet">The list fills as your game sends scores with a <Link to={`/app/${app.id}/keys/public`}>public key</Link>.</p>
               ) : (
                 <>
                   <p className="quiet">The list fills as your server sends results. This call sends one, and it counts.</p>
@@ -936,21 +973,16 @@ function Places({ board, creation }: { board: BoardLine; creation?: string }) {
               {from && <div><Button {...next.button} onClick={() => next.act(from)}>Show more</Button></div>}
               {next.problem && <Trouble problem={next.problem} />}
               {app.may.clear && (
-                <div className="stack tight">
-                  <div>
-                    <ExportButton href={`${base}/csv?${query}`}>Save this list as CSV</ExportButton>
-                  </div>
-                  <p className="quiet small">For a spreadsheet, with every player on the list. It holds your player ids, so keep it safe.</p>
+                <div className="row">
+                  <ExportButton href={`${base}/csv?${query}`}>Save this list as CSV</ExportButton>
+                  <p className="quiet small">Every player on it, with your player IDs, so keep it safe.</p>
                 </div>
               )}
             </section>
           )
         }
       </Loaded>
-      {board.teams && <TeamsOfBoard key={period} board={board} base={base} period={period} />}
-      {board.buckets && <Spread base={base} query={query} step={board.order === "high" ? -1 : 1} shown={board.shown} />}
-      {hasPeriods(board) && board.period !== "once" && <Past board={board} base={base} before={present} open={day} onOpen={(period) => (open(period), picker.current?.focus({ preventScroll: true }), picker.current?.scrollIntoView({ block: "nearest" }))} />}
-    </>
+    </div>
   );
 }
 
@@ -1031,7 +1063,7 @@ function Perch({ query, board, live, birds, follow, onFollow, refused, refuse, f
 }
 const far = ({ top }: Shown, id: string) => !top.list.some(({ player }) => player === id);
 
-/** The periods that are over and hold entries, the newest first. Each one opens in the list above. */
+/** The periods that are over and hold entries, the newest first. Each one opens in the ranking. */
 function Past({ board, base, before, open, onOpen }: { board: BoardLine; base: string; before: string; open: string; onOpen: (period: string) => void }) {
   const pages = usePaged((from) => `${base}/periods?limit=12${from ? `&from=${from}` : ""}`, ({ periods }: Periods) => periods, ({ period }) => period);
   return (
@@ -1052,7 +1084,7 @@ function Past({ board, base, before, open, onOpen }: { board: BoardLine; base: s
                         </span>
                       </p>
                       {period === open ? (
-                        <State is="good">shown above</State>
+                        <State is="good">open now</State>
                       ) : (
                         <Button onClick={() => onOpen(period)}>
                           Open<span className="sr"> {named(board, period)}</span>
@@ -1062,7 +1094,7 @@ function Past({ board, base, before, open, onOpen }: { board: BoardLine; base: s
                   ))}
                 </ul>
               ) : (
-                !pages.from(data) && <p className="quiet">No {board.period} before this one has a result. When one ends, it stands here.</p>
+                !pages.from(data) && <p className="quiet">No {board.period} before this one has a result. When one ends, you find it here.</p>
               )}
               {pages.foot(data)}
             </>
@@ -1082,8 +1114,8 @@ function withGaps(buckets: Buckets["buckets"], step: 1 | -1) {
   return Array.from({ length: size }, (_, i) => ({ score: first + i * step, count: known.get(first + i * step) ?? 0 }));
 }
 
-function Spread({ base, query, step, shown }: { base: string; query: string; step: 1 | -1; shown: BoardLine["shown"] }) {
-  const buckets = useData<Buckets>(`${base}/buckets?${query}`, 30_000);
+function Spread({ base, query, step, shown, every }: { every?: number; base: string; query: string; step: 1 | -1; shown: BoardLine["shown"] }) {
+  const buckets = useData<Buckets>(`${base}/buckets?${query}`, every);
   return (
     <Part sign="limit" title="How many players have each score">
       <Loaded from={buckets} height="14rem">

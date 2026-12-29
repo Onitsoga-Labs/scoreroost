@@ -3,7 +3,7 @@ import type { Counted, Replayed, Rewards, SavedRewards } from "../worker/contrac
 import { useApp } from "./app";
 import { api, useAct } from "./api";
 import type { Kind } from "./reward-kit";
-import { Button, Part, Wrong, count } from "./ui";
+import { Button, Fold, Part, Wrong, count } from "./ui";
 
 /*
  * What an edit would change: the last events of the log, counted with the setup of now and with the draft. Counts only, and nothing is saved.
@@ -66,7 +66,7 @@ export function Replay({ kind, item, data }: { kind: Kind; item: object | null; 
   const run = useAct(async () => {
     const answer = await api<SavedRewards & { replay: Replayed }>(`${at}/setup`, { method: "POST", body: { [kind]: [item], check: true, replay: true } });
     setSaid(answer.replay);
-  });
+  }, null);
   // The draft's own title wins: it may be new.
   const title = (list: "currencies" | "goals" | "rules" | "streaks", key: string) =>
     (kind === list && (item as { key?: string } | null)?.key === key ? (item as { title: string }).title : data[list].find((one) => one.key === key)?.title) ?? key;
@@ -74,15 +74,15 @@ export function Replay({ kind, item, data }: { kind: Kind; item: object | null; 
   const [moved, same] = [rows.filter(({ by }) => by), rows.filter(({ by }) => !by)];
   return (
     <Part sign="again" title="What would change">
-      <p className="quiet">
-        We count the last events of your log again, 100 at most, from the last 7 days. Made-up players do them once with your setup as it is and once with this change. Nothing is saved. It
-        counts against today's limit, and stops when half of that is used.
-      </p>
+      <p className="quiet">Try this change on the last events of your log. Nothing is saved.</p>
       <div>
         <Button icon="arrows-clockwise" {...run.button} disabled={!item} onClick={run.act}>
           {said ? "Count again" : "Count the last events"}
         </Button>
       </div>
+      <Fold title="How this works">
+        <p className="quiet small">We take 100 events at most, from the last 7 days. Made-up players do them once with your setup as it is, and once with this change. It counts against today's limit, and stops when half of that is used.</p>
+      </Fold>
       {run.problem && <Wrong>{run.problem.message}</Wrong>}
       <div role="status" className="stack">
         {said && !said.events && <p>Your log has no counted event from the last 7 days, so there is nothing to compare. Send an event, then count again.</p>}

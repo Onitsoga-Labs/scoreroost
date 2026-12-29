@@ -8,20 +8,20 @@ import { Words, useApp } from "./app";
 import { api, useAct, useCheck, useData } from "./api";
 import { ExportButton } from "./copies";
 import { Rules } from "./boards";
-import { Lines, MADE_UP, Seek, type Typed, bodyOf, playersAt } from "./players";
+import { Beside, Lines, MADE_UP, Seek, lookFor, playersAt } from "./players";
 import { Need } from "./privacy";
 import { useNames } from "./reward-kit";
 import { Conditions, complete, unwritten } from "./rule-form";
-import { Gone, SaveRow, SignedInPick, SourcePick, arrive, sourceName, usePaged, useSources, useWays, wanted } from "./shared";
+import { Gone, SaveRow as MakeRow, SignedInPick, SourcePick, arrive, sourceName, usePaged, useSources, useWays, wanted } from "./shared";
 import { type When as Condition, fromCondition, namesOfPlayer, toCondition } from "./setup-form";
-import { Button, Empty, Go, Loaded, Page, Sign, State, When, Wrong, count, useTell } from "./ui";
+import { SaveRow, useUnsaved } from "./unsaved";
+import { Button, Empty, Fold, Go, Loaded, Page, Sign, State, When, Wrong, count } from "./ui";
 
 /* Player segments: groups of players by a condition. Everybody in the studio sees how many are in one. Who they are is for whoever may take data out. */
 
 
 export function SegmentList() {
   const { app, at } = useApp();
-  const tell = useTell();
   const live = app.status === "live";
   const makes = app.may.boards && live;
   const list = useData<Segments>(`${at}/segments`);
@@ -29,48 +29,44 @@ export function SegmentList() {
   const recount = useAct(async () => {
     const said = await api<Segments>(`${at}/segments/count`, { method: "POST", body: {} });
     await list.reload();
-    const fresh = said.segments.some(({ segment, counted_at }) => counted_at !== made.find((one) => one.segment === segment)?.counted_at);
-    tell(fresh ? "The players are counted." : "Each size is less than an hour old, so it stays.");
-  });
+    return said.segments.some(({ segment, counted_at }) => counted_at !== made.find((one) => one.segment === segment)?.counted_at);
+  }, (fresh) => (fresh ? "The players are counted." : "Each size is less than an hour old, so it stays."));
   return (
     <Page
       title="Player segments"
-      about="Groups of players that you describe with a condition. Count them, or give them something else with a rule or a value of live config."
-      action={
-        <div className="row">
-          <Go to={`/app/${app.id}/players`} icon="arrow-left">Players</Go>
-          {makes && made.length > 0 && made.length < MOST_SEGMENTS && <Go to="+new" icon="plus">New segment</Go>}
-        </div>
-      }
+      about="Groups of players by a condition. Count one, or treat it differently with a rule or live config."
+      action={makes && made.length > 0 && made.length < MOST_SEGMENTS && <Go to="+new" kind="main" icon="plus">New segment</Go>}
     >
-      <Loaded from={list} height="18rem">
-        {({ segments }) =>
-          segments.length ? (
-            <div className="stack wide">
-              <Need of="segments" />
-              <ul className="holds">{segments.map((one) => <Line key={one.segment} one={one} change={makes} />)}</ul>
-              {makes && segments.some(({ off }) => !off) && (
-                <div className="stack">
-                  <div><Button icon="arrows-clockwise" {...recount.button} onClick={recount.act}>Count the players</Button></div>
-                  {recount.problem && <Wrong>{recount.problem.message}</Wrong>}
-                  <p className="quiet small">A count reads all players of the app, and that uses some of your Cloudflare plan. A size from the last hour is not counted again.</p>
-                </div>
-              )}
-              <p className="quiet small">
-                {segments.length} of {MOST_SEGMENTS} segments.
-                {segments.length >= MOST_SEGMENTS && makes && " A segment cannot be removed. Turn one off, or change one that you no longer need."}
-                {!makes && ` ${app.may.boards ? "This app takes no change now." : `A member, an admin or an owner of ${app.workspace.name} can change and count them.`}`}
-              </p>
-            </div>
-          ) : (
-            <Empty sign="players" title="No segment yet">
-              <p className="quiet">A segment is a named group, such as everyone with more than 100 coins who was away for 14 days. A rule can then give them a welcome back.</p>
-              <Need of="segments" />
-              {makes ? <div><Go to="+new" kind="main" icon="plus">New segment</Go></div> : <p className="quiet">{app.may.boards ? "This app takes no change now." : `A member, an admin or an owner of ${app.workspace.name} can make one.`}</p>}
-            </Empty>
-          )
-        }
-      </Loaded>
+      <Beside now="segments">
+        <Loaded from={list} height="18rem">
+          {({ segments }) =>
+            segments.length ? (
+              <div className="stack wide">
+                <ul className="holds">{segments.map((one) => <Line key={one.segment} one={one} change={makes} />)}</ul>
+                {makes && segments.some(({ off }) => !off) && (
+                  <div className="stack tight">
+                    <div><Button icon="arrows-clockwise" {...recount.button} onClick={recount.act}>Count the players</Button></div>
+                    {recount.problem && <Wrong>{recount.problem.message}</Wrong>}
+                    <p className="quiet small">It reads every player, which uses some of your Cloudflare plan. A size from the last hour stays.</p>
+                  </div>
+                )}
+                <Need of="segments" />
+                <p className="quiet small">
+                  {segments.length} of {MOST_SEGMENTS} segments.
+                  {segments.length >= MOST_SEGMENTS && makes && " A segment cannot be removed. Turn one off, or change one that you no longer need."}
+                  {!makes && ` ${app.may.boards ? "This app takes no change now." : `A member, an admin or an owner of ${app.workspace.name} can change and count them.`}`}
+                </p>
+              </div>
+            ) : (
+              <Empty sign="players" title="No segment yet">
+                <p className="quiet">A segment is a named group, such as everyone with more than 100 coins who was away for 14 days. A rule can then give them a welcome back.</p>
+                <Need of="segments" />
+                {makes ? <div><Go to="+new" kind="main" icon="plus">New segment</Go></div> : <p className="quiet">{app.may.boards ? "This app takes no change now." : `A member, an admin or an owner of ${app.workspace.name} can make one.`}</p>}
+              </Empty>
+            )
+          }
+        </Loaded>
+      </Beside>
     </Page>
   );
 }
@@ -139,11 +135,11 @@ function Members({ one }: { one: Segments["segments"][number] }) {
   const pages = usePaged((from) => playersAt(`${path}/players`, { source, signed_in: by, from }), ({ players }: PlayerList) => players, ({ player }) => player);
   const sources = useSources(pages.first.data);
   const ways = useWays(pages.first.data);
-  const [typed, setTyped] = useState<Typed>({ by: "name", text: "" });
+  const [typed, setTyped] = useState("");
   const [found, setFound] = useState<PlayersFound>();
-  const box = useRef<HTMLDivElement>(null);
-  const find = useAct(async (wanted: Typed) => setFound(await api<PlayersFound>(`${path}/find`, { method: "POST", body: bodyOf(wanted) })));
-  const type = (next: Typed) => (setTyped(next), setFound(undefined), find.clear()); // Once the person types on, the answer is about another text.
+  const box = useRef<HTMLFormElement>(null);
+  const find = useAct(async (text: string) => setFound((await lookFor(`${path}/find`, text)) as PlayersFound), null); // This search has no answer for one player alone.
+  const type = (next: string) => (setTyped(next), setFound(undefined), find.clear()); // Once the person types on, the answer is about another text.
   return (
     <Page
       logo={<Sign of="players" />}
@@ -153,23 +149,25 @@ function Members({ one }: { one: Segments["segments"][number] }) {
     >
       <div className="stack wide">
         <Size of={one} />
-        <Seek ref={box} typed={typed} onType={type} onFind={find.act} doing={find.button} readOnly={find.busy} />
+        <Seek ref={box} text={typed} onType={type} onFind={find.act} doing={find.button} readOnly={find.busy} />
         {find.problem && <Wrong>{find.problem.message}</Wrong>}
         {found ? (
           <div className="stack">
             <p className="quiet" role="status">
               {found.more ? "More than 50 players of this app fit, so this list can miss some. Type more letters."
-              : !found.players.length ? (typed.by === "name" ? `Nobody in this segment has a name that starts like this. ${MADE_UP}` : "Nobody in this segment has an ID that starts like this. Capital letters count.")
+              : !found.players.length ? `Nobody in this segment has a name or an ID that starts like this. ${MADE_UP}`
               : found.players.length === 1 ? "One player in this segment fits."
               : `${count(found.players.length)} players in this segment fit.`}
             </p>
             <Lines list={found.players} />
-            <div><Button onClick={() => (type({ by: "name", text: "" }), box.current!.querySelector("input")!.focus())}>Show everyone</Button></div>
+            <div><Button onClick={() => (type(""), box.current!.querySelector("input")!.focus())}>Show everyone</Button></div>
           </div>
         ) : (
           <>
-            <SignedInPick ways={ways} value={by} onChange={setBy} />
-            <SourcePick sources={sources} least={2} value={source} onChange={setSource} />
+            <div className="p-filters">
+              <SignedInPick ways={ways} value={by} onChange={setBy} />
+              <SourcePick sources={sources} least={2} value={source} onChange={setSource} />
+            </div>
             <Loaded from={pages.first} height="18rem">
               {(data) => {
                 const players = pages.list(data);
@@ -178,7 +176,7 @@ function Members({ one }: { one: Segments["segments"][number] }) {
                     {!players.length && <p className="quiet" role="status">{pages.from(data) ? "Nobody yet among the newest players. Press Show more to look at older ones." : by ? `This segment has no player ${wanted(by, source)}.` : source ? `Nobody in this segment has played on ${sourceName(partsOf(source))}.` : "Nobody is in this segment now."}</p>}
                     <Lines list={players} rows={pages.rows} />
                     {pages.foot(data)}
-                    <p className="quiet small">The newest players come first. This list is worked out when you open it, so it can differ from the last count. Players who said no to segments aren't in it.</p>
+                    <Fold title="Who is in this list"><p className="quiet small">The newest players come first. This list is worked out when you open it, so it can differ from the last count. Players who said no to segments aren't in it.</p></Fold>
                   </div>
                 );
               }}
@@ -211,7 +209,6 @@ export function EditSegment() {
 function Form({ old, data }: { old?: SegmentLine; data: Rewards }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const names = useNames(data.segments, old, "Only your studio sees it.", "Nobody is in it then. A rule sees 0 for every player, and live config gives them the usual value.");
   // Null: a condition that came over the API, deeper than this form shows.
   const [shape] = useState(() => fromCondition(old?.when ?? null));
@@ -228,15 +225,15 @@ function Form({ old, data }: { old?: SegmentLine; data: Rewards }) {
   const back = `/app/${app.id}/players/segments`;
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { segments: [item], check: false } });
-    tell(`The segment is ${old ? "saved" : "made"}.`);
     go(`${back}#segment-${item!.key}`);
-  });
+  }, () => (old ? `The changes to ${item!.title} are saved.` : `${item!.title} is ready. Count its players next.`));
+  useUnsaved(!old && (!!names.title || when.rows.some((row) => !unwritten(row))));
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (item && !same && !refused) save.act();
   };
   return (
-    <Page logo={<Sign of="players" />} title={old ? `Change ${old.title}` : "New segment"}>
+    <Page logo={<Sign of="players" />} title={old ? `Change ${old.title}` : "New segment"} action={old && <Go to={back} icon="arrow-left">Player segments</Go>}>
       <form className="sheet under-form" onSubmit={submit}>
         <div className="stack wide">
           <Need of="segments" />
@@ -257,7 +254,8 @@ function Form({ old, data }: { old?: SegmentLine; data: Rewards }) {
           <div aria-live="polite">{refused ? <Wrong>{refused}</Wrong> : reads ? <Rules reads={reads} /> : <p className="quiet">{lacks} Then you read here who is in it.</p>}</div>
           {reads && !refused && lacks && <p role="status">{lacks}</p>}
           {old && item && !same && <p className="quiet small">A change forgets the size, so count again after it.</p>}
-          <SaveRow save={save} disabled={!item || same || !!refused} back={back}>{old ? "Save the segment" : "Make the segment"}</SaveRow>
+          {old && save.problem && <Wrong>{save.problem.message}</Wrong>}
+          {old ? <SaveRow dirty={!same} {...save.button} disabled={!item || !!refused}>Save the segment</SaveRow> : <MakeRow save={save} disabled={!item || !!refused} back={back}>Make the segment</MakeRow>}
         </aside>
       </form>
     </Page>

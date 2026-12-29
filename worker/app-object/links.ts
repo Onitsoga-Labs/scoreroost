@@ -6,7 +6,7 @@ import { HOUR } from "./day";
 import { type FriendsOf, type Person, isGame, mine, personOf, sideOf } from "./friends";
 import { groupsOf, restoreGroups } from "./groups";
 import { parsed } from "./inbox";
-import { no, partCall } from "./made";
+import { REPEATED, isUsed, no, partCall } from "./made";
 import { queue } from "./outbox";
 import { type PartLife, type Whole, partOf } from "./parts";
 import { callerOf, freely, isBlocked } from "./play-invites";
@@ -93,7 +93,9 @@ export function useLink(store: Store, who: FriendsOf, code: string, budget: Room
     referredOf(store, owner.number) < most &&
     store.all("SELECT 1 FROM player WHERE number = ? AND created > ?", me.number, now - INVITE_LINKS.new_hours * HOUR).length > 0 &&
     store.all<{ n: number }>("SELECT count(*) AS n FROM referral WHERE other = ? AND done IS NULL AND ends > ?", owner.number, now)[0]!.n < INVITE_LINKS.waiting;
-  return partCall(store, budget, "invites", callerOf(who, me), now, () => {
+  const by = callerOf(who, me);
+  if (!counts && isUsed(store, budget, "invites", by, now, REPEATED)) return { ...said, referral: false }; // Nobody counts for it, so it is only not written down.
+  return partCall(store, budget, "invites", by, now, () => {
     store.all("UPDATE invite_link SET taken = taken + 1 WHERE code = ?", code);
     if (counts) store.all("INSERT INTO referral (player, other, ends) VALUES (?, ?, ?)", me.number, owner.number, now + INVITE_LINKS.wait_days * DAY);
     return { ...said, referral: counts };

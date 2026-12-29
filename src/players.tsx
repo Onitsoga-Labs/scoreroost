@@ -1,14 +1,14 @@
-import { type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router";
-import { DAY } from "../worker/app-object/day";
+import { type ReactNode, type Ref, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
+import { DAY, dateOf } from "../worker/app-object/day";
 import { formatScore, nth } from "../worker/app-object/format";
 import { birdName } from "../worker/bird-name";
 import type { BoardLine, EventLine, Found, NameDecided, NameKept, PlayerInfo, PlayerLine, PlayerList, RefusedNames, RemovedMade, ReportedNames, Rewards, PlayersFound } from "../worker/contract";
 import { EMPTY_MADE_DAYS } from "../worker/end-dates";
 import { partsOf } from "../worker/listing-words";
-import { MOST_PLAYERS } from "../worker/numbers";
+import { MOST_PLAYERS, idForm } from "../worker/numbers";
 import { Words, short, useApp, why } from "./app";
-import { api, download, useAct, useData } from "./api";
+import { api, download, isProblem, useAct, useData } from "./api";
 import { useHashId } from "./boards";
 import { Did, FROM_SERVER, MOST_KEPT, codesOf, fixOf, kindsOf, sentByGame, sinceMidnight, testDay } from "./events";
 import { NamesCheck } from "./checks";
@@ -30,107 +30,141 @@ import { useApps } from "./shell";
 import { OWN_LOGIN, SignedIn, SignedInPick, SourcePick, WAYS, sourceName, usePaged, usePost, useSources, useWays, wanted as peopleIn } from "./shared";
 import { SocialOf } from "./social";
 import { useOtherApps } from "./studio";
-import { Ask, Button, Code, Empty, Field, Go, Icon, Id, Loaded, Named, Page, Part, Pick, Signed, Stage, State, Switch, Trouble, When, Wire, Wrong, count, inKb, focusIt, goTo, useTell } from "./ui";
+import { tell } from "./tell";
+import { Ask, Button, Code, Empty, Field, Fold, Icon, Id, Loaded, Named, Page, Part, Pick, Signed, Stage, State, Switch, Trouble, ViewLinks, When, Wire, Wrong, count, inKb, focusIt, goTo } from "./ui";
+import type { View } from "./views";
 import "./player.css";
 
-/** What the person looks for. Only one of the two fields has a text, so nobody wonders which one counts. */
-export type Typed = { by: "name" | "player"; text: string };
-const NOTHING: Typed = { by: "name", text: "" };
-export const bodyOf = ({ by, text }: Typed) => ({ [by]: text.trim() });
-/** A search by name and one by id, beside each other. `large` while they are the question of the page. `doing`: what the button of the search shows that runs. */
-export function Seek({ typed, onType, onFind, large, doing, readOnly, ref }: { ref?: Ref<HTMLDivElement>; typed: Typed; onType: (typed: Typed) => void; onFind: (typed: Typed) => void; large?: boolean; doing?: object; readOnly?: boolean }) {
-  const one = (by: Typed["by"], label: string, hint: string) => {
-    const text = typed.by === by ? typed.text : "";
-    return (
-      <form className="ask" onSubmit={(e) => (e.preventDefault(), text.trim() && onFind({ by, text: text.trim() }))}>
-        <Field label={label} hint={large ? hint : undefined} className={by === "player" ? "mono" : ""} value={text} onChange={(text) => onType({ by, text })} readOnly={readOnly} autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search" />
-        <Button type="submit" icon="magnifying-glass" aria-label={`Find by ${label.toLowerCase()}`} {...(typed.by === by ? doing : {})} disabled={!text.trim()}>Find</Button>
-      </form>
-    );
-  };
+const WHO: View[] = [
+  { at: "", label: "Players", sign: "players", also: "" },
+  { at: "teams", label: "Teams", sign: "team", also: "" },
+  { at: "segments", label: "Segments", sign: "limit", also: "" },
+];
+/** The three lists of people: all players, the teams and the segments. Teams are there only where a board counts for them. */
+export function Beside({ now, children }: { now: "" | "teams" | "segments"; children: ReactNode }) {
+  const { app } = useApp();
+  const base = `/app/${app.id}/players`;
   return (
-    <div ref={ref} className={`p-seek ${large ? "large" : ""}`}>
-      {one("name", "Name", "The first letters are enough.")}
-      {one("player", "Player ID", "The start is enough. Capital letters count.")}
+    <div className="viewed">
+      <ViewLinks label="Players, teams and segments" views={WHO.filter(({ at }) => at !== "teams" || now === at || app.boards.some(({ teams }) => teams))} now={now} to={(at) => (at ? `${base}/${at}` : base)} />
+      <div className="view">{children}</div>
     </div>
   );
 }
 
-/** One player by id. The id stands after the # of the address, which a browser never sends. */
+const NAME = /^[^@.:/\r\n]{1,40}$/u; // As the server takes it.
+const ID = idForm(128);
+const NOBODY: PlayersFound = { players: [], more: false };
+/** Looks for a text as a name and as an ID at once. Who has exactly this ID is the answer alone. */
+export async function lookFor(path: string, text: string): Promise<PlayerInfo | PlayersFound> {
+  const ask = (body: object) =>
+    api<PlayerInfo | PlayersFound>(path, { method: "POST", body }).catch((problem) => {
+      if (isProblem(problem) && problem.code === "no_player") return NOBODY;
+      throw problem;
+    });
+  const [byId, byName] = await Promise.all([ID.test(text) ? ask({ player: text }) : NOBODY, NAME.test(text) ? ask({ name: text }) : NOBODY]);
+  if (!("players" in byId) || byId.old_id) return byId;
+  const { players, more } = byName as PlayersFound;
+  return { players: [...players, ...byId.players.filter(({ player }) => !players.some((one) => one.player === player))], more: more || byId.more };
+}
+/** The one search for players. `doing`: what its button shows while it runs. */
+export const Seek = ({ text, onType, onFind, doing, readOnly, ref }: { ref?: Ref<HTMLFormElement>; text: string; onType: (text: string) => void; onFind: (text: string) => void; doing?: object; readOnly?: boolean }) => (
+  <form ref={ref} className="ask p-seek" onSubmit={(e) => (e.preventDefault(), text.trim() && onFind(text.trim()))}>
+    <Field label="Find a player" hint="By name or player ID. The start is enough. In an ID, capital letters count." value={text} onChange={onType} readOnly={readOnly} autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search" />
+    <Button type="submit" icon="magnifying-glass" {...doing} disabled={!text.trim()}>Find</Button>
+  </form>
+);
+
+/** All players, or the one whose id stands after the # of the address, which a browser never sends. */
 export function Players() {
   const { app, at } = useApp();
   const go = useNavigate();
   const { id: asked, refused, refuse } = useHashId();
-  const played = useSearchParams()[0].has("played"); // From the number on the home page: the list is what the person came for.
-  const [typed, setTyped] = useState<Typed>({ by: "player", text: asked });
+  const [query] = useSearchParams();
+  const played = query.has("played"); // From the number on the home page: the list is what the person came for.
+  const moved = useLocation().state?.view; // From Teams or Segments, where the keyboard stays on the link.
+  const [typed, setTyped] = useState(asked);
   const [turn, setTurn] = useState(0);
-  const [named, setNamed] = useState<PlayersFound & { of: string }>(); // What a search by name found. It stays under a player that was opened from it, so the way back leads to it.
+  const [named, setNamed] = useState<PlayersFound & { of: string }>(); // What the last search found. It stays under a player that was opened from it, so the way back leads to it.
   // A deleted player whom the other games can have too. It stays until the next search, because the developer has something left to do.
   const [also, setAlso] = useState<Gone>();
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLFormElement>(null);
   const focus = () => box.current!.querySelector("input")!.focus({ preventScroll: true });
-  useEffect(() => setTyped(asked ? { by: "player", text: asked } : named ? { by: "name", text: named.of } : NOTHING), [asked]);
-  useEffect(() => void (asked || also || named || played || focus()), [asked]);
+  useEffect(() => setTyped(asked || (named?.of ?? "")), [asked]);
+  useEffect(() => void (asked || also || named || played || moved || query.has("made") || focus()), [asked]);
   const open = (player: string) => {
     if (player === asked) setTurn(turn + 1); // The same address again, so nothing else would start the search.
     else go(`#${encodeURIComponent(player)}`);
   };
-  const find = useAct(async (wanted: Typed) => {
+  const find = useAct(async (text: string) => {
     setAlso(undefined);
     setNamed(undefined);
-    if (wanted.by === "player") return open(wanted.text);
-    const said = await api<PlayersFound>(`${at}/players/find`, { method: "POST", body: bodyOf(wanted) });
-    // Only the whole name opens its player. A beginning can be somebody else's, also when it fits only one.
+    const said = await lookFor(`${at}/players/find`, text);
+    if (!("players" in said)) return open(said.player);
+    // Only the whole name opens its player. A beginning can be somebody else's, even if it fits only one.
     const [one] = said.players;
-    if (said.players.length === 1 && [one!.name, `${one!.name}#${one!.tag}`].some((name) => name?.toLowerCase() === wanted.text.toLowerCase())) return open(one!.player);
-    setNamed({ ...said, of: wanted.text });
+    if (said.players.length === 1 && [one!.name, `${one!.name}#${one!.tag}`].some((name) => name?.toLowerCase() === text.toLowerCase())) return open(one!.player);
+    setNamed({ ...said, of: text });
     if (asked) go("#");
-  });
-  const type = (next: Typed) => {
+  }, null);
+  const type = (next: string) => {
     find.clear();
-    setTyped(refuse(next.text) ? NOTHING : next);
+    setTyped(refuse(next) ? "" : next);
     if (!asked) setNamed(undefined); // The answer was about another text.
   };
-  return (
-    <Page
-      title="Players"
-      about={!asked && "Find a player by name or by ID, or pick one from the list."}
-      action={<Seek ref={box} typed={typed} onType={type} onFind={find.act} large={!asked} doing={find.button} readOnly={find.busy} />}
-    >
+  const seek = <Seek ref={box} text={typed} onType={type} onFind={find.act} doing={find.button} readOnly={find.busy} />;
+  const problems = (
+    <>
       {find.problem && <Wrong>{find.problem.message}</Wrong>}
       {refused && <Wrong>{SECRET_REFUSED}</Wrong>}
-      {also && !asked && (
-        <div className="note warn" ref={focusIt} tabIndex={-1}>
-          <Icon name="warning-circle" />
-          <Elsewhere of={also} />
+    </>
+  );
+  if (asked)
+    return (
+      <Page title="Player" action={<Button icon="arrow-left" onClick={() => go("#")}>{named ? "What you found" : "All players"}</Button>}>
+        {seek}
+        {problems}
+        {/* Each search is a new one, so that a late answer cannot show one player under the id of another. */}
+        <Player key={`${turn} ${asked}`} id={asked} onAlso={setAlso} onGone={() => setNamed(undefined)} />
+      </Page>
+    );
+  return (
+    <Page title="Players" about="Everyone who plays your game. Open one to see their scores, or to help them.">
+      <Beside now="">
+        {!played && <Reported />}
+        {!played && <Refused key={app.reported} />} {/* A name that was refused just above is in it at once. */}
+        {also && (
+          <div className="note warn" ref={focusIt} tabIndex={-1}>
+            <Icon name="warning-circle" />
+            <Elsewhere of={also} />
+          </div>
+        )}
+        <div className="stack">
+          {seek}
+          {problems}
         </div>
-      )}
-      {/* Each search is a new one, so that a late answer cannot show one player under the id of another. */}
-      {asked ? <Player key={`${turn} ${asked}`} id={asked} onAlso={setAlso} onGone={() => setNamed(undefined)} />
-      : named ? (
-        <Part sign="players" title={`Names that start with “${named.of}”`}>
-          <p className="quiet" role="status">{named.players.length ? foundWords(named, "name") : `Nobody in this app has a name that starts like this. ${MADE_UP}`}</p>
-          <Lines list={named.players} />
-          <div><Button onClick={() => (type(NOTHING), focus())}>Show everyone</Button></div>
-        </Part>
-      ) : (
-        <>
-          {!played && <Reported />}
-          {!played && <Refused key={app.reported} />} {/* A name that was refused just above is in it at once. */}
-          <Newest typed={typed.text.trim()} />
-          {!played && <Seen typed={typed.text.trim()} />}
-          <NamesCheck />
-          {app.boards.some(({ teams }) => teams) && <Part sign="team" title="Teams"><p className="quiet">Players of this app can be in a team.</p><div><Go to="teams">See the teams</Go></div></Part>}
-          <Part sign="players" title="Player segments"><p className="quiet">Name a group of players by a condition, such as everyone who was away for 14 days. Then count them, or treat them differently.</p><div><Go to="segments">See the segments</Go></div></Part>
-          {app.may.clear && <MadeByGame />}
-        </>
-      )}
+        {named ? (
+          <Part sign="players" title={`Players for “${named.of}”`}>
+            <p className="quiet" role="status">{foundWords(named)}</p>
+            <Lines list={named.players} />
+            <div><Button onClick={() => (type(""), focus())}>Show everyone</Button></div>
+          </Part>
+        ) : (
+          <>
+            <Newest typed={typed.trim()} />
+            <NamesCheck />
+            {app.may.clear && <MadeByGame open={query.has("made")} />}
+          </>
+        )}
+      </Beside>
     </Page>
   );
 }
 
 type Deleted = { studio?: true; sign_ins?: string[]; purchase_marks?: number; matches_pending?: true };
 type Gone = Deleted & { player: string };
+const COPIED = "The copy of this player's data is downloaded.";
+const DELETED = "The player is deleted, with all their scores.";
 const says = ({ studio, sign_ins, purchase_marks, matches_pending }: Deleted) => !!(studio || sign_ins || purchase_marks || matches_pending);
 /** What is left to do after a deletion, and what stays. The ids of joined sign-ins are told only now, so they stay on the page. */
 const Elsewhere = ({ of: { player, studio, sign_ins: ids, purchase_marks: marks, matches_pending } }: { of: Gone }) => (
@@ -148,42 +182,40 @@ const Elsewhere = ({ of: { player, studio, sign_ins: ids, purchase_marks: marks,
 
 /** All that is left to do for a player while the studio is stopped: what they have a right to. The other pages of the app are closed. */
 export function ClosedPlayers({ at, studio }: { at: string; studio: string }) {
-  const tell = useTell();
-  const [typed, setTyped] = useState(NOTHING);
+  const [typed, setTyped] = useState("");
   const [found, setFound] = useState<Pick<PlayerLine, "player" | "label">>();
   const here = useRef<HTMLDivElement>(null);
   const [several, setSeveral] = useState<PlayersFound>();
   const [asked, setAsked] = useState(false);
   const [also, setAlso] = useState<Gone>();
-  const find = useAct(async (wanted: Typed) => {
+  const find = useAct(async (text: string) => {
     setFound(undefined);
     setSeveral(undefined);
     setAlso(undefined);
-    const said = await api<PlayerInfo | PlayersFound>(`${at}/players/find`, { method: "POST", body: bodyOf(wanted) });
-    // The beginning of a name or an id can fit somebody else, also when it fits only one. So the person picks who it is, before they delete.
+    const said = await lookFor(`${at}/players/find`, text);
+    // The beginning of a name or an id can fit somebody else, even if it fits only one. So the person picks who it is, before they delete.
     if ("players" in said) setSeveral(said);
     else setFound(said);
-  });
-  const type = (next: Typed) => (setTyped(next), setFound(undefined), setSeveral(undefined), find.clear());
-  const copy = useAct(() => download(`${at}/players/copy`, { player: found!.player }, "player.json"));
+  }, null);
+  const type = (next: string) => (setTyped(next), setFound(undefined), setSeveral(undefined), find.clear());
+  const copy = useAct(() => download(`${at}/players/copy`, { player: found!.player }, "player.json"), COPIED);
   const remove = useAct(async () => {
     const said = await api<Deleted>(`${at}/players/delete`, { method: "POST", body: { player: found!.player } });
     if (says(said)) setAlso({ player: found!.player, ...said });
     setAsked(false);
-    type(NOTHING);
-    tell("The player is deleted.");
-  });
+    type("");
+  }, DELETED);
   const role = useApps().data?.workspaces.find((one) => one.id === studio)?.role;
   if (role !== "owner" && role !== "admin") return null; // `may` says no to everything in a stopped studio.
   return (
     <Part sign="export" title="If a player asks for their data">
       <p className="quiet long">You can still download what we keep about one player, or delete the player.</p>
-      <Seek typed={typed} onType={type} onFind={find.act} doing={find.button} readOnly={find.busy} />
+      <Seek text={typed} onType={type} onFind={find.act} doing={find.button} readOnly={find.busy} />
       {also && <div className="note warn" ref={focusIt} tabIndex={-1}><Icon name="warning-circle" /><Elsewhere of={also} /></div>}
-      {find.problem && <Wrong>{find.problem.code === "no_player" ? "Nobody has this ID. Check the letters: capital letters count." : find.problem.message}</Wrong>}
+      {find.problem && <Wrong>{find.problem.message}</Wrong>}
       {several && (
         <>
-          <p role="status">{several.players.length ? foundWords(several, typed.by) : `Nobody has a name that starts like this. ${MADE_UP}`}</p>
+          <p role="status">{foundWords(several)}</p>
           <ul className="holds">
             {several.players.map((one) => (
               <li key={one.player}>
@@ -213,24 +245,30 @@ export function ClosedPlayers({ at, studio }: { at: string; studio: string }) {
 
 /** For a search that found nobody. */
 export const MADE_UP = "A made-up name, such as Quiet Heron 42, can't be searched, so use the ID.";
-/** For a search that found somebody. */
-const foundWords = ({ players, more, old_id }: PlayersFound, by: Typed["by"]) => (old_id ? (players[0]!.signs_in_with ? "This ID belongs to somebody who signed in since." : "This ID became one with this player.") : more ? `These are the first ${count(players.length)}. Type more ${by === "name" ? "of the name" : "of the ID"} to see fewer.` : players.length === 1 ? "One player fits. Is it the right one?" : `${count(players.length)} players fit. Pick one.`);
+/** What a search found. */
+const foundWords = ({ players, more, old_id }: PlayersFound) => (!players.length ? `Nobody has a name or an ID that starts like this. ${MADE_UP}` : old_id ? (players[0]!.signs_in_with ? "This ID belongs to somebody who signed in since." : "This ID became one with this player.") : more ? `These are the first ${count(players.length)}. Type more to see fewer.` : players.length === 1 ? "One player fits. Is it the right one?" : `${count(players.length)} players fit. Pick one.`);
 
-/** Players as links to their page: the name that others see, the id of the developer, whether each one signed in, and where they play. */
+/** Players as links to their page: the name that others see and the id of the developer, where they play and how they signed in, and when they were last here. */
 export function Lines({ list, rows }: { list: PlayerLine[]; rows?: Ref<HTMLUListElement> }) {
   const { app } = useApp();
+  const now = Date.now() + (app.ahead ?? 0);
+  const last = (day: string) => (day === dateOf(now) ? "today" : day === dateOf(now - DAY) ? "yesterday" : day);
   return (
     <ul className="p-seen" ref={rows}>
       {list.map(({ player, name, tag, label, first_event_at, last_day, signs_in_with: ways, sources }) => (
         <li key={player}>
           <Link to={`/app/${app.id}/players#${encodeURIComponent(player)}`}>
-            <b>{name ? <Named name={name} tag={tag} label={label} /> : label}</b>
-            <span className="mono small">{player}</span>
-            <span className="quiet small">
-              <span>first seen <When time={first_event_at} ahead={app.ahead} /></span>
-              <span>{last_day ? <>last active <span className="mono">{last_day}</span></> : "not active yet"}</span>
-              <SignedIn ways={ways} />
+            <span>
+              <b>{name ? <Named name={name} tag={tag} label={label} /> : label}</b>
+              <span className="mono small">{player}</span>
+            </span>
+            <span className="p-from small">
               {sources?.map((one) => <Signed key={one.source} of="app">{sourceName(one)}</Signed>)}
+              {ways && <SignedIn ways={ways} />}
+            </span>
+            <span className="p-last small">
+              <span>{last_day ? `Active ${last(last_day)}` : "Not active yet"}</span>
+              <span className="quiet">first seen <When time={first_event_at} ahead={app.ahead} /></span>
             </span>
           </Link>
         </li>
@@ -245,13 +283,14 @@ export const playersAt = (path: string, asked: { played?: string; source?: strin
   return query ? `${path}?${query}` : path;
 };
 
-/** Everybody, or only who played today, who came last first. A player who only signed in or took a name is in no event, and is among everybody. */
+const SHOW = [{ value: "all", label: "Everyone" }, { value: "today", label: "Played today" }, { value: "events", label: "In the latest events" }] as const;
+/** Everyone, only who played today, or who is in the log of events. Who came last is first. A player who only signed in or took a name is in no event, and is among everyone. */
 function Newest({ typed }: { typed: string }) {
   const [query, setQuery] = useSearchParams();
-  const today = query.get("played") === "today";
+  const which = SHOW.find(({ value }) => value === query.get("played"))?.value ?? "all";
   return (
-    <Part sign="players" title={today ? "Players of today" : "Newest players"} side={<Pick label="Which players" hideLabel value={today ? "today" : "all"} onChange={(next) => setQuery(next === "today" ? { played: "today" } : {}, { replace: true })} options={[{ value: "today", label: "Played today" }, { value: "all", label: "Everyone" }]} />}>
-      <NewestList key={String(today)} typed={typed} today={today} />
+    <Part sign="players" title={{ all: "Newest players", today: "Players of today", events: "In the latest events" }[which]} side={<Pick label="Which players" hideLabel value={which} onChange={(next) => setQuery(next === "all" ? {} : { played: next }, { replace: true })} options={[...SHOW]} />}>
+      {which === "events" ? <Seen typed={typed} /> : <NewestList key={which} typed={typed} today={which === "today"} />}
     </Part>
   );
 }
@@ -266,8 +305,12 @@ export function NewestList({ typed, today }: { typed: string; today: boolean }) 
   return (
     <>
       {/* Not for today: a source says where somebody ever played, and the two together would read as "today on iOS". */}
-      {!today && <SignedInPick ways={ways} value={by} onChange={setBy} />}
-      {!today && <SourcePick sources={sources} least={2} value={source} onChange={setSource} />}
+      {!today && (
+        <div className="p-filters">
+          <SignedInPick ways={ways} value={by} onChange={setBy} />
+          <SourcePick sources={sources} least={2} value={source} onChange={setSource} />
+        </div>
+      )}
       <Loaded from={pages.first} height="18rem">
         {(data) => {
           const all = pages.list(data);
@@ -290,7 +333,7 @@ export function NewestList({ typed, today }: { typed: string; today: boolean }) 
               </p>
               <Lines list={list} rows={pages.rows} />
               {pages.foot(data)}
-              {all.some(({ signs_in_with }) => !signs_in_with) && <p className="quiet small">{OWN_LOGIN}</p>}
+              {all.some(({ signs_in_with }) => !signs_in_with) && <Fold title="Do your players sign in at your own server?"><p className="quiet small">{OWN_LOGIN}</p></Fold>}
             </>
           );
         }}
@@ -311,46 +354,44 @@ export function PlayedToday({ day, players, here, more }: { day: string; players
   );
 }
 
-/** The players of the last events, so that the counts on the overview lead to somebody, and a refused result to who sent it. What the person types narrows it. */
+/** The players of the last events, so that a refused result leads to who sent it. What the person types narrows it. */
 function Seen({ typed }: { typed: string }) {
   const { app, at } = useApp();
   const events = useData<{ events: EventLine[] }>(`${at}/events`);
   return (
-    <Part sign="clock" title="In the latest events">
-      <Loaded from={events} height="18rem">
-        {({ events }) => {
-          const seen = new Map<string, { event: EventLine; refused: boolean }>();
-          for (const event of events) {
-            if (event.player === null) continue;
-            const old = seen.get(event.player);
-            seen.set(event.player, { event: old?.event ?? event, refused: !!old?.refused || codesOf(event).length > 0 });
-          }
-          if (!seen.size) return <p className="quiet">No event from your server in the log names a player.{sentByGame(app.boards) && ` ${FROM_SERVER}`}</p>;
-          const list = [...seen].filter(([player, { event }]) => [player, event.name ?? ""].some((text) => text.toLowerCase().includes(typed.toLowerCase())));
-          return (
-            <>
-              <p className="quiet" role="status">
-                {list.length ? <>Players from the last {events.length === 1 ? "event" : `${count(events.length)} events`} of your server, up to 7 days back.</> : <>None of the {count(events.length)} events in our list is from a player like this.</>}{sentByGame(app.boards) && ` ${FROM_SERVER}`}
-              </p>
-              <ul className="p-seen">
-                {list.map(([player, { event, refused }]) => (
-                  <li key={player}>
-                    <Link to={`#${encodeURIComponent(player)}`}>
-                      {event.name && <b><Named name={event.name} tag={event.tag} label={event.label!} /></b>}
-                      {event.name ? <span className="mono small">{player}</span> : <b className="mono">{player}</b>}
-                      <span className="quiet small">
-                        <When time={event.received_at} ahead={app.ahead} />
-                        {refused && <State is="bad">a result was refused</State>}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </>
-          );
-        }}
-      </Loaded>
-    </Part>
+    <Loaded from={events} height="18rem">
+      {({ events }) => {
+        const seen = new Map<string, { event: EventLine; refused: boolean }>();
+        for (const event of events) {
+          if (event.player === null) continue;
+          const old = seen.get(event.player);
+          seen.set(event.player, { event: old?.event ?? event, refused: !!old?.refused || codesOf(event).length > 0 });
+        }
+        if (!seen.size) return <p className="quiet">No event from your server in the log names a player.{sentByGame(app.boards) && ` ${FROM_SERVER}`}</p>;
+        const list = [...seen].filter(([player, { event }]) => [player, event.name ?? ""].some((text) => text.toLowerCase().includes(typed.toLowerCase())));
+        return (
+          <>
+            <p className="quiet" role="status">
+              {list.length ? <>Players from the last {events.length === 1 ? "event" : `${count(events.length)} events`} of your server, up to 7 days back.</> : <>None of the {count(events.length)} events in our list is from a player like this.</>}{sentByGame(app.boards) && ` ${FROM_SERVER}`}
+            </p>
+            <ul className="p-seen">
+              {list.map(([player, { event, refused }]) => (
+                <li key={player}>
+                  <Link to={`#${encodeURIComponent(player)}`}>
+                    <span>
+                      <b className={event.name ? "" : "mono"}>{event.name ? <Named name={event.name} tag={event.tag} label={event.label!} /> : player}</b>
+                      {event.name && <span className="mono small">{player}</span>}
+                    </span>
+                    <span className="p-from small">{refused && <State is="bad">a result was refused</State>}</span>
+                    <span className="p-last small"><When time={event.received_at} ahead={app.ahead} /></span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </>
+        );
+      }}
+    </Loaded>
   );
 }
 
@@ -373,7 +414,6 @@ type NameInfo = Pick<PlayerInfo, "name" | "tag" | "label" | "no_name" | "waiting
 /** The public name of one player or team, and all that can be decided about it. `after` reads them again. */
 export function PublicName({ of, info, after }: { of: Whose; info: NameInfo; after: () => Promise<unknown> }) {
   const { app, at, reload } = useApp();
-  const tell = useTell();
   const team = "team" in of;
   const who = team ? "team" : "player";
   const { name, tag, label, no_name, waiting_name, refused_names = [], only_names = [], shares_name, next_name_change_at: next } = info;
@@ -397,13 +437,12 @@ export function PublicName({ of, info, after }: { of: Whose; info: NameInfo; aft
       : allowedWords(of, said, text),
     );
     keepKeys(box.current);
-  });
+  }, null);
   const keep = useAct(async (text: string, on: boolean) => {
     await api<NameKept>(`${at}/players/keep-name`, { method: "POST", body: { ...of, name: text, on } });
     await after();
-    tell(on ? `Nobody else can take the name ${text} now.` : `Everybody can use the name ${text} again.`);
     keepKeys(box.current);
-  });
+  }, (_, text, on) => (on ? `Nobody else can take the name ${text} now.` : `Everyone can use the name ${text} again.`));
   const older = only_names.filter((one) => one !== name);
   const button = (which: string) => ({ busy: act.busy && on === which, failed: !!act.problem && on === which, disabled: act.busy && on !== which });
   if (!name && !no_name && !waiting_name && !refused_names.length && !only_names.length) return null;
@@ -471,7 +510,7 @@ export function PublicName({ of, info, after }: { of: Whose; info: NameInfo; aft
                 </li>
               ))}
             </ul>
-            <p className="quiet small">Others can still take such a name. To block a word for every player, add it to <Link to={`/app/${app.id}/settings#names`}>the words you refuse</Link>.</p>
+            <p className="quiet small">Others can still take such a name. To block a word for every player, add it to <Link to={`/app/${app.id}/settings/names`}>the words you refuse</Link>.</p>
           </div>
         )}
         {act.problem && !asked && <Wrong>{act.problem.message}</Wrong>}
@@ -490,7 +529,6 @@ export function PublicName({ of, info, after }: { of: Whose; info: NameInfo; aft
 function Reported() {
   const { app, at, reload } = useApp();
   const answers = app.may.manage && app.status === "live";
-  const tell = useTell();
   const names = useData<ReportedNames>(app.reported ? `${at}/players/reported` : null);
   const [on, setOn] = useState(""); // The button that is pressed, or that the last try was about.
   const next = async () => (await names.reload(), await reload());
@@ -501,7 +539,7 @@ function Reported() {
     });
     await next();
     tell(!said ? "The player changed the name. Here is the new list." : decision === "keep" ? "The name stays." : refusedWords(of, said));
-  });
+  }, null);
   const button = (which: string) => ({ busy: act.busy && on === which, failed: !!act.problem && on === which, disabled: act.busy && on !== which });
   // The line of a name with an answer goes, and its button had the keyboard.
   const list = useRef<HTMLUListElement>(null);
@@ -510,8 +548,8 @@ function Reported() {
   }, [on, act.busy]);
   if (!app.reported) return null;
   return (
-    <Part sign="hidden" title="Reported names">
-      <p className="quiet">Visitors of your boards reported these names, or the AI check wasn't sure. Each one stays public until you refuse it.{!app.may.manage && ` An owner or an admin of ${app.workspace.name} can decide.`}</p>
+    <Part sign="hidden" title="Names that need an answer" side={<State is="warn">{count(app.reported)} {app.reported === 1 ? "waits" : "wait"}</State>}>
+      <p className="quiet">A visitor reported them, or the AI check wasn't sure. Each one stays public until you refuse it.{!app.may.manage && ` An owner or an admin of ${app.workspace.name} can decide.`}</p>
       <Loaded from={names} height="6rem">
         {(said) => (
           <>
@@ -548,7 +586,6 @@ function Reported() {
 function Refused() {
   const { app, at } = useApp();
   const answers = app.may.manage && app.status === "live";
-  const tell = useTell();
   const names = useData<RefusedNames>(`${at}/players/refused`);
   const [on, setOn] = useState("");
   const part = useRef<HTMLDivElement>(null);
@@ -560,12 +597,12 @@ function Refused() {
     await names.reload();
     tell(said ? allowedWords(of, said, name) : "This name isn't refused any more. Here is the new list.");
     keepKeys(part.current);
-  });
+  }, null);
   if (!names.data?.list.length) return null;
   return (
-    <div ref={part} tabIndex={-1}>
-      <Part sign="hidden" title="Refused names">
-        <p className="quiet">You or the AI check refused these names in the last 30 days. If one is fine, allow it.{!app.may.manage && ` An owner or an admin of ${app.workspace.name} can do that.`}</p>
+    <div className="p-refused" ref={part} tabIndex={-1}>
+      <Fold icon={SIGN.hidden} title={`${count(names.data.list.length)}${names.data.more ? " or more" : ""} refused ${names.data.list.length === 1 ? "name" : "names"} in the last 30 days`}>
+        <p className="quiet">You or the AI check refused them. If one is fine, allow it.{!app.may.manage && ` An owner or an admin of ${app.workspace.name} can do that.`}</p>
         <ul className="holds">
           {names.data.list.map(({ player, team, name, until }) => {
             const [of, id, to] = team === undefined ? [{ player: player! }, player!, `#${encodeURIComponent(player!)}`] : [{ team }, team, teamAt(app.id, team)];
@@ -584,23 +621,24 @@ function Refused() {
         </ul>
         {names.data.more && <p className="quiet small">These are the newest {count(names.data.list.length)}. Older ones are on the page of each player or team.</p>}
         {act.problem && <Wrong>{act.problem.message}</Wrong>}
-      </Part>
+      </Fold>
     </div>
   );
 }
 
 /** Only where the game can make players. A streak or an achievement can let it too, and only the setup says so. */
-function MadeByGame() {
+function MadeByGame({ open }: { open: boolean }) {
   const { app, at } = useApp();
   const board = app.boards.some(({ unchecked }) => unchecked);
   const { data } = useData<Rewards>(board ? null : `${at}/setup`);
-  return (board || (data && [...data.streaks, ...data.goals].some(({ unchecked }) => unchecked))) && <RemoveMade />;
+  return (board || (data && [...data.streaks, ...data.goals].some(({ unchecked }) => unchecked))) && (
+    <div ref={open ? focusIt : undefined} tabIndex={-1}><Fold icon={SIGN.delete} title="Remove players that the game made" open={open}><RemoveMade /></Fold></div>
+  );
 }
 
 /** The clean-up after faked scores: the players that the game made in a stretch of time. First how many they are, then the question. */
 function RemoveMade() {
   const { app, at } = useApp();
-  const tell = useTell();
   const [from, setFrom] = useState(() => toMinute(Date.now() + (app.ahead ?? 0) - DAY));
   const [to, setTo] = useState(() => toMinute(Date.now() + (app.ahead ?? 0)));
   const [counted, setCounted] = useState<{ from: string; to: string; count: number }>();
@@ -612,22 +650,23 @@ function RemoveMade() {
   const early = start !== undefined && end !== undefined && end < start;
   const fits = start !== undefined && end !== undefined && !early;
   const call = <T,>(check: boolean) => api<T>(`${at}/players/remove-made`, { method: "POST", body: { from: new Date(start!).toISOString(), to: new Date(end! + 59_999).toISOString(), check } }); // The last minute counts whole.
-  const look = useAct(async () => setCounted({ from, to, count: (await call<Extract<RemovedMade, { count: number }>>(true)).count }));
+  const look = useAct(async () => setCounted({ from, to, count: (await call<Extract<RemovedMade, { count: number }>>(true)).count }), null);
   const remove = useAct(async () => {
     // One part in each call. A second try after a failure goes on where the first one ended.
-    for (let more = true, sum = gone; more; ) {
+    let sum = gone;
+    for (let more = true; more; ) {
       const said = await call<Extract<RemovedMade, { more: boolean }>>(false);
       more = said.more;
       setGone((sum += said.removed));
-      if (!more) tell(`${count(sum)} ${sum === 1 ? "player is" : "players are"} removed.`);
     }
     close();
-  });
+    return sum;
+  }, (sum) => `${count(sum)} ${sum === 1 ? "player is" : "players are"} removed.`);
   const close = () => (setAsked(false), setCounted(undefined), setGone(0), remove.clear());
   const field = { className: "mono", autoComplete: "off", spellCheck: false, maxLength: 16, placeholder: "2027-01-31 14:00" };
   return (
-    <Part sign="delete" title="Remove players that the game made">
-      <p className="quiet">When somebody fakes many scores or actions, remove the players that the game made in that time.</p>
+    <div className="stack">
+      <p className="quiet">For after somebody faked many scores or actions. It removes the players that the game made in that time.</p>
       <form className="stack" onSubmit={(e) => (e.preventDefault(), fits && look.act())}>
         <div className="p-span">
           <Field label="Made from" hint="Day and time in UTC." value={from} onChange={setFrom} wrong={wrong(start)} {...field} />
@@ -650,15 +689,28 @@ function RemoveMade() {
           {(remove.busy || gone > 0) && <p className="quiet small">{count(gone)} removed so far.{remove.busy && " Keep the page open."}</p>}
         </Ask>
       )}
-    </Part>
+    </div>
   );
 }
+
+const OF_ONE: View[] = [
+  { at: "", label: "Boards", sign: "board", also: "" },
+  { at: "rewards", label: "Rewards", sign: "achievement", also: "" },
+  { at: "items", label: "Items & purchases", sign: "item", also: "" },
+  { at: "friends", label: "Sign-ins & friends", sign: "friends", also: "" },
+  { at: "happened", label: "What happened", sign: "event", also: "" },
+  { at: "access", label: "Name & access", sign: "key", also: "" },
+  { at: "data", label: "Data", sign: "export", also: "" },
+];
+/** Parts that stay away when they have nothing. The sentence shows only when none of them came. */
+const Maybe = ({ none, children }: { none: string; children: ReactNode }) => <div className="p-maybe">{children}<p className="quiet">{none}</p></div>;
 
 function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => void; onGone: () => void }) {
   const { app, at } = useApp();
   const { manage, clear } = app.may;
   const go = useNavigate();
-  const tell = useTell();
+  const { hash } = useLocation();
+  const [query] = useSearchParams();
   const [gone, setGone] = useState<Entry | "player">();
   const boardOf = (key: string) => app.boards.find((board) => board.key === key);
   const shownOn = (key: string) => boardOf(key)?.shown;
@@ -672,34 +724,32 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
     if (title) goTo(title);
   }, [!player]);
   useUndone(find.reload);
-  const copy = useAct(() => download(`${at}/players/copy`, { player: player!.player }, "player.json"));
+  const copy = useAct(() => download(`${at}/players/copy`, { player: player!.player }, "player.json"), COPIED);
   const remove = useAct(async (what: Entry | "player") => {
     if (what === "player") {
       const said = await api<Deleted>(`${at}/players/delete`, { method: "POST", body: { player: player!.player } });
       onGone();
       if (says(said)) onAlso({ player: player!.player, ...said });
       go("#", { replace: true });
-      tell("The player is deleted.");
     } else {
       await api(`${at}/players/remove-entry`, { method: "POST", body: { player: player!.player, board: what.board, period: what.period ?? undefined, creation: what.creation, creation_version: what.creation_version } });
       await find.reload();
-      tell("The entry is removed.");
     }
     setGone(undefined);
-  });
+  }, (_, what) => (what === "player" ? DELETED : `The entry on ${what.title} is removed.`));
   const close = () => (setGone(undefined), remove.clear());
 
   if (find.problem?.code === "no_player")
     return (
       <Empty title="Nobody has this ID">
-        <p className="quiet">Check the letters: capital letters count. If it is a name, use the search for names. A deleted player has nothing here either.</p>
+        <p className="quiet">Check the letters: capital letters count. A deleted player has nothing here either.</p>
         <p className="quiet">An event that was refused as a whole makes no player. <Link to={`/app/${app.id}/events?show=refused`}>See the refused events</Link></p>
       </Empty>
     );
   if (several)
     return (
       <Part sign="players" title={several.old_id ? "An older ID" : `IDs that start with “${id}”`}>
-        <p role="status">{!several.old_id && "Nobody has exactly this ID. "}{foundWords(several, "player")}</p>
+        <p role="status">{!several.old_id && "Nobody has exactly this ID. "}{foundWords(several)}</p>
         <Lines list={several.players} />
       </Part>
     );
@@ -709,6 +759,8 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
   const made = !!player.made_by_game;
   const ways: Way[] = [...new Set([...(player.sign_ins?.map(({ provider }) => provider) ?? (player.signed_in_with ? [player.signed_in_with] : [])), ...(player.said_sign_ins ?? []).map((one) => one.signed_in_with)])];
   const { current, others } = splitEntries(player.entries, app.boards, Date.now() + (app.ahead ?? 0));
+  const views = OF_ONE.filter(({ at }) => (at === "access" ? manage || (clear && (made || !!player.signed_in)) : at === "data" ? clear || !!player.saves?.length : true));
+  const view = views.find(({ at }) => at === query.get("view"))?.at ?? "";
   return (
     <>
       {find.problem && <Trouble problem={find.problem} retry={find.reload} />}
@@ -728,6 +780,7 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
             {player.guest && !made && <State is="none" icon="ghost">guest</State>}
             {player.hidden && <State is="none" icon="eye-slash">hidden by you from {player.hidden === "public" ? "the public" : "everyone"}</State>}
             {player.hidden_by_player && <State is="none" icon="eye-slash">hidden by the player</State>}
+            {player.name_reported && <State is="warn">the name needs an answer</State>}
           </span>
         }
       >
@@ -737,104 +790,146 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
           <div><dt>Player ID</dt><dd className="p-id"><Id what="player ID">{player.player}</Id></dd></div>
           <div><dt>First seen</dt><dd><When time={player.first_event_at} ahead={app.ahead} /></dd></div>
           <div><dt>Last day active</dt><dd className="mono">{player.last_day ?? "none yet"}</dd></div>
-          {player.said_sign_ins && <SaidSignIns list={player.said_sign_ins} />}
-          {player.without_sign_in_until && <div><dt>Before the sign-in</dt><dd>Played without signing in until {short(player.without_sign_in_until)}</dd></div>}
           {player.sources && <PlaysOn sources={player.sources} />}
           {player.team && <div><dt>Team</dt><dd><Link className="mono long" to={teamAt(app.id, player.team.team)}>{player.team.team}</Link>{player.team.role === "leader" && ", as a leader"}</dd></div>}
-          {player.segments && <div><dt>In the player segments</dt><dd className="long">{player.segments.join(", ")}</dd></div>}
-          {/* Only where there is something to say: the app has no other game beside it for most developers. */}
-          {(player.studio || games.length > 0) && <div><dt>Yes to your other games</dt><dd>{player.studio ? "said yes" : "no yes from your server"}</dd></div>}
         </dl>
         <details>
-          <summary>{player.name ? "Other names you may see for this player" : "The public code of this player"}</summary>
-          <ul className="stack tight small">
-            {player.name && <li><b>{birdName(player.handle)}</b>: a name that ScoreRoost made up. Score cards that people share show it in place of the player's own name.</li>}
-            <li><code>{player.handle}</code>: a public code. Games and web pages get it in place of the player ID, so your IDs stay with you.</li>
-          </ul>
-        </details>
-        {made && player.guest && <p className="small">The game made this player itself, so the scores can be faked. Without a score, points or other progress, the player goes after {EMPTY_MADE_DAYS} days.</p>}
-        {player.guest && <p className="small">A guest is not signed in to your game yet. Without an event for the days that <Link to={`/app/${app.id}/settings`}>your settings</Link> name, a guest is deleted with all results.</p>}
-        {current.length ? (
-          <>
-            <ul className="p-stands">
-              {current.map((entry) => (
-                <Stands key={`${entry.board} ${entry.creation} ${entry.creation_version} ${entry.period} ${entry.score}`} entry={entry} player={player.player} onRemove={clear ? () => setGone(entry) : undefined} />
-              ))}
-            </ul>
-            <p className="small quiet">Each wire is a board, from the last place to the first. The egg is this player.</p>
-          </>
-        ) : (
-          <p>{others.length ? "This player is on no board that runs now." : "This player is on no board."}</p>
-        )}
-      </Stage>
-      {others.length > 0 && (
-        <Part sign="board" title={current.length ? "Other entries" : "Older entries"}>
-          <table className="table">
-            <thead>
-              <tr>
-                <th scope="col">Board</th>
-                <th scope="col">Period</th>
-                <th scope="col">Segment</th>
-                <th scope="col" className="n">Place</th>
-                <th scope="col" className="n">Score</th>
-                <th scope="col">When</th>
-                {clear && <th scope="col"><span className="sr">Remove</span></th>}
-              </tr>
-            </thead>
-            <tbody>
-              {others.map((entry) => (
-                <tr key={`${entry.board} ${entry.creation} ${entry.creation_version} ${entry.period}`}>
-                  <td data-name="Board"><Link className="whole" to={listAt(app.id, entry)}>{entry.title}</Link></td>
-                  <td data-name="Period" className="mono">{periodWords(boardOf(entry.board), entry.period, entry.creation, entry.creation_version)}</td>
-                  <td data-name="Segment" className="mono">{entry.segment ?? <span className="quiet">none</span>}</td>
-                  <td data-name="Place" className="n">{entry.place === null ? <span className="quiet">none</span> : `${count(entry.place)} of ${count(entry.of)}`}</td>
-                  <td data-name="Score" className="n">{formatScore(entry.score, shownOn(entry.board))}</td>
-                  <td data-name="When"><When time={entry.occurred_at} ahead={app.ahead} /></td>
-                  {clear && <td className="end"><Button kind="plain" aria-label={`Remove the entry on ${entry.title}, ${periodWords(boardOf(entry.board), entry.period, entry.creation, entry.creation_version)}`} onClick={() => setGone(entry)}>Remove</Button></td>}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Part>
-      )}
-      <Happened player={player.player} entries={player.entries} />
-      <Progress player={player.player} />
-      <ItemsOf player={player.player} />
-      <CodesOf player={player.player} />
-      <TestsOf player={player.player} />
-      <RatingsOf player={player.player} />
-      <TournamentsOf player={player.player} />
-      <SignInsOf player={player} />
-      <FriendsOf player={player} />
-      <SocialOf player={player.player} />
-      <SavesOf player={player} after={find.reload} />
-      <PurchasesOf key={player.player} player={player.player} />
-      <MessagesOf player={player} after={find.reload} />
-      <StoppedCreations player={player} after={find.reload} />
-      {manage && app.status === "live" && (
-        <div className="two">
-          <Hide info={player} onHidden={(from) => find.change((old) => ({ ...old, hidden: from === "nobody" ? undefined : from }))} />
-          <MoveCode player={player.player} />
-          <PublicName of={{ player: player.player }} info={player} after={find.reload} />
-        </div>
-      )}
-      {manage && app.status !== "live" && <p className="quiet">This app is {app.status}, so you cannot change rewards or who sees this player now. You can still download a copy, remove an entry and delete the player.</p>}
-      {clear && (
-        <Part sign="export" title="If the player asks for their data">
-          <p className="quiet">The copy holds all that we keep about this player, also whether you hid them or only keep them. Deleting removes it, and a late result cannot bring them back: we keep a code made from the id for 60 days, only to keep them out. In the list of events, an empty line stays for each of their last events, for up to 7 days: when it came, and what was refused.{app.sells && " If the player bought something that can be bought again, a code made from the purchase stays for up to 180 days, or 400 days after any refund, without the player id."} Nightly backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer while a backup or a restore is failing, or while the storage is full. If you use the webhook <code>player.deleted</code>, its message holds the id until 30 days after the last try to send it. Only the backups made while it still waits hold it too.</p>
-          <div className="row">
-            <Button icon="download-simple" {...copy.button} onClick={copy.act}>Download a copy</Button>
-            <Button kind="danger" icon="trash" onClick={() => setGone("player")}>Delete the player</Button>
+          <summary>More about this player</summary>
+          <div className="stack">
+            <dl className="facts small-facts">
+              {player.said_sign_ins && <SaidSignIns list={player.said_sign_ins} />}
+              {player.without_sign_in_until && <div><dt>Before the sign-in</dt><dd>Played without signing in until {short(player.without_sign_in_until)}</dd></div>}
+              {player.segments && <div><dt>In the player segments</dt><dd className="long">{player.segments.join(", ")}</dd></div>}
+              {/* Only where there is something to say: the app has no other game beside it for most developers. */}
+              {(player.studio || games.length > 0) && <div><dt>Yes to your other games</dt><dd>{player.studio ? "said yes" : "no yes from your server"}</dd></div>}
+              {player.name && <div><dt>Name on score cards</dt><dd><b>{birdName(player.handle)}</b><p className="quiet small">ScoreRoost made it up. Shared score cards show it, and never the player's own name.</p></dd></div>}
+              <div><dt>Public code</dt><dd><code>{player.handle}</code><p className="quiet small">Games and web pages get it, so your player IDs stay with you.</p></dd></div>
+            </dl>
+            {made && player.guest && <p className="small">The game made this player itself, so the scores can be faked. Without a score, points or other progress, the player goes after {EMPTY_MADE_DAYS} days.</p>}
+            {player.guest && <p className="small">A guest is not signed in to your game yet. Without an event for the days that <Link to={`/app/${app.id}/settings/names`}>your settings</Link> name, a guest is deleted with all results.</p>}
           </div>
-          {copy.problem && <Trouble problem={copy.problem} />}
-        </Part>
-      )}
-      {clear && (
-        <div className="two">
-          <Restrict info={player} onChange={(restricted_since) => find.change((old) => ({ ...old, restricted_since }))} />
-          {(made || player.signed_in) && <EndSecrets player={player.player} />}
+        </details>
+      </Stage>
+      <div className="viewed">
+        <ViewLinks label="About this player" views={views} now={view} to={(at) => ({ search: at && `?view=${at}`, hash })} />
+        <div className="view" key={view}>
+          {view === "" && (
+            <>
+              <Part sign="board" title="On the boards now">
+                {current.length ? (
+                  <>
+                    <ul className="p-stands">
+                      {current.map((entry) => (
+                        <Stands key={`${entry.board} ${entry.creation} ${entry.creation_version} ${entry.period} ${entry.score}`} entry={entry} player={player.player} onRemove={clear ? () => setGone(entry) : undefined} />
+                      ))}
+                    </ul>
+                    <p className="small quiet">Each wire is a board, from the last place to the first. The egg is this player.</p>
+                  </>
+                ) : (
+                  <p className="quiet">{others.length ? "This player is on no board that runs now." : "This player is on no board. A result puts them on one."}</p>
+                )}
+              </Part>
+              {others.length > 0 && (
+                <Part sign="board" title={current.length ? "Other entries" : "Older entries"}>
+                  <table className="table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Board</th>
+                        <th scope="col">Period</th>
+                        <th scope="col">Segment</th>
+                        <th scope="col" className="n">Place</th>
+                        <th scope="col" className="n">Score</th>
+                        <th scope="col">When</th>
+                        {clear && <th scope="col"><span className="sr">Remove</span></th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {others.map((entry) => (
+                        <tr key={`${entry.board} ${entry.creation} ${entry.creation_version} ${entry.period}`}>
+                          <td data-name="Board"><Link className="whole" to={listAt(app.id, entry)}>{entry.title}</Link></td>
+                          <td data-name="Period" className="mono">{periodWords(boardOf(entry.board), entry.period, entry.creation, entry.creation_version)}</td>
+                          <td data-name="Segment" className="mono">{entry.segment ?? <span className="quiet">none</span>}</td>
+                          <td data-name="Place" className="n">{entry.place === null ? <span className="quiet">none</span> : `${count(entry.place)} of ${count(entry.of)}`}</td>
+                          <td data-name="Score" className="n">{formatScore(entry.score, shownOn(entry.board))}</td>
+                          <td data-name="When"><When time={entry.occurred_at} ahead={app.ahead} /></td>
+                          {clear && <td className="end"><Button kind="plain" aria-label={`Remove the entry on ${entry.title}, ${periodWords(boardOf(entry.board), entry.period, entry.creation, entry.creation_version)}`} onClick={() => setGone(entry)}>Remove</Button></td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Part>
+              )}
+            </>
+          )}
+          {view === "rewards" && (
+            <Maybe none="No streak, points or achievement yet, and no rating or tournament.">
+              <Progress player={player.player} />
+              <RatingsOf player={player.player} />
+              <TournamentsOf player={player.player} />
+            </Maybe>
+          )}
+          {view === "items" && (
+            <Maybe none="Nothing here yet. Items, gift codes and purchases of this player show up here.">
+              <ItemsOf player={player.player} />
+              <PurchasesOf key={player.player} player={player.player} />
+              <CodesOf player={player.player} />
+            </Maybe>
+          )}
+          {view === "friends" && (
+            <Maybe none="This player has no sign-in with us, no friends and no groups.">
+              <SignInsOf player={player} />
+              <FriendsOf player={player} />
+              <SocialOf player={player.player} />
+            </Maybe>
+          )}
+          {view === "happened" && (
+            <>
+              <Happened player={player.player} entries={player.entries} />
+              <MessagesOf player={player} after={find.reload} />
+              <StoppedCreations player={player} after={find.reload} />
+              <TestsOf player={player.player} />
+            </>
+          )}
+          {view === "access" && (
+            <>
+              {manage && app.status !== "live" && <p className="quiet">This app is {app.status}, so you can't change rewards or who sees this player now. You can still download a copy, remove an entry and delete the player.</p>}
+              {manage && app.status === "live" && (
+                <>
+                  <PublicName of={{ player: player.player }} info={player} after={find.reload} />
+                  <Hide info={player} onHidden={(from) => find.change((old) => ({ ...old, hidden: from === "nobody" ? undefined : from }))} />
+                  <MoveCode player={player.player} />
+                </>
+              )}
+              {clear && (made || player.signed_in) && <EndSecrets player={player.player} />}
+            </>
+          )}
+          {view === "data" && (
+            <>
+              <SavesOf player={player} after={find.reload} />
+              {clear && (
+                <Part sign="export" title="If the player asks for their data">
+                  <p className="quiet">The copy holds everything that we keep about this player, with whether they are hidden or only kept. Deleting removes it for good.</p>
+                  <div className="row">
+                    <Button icon="download-simple" {...copy.button} onClick={copy.act}>Download a copy</Button>
+                    <Button kind="danger" icon="trash" onClick={() => setGone("player")}>Delete the player</Button>
+                  </div>
+                  {copy.problem && <Trouble problem={copy.problem} />}
+                  <Fold title="What stays for a while after you delete">
+                    <ul className="stack tight small quiet">
+                      <li>A code made from the ID, for 60 days. A late result can't bring the player back then.</li>
+                      <li>An empty line for each of their last events, for up to 7 days: when it came, and what was refused.</li>
+                      {app.sells && <li>If they bought something that can be bought again, a code made from the purchase, without the player ID. It stays for up to 180 days, or 400 days after any refund.</li>}
+                      <li>Older data in nightly backups and in Cloudflare's history of the database, for up to 30 days more. It can be longer while a backup or a restore is failing, or while the storage is full.</li>
+                      <li>If you use the webhook <code>player.deleted</code>, its message holds the ID until 30 days after the last try to send it. Only the backups made while it still waits hold it too.</li>
+                    </ul>
+                  </Fold>
+                </Part>
+              )}
+              {clear && <Restrict info={player} onChange={(restricted_since) => find.change((old) => ({ ...old, restricted_since }))} />}
+            </>
+          )}
         </div>
-      )}
+      </div>
       {gone && (
         <Ask
           title={gone === "player" ? "Delete this player?" : `Remove the entry on ${gone.title}?`}
@@ -915,7 +1010,7 @@ export function FriendsOf({ player: { friends: has } }: { player: PlayerInfo }) 
   if (!has) return null;
   return (
     <Part sign="friends" title="Friends">
-      <p className="quiet">We only show how many.{may.clear && " Who they are is in the copy of the player's data, below."}</p>
+      <p className="quiet">We only show how many.{may.clear && " Who they are is in the copy of the player's data, under “Data”."}</p>
       <dl className="facts">
         <div><dt>Friends</dt><dd>{count(has.friends)}</dd></div>
         <div><dt>Followers</dt><dd>{count(has.followers)}</dd></div>
@@ -929,14 +1024,12 @@ export function FriendsOf({ player: { friends: has } }: { player: PlayerInfo }) 
 /** The game saves of the player. What is in one is only in the copy of their data. */
 function SavesOf({ player: { player, saves }, after }: { player: PlayerInfo; after: () => Promise<unknown> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [gone, setGone] = useState<string>(); // A slot.
   const remove = useAct(async (slot: string) => {
     await api(`${at}/players/saves/delete`, { method: "POST", body: { player, slot } });
     await after();
     setGone(undefined);
-    tell("The save is deleted.");
-  });
+  }, (_, slot) => `The save ${slot} is deleted.`);
   if (!saves?.length) return null;
   return (
     <Part title="Game saves">
@@ -1021,7 +1114,7 @@ function Happened({ player, entries }: { player: string; entries: Entry[] }) {
   // The button is gone after its press, so the keyboard goes on at the first new line.
   useLayoutEffect(() => void (all && (list.current?.children[FEW] as HTMLElement | undefined)?.focus({ preventScroll: true })), [all]);
   return (
-    <Part sign="event" title="What happened">
+    <Part sign="event" title="The last events">
       <Loaded from={events} height="12rem">
         {({ events }) => {
           const byGame = sentByGame(app.boards);

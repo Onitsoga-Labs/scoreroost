@@ -12,7 +12,7 @@ import { limitRows } from "./room";
 /* A game without a server, from its first call to its last: worker/calls/guests.ts. */
 
 const GAME = "https://game.example";
-const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 /** A board that takes scores from the game itself, one that adds them up, and one that only the server writes to. */
 const BOARDS = [
   { key: "g", title: "Game", mode: "best", public: true, most: 1000, run_code: true, least_seconds: 5, unchecked: true },

@@ -21,7 +21,7 @@ const [check, faked] = blocks("creations", "Your game, below that") as [string, 
 const setups = blocks("creations", "In the body of POST /v1/setup");
 
 async function newGame(name: string) {
-  const actor: Actor = { user: `user of ${name}`, workspace: `docs-${name}`, role: "owner" };
+  const actor: Actor = { user: `owner of docs-${name}`, workspace: `docs-${name}`, role: "owner" };
   await madeStudio(actor.workspace);
   const app = (await createApp(env.DB, actor, name))!;
   const secret = await secretFor(actor, app);

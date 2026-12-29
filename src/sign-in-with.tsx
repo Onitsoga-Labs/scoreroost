@@ -1,40 +1,51 @@
 import { type ReactNode, useState } from "react";
+import { useLocation } from "react-router";
 import type { SignInIds, SignInWays, SteamUses } from "../worker/contract";
 import { MOST_SIGN_IN_IDS, MOST_STEAM_APP, PLAY_SECRET, SIGN_IN_ID, STEAM_KEY } from "../worker/sign-in-words";
 import { api, useAct, useData } from "./api";
 import { Need } from "./privacy";
+import { idsIn } from "./message-draft";
+import { Provider } from "./push-keys";
 import { useApps } from "./shell";
 import { useTakeOff } from "./steam";
-import { Ask, Button, Field, Loaded, Part, Sign, State, Wrong, useTell, useWayTo } from "./ui";
+import { Ask, Button, Field, Fold, Loaded, Part, State, Wrong, count } from "./ui";
+import { SaveRow, useUnsaved } from "./unsaved";
 
 /** The ids of the studio at Google, Apple, Play Games and Steam, so that players can sign in inside its games. */
 export function SignInWith({ at }: { at: string }) {
-  useWayTo("sign-in"); // From the keys of an app.
+  const { hash } = useLocation(); // A link can name the one to open.
   const from = useData<SignInWays>(`${at}/sign-in`);
   return (
-    <Part sign="signIn" title="Players sign in with" id="sign-in">
-      <p className="quiet">Let players sign in with Google, Apple, Game Center, Google Play Games or Steam. Their scores then come along to a new phone. <a href="/docs/sign-in">How to build it</a></p>
-      <p className="quiet">An app can also have a <a href="/docs/player-accounts">sign-in page</a> with Google and Apple. Add their IDs for the web here, then choose them in the settings of the app, under “Player accounts”.</p>
+    <Part sign="signIn" title="Players sign in with" alone>
+      <p className="quiet">Players sign in inside your game with one of these, and their scores come along to a new phone. <a href="/docs/sign-in">How to build it</a></p>
       <Need of="sign_in" />
-      <Loaded from={from} height="24rem">{(ids) => (
-        <div className="stack sign-in-ids">
-          <Ids at={at} ids={ids} onSaved={from.reload} />
+      <Loaded from={from} height="16rem">{(ids) => (
+        <div className="providers">
+          <Ids at={at} provider="google" ids={ids} onSaved={from.reload} open={hash === "#google"} />
+          <Ids at={at} provider="apple" ids={ids} onSaved={from.reload} open={hash === "#apple"} />
           <PlayGames at={at} clients={ids.play_games} onSaved={from.reload} />
-          <Steam at={at} apps={ids.steam} onSaved={from.reload} />
+          <Steam at={at} apps={ids.steam} onSaved={from.reload} open={hash === "#steam"} />
         </div>
       )}</Loaded>
+      <Fold title="How this works">
+        <p className="quiet small">The IDs for Google and Apple are public, and every copy of your game holds them. An ID that you take away stops new sign-ins with it at once.</p>
+        <p className="quiet small">An app can also have a <a href="/docs/player-accounts">sign-in page</a> with Google and Apple. Add their IDs for the web here, then choose them in the settings of the app, under “Player accounts”.</p>
+      </Fold>
     </Part>
   );
 }
 
-type Provider = keyof SignInIds;
+/** How far a way in is set up, for its closed line. */
+const Ready = ({ n, what }: { n: number; what: string }) => (n ? <State is="good">{count(n)} {what}{n === 1 ? "" : "s"}</State> : <State is="none">not set up</State>);
+
+type Maker = keyof SignInIds;
 const NAME = { google: "Google", apple: "Apple" };
 const HINT = {
   google: "One on each line, such as 1234567890-abc123def456.apps.googleusercontent.com.",
   apple: "One on each line. For an iOS game it is the bundle ID, such as com.example.game. Game Center uses the same one. For a website it is the Services ID.",
 };
 const Away = ({ to, children }: { to: string; children: ReactNode }) => <a href={to} target="_blank" rel="noreferrer">{children}</a>;
-const STEPS: Record<Provider, ReactNode[]> = {
+const STEPS: Record<Maker, ReactNode[]> = {
   google: [
     <>Open <Away to="https://console.developers.google.com/auth/clients">Clients in the Google Cloud console</Away>, and pick a project of your own.</>,
     <>Google asks once how your game is named. Fill in the <Away to="https://console.developers.google.com/auth/branding">Branding page</Away>.</>,
@@ -50,77 +61,67 @@ const STEPS: Record<Provider, ReactNode[]> = {
   ],
 };
 
-const idsIn = (text: string) => [...new Set(text.split(/[\s,]+/).filter(Boolean))];
-const wrongIn = (provider: Provider, text: string) => {
+const wrongIn = (provider: Maker, text: string) => {
   const ids = idsIn(text);
   if (ids.length > MOST_SIGN_IN_IDS) return `A studio can have ${MOST_SIGN_IN_IDS} ids of ${NAME[provider]} at most.`;
   return ids.every((id) => SIGN_IN_ID[provider].form.test(id)) ? undefined : SIGN_IN_ID[provider].says;
 };
 
-function Ids({ at, ids, onSaved }: { at: string; ids: SignInWays; onSaved: () => Promise<void> }) {
-  const tell = useTell();
+function Ids({ at, provider, ids, onSaved, open }: { at: string; provider: Maker; ids: SignInWays; onSaved: () => Promise<void>; open: boolean }) {
   // What this form began with, and not what is saved now: so the server sees when somebody else changed it meanwhile.
-  const [was, setWas] = useState<SignInIds>({ google: ids.google, apple: ids.apple });
-  const [text, setText] = useState({ google: ids.google.join("\n"), apple: ids.apple.join("\n") });
-  const [wrong, same] = [wrongIn("google", text.google) ?? wrongIn("apple", text.apple), idsIn(text.google).join() === was.google.join() && idsIn(text.apple).join() === was.apple.join()];
+  const [was, setWas] = useState(ids[provider]);
+  const [text, setText] = useState(() => ids[provider].join("\n"));
+  const typed = idsIn(text);
+  const [wrong, same] = [wrongIn(provider, text), typed.join() === was.join()];
   const save = useAct(async () => {
-    setWas(await api<SignInIds>(`${at}/sign-in`, { method: "PUT", body: { google: idsIn(text.google), apple: idsIn(text.apple), was } }));
+    const other = { google: ids.google, apple: ids.apple }; // The call takes both, and the other stays as it is.
+    const now = await api<SignInIds>(`${at}/sign-in`, { method: "PUT", body: { ...other, [provider]: typed, was: { ...other, [provider]: was } } });
+    setWas(now[provider]);
     await onSaved();
-    tell("The ids are saved.");
-  });
+    return typed.length;
+  }, (left) => (left ? `The ${NAME[provider]} IDs are saved.` : `No ${NAME[provider]} ID is left, so new sign-ins with ${NAME[provider]} stop now.`));
+  const name = provider === "google" ? "Google" : "Apple and Game Center";
   return (
-    <form className="stack sign-in-ids" onSubmit={(e) => (e.preventDefault(), !wrong && !same && save.act())}>
-      {(["google", "apple"] as const).map((provider) => (
-        <section key={provider} className="stack" aria-labelledby={`ids-${provider}`}>
-          <div className="row">
-            <h3 id={`ids-${provider}`}><span className="signed"><Sign of={provider} />{NAME[provider]}</span></h3>
-            {ids[provider].length ? <State is="good">ready</State> : <State is="none">not set up</State>}
-          </div>
-          <Field label={`${provider === "google" ? "Client IDs" : "Bundle IDs and Services IDs"} of ${NAME[provider]}`} hint={HINT[provider]} className="mono" rows={3} value={text[provider]} onChange={(to) => setText({ ...text, [provider]: to })} wrong={wrongIn(provider, text[provider])} />
-          <details>
-            <summary>Where to find it</summary>
-            <ol className="steps">{STEPS[provider].map((step, i) => <li key={i}><p>{step}</p></li>)}</ol>
-          </details>
-        </section>
-      ))}
-      <p className="quiet">These ids are public, and every copy of your game holds them. An id that you take away stops new sign-ins with it at once.</p>
-      {save.problem && <Wrong>{save.problem.message}</Wrong>}
-      <div><Button type="submit" kind="main" {...save.button} disabled={!!wrong || same}>Save the ids</Button></div>
-    </form>
+    <Provider title={name} open={open} state={<Ready n={ids[provider].length} what="ID" />}>
+      <form className="stack" aria-label={name} onSubmit={(e) => (e.preventDefault(), !wrong && !same && save.act())}>
+        <Field label={`${provider === "google" ? "Client IDs" : "Bundle IDs and Services IDs"} of ${NAME[provider]}`} hint={HINT[provider]} className="mono" rows={3} value={text} onChange={setText} wrong={wrong} />
+        <details>
+          <summary>Where to find it</summary>
+          <ol className="steps">{STEPS[provider].map((step, i) => <li key={i}><p>{step}</p></li>)}</ol>
+        </details>
+        {!wrong && was.some((id) => !typed.includes(id)) && <p className="small"><State is="warn">New sign-ins with an ID that you took away stop at once.</State></p>}
+        {save.problem && <Wrong>{save.problem.message}</Wrong>}
+        <SaveRow dirty={!same} {...save.button} disabled={!!wrong} onUndo={() => (setText(was.join("\n")), save.clear())}>Save the {NAME[provider]} IDs</SaveRow>
+      </form>
+    </Provider>
   );
 }
 
 /** Play Games needs a client secret beside the id. It goes in here, and no page shows it again. */
 function PlayGames({ at, clients, onSaved }: { at: string; clients: string[]; onSaved: () => Promise<void> }) {
-  const tell = useTell();
   const [id, setId] = useState("");
   const [secret, setSecret] = useState("");
   const [client, typed] = [id.trim(), secret.trim()];
   const wrongId = client && !SIGN_IN_ID.google.form.test(client) ? SIGN_IN_ID.google.says : undefined;
   const wrongSecret = typed && !PLAY_SECRET.form.test(typed) ? PLAY_SECRET.says : undefined;
   const known = clients.includes(client);
+  useUnsaved(!!(client || typed));
   const save = useAct(async () => {
     await api(`${at}/play-games`, { method: "PUT", body: { client_id: client, secret: typed } });
     setId("");
     setSecret("");
     await onSaved();
-    tell(known ? "The new secret is saved." : "Players can sign in with Play Games.");
-  });
+  }, () => (known ? "The new secret is saved." : "Players can sign in with Play Games."));
   const [asked, setAsked] = useState<string>(); // The client to remove.
   const drop = useAct(async (gone: string) => {
     await api(`${at}/play-games`, { method: "DELETE", body: { client_id: gone } });
     await onSaved();
     setAsked(undefined);
-    tell("The client is removed. New sign-ins with it stop now.");
-  });
+  }, "The client is removed. New sign-ins with it stop now.");
   const ready = client && typed && !wrongId && !wrongSecret;
   return (
-    <>
-      <form className="stack" aria-labelledby="ids-play-games" autoComplete="off" onSubmit={(e) => (e.preventDefault(), ready && save.act())}>
-        <div className="row">
-          <h3 id="ids-play-games"><span className="signed"><Sign of="google" />Google Play Games</span></h3>
-          {clients.length ? <State is="good">ready</State> : <State is="none">not set up</State>}
-        </div>
+    <Provider title="Google Play Games" state={<Ready n={clients.length} what="client" />}>
+      <form className="stack" aria-label="Google Play Games" autoComplete="off" onSubmit={(e) => (e.preventDefault(), ready && save.act())}>
         {clients.length > 0 && (
           <ul className="holds">
             {clients.map((one) => (
@@ -132,7 +133,7 @@ function PlayGames({ at, clients, onSaved }: { at: string; clients: string[]; on
           </ul>
         )}
         <Field label="Client ID of the game server" hint="To replace a secret, type its client ID again with the new one." className="mono" value={id} onChange={setId} wrong={wrongId} spellCheck={false} />
-        <Field label="Client secret" hint="It is stored encrypted, and no page shows it again. Never put it in your game." type="password" autoComplete="new-password" className="mono" value={secret} onChange={setSecret} wrong={wrongSecret} />
+        <Field label="Client secret" hint="We store it encrypted and never show it again. Never put it in your game." type="password" autoComplete="new-password" className="mono" value={secret} onChange={setSecret} wrong={wrongSecret} />
         <details>
           <summary>Where to find it</summary>
           <ol className="steps">
@@ -150,7 +151,7 @@ function PlayGames({ at, clients, onSaved }: { at: string; clients: string[]; on
           <p>New sign-ins with <span className="mono">{asked}</span> stop at once. Players who are signed in stay so. To add it again, you need its secret.</p>
         </Ask>
       )}
-    </>
+    </Provider>
   );
 }
 
@@ -158,8 +159,7 @@ const wrongKey = (typed: string) => (typed && !STEAM_KEY.form.test(typed) ? STEA
 const KEY_FIELD = { type: "password", autoComplete: "new-password", className: "mono", spellCheck: false };
 
 /** Steam needs a publisher key beside the App ID. The server asks Steam before it saves one, and no page shows it again. */
-function Steam({ at, apps, onSaved }: { at: string; apps: number[]; onSaved: () => Promise<void> }) {
-  const tell = useTell();
+function Steam({ at, apps, onSaved, open }: { at: string; apps: number[]; onSaved: () => Promise<void>; open?: boolean }) {
   const [id, setId] = useState("");
   const [key, setKey] = useState("");
   const [next, setNext] = useState(""); // The new key, in the question.
@@ -180,27 +180,22 @@ function Steam({ at, apps, onSaved }: { at: string; apps: number[]; onSaved: () 
   };
   const steam = useTakeOff(uses, asked?.to === "remove", () => !!sender(asked!.app));
   const send = (method: "PUT" | "DELETE", body: object) => api(`${at}/steam`, { method, body });
+  useUnsaved(!!(typed || typedKey));
   const add = useAct(async () => {
     await send("PUT", { app_id: app, key: typedKey });
     setId("");
     setKey("");
     await onSaved();
-    tell("Steam accepted the key. Players can sign in with Steam.");
-  });
+  }, "Steam accepted the key. Players can sign in with Steam.");
   const change = useAct(async ({ app, to }: NonNullable<typeof asked>) => {
     await (to === "replace" ? send("PUT", { app_id: app, key: nextKey }) : send("DELETE", { app_id: app, ...steam.sent }));
     await Promise.all([onSaved(), uses.reload()]);
     close();
-    tell(to === "replace" ? "Steam accepted the new key." : `The app is removed. New sign-ins with it stop now.${steam.off ? " We're asking Steam to remove the scores." : ""}`);
-  });
+  }, (_, { to }) => (to === "replace" ? "Steam accepted the new key." : `The app is removed. New sign-ins with it stop now.${steam.off ? " We're asking Steam to remove the scores." : ""}`));
   const close = () => (setAsked(undefined), setNext(""), steam.clear(), change.clear());
   const ready = typed && typedKey && !wrongId && !wrongKey(typedKey);
   return (
-    <section className="stack" aria-labelledby="ids-steam">
-      <div className="row">
-        <h3 id="ids-steam"><span className="signed"><Sign of="steam" />Steam</span></h3>
-        {apps.length ? <State is="good">ready</State> : <State is="none">not set up</State>}
-      </div>
+    <Provider title="Steam" open={open} state={<Ready n={apps.length} what="app" />}>
       {apps.length > 0 && (
         <ul className="holds">
           {apps.map((one) => (
@@ -215,9 +210,9 @@ function Steam({ at, apps, onSaved }: { at: string; apps: number[]; onSaved: () 
         </ul>
       )}
       {/* Beside the form and not in it, or the answer to the question would also send the form. */}
-      <form className="stack" aria-labelledby="ids-steam" autoComplete="off" onSubmit={(e) => (e.preventDefault(), ready && add.act())}>
+      <form className="stack" aria-label="Steam" autoComplete="off" onSubmit={(e) => (e.preventDefault(), ready && add.act())}>
         <Field label="App ID" hint="The number of your game on Steam." className="mono" inputMode="numeric" autoComplete="off" value={id} onChange={(to) => (setId(to), add.clear())} wrong={wrongId} />
-        <Field label="Publisher key" hint="It can also change and empty your game's leaderboards on Steam, so make one with as few permissions as possible. It is stored encrypted, and no page shows it again. Never put it in your game." {...KEY_FIELD} value={key} onChange={(to) => (setKey(to), add.clear())} wrong={wrongKey(typedKey)} />
+        <Field label="Publisher key" hint="It can also change and empty your leaderboards on Steam, so give it as few permissions as you can. We store it encrypted and never show it again, and it never belongs in your game." {...KEY_FIELD} value={key} onChange={(to) => (setKey(to), add.clear())} wrong={wrongKey(typedKey)} />
         <details>
           <summary>How to make the key</summary>
           <ol className="steps">
@@ -244,6 +239,6 @@ function Steam({ at, apps, onSaved }: { at: string; apps: number[]; onSaved: () 
           {steam.question}
         </Ask>
       )}
-    </section>
+    </Provider>
   );
 }

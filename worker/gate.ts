@@ -32,6 +32,9 @@ export const TAKES_NEW = `(w.frozen IS NULL AND w.state IN (${Object.keys(LEFT).
 
 /** The list of roles for a query. */
 export const rolesWho = (right: Right) => `(${MAY[right].map((role) => `'${role}'`)})`;
+/** Asked again inside the statement that makes a change, because a role or the studio can end meanwhile, such as while a slow body arrives. ?1 is the person, ?2 the studio. */
+export const still = (right: Right) =>
+  `EXISTS (SELECT 1 FROM workspace w JOIN member m ON m.workspace = w.id AND m.user = ?1 AND m.role IN ${rolesWho(right)} WHERE w.id = ?2 AND ${right === "clear" ? "w.frozen IS NULL" : TAKES_NEW})`;
 /** The studios that a person owns. Each has one owner. `user` is a column or a parameter. */
 export const ownedBy = (user: string) => `SELECT workspace FROM member WHERE user = ${user} AND role = 'owner'`;
 /** Whether ?1 can become an owner. Nobody whom we stopped. And nobody whose account is on its way out: the deletion ends the sessions first, and would miss a studio that comes after. */

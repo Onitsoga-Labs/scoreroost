@@ -222,7 +222,7 @@ describe("the steps in memory", () => {
 
   it("go when a test app is emptied, and so does the log", async () => {
     await madeStudio("memory");
-    const actor = { user: "user of memory", workspace: "memory", role: "owner" as const };
+    const actor = { user: "owner of memory", workspace: "memory", role: "owner" as const };
     const test = (await createTestApp(env, actor, (await createApp(env.DB, actor, "Game"))!)) as App;
     const object = appObject(env, test);
     const fill = ({ store }: { store: Store }) => {

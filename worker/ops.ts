@@ -11,6 +11,7 @@ import type { Session } from "./api";
 import { loginFor, tellAdded } from "./add-login";
 import { barredHash } from "./auth";
 import { backupsOf, checkMinute, copyName, fewerBackups, halfRestored, RESTORE_OF, restoreApp } from "./backup";
+import { shownAs } from "./changes";
 import type { Added, AuditLine, Need, OpsAlerts, OpsApp, OpsAppInfo, OpsApps, OpsAudit, OpsDay, OpsError, OpsErrors, OpsLicense, OpsLimits, OpsOverview, OpsPeople, OpsPerson, OpsPersonInfo, OpsSettings, OpsStudio, OpsStudioInfo, OpsStudios, OpsUsage, OpsUsageDay, TestMail, Waits } from "./contract";
 import { PRICE_LIST, READ_ON, type Used, cost } from "./cost";
 import { deletePerson, endStudio } from "./deletion";
@@ -180,7 +181,7 @@ async function auditLines(db: D1Database, asked: { before?: number; app?: string
     )
     .bind(asked.before ?? Number.MAX_SAFE_INTEGER, asked.app ?? null, asked.workspaces ? JSON.stringify(asked.workspaces) : null, asked.by ?? null)
     .all<AuditLine>();
-  return { lines: results, next: results.length >= LINES ? results.at(-1)!.time : null } satisfies OpsAudit;
+  return { lines: results.map((line) => ({ ...line, what: shownAs(line.what) })), next: results.length >= LINES ? results.at(-1)!.time : null } satisfies OpsAudit;
 }
 
 /** One line for what the owner did. `detail` has the old and the new value. */
@@ -225,7 +226,7 @@ const WAITS: Record<Waits, string> = {
 /** What needs the owner, the worst first. Nothing to say is an empty list. */
 async function needs(env: Env, now: number): Promise<Need[]> {
   const [errors, limits, jobs, backup, { alerts }, listings, agentsFull, studios, large, jumped, mail, { rules }] = await Promise.all([
-    env.DB.prepare("SELECT cause, place, name, times, first FROM ops_error WHERE solved IS NULL ORDER BY last DESC LIMIT 20").all<Pick<OpsError, "cause" | "place" | "name" | "times" | "first">>(),
+    env.DB.prepare("SELECT cause, place, name, message, times, first FROM ops_error WHERE solved IS NULL ORDER BY last DESC LIMIT 20").all<Pick<OpsError, "cause" | "place" | "name" | "message" | "times" | "first">>(),
     near(env.DB, now),
     jobStates(env.DB, now),
     backupState(env.DB, now),
@@ -248,22 +249,22 @@ async function needs(env: Env, now: number): Promise<Need[]> {
   const job = ({ job, last, late }: (typeof jobs)[number]): Need => ({
     kind: "job",
     text: late ? `The job ${job} did not run in 26 hours.` : `The job ${job} failed.`,
-    to: "/ops/errors",
+    to: "/ops/errors/jobs",
     since: last ?? now,
     act: job,
   });
   return [
-    ...errors.results.map(({ cause, place, name, times, first }): Need => ({ kind: "error", text: `${name || "A failure"} in ${place}, ${times} ${times === 1 ? "time" : "times"}.`, to: "/ops/errors", since: first, act: cause })),
+    ...errors.results.map(({ cause, place, name, message, times, first }): Need => ({ kind: "error", text: `${meaningOf({ place, message }).says} It happened ${times === 1 ? "once" : `${times} times`}${name ? ` (${name})` : ""}.`, to: "/ops/errors", since: first, act: cause })),
     ...budgets.filter(spent).map(budget),
     ...large.map(({ id, name, says }): Need => ({ kind: "size", text: `${name} stores ${says}. A full app refuses scores.`, to: `/ops/apps/${id}`, since: Date.parse(dateOf(now)) })),
     ...jumped.map(({ app, name, rows }): Need => ({ kind: "jump", text: `${name} wrote ${rows.toLocaleString("en-US")} rows today, far more than on its usual day.`, to: `/ops/apps/${app}`, since: Date.parse(dateOf(now)) })),
-    ...(backup.old ? [{ kind: "backup", text: backup.last ? "The newest backup is older than 26 hours." : "There is no backup yet.", to: "/ops/errors", since: backup.since, act: "backup" } satisfies Need] : []),
+    ...(backup.old ? [{ kind: "backup", text: backup.last ? "The newest backup is older than 26 hours." : "There is no backup yet.", to: "/ops/errors/jobs", since: backup.since, act: "backup" } satisfies Need] : []),
     ...jobs.filter(({ failed, late }) => failed && !late).map(job),
     ...jobs.filter(({ late }) => late).map(job),
     ...studios.results.map(({ id, name, waits, since }): Need => ({ kind: "studio", text: `The studio ${name} ${WAITS[waits]}`, to: `/ops/studios/${id}`, since })),
     ...(listings?.waiting ? [{ kind: "listing", text: listings.waiting === 1 ? "1 game waits for your answer on the public game list." : `${listings.waiting} games wait for your answer on the public game list.`, to: "/ops/directory", since: listings.since! } satisfies Need] : []),
-    ...(agentsFull ? [{ kind: "agents", text: "Too many new agents connected today. The next ones wait until midnight UTC.", to: "/ops/settings", since: Date.parse(dateOf(now)) } satisfies Need] : []),
-    ...(alerts === "on" && byMail && mail.state !== "works" ? [{ kind: "alerts", text: mail.state === "no_sender" ? "No warning mail can reach you. The copy has no sender address for email." : mail.state === "fails" ? `Warning mails may not reach you. ${mail.says}` : mail.says, to: "/ops/settings", since: mail.since ?? now } satisfies Need] : []),
+    ...(agentsFull ? [{ kind: "agents", text: "Too many new agents connected today. The next ones wait until midnight UTC.", to: "/ops/settings/switches", since: Date.parse(dateOf(now)) } satisfies Need] : []),
+    ...(alerts === "on" && byMail && mail.state !== "works" ? [{ kind: "alerts", text: mail.state === "no_sender" ? "No warning mail can reach you. The copy has no sender address for email." : mail.state === "fails" ? `Warning mails may not reach you. ${mail.says}` : mail.says, to: "/ops/settings/mail", since: mail.since ?? now } satisfies Need] : []),
     ...budgets.filter((one) => !spent(one)).map(budget),
   ];
 }

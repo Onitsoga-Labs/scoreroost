@@ -10,15 +10,17 @@ import { Moment, Rules, momentOf, written } from "./boards";
 import { type GiftDraft, Gifts, type Goods, draftsOf, readGifts } from "./gift-picker";
 import { useLooks } from "./looks";
 import { CheckFirst, Need } from "./privacy";
-import { useNames } from "./reward-kit";
+import { useDirty, useNames } from "./reward-kit";
+import { More } from "./room-forms";
 import { Conditions, complete, unwritten } from "./rule-form";
 import { type When, fromCondition, namesToEnter, namesToSeed, toCondition, wrongSide } from "./setup-form";
-import { Gone, SaveRow, keyOf } from "./shared";
+import { Gone, keyOf } from "./shared";
 import "./settings.css";
 import "./items.css";
 import "./tournaments.css";
 import { clockWords, mayCups, prizePlaces, whyNoCups } from "./tournaments";
-import { Button, Check, Field, Loaded, Num, Page, Pick, Sign, Suggest, Wrong, count, putIn, takeOut, useTell, wrongNumber } from "./ui";
+import { Button, Check, Field, Go, Loaded, Num, Page, Part, Pick, Sign, Suggest, Wrong, count, putIn, takeOut, wrongNumber } from "./ui";
+import { SaveRow } from "./unsaved";
 
 /* The form of a tournament. The server says what it does and why it can't be: worker/app-object/tournament.ts. */
 
@@ -76,7 +78,6 @@ const FRESH: When = { any: false, rows: [] };
 function Form({ old, data }: { old?: TournamentLine; data: Rewards }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const names = useNames(data.tournaments, old, "Players see it.", "It opens no new sign-up. One that is open or running goes on to its end.");
   const looks = useLooks("tournament", old, { title: names.title });
   const boards = app.boards.filter((one) => fits(one, data) || (old?.kind === "score" && one.key === old.board));
@@ -187,18 +188,19 @@ function Form({ old, data }: { old?: TournamentLine; data: Rewards }) {
   const no = item && ((refused && NOT_THIS[String(refused.because)]) || wrong);
   const reads = (item && said?.tournaments?.[0]?.reads) || old?.reads;
   const back = `/app/${app.id}/tournaments`;
+  const { dirty, typed } = useDirty(!!old, item, looks.picked);
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { tournaments: [await looks.withPictures(item!)], check: false } });
-    tell(`${names.title} is ${old ? "saved" : "made"}.`);
     go(`${back}#tournament-${names.key}`);
-  });
+  }, () => `The tournament “${names.title}” is ${old ? "saved" : "made"}.`);
+  const label = old ? "Save the tournament" : "Make the tournament";
   const submit = (e: FormEvent) => (e.preventDefault(), item && !no && void save.act());
   const change = (at: number, part: Partial<PrizeDraft>) => setPrizes(prizes.map((one, i) => (i === at ? { ...one, ...part } : one)));
   const places = prizePlaces(prizes.map(({ to }) => ({ to: Number(to) || 0 })));
 
   return (
     <Page logo={<Sign of="tournament" />} title={old ? `Change ${old.title}` : "New tournament"}>
-      <form className="sheet under-form" onSubmit={submit}>
+      <form className="sheet under-form" onSubmit={submit} onChange={typed}>
         <div className="stack wide">
           <Need of="tournaments" />
           <CheckFirst of="tournaments" />
@@ -214,35 +216,79 @@ function Form({ old, data }: { old?: TournamentLine; data: Rewards }) {
             ]}
           />
           {names.fields}
-          {looks.fields}
-          {byScore && (
-            <fieldset className="field">
-              <legend>The score</legend>
-              <div className="stack">
-                {boards.length ? (
-                  <Pick label="Board" hint="Only scores that this board gets while the tournament runs count for it." value={board} onChange={(board) => set({ board })} options={boards.map(({ key, title }) => ({ value: key, label: title }))} />
-                ) : (
-                  <p className="quiet">You need a board whose scores come from your server or are checked. <Link to={`/app/${app.id}/boards/+new`}>Make a board</Link></p>
-                )}
-                <Pick label="What counts" value={counts} onChange={(counts) => set({ counts })} options={[{ value: "best", label: "The best score" }, { value: "total", label: "All scores together" }]} />
-                <Num label="Minutes that it lasts" hint={`Up to ${count(longestScore)}.${long(lasts)}`} least={TOURNAMENTS.lasts.least} most={longestScore} value={lasts} onChange={(lasts) => set({ lasts })} />
-                <Check label="Players can join while it runs" about="Only the scores that come after they join count." checked={late} onChange={(late) => set({ late })} />
-              </div>
-            </fieldset>
-          )}
-          <fieldset className="field">
-            <legend>When</legend>
-            <div className="stack">
-              <Moment label="First start, in UTC" value={starts} onChange={(starts) => set({ starts })} />
-              {start && <p className="hint">{whole ? `${clockWords(start)}.` : "Use a whole minute."}</p>}
-              <Pick label="How often" hint={repeats === "never" ? undefined : "It goes by UTC, so where the clocks change in summer it starts an hour earlier or later for players."} value={repeats} onChange={(repeats) => set({ repeats })} options={(["never", "day", "week"] as const).map((value) => ({ value, label: REPEAT[value] }))} />
-              <Num label="Minutes to sign up before the start" hint={`Up to ${count(longest)}.${long(sign_up)}`} least={leastSignUp} most={longest} value={sign_up} onChange={(sign_up) => set({ sign_up })} />
-              <Num label="Minutes before the start to remind players" hint="A message in the game's inbox, if you wrote a text for it. 0 sends none." least={0} most={TOURNAMENTS.tell.most} value={before} onChange={(tell) => set({ tell })} />
+          <Part title="When">
+            <Moment label="First start, in UTC" value={starts} onChange={(starts) => set({ starts })} />
+            {start && <p className="hint">{whole ? `${clockWords(start)}.` : "Use a whole minute."}</p>}
+            <Pick label="How often" hint={repeats === "never" ? undefined : "It goes by UTC, so where the clocks change in summer it starts an hour earlier or later for players."} value={repeats} onChange={(repeats) => set({ repeats })} options={(["never", "day", "week"] as const).map((value) => ({ value, label: REPEAT[value] }))} />
+            <Num label="Minutes to sign up before the start" hint={`Up to ${count(longest)}.${long(sign_up)}`} least={leastSignUp} most={longest} value={sign_up} onChange={(sign_up) => set({ sign_up })} />
+          </Part>
+          <Part title="Players">
+            <div className="row bottom">
+              <Num label="Fewest players" least={2} most={mostPlayers} value={least} onChange={(least) => set({ least })} />
+              <Field label="Most players" className="mono" inputMode="numeric" autoComplete="off" value={most} onChange={(most) => set({ most })} wrong={(most.trim() && wrongNumber(most, 2, mostPlayers)) || wrongLeast} />
             </div>
-          </fieldset>
-          <fieldset className="field">
-            <legend>Who plays</legend>
-            <div className="stack">
+            <p className="hint">With fewer players at the start, it's cancelled. Up to {count(mostPlayers)}.</p>
+          </Part>
+          {byScore ? (
+            <Part title="The score">
+              {boards.length ? (
+                <Pick label="Board" hint="Only scores that this board gets while the tournament runs count for it." value={board} onChange={(board) => set({ board })} options={boards.map(({ key, title }) => ({ value: key, label: title }))} />
+              ) : (
+                <p className="quiet">You need a board whose scores come from your server or are checked. <Link to={`/app/${app.id}/boards/+new`}>Make a board</Link></p>
+              )}
+              <Pick label="What counts" value={counts} onChange={(counts) => set({ counts })} options={[{ value: "best", label: "The best score" }, { value: "total", label: "All scores together" }]} />
+              <Num label="Minutes that it lasts" hint={`Up to ${count(longestScore)}.${long(lasts)}`} least={TOURNAMENTS.lasts.least} most={longestScore} value={lasts} onChange={(lasts) => set({ lasts })} />
+            </Part>
+          ) : (
+            <Part title="The matches">
+              <Pick label="Best of" hint="Whoever wins more than half of the games wins the match." value={best_of} onChange={(best_of) => set({ best_of })} options={(["1", "3", "5", "7"] as const).map((value) => ({ value, label: value }))} />
+              <Num label="Minutes for a round" hint={`Up to ${count(TOURNAMENTS.round.most)}. Then the clock decides what is still open.${long(round)}`} least={1} most={TOURNAMENTS.round.most} value={round} onChange={(round) => set({ round })} />
+              {rooms.length > 0 ? (
+                <Pick label="Where they play" hint="In a room, your server decides each game there, and the result comes here by itself." value={room} onChange={(room) => set({ room })} options={[{ value: "", label: "In your game" }, ...rooms.map(({ key, title }) => ({ value: key, label: title }))]} />
+              ) : (
+                <p className="quiet small">Your server sends the result of each game. To play the matches in live rooms, you need a room kind for 2 players where your server decides. <Link to={`/app/${app.id}/rooms/+new`}>Make a room kind</Link></p>
+              )}
+            </Part>
+          )}
+          <Part title="Prizes">
+            <p className="hint">Optional, and paid once when it ends. Everyone who shares a place gets its prize.</p>
+            {prizes.map((prize, i) => (
+              <div key={keyOf(prize)} className="stack group" role="group" aria-label={`Prize ${i + 1}`}>
+                <Field label="Up to place" hint={wrongNumber(prize.to, 1, mostPlayers) ? undefined : `${places[i]}.`} className="mono" inputMode="numeric" autoComplete="off" value={prize.to} onChange={(to) => change(i, { to })} wrong={(prize.to.trim() && wrongNumber(prize.to, 1, mostPlayers)) || (prize.to.trim() && i && Number(prize.to) <= Number(prizes[i - 1]!.to) ? "This has to be higher than in the prize before." : undefined)} />
+                <Gifts label="What it gives" hint={`Up to ${TOURNAMENTS.gives} things.`} goods={{ ...data, goals: data.goals.filter((one) => one.for === "player" && !one.unchecked) }} kinds={["currency", "item", "goal"]} bundles most={TOURNAMENTS.gives} drafts={prize.gives} onChange={(gives) => change(i, { gives })} />
+                <div>
+                  <Button kind="plain" icon="trash" onClick={(e) => takeOut(e.currentTarget, () => setPrizes(prizes.filter((_, at) => at !== i)), '[data-add="prize"]')}>
+                    Remove prize {i + 1}
+                  </Button>
+                </div>
+              </div>
+            ))}
+            {prizes.length < TOURNAMENTS.prizes && (
+              <div>
+                <Button icon="plus" data-add="prize" onClick={() => putIn(() => setPrizes([...prizes, { to: String((Number(prizes.at(-1)?.to) || 0) + 1), gives: [] }]))}>
+                  Add a prize
+                </Button>
+              </div>
+            )}
+          </Part>
+          <Part title="Fee">
+            <Check label="Entering costs something" about="In a currency that players earn in your game. It goes back to them if they leave before the start or the tournament is cancelled." checked={costs} onChange={(costs) => set({ costs })} />
+            {costs &&
+              (usable.length ? (
+                <>
+                  <Pick label="Currency" value={currency} onChange={(currency) => set({ currency })} options={usable.map(({ key, title }) => ({ value: key, label: title }))} />
+                  <Num label="Fee" least={1} most={TOURNAMENTS.fee} value={fee} onChange={(fee) => set({ fee })} />
+                  <p className="hint">Never use a currency that players can buy with real money, here or anywhere else. That can be gambling. <a href="/docs/tournaments#money">Why</a></p>
+                </>
+              ) : (
+                <p className="quiet">This app has no currency yet. <Link to={`/app/${app.id}/rewards/currencies/+new`}>Make a currency</Link> first.</p>
+              ))}
+          </Part>
+          <Part title="More settings">
+            <More title="Description and pictures" set={!!(looks.settings.description || looks.settings.icon || looks.settings.banner || looks.picked)}>
+              {looks.fields}
+            </More>
+            <More title="Signing up" set={from !== "signed_in" || before !== String(TOURNAMENTS.tell.usual) || late || when.rows.length > 0 || !shape}>
               <Pick
                 label="Who signs players up"
                 value={from}
@@ -252,86 +298,36 @@ function Form({ old, data }: { old?: TournamentLine; data: Rewards }) {
                   { value: "server", label: "Only your server", about: "Your server decides who is in." },
                 ]}
               />
-              <div className="row bottom">
-                <Num label="Fewest players" least={2} most={mostPlayers} value={least} onChange={(least) => set({ least })} />
-                <Field label="Most players" className="mono" inputMode="numeric" autoComplete="off" value={most} onChange={(most) => set({ most })} wrong={(most.trim() && wrongNumber(most, 2, mostPlayers)) || wrongLeast} />
-              </div>
-              <p className="hint">With fewer players at the start, it's cancelled. Up to {count(mostPlayers)}.</p>
-            </div>
-          </fieldset>
-          <fieldset className="field">
-            <legend>Who can enter</legend>
-            {shape ? <Conditions when={when} onChange={setWhen} names={sides} hint="Optional. It is checked when a player signs up." /> : <p className="quiet">This condition came from your server or an agent, and has more levels than this form shows. It stays as it is.</p>}
-          </fieldset>
-          {!byScore && (
-            <fieldset className="field">
-              <legend>The matches</legend>
-              <div className="stack">
-                <Pick label="Best of" hint="Whoever wins more than half of the games wins the match." value={best_of} onChange={(best_of) => set({ best_of })} options={(["1", "3", "5", "7"] as const).map((value) => ({ value, label: value }))} />
-                <Num label="Minutes for a round" hint={`Up to ${count(TOURNAMENTS.round.most)}. Then the clock decides what is still open.${long(round)}`} least={1} most={TOURNAMENTS.round.most} value={round} onChange={(round) => set({ round })} />
+              <Num label="Minutes before the start to remind players" hint="A message in the game's inbox, if you wrote a text for it. 0 sends none." least={0} most={TOURNAMENTS.tell.most} value={before} onChange={(tell) => set({ tell })} />
+              {byScore && <Check label="Players can join while it runs" about="Only the scores that come after they join count." checked={late} onChange={(late) => set({ late })} />}
+              <fieldset className="field">
+                <legend>Who can enter</legend>
+                {shape ? <Conditions when={when} onChange={setWhen} names={sides} hint="Optional. It is checked when a player signs up." /> : <p className="quiet">This condition came from your server or an agent, and has more levels than this form shows. It stays as it is.</p>}
+              </fieldset>
+            </More>
+            {!byScore && (
+              <More title="Match rules" set={ready !== "0" || pause !== String(TOURNAMENTS.pause.usual) || rounds !== "" || seed !== ""}>
                 <Field label="Minutes to say they're there" hint={`Whoever doesn't loses the match. 0 to ${TOURNAMENTS.ready}, and with 0 nobody has to.`} className="mono" inputMode="numeric" autoComplete="off" value={ready} onChange={(ready) => set({ ready })} wrong={(ready.trim() && wrongNumber(ready, 0, TOURNAMENTS.ready)) || wrongReady} />
                 <Num label="Minutes between rounds" hint="You can correct a result until this break is over. With 0, you can't once a round has ended." least={0} most={TOURNAMENTS.pause.most} value={pause} onChange={(pause) => set({ pause })} />
                 {kind === "swiss" && <Num label="Rounds" hint={`Up to ${TOURNAMENTS.rounds}. Leave it empty, and the number of players decides.`} least={1} most={TOURNAMENTS.rounds} optional value={rounds} onChange={(rounds) => set({ rounds })} />}
-                {rooms.length > 0 ? (
-                  <Pick label="Where they play" hint="In a room, your server decides each game there, and the result comes here by itself." value={room} onChange={(room) => set({ room })} options={[{ value: "", label: "In your game" }, ...rooms.map(({ key, title }) => ({ value: key, label: title }))]} />
-                ) : (
-                  <p className="quiet small">Your server sends the result of each game. To play the matches in live rooms, you need a room kind for 2 players where your server decides. <Link to={`/app/${app.id}/rooms/+new`}>Make a room kind</Link></p>
-                )}
                 <Suggest label="Put players in order by" hint="Optional. The strongest meet late. Without it, the order is drawn." className="mono" value={seed} onChange={(to) => set({ seed: to.trim() })} choices={seeds} maxLength={64} wrong={seed && !seeds.some(({ value }) => value === seed) ? (wrongSide(seed, seeds) ?? "Choose a name from the list.") : undefined} />
-              </div>
-            </fieldset>
-          )}
-          <fieldset className="field">
-            <legend>Fee</legend>
-            <div className="stack">
-              <Check label="Entering costs something" about="In a currency that players earn in your game. It goes back to them if they leave before the start or the tournament is cancelled." checked={costs} onChange={(costs) => set({ costs })} />
-              {costs &&
-                (usable.length ? (
-                  <>
-                    <Pick label="Currency" value={currency} onChange={(currency) => set({ currency })} options={usable.map(({ key, title }) => ({ value: key, label: title }))} />
-                    <Num label="Fee" least={1} most={TOURNAMENTS.fee} value={fee} onChange={(fee) => set({ fee })} />
-                    <p className="hint">Never use a currency that players can buy with real money, here or anywhere else. That can be gambling. <a href="/docs/tournaments#money">Why</a></p>
-                  </>
-                ) : (
-                  <p className="quiet">This app has no currency yet. <Link to={`/app/${app.id}/rewards/currencies/+new`}>Make a currency</Link> first.</p>
-                ))}
-            </div>
-          </fieldset>
-          <fieldset className="field">
-            <legend>Prizes</legend>
-            <p className="hint">Optional, and paid once when it ends. Everyone who shares a place gets its prize.</p>
-            <div className="stack">
-              {prizes.map((prize, i) => (
-                <div key={keyOf(prize)} className="stack group" role="group" aria-label={`Prize ${i + 1}`}>
-                  <Field label="Up to place" hint={wrongNumber(prize.to, 1, mostPlayers) ? undefined : `${places[i]}.`} className="mono" inputMode="numeric" autoComplete="off" value={prize.to} onChange={(to) => change(i, { to })} wrong={(prize.to.trim() && wrongNumber(prize.to, 1, mostPlayers)) || (prize.to.trim() && i && Number(prize.to) <= Number(prizes[i - 1]!.to) ? "This has to be higher than in the prize before." : undefined)} />
-                  <Gifts label="What it gives" hint={`Up to ${TOURNAMENTS.gives} things.`} goods={{ ...data, goals: data.goals.filter((one) => one.for === "player" && !one.unchecked) }} kinds={["currency", "item", "goal"]} bundles most={TOURNAMENTS.gives} drafts={prize.gives} onChange={(gives) => change(i, { gives })} />
-                  <div>
-                    <Button kind="plain" icon="trash" onClick={(e) => takeOut(e.currentTarget, () => setPrizes(prizes.filter((_, at) => at !== i)), '[data-add="prize"]')}>
-                      Remove prize {i + 1}
-                    </Button>
-                  </div>
-                </div>
-              ))}
-              {prizes.length < TOURNAMENTS.prizes && (
-                <div>
-                  <Button icon="plus" data-add="prize" onClick={() => putIn(() => setPrizes([...prizes, { to: String((Number(prizes.at(-1)?.to) || 0) + 1), gives: [] }]))}>
-                    Add a prize
-                  </Button>
-                </div>
-              )}
-            </div>
-          </fieldset>
-          <fieldset className="field">
-            <legend>Who sees it</legend>
-            <Check label="Public" about="Anyone with your public key can read the players and the results, for example on your website. Tell your players." checked={draft.public} onChange={(open) => set({ public: open })} />
-          </fieldset>
+              </More>
+            )}
+            <More title="Public results" set={draft.public}>
+              <Check label="Public" about="Anyone with your public key can read the players and the results, for example on your website. Tell your players." checked={draft.public} onChange={(open) => set({ public: open })} />
+            </More>
+          </Part>
           {names.onOff}
         </div>
         <aside className="reads">
           <h2>What this tournament does</h2>
           <div aria-live="polite">{no ? <Wrong>{no}</Wrong> : reads ? <Rules reads={reads} /> : <p className="quiet">{lacks} Then you read here what it does.</p>}</div>
           {reads && !no && lacks && <p role="status">{lacks}</p>}
-          <SaveRow save={save} disabled={!item || !!no} back={back}>{old ? "Save the tournament" : "Make the tournament"}</SaveRow>
+          {save.problem && <Wrong>{save.problem.message}</Wrong>}
+          <div className="row">
+            {old ? <SaveRow dirty={dirty} {...save.button} disabled={!item || !!no}>{label}</SaveRow> : <Button type="submit" kind="main" {...save.button} disabled={!item || !!no}>{label}</Button>}
+            <Go to={back} kind="plain">Cancel</Go>
+          </div>
         </aside>
       </form>
     </Page>

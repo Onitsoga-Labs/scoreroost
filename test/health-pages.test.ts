@@ -18,7 +18,7 @@ vi.mock("react-router", async (original) => ({
 }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => ({}), why: () => "", short: (day: string) => day }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
 const PAGES = import.meta.glob<Record<string, any>>("../src/{crashes,experiments,game-versions,player-tests,ui}.tsx");
@@ -268,7 +268,7 @@ describe("the game versions", () => {
   it("turn off without a platform, keep the texts of each language, and a viewer only reads", async () => {
     const now = { platforms: { ios: { oldest: "1.4.0" } }, must: { en: "Update.", de: "Aktualisieren." }, refuse: true };
     const form = inside(one(await part(now), "Form"));
-    expect(one(form.out, "Button", ({ type }) => type === "submit").props.disabled).toBe(true); // Nothing changed.
+    expect(one(form.out, "SaveRow").props.dirty).toBe(false); // Nothing changed.
     one(form.out, "Field", ({ label }) => label === "Newest").props.onChange("1.5.0");
     await settle();
     one(form.out, "form").props.onSubmit({ preventDefault: () => {} });

@@ -1,4 +1,4 @@
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { PlayerAccounts as Accounts, Rewards } from "../worker/contract";
 import { PRODUCTS } from "../worker/guard-words";
@@ -13,7 +13,8 @@ import { linesOf } from "./blocked-names";
 import { Turn } from "./player-settings";
 import { Color, HEX, hexIn } from "./share";
 import type { Thing } from "./signs";
-import { Ask, Button, Check, Code, Drawn, Field, Loaded, Num, Part, Pick, Sign, Stage, State, Suggest, Wrong, count, focusIt, moved, takeOut, useTell, useWayTo, wrongNumber } from "./ui";
+import { Ask, Button, Check, Code, Drawn, Field, Fold, Loaded, Num, Part, Pick, Sign, Stage, State, Suggest, Wrong, count, focusIt, moved, takeOut, useWayTo, wrongNumber } from "./ui";
+import { SaveRow, useUnsaved } from "./unsaved";
 
 /* How players sign in to this app: codes by email, and the sign-in page of the copy. Both are the part `sign_in` of the setup. */
 
@@ -101,7 +102,9 @@ export function pageOf({ order, on, apple, google, returns, look, words }: Draft
     words: orNull(filled(words)),
   };
 }
-const sentOf = (draft: Draft) => ({ contact: draft.contact.trim() || null, page: pageOf(draft) });
+/** An address of a page as the server stores it, or it would look changed after each save. */
+const asStored = (text: string) => (/^https:/i.test(text) && URL.canParse(text) ? new URL(text).href : text);
+const sentOf = (draft: Draft) => ({ contact: asStored(draft.contact.trim()) || null, page: pageOf(draft) });
 const wrongId = (way: "apple" | "google", text: string, ids: string[]) => (!text.trim() || ids.includes(text.trim()) ? undefined : SIGN_IN_ID[way].form.test(text.trim()) ? "This ID isn't in the studio's settings. Add it there first." : SIGN_IN_ID[way].says);
 /** Nothing of this can be saved. A field that is only empty is no mistake: it stands in the list of what is missing. */
 const wrongIn = (draft: Draft, clients: Accounts["clients"]) =>
@@ -110,15 +113,19 @@ const wrongIn = (draft: Draft, clients: Accounts["clients"]) =>
   !!wrongNumber(draft.look.radius, 0, 24) ||
   Object.values(draft.words).some(wrongSentence);
 
+/** The notice and the answer about children are on the privacy view of the same app. */
+const noticeIn = (app: string) => `/app/${app}/settings/privacy#notice`;
+/** A page beside this one, in a tab of its own, so that what is typed here stays. */
+const Aside = ({ to, children }: { to: string; children: ReactNode }) => <Link to={to} target="_blank">{children}<span className="sr">, in a new tab</span></Link>;
 type Missing = { what: string; met: boolean; to?: string; field?: string; needed: boolean };
 /** What the page needs, in the order in which a developer fills it in. `needed`: the server keeps the page off without it. The others leave a gap in a page that is on. */
 export function missingOf(draft: Draft, { setup, accounts, app }: { setup: Pick<Rewards, "privacy_url" | "sign_in">; accounts: Pick<Accounts, "mail" | "addresses">; app: { id: string; test: boolean } }): Missing[] {
   const has = (way: Way) => draft.on.includes(way);
   return [
-    { what: "The address of your privacy notice", met: !!setup.privacy_url, to: "#notice", needed: true },
+    { what: "The address of your privacy notice", met: !!setup.privacy_url, to: noticeIn(app.id), needed: true },
     { what: "A contact for players", met: !!draft.contact.trim() && !wrongContact(draft.contact), field: "account-contact", needed: true },
     ...(["apple", "google"] as const).filter(has).map((way) => ({ what: way === "google" ? "The web client ID from Google" : `The ${ID[way]}`, met: !!draft[way].trim(), field: `account-${way}`, needed: true })),
-    { what: "A public key, which gives the page its address", met: !!accounts.addresses.page, to: `/app/${app.id}/keys`, needed: false },
+    { what: "A public key, which gives the page its address", met: !!accounts.addresses.page, to: `/app/${app.id}/keys/public`, needed: false },
     ...(has("email") ? [{ what: "Code by email, turned on", met: !!setup.sign_in?.email, to: "#email-codes", needed: false }] : []),
     ...(has("email") && setup.sign_in?.email && !app.test ? [{ what: "A copy that can send codes for this studio", met: accounts.mail === "ready", to: "#email-codes", needed: false }] : []),
   ];
@@ -129,14 +136,22 @@ type Works = { setup: Rewards; accounts: Accounts; live: boolean; onSaved: () =>
 export function PlayerAccounts({ setup, reload }: { setup: Rewards; reload: () => Promise<void> }) {
   const { app, at } = useApp();
   const from = useData<Accounts>(`${at}/player-accounts`);
-  useWayTo("accounts", "email-codes", "sign-in-page");
+  useWayTo("email-codes", "sign-in-page"); // From what the page still needs.
   const onSaved = async () => void (await Promise.all([reload(), from.reload()]));
+  const again = useRef(onSaved);
+  again.current = onSaved;
+  // What was missing may be there when the person comes back from the other tab.
+  useEffect(() => {
+    const back = () => document.visibilityState === "visible" && void again.current();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
   return (
-    <Part sign="signIn" title="Player accounts" id="accounts">
+    <Part sign="signIn" title="Player accounts" alone>
       <p className="quiet">Players sign in, keep their progress and use it on another device. <a href="/docs/player-accounts">How player accounts work</a></p>
-      {app.for_children && <p className="quiet">This app is made for children, so codes by email and the sign-in page stay off. <Link to="#children">Change the answer</Link></p>}
+      {app.for_children && <p className="quiet">This app is made for children, so codes by email and the sign-in page stay off. <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></p>}
       {app.test_of && <p className="quiet">This is a test app. Its page asks for a made-up name, and no email is sent.</p>}
-      <Loaded from={from} height="28rem">{(accounts) => (
+      <Loaded from={from} height="20rem">{(accounts) => (
         <div className="turns">
           <EmailCodes setup={setup} accounts={accounts} live={app.status === "live"} onSaved={onSaved} />
           <SignInPage setup={setup} accounts={accounts} live={app.status === "live"} onSaved={onSaved} />
@@ -156,7 +171,6 @@ const WHY_NO_MAIL = {
 
 function EmailCodes({ setup: { privacy_url, sign_in }, accounts: { mail, mails }, live, onSaved }: Works) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState<boolean>(); // What the switch should become.
   const [unseen, setUnseen] = useState(false);
   const on = !!sign_in?.email;
@@ -165,17 +179,17 @@ function EmailCodes({ setup: { privacy_url, sign_in }, accounts: { mail, mails }
     await api(`${at}/setup`, { method: "POST", body: { sign_in: { email }, check: false } });
     await onSaved();
     setAsked(undefined);
-    tell(email ? "Players can sign in with a code by email." : "Codes by email are off.");
-  });
-  const no = !test && mail !== "ready" ? WHY_NO_MAIL[mail] : !privacy_url ? <>Players must be able to read who asks for their address. <Link to="#notice">Add your privacy notice first</Link></> : undefined;
+  }, (_, email) => (email ? "Players can sign in with a code by email." : "Codes by email are off."));
+  const no = !test && mail !== "ready" ? WHY_NO_MAIL[mail] : !privacy_url ? <>Players must be able to read who asks for their address. <Link to={noticeIn(app.id)}>Add your privacy notice first</Link></> : undefined;
   return (
     <Turn id="email-codes" needs="email_codes" name="Code by email" on={on} disabled={!live || (!on && !!no)} onChange={(to) => (setUnseen(false), setAsked(to))} about="A player types their email address and gets a code that works once. Your copy doesn't store the address.">
       {no && !app.for_children && (on ? <div><State is="warn">No codes are sent now</State><p className="quiet">{no}</p></div> : <p><Sign of="warning" /> {no}</p>)}
       {!test && (
-        <p className="quiet small">
-          This copy can send up to {count(mails.a_month)} of these emails a month, and up to {count(mails.a_day)} on a busy day, for all its apps together. Half is kept for players who have had an account for a day or longer. Anyone can use up the other half, and new players then have to wait. Somebody with several accounts can use up the kept half too.
-          {" "}Cloudflare includes {count(MAILS.paid)} emails a month in its paid plan and charges ${MAILS.price} for each {count(MAILS.unit)} after that. <a href="/docs/cost">What a copy costs</a>
-        </p>
+        <Fold title="How many emails, and what they cost" icon="envelope-simple">
+          <p className="quiet small">This copy can send up to {count(mails.a_month)} of these emails a month, and up to {count(mails.a_day)} on a busy day, for all its apps together.</p>
+          <p className="quiet small">Half is kept for players who have had an account for a day or longer. Anyone can use up the other half, and new players then have to wait. Somebody with several accounts can use up the kept half too.</p>
+          <p className="quiet small">Cloudflare includes {count(MAILS.paid)} emails a month in its paid plan and charges ${MAILS.price} for each {count(MAILS.unit)} after that. <a href="/docs/cost">What a copy costs</a></p>
+        </Fold>
       )}
       {on && <MailWords now={(sign_in?.mail ?? {}) as Words} live={live} onSaved={onSaved} />}
       {asked && (
@@ -196,14 +210,12 @@ function EmailCodes({ setup: { privacy_url, sign_in }, accounts: { mail, mails }
 
 function MailWords({ now, live, onSaved }: { now: Words; live: boolean; onSaved: () => Promise<void> }) {
   const { at } = useApp();
-  const tell = useTell();
   const [words, setWords] = useState(now);
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { sign_in: { mail: orNull(filled(words)) }, check: false } });
     await onSaved();
     setWords(filled(words));
-    tell("The words of the email are saved.");
-  });
+  }, "The words of the email are saved.");
   const same = JSON.stringify(filled(words)) === JSON.stringify(now);
   return (
     <details className="more">
@@ -212,7 +224,7 @@ function MailWords({ now, live, onSaved }: { now: Words; live: boolean; onSaved:
         <p className="quiet">The code, how long it works, the warning and the address of this copy always stay in the email, in English. The email for a deletion keeps our words.</p>
         <OwnWords ours={MAIL_SAYS} words={words} onChange={setWords} disabled={!live || save.busy} />
         {save.problem && <Wrong>{save.problem.message}</Wrong>}
-        {(!same || save.busy) && <div><Button type="submit" kind="main" {...save.button} disabled={!live || Object.values(words).some(wrongSentence)}>Save the words</Button></div>}
+        <SaveRow dirty={!same} {...save.button} disabled={!live || Object.values(words).some(wrongSentence)} onUndo={() => (save.clear(), setWords(now))}>Save the words</SaveRow>
       </form>
     </details>
   );
@@ -248,7 +260,6 @@ const NOT_YET = (wrong: boolean) => (wrong ? "Correct the marked fields first." 
 
 function SignInPage({ setup, accounts, live, onSaved }: Works) {
   const { app, at } = useApp();
-  const tell = useTell();
   const on = !!setup.sign_in?.page;
   const saved = draftOf(setup.sign_in);
   const [draft, setDraft] = useState(saved);
@@ -260,20 +271,19 @@ function SignInPage({ setup, accounts, live, onSaved }: Works) {
   const wrong = wrongIn(draft, accounts.clients);
   const whole = !wrong && missing.every(({ met, needed }) => met || !needed);
   const same = JSON.stringify(sentOf(draft)) === JSON.stringify(sentOf(saved));
+  useUnsaved(!on && !same); // While the page is on, its `SaveRow` says it.
 
-  const save = useAct(async (turn: boolean) => {
+  const save = useAct(async (_turn: boolean) => {
     await api(`${at}/setup`, { method: "POST", body: { sign_in: sentOf(draft), check: false } });
     await onSaved();
     setAsked(undefined);
-    tell(turn ? "The sign-in page is on." : "The sign-in page is saved.");
-  });
+  }, (_, turn) => (turn ? "The sign-in page is on." : "The sign-in page is saved."));
   const end = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { sign_in: { page: null }, check: false } });
     await onSaved();
     setDraft({ ...draftOf({}), contact: draft.contact, apple: draft.apple, google: draft.google });
     setAsked(undefined);
-    tell("The sign-in page is off.");
-  });
+  }, "The sign-in page is off.");
   /** With something missing, the switch leads to what is missing: it could only be refused. */
   const turn = (to: boolean) => {
     if (!to || whole) return setAsked(to);
@@ -296,7 +306,7 @@ function SignInPage({ setup, accounts, live, onSaved }: Works) {
                     <li key={what} data-is={met ? "done" : undefined}>
                       <span className="tick" aria-hidden="true"><Drawn /></span>
                       <span>
-                        {met ? what : field ? <a href={`#${field}`} onClick={(e) => (e.preventDefault(), focusIt(document.getElementById(field)?.querySelector("input") ?? null))}>{what}</a> : <Link to={to!}>{what}</Link>}
+                        {met ? what : field ? <a href={`#${field}`} onClick={(e) => (e.preventDefault(), focusIt(document.getElementById(field)?.querySelector("input") ?? null))}>{what}</a> : to!.startsWith("#") ? <Link to={to!}>{what}</Link> : <Aside to={to!}>{what}</Aside>}
                         <span className="sr">{met ? ", done" : ", missing"}</span>
                       </span>
                     </li>
@@ -306,10 +316,10 @@ function SignInPage({ setup, accounts, live, onSaved }: Works) {
               <PageForm draft={draft} change={change} setup={setup} accounts={accounts} disabled={!live || save.busy} />
               {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
               {on ? (
-                <div className="row">
-                  <Button type="submit" kind="main" {...save.button} disabled={!live || !whole || (same && !save.busy)}>Save the page</Button>
+                <>
                   {!whole && <p className="quiet small">{NOT_YET(wrong)}</p>}
-                </div>
+                  <SaveRow dirty={!same} {...save.button} disabled={!live || !whole} onUndo={() => (save.clear(), setDraft(saved))}>Save the page</SaveRow>
+                </>
               ) : (
                 <div className="row">
                   <Button kind="main" disabled={!live || !whole} onClick={() => setAsked(true)}>Turn on the page</Button>
@@ -341,7 +351,7 @@ function SignInPage({ setup, accounts, live, onSaved }: Works) {
 function WhereItIs({ accounts: { ways, addresses, mail }, setup: { sign_in } }: { accounts: Accounts; setup: Rewards }) {
   const { app } = useApp();
   const { page, delete: gone } = addresses;
-  if (!page) return <p><Sign of="warning" /> The page has no address yet. <Link to={`/app/${app.id}/keys`}>Make a public key</Link></p>;
+  if (!page) return <p><Sign of="warning" /> The page has no address yet. <Aside to={`/app/${app.id}/keys/public`}>Make a public key</Aside></p>;
   const why = (way: Way) => (app.test_of ? undefined : way === "email" ? (!sign_in?.email ? "Code by email is off" : mail !== "ready" ? "No codes are sent now" : undefined) : ways[way] !== "ready" ? "Its ID isn't in the studio's settings" : undefined);
   return (
     <>
@@ -381,7 +391,7 @@ function PageForm({ draft, change, setup, accounts, disabled }: { draft: Draft; 
       <div id="account-contact">
         <Field label="How players reach you" hint="An email address or the https address of a page. Everyone who opens the page can see it." value={draft.contact} onChange={(contact) => change({ contact })} wrong={wrongContact(draft.contact)} maxLength={254} autoComplete="off" disabled={disabled} />
       </div>
-      <p className="quiet">The page links to your privacy notice{setup.privacy_url && <>: <span className="long">{setup.privacy_url}</span></>}. <Link to="#notice">{setup.privacy_url ? "Change its address" : "Add its address"}</Link></p>
+      <p className="quiet">The page links to your privacy notice{setup.privacy_url && <>: <span className="long">{setup.privacy_url}</span></>}. <Aside to={noticeIn(app.id)}>{setup.privacy_url ? "Change its address" : "Add its address"}</Aside></p>
 
       <fieldset className="field">
         <legend>Ways to sign in</legend>
@@ -399,7 +409,7 @@ function PageForm({ draft, change, setup, accounts, disabled }: { draft: Draft; 
               {way !== "email" && on.includes(way) && (
                 <div className="stack way-needs" id={`account-${way}`}>
                   <Suggest label={ID[way]} hint={accounts.clients[way].length ? "One of the IDs in the studio's settings." : undefined} className="mono" value={draft[way]} onChange={(id) => change({ [way]: id })} choices={accounts.clients[way].map((value) => ({ value }))} wrong={wrongId(way, draft[way], accounts.clients[way])} maxLength={155} disabled={disabled} />
-                  <p className="quiet small">{accounts.clients[way].length ? "Is it not in the list?" : "Your studio has none yet."} <Link to={`/app/s/${encodeURIComponent(app.workspace.id)}/settings#sign-in`}>Add an ID in the studio's settings</Link></p>
+                  <p className="quiet small">{accounts.clients[way].length ? "Is it not in the list?" : "Your studio has none yet."} <Aside to={`/app/s/${encodeURIComponent(app.workspace.id)}/settings/sign-in`}>Add an ID in the studio's settings</Aside></p>
                   <div className="field"><b>Return address for {WAY[way].name}</b><p className="hint">Paste it at {WAY[way].name}, letter by letter. <a href={`/docs/player-accounts#${way}`}>Set up {WAY[way].name}</a></p><Code what={`the return address for ${WAY[way].name}`} wrap>{accounts.addresses.back}</Code></div>
                 </div>
               )}
@@ -409,7 +419,7 @@ function PageForm({ draft, change, setup, accounts, disabled }: { draft: Draft; 
         <p className="sr" role="status">{said}</p>
       </fieldset>
 
-      <Field rows={3} label="Return addresses of your game" hint={<>One on each line, up to {MOST_RETURNS}. The page sends players back only to these, such as https://game.example/signed-in, com.example.game:/signed-in or http://127.0.0.1/signed-in. Without one, players type a code in your game.</>} className="mono" value={draft.returns} onChange={(returns) => change({ returns })} wrong={wrongReturns(draft.returns)} disabled={disabled} />
+      <Field rows={3} label="Return addresses of your game" hint={<>The page sends players back only to these, up to {MOST_RETURNS}, one on each line, such as https://game.example/signed-in, com.example.game:/signed-in or http://127.0.0.1/signed-in. Without one, players type a code in your game.</>} className="mono" value={draft.returns} onChange={(returns) => change({ returns })} wrong={wrongReturns(draft.returns)} disabled={disabled} />
 
       <LookOf draft={draft} change={change} disabled={disabled} />
 

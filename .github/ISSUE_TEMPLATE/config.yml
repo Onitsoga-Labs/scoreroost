@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: A security problem
+    url: https://github.com/Onitsoga-Labs/scoreroost/security/advisories/new
+    about: Tell us in private, so that nobody can use it before there is a fix.
+  - name: A question, or your data and privacy
+    url: https://scoreroost.com/contact
+    about: Write to us with the form on our website. It needs no GitHub account.
+  - name: A question about the license
+    url: https://scoreroost.com/docs/license
+    about: What you may do for free, in plain words, and a form to ask us.
+  - name: See where we stand
+    url: https://scoreroost.com/progress
+    about: Our live board shows what's next, what's being checked and what's done.

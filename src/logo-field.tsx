@@ -4,7 +4,9 @@ import { land } from "./motion";
 import { type Cuts, redraw } from "./picture";
 import "./settings.css";
 import { type Faced, OWN_NAMES } from "./studios";
-import { Ask, Button, Icon, Logo, Pick, Wrong, useTell } from "./ui";
+import { tell, tellProblem } from "./tell";
+import { Ask, Button, Icon, Logo, Pick, Wrong } from "./ui";
+import { useUnsaved } from "./unsaved";
 
 /** The address of a file that is only in this browser. It is given back when another one takes its place, and with the page. */
 export function useAddress(file?: Blob) {
@@ -25,7 +27,6 @@ const ownOf = (logo: string | null) => (logo?.startsWith("own:") ? Number(logo.s
  * `at`: its address in the API. `open`: whether it takes a new one now. Without that it can only be taken away.
  */
 export function LogoField({ of, what, at, open, onSaved }: { of: Faced; what: "studio" | "app"; at: string; open: boolean; onSaved: () => Promise<unknown> }) {
-  const tell = useTell();
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<{ own: number } | Cuts>();
@@ -34,6 +35,7 @@ export function LogoField({ of, what, at, open, onSaved }: { of: Faced; what: "s
   const [over, setOver] = useState(false);
   const [asked, setAsked] = useState(false);
   const list = useId();
+  useUnsaved(!!draft);
   const cuts = draft && "fill" in draft ? draft : undefined;
   const file = cuts && ((whole && cuts.whole) || cuts.fill);
   const own = draft && "own" in draft ? draft.own : undefined;
@@ -52,7 +54,7 @@ export function LogoField({ of, what, at, open, onSaved }: { of: Faced; what: "s
     if (logo) land(logo);
     (box.current?.querySelector<HTMLElement>("button") ?? document.getElementById("work"))?.focus();
     // We do not have an old picture any more, so only the others come back.
-    const back = () => put(old).then(onSaved).then(() => tell("The logo is as it was."), (problem) => tell(problem.message));
+    const back = () => put(old).then(onSaved).then(() => tell("The logo is as it was."), tellProblem);
     tell(says, old?.startsWith("/picture/") || !open ? undefined : { label: "Undo", run: () => void back() });
   };
   const read = useAct(async (chosen: File) => {
@@ -60,15 +62,15 @@ export function LogoField({ of, what, at, open, onSaved }: { of: Faced; what: "s
     setDraft(await redraw(chosen));
     setWhole(false);
     setOurs(false);
-  });
+  }, null);
   const save = useAct(async () => {
     await api(at, { method: "POST", body: file ?? { own } });
-    await saved("The logo is saved.");
-  });
+    await saved(`The ${what} has a new logo.`);
+  }, null);
   const take = useAct(async () => {
     await put(null);
     await saved("The logo is taken away.");
-  });
+  }, null);
   const choose = (chosen?: File) => void (chosen && !save.busy && read.act(chosen));
   const pick = (n: number) => (read.clear(), save.clear(), setDraft(ownOf(of.logo) === n ? undefined : { own: n }));
   const holds = (e: React.DragEvent) => open && e.dataTransfer.types.includes("Files");

@@ -1,0 +1,30 @@
+name: An idea
+description: Tell us what your game needs.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We're curious. [Our live board](https://scoreroost.com/progress) shows what we're already working on.
+        Everyone can read this issue, so keep anything secret about your game out of it.
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do?
+      description: Tell us about the game and its players, and where you're stuck today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could it work?
+      description: Skip this if you only know the problem.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you send it
+      options:
+        - label: There are no keys, passwords or players' data in this issue.
+          required: true
+        - label: I send this for free, on the terms in section 8 of the [license](https://github.com/Onitsoga-Labs/scoreroost/blob/main/LICENSE). You may use the idea or leave it, and nobody owes me anything for it.
+          required: true

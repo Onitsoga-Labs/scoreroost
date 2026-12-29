@@ -3,10 +3,13 @@ import { useSearchParams } from "react-router";
 import { Bars, Lines } from "./chart";
 import { Frame, To } from "./shell";
 import { SIGN } from "./signs";
+import { tell } from "./tell";
 import {
-  Ask, Button, Check, Code, Copy, Empty, Field, Figure, Fresh, Go, Id, LastCame, Loaded, Logo, Meter, Named, Num, Page, Part,
-  Pick, Picks, Signed, Stage, State, Steps, Suggest, Switch, Tag, Trouble, When, Wire, Wrong, useTell,
+  Ask, Button, Check, Code, Copy, Empty, Field, Figure, Fold, Fresh, Go, Id, LastCame, Loaded, Logo, Meter, Named, Num, Page, Part,
+  Pick, Picks, Signed, Stage, State, Steps, Suggest, Switch, Tag, Trouble, ViewLinks, When, Wire, Wrong,
 } from "./ui";
+import { SaveRow } from "./unsaved";
+import type { View } from "./views";
 import { languageName } from "./message-draft";
 
 /*
@@ -117,7 +120,6 @@ function Questions() {
   // `/kit?ask` opens the question at once, for a look at it and for the test of this page.
   const [params] = useSearchParams();
   const [asked, setAsked] = useState<"delete" | "rename" | undefined>(params.has("ask") ? "delete" : undefined);
-  const tell = useTell();
   const none = () => setAsked(undefined);
   return (
     <Part title="Questions and messages" id="questions">
@@ -125,6 +127,7 @@ function Questions() {
         <Button kind="danger" onClick={() => setAsked("delete")}>Ask before a delete</Button>
         <Button onClick={() => setAsked("rename")}>Ask about a small change</Button>
         <Button onClick={() => tell("The board is saved.")}>Show a message</Button>
+        <Button onClick={() => tell("The board was not saved. Try again.", undefined, "bad")}>Show what went wrong</Button>
         <Button onClick={() => tell("The quest is off.", { label: "Undo", run: () => tell("The quest is on again.") })}>Show a message with Undo</Button>
       </Row>
       {asked === "delete" && (
@@ -233,6 +236,24 @@ function Waiting() {
   );
 }
 
+const KIT_VIEWS: View[] = [["", "Settings", "appSettings"], ["one", "Players", "players"], ["two", "Privacy", "locked"]].map(([at, label, sign]) => ({ at: at!, label: label!, sign: sign as View["sign"], also: "" }));
+function Places() {
+  const [now, setNow] = useState("");
+  const [name, setName] = useState("Tidewake");
+  return (
+    <Part title="Views, folds and a form that is not saved" id="views">
+      <div onClickCapture={(e) => { const at = [...e.currentTarget.querySelectorAll("a")].indexOf((e.target as Element).closest("a")!); if (at >= 0) (e.preventDefault(), setNow(KIT_VIEWS[at]!.at)); }}>
+        <ViewLinks label="Example" views={KIT_VIEWS} now={now} to={() => "/kit"} of={{ one: 12 }} />
+      </div>
+      <Fold title="How this works"><p className="quiet">One line that opens, for what most people read once.</p></Fold>
+      <form className="stack" onSubmit={(e) => e.preventDefault()}>
+        <Field label="Name" value={name} onChange={setName} />
+        <SaveRow dirty={name !== "Tidewake"} busy={false} failed={false} onUndo={() => setName("Tidewake")}>Save the name</SaveRow>
+      </form>
+    </Part>
+  );
+}
+
 const DAYS = [1, 2, 3, 4, 5, 6, 7];
 function Charts() {
   return (
@@ -254,6 +275,7 @@ export default function KitPage() {
         <Marks />
         <Data />
         <Waiting />
+        <Places />
         <Charts />
       </Page>
     </Frame>

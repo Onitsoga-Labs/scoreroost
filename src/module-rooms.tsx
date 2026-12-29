@@ -6,11 +6,11 @@ import { Words, useApp } from "./app";
 import { type Problem, api, useAct, useData } from "./api";
 import { mayRooms, useNamed, useOnOff, whyNoRooms } from "./live-rooms";
 import { CheckFirst, Need } from "./privacy";
-import { Ask, Button, Figure, Go, Loaded, Part, Pick, State, When, Wrong, count, useTell, useWayTo } from "./ui";
+import { Ask, Button, Figure, Fold, Go, Loaded, Part, Pick, State, When, Wrong, count } from "./ui";
 import { advice } from "./webhook-health";
 import { whatFailed } from "./what-failed";
 
-/* The developer's module on the page Rooms: the upload, and the rooms that the module runs alone (worker/module-room.ts). Their kinds are made in room-forms.tsx. */
+/* The view of Rooms with the developer's module: the upload, and the rooms that the module runs alone (worker/module-room.ts). Their kinds are made in room-forms.tsx. */
 
 type Read<T> = { data?: T; problem?: Problem; reload: () => Promise<void> };
 
@@ -23,7 +23,6 @@ export function ModuleParts({ setup, reload }: { setup: Rewards; reload: () => P
   const module = useData<RulesModule>(`${at}/rules-module`);
   const numbers = useData<ModuleRooms>(kinds.length ? `${at}/module-rooms` : null, MINUTE);
   const judges = setup.rooms.some(({ referee, off }) => referee === "rules" && !off);
-  useWayTo("rules", "module-rooms");
   return (
     <>
       {(judges || kinds.length > 0 || module.data?.module) && <YourModule data={module} open={numbers.data?.open ?? 0} />}
@@ -35,15 +34,14 @@ export function ModuleParts({ setup, reload }: { setup: Rewards; reload: () => P
 /** Takes a file. `older`: what the module rooms that are open do. */
 function Upload({ label, older, reload }: { label: string; older?: "keep" | "follow"; reload: () => Promise<void> }) {
   const { at } = useApp();
-  const tell = useTell();
   const input = useRef<HTMLInputElement>(null);
   const send = useAct(async (file: File) => {
     if (file.size > MODULE.bytes.code) throw { code: "too_large", message: "This file is larger than 1 MB. Leave out what the module doesn't need." } satisfies Problem;
     const { result, module } = await api<{ result: "same" | "saved"; module: ModuleLine }>(`${at}/rules-module${older === "follow" ? "?older=follow" : ""}`, { method: "PUT", body: file });
     await reload();
     const said = ["The module is uploaded.", module.can.judge && "It judges each match that starts from now on.", module.can.room && (older === "follow" ? "Open module rooms move to it." : "New module rooms use it.")];
-    tell(result === "same" ? "This version is here already." : said.filter(Boolean).join(" "));
-  });
+    return result === "same" ? "This version is here already." : said.filter(Boolean).join(" ");
+  }, (said) => said);
   return (
     <div className="stack tight">
       <div>
@@ -58,18 +56,19 @@ function Upload({ label, older, reload }: { label: string; older?: "keep" | "fol
 /** The file of the developer: what it can do, its last bad answer in a match, and a new version. */
 function YourModule({ data, open }: { data: Read<RulesModule>; open: number }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [older, setOlder] = useState<"keep" | "follow">("keep");
   const [asked, setAsked] = useState(false);
   const remove = useAct(async () => {
     await api(`${at}/rules-module`, { method: "DELETE" });
     await data.reload();
     setAsked(false);
-    tell("The module is removed.");
-  });
+  }, "The module is removed.");
   return (
-    <Part sign="rulesModule" title="Your module" id="rules" side={<a href="/docs/match-rules#module">How to write a module</a>}>
-      <p className="quiet">One JavaScript file of yours that runs in this copy, so your game needs no server for it. With a default export it judges moves instead of your webhook, and with a function <code>room</code> it runs module rooms. So far this has only run in our own tests.</p>
+    <Part alone sign="rulesModule" title="Your module">
+      <p className="quiet">One JavaScript file of yours that runs in this copy, so your game needs no server for it. Try it in a test app first. <a href="/docs/match-rules#module">How to write a module</a></p>
+      <Fold title="What the file can do">
+        <p className="quiet small">With a default export it judges moves instead of your webhook, and with a function <code>room</code> it runs module rooms.</p>
+      </Fold>
       <Loaded from={data} height="6rem">
         {({ possible, module }) => (
           <>
@@ -134,17 +133,43 @@ function faultWords({ because }: { because: string }) {
   return field ? <>The field <code>{because}</code> didn't fit. {field}</> : whatFailed({ because }, "module");
 }
 
+/** The same for the first view of Rooms: an app can have only these. */
+export function ModuleNow() {
+  const { app, at } = useApp();
+  const numbers = useData<ModuleRooms>(`${at}/module-rooms`, MINUTE);
+  return (
+    <Part sign="rulesModule" title="Rooms your module runs">
+      <Loaded from={numbers} height="6rem">
+        {(now) => (
+          <>
+            <RoomFacts now={now} />
+            {now.fault && <State is="warn">Something went wrong in one of them</State>}
+            <p><Link to={`/app/${app.id}/rooms/+module`} state={{ view: true }}>See your module and its rooms</Link></p>
+          </>
+        )}
+      </Loaded>
+    </Part>
+  );
+}
+const RoomFacts = ({ now: { open, results } }: { now: ModuleRooms }) => (
+  <dl className="facts">
+    <div><dt>Open now</dt><dd><Figure n={open} /></dd></div>
+    <div><dt>Results waiting</dt><dd><Figure n={results.waiting} /></dd></div>
+    {results.since && <div><dt>Oldest waits since</dt><dd><When time={results.since} /></dd></div>}
+  </dl>
+);
+
 function RoomsOfModule({ kinds, module, numbers, live, reload }: { kinds: ModuleRoomKindLine[]; module: Read<RulesModule>; numbers: Read<ModuleRooms>; live: boolean; reload: () => Promise<void> }) {
   const { app, at } = useApp();
   const may = mayRooms(app);
   const beside = useOnOff("module_rooms", reload);
   const hooks = useData<Webhooks>(kinds.length ? `${at}/webhooks` : null);
-  const webhooks = <Link to={`/app/${app.id}/keys#webhooks`}>Go to the webhooks</Link>;
-  const add = may && kinds.length < MODULE_ROOMS.kinds && <Go to="+new?module" icon="plus">New module room kind</Go>;
+  const webhooks = <Link to={`/app/${app.id}/keys/webhooks`}>Go to the webhooks</Link>;
+  const add = may && kinds.length < MODULE_ROOMS.kinds && <Go to={`/app/${app.id}/rooms/+new?module`} icon="plus">New module room kind</Go>;
   const on = kinds.some(({ off }) => !off);
   const found = module.data;
   return (
-    <Part sign="room" title="Rooms your module runs" id="module-rooms" side={<a href="/docs/module-rooms">How module rooms work</a>}>
+    <Part sign="room" title="Rooms your module runs" side={<a href="/docs/module-rooms">How module rooms work</a>}>
       {!kinds.length ? (
         <>
           <p className="quiet">In a module room your module decides who gets what and when a match is over, and we tell players nothing on our own. First you need a module with a function <code>room</code>, a webhook with the event <code>{RESULTS}</code> and Cloudflare's Workers Paid plan.</p>
@@ -159,17 +184,16 @@ function RoomsOfModule({ kinds, module, numbers, live, reload }: { kinds: Module
         </>
       ) : (
         <>
-          <p className="quiet">Your module decides everything in these rooms, and we tell players nothing on our own. Your server opens each room and makes a ticket for each player. So far this has only run in our own tests, so play whole matches before you release.</p>
+          <p className="quiet">Your module decides everything in these rooms, and we tell players nothing on our own. One real game runs its live matches this way. Play whole matches before you release.</p>
+          <Fold title="How a room opens">
+            <p className="quiet small">Your server opens each room and makes a ticket for each player.</p>
+          </Fold>
           {on && found && !found.module?.can.room && <p><State is="warn">No module runs rooms yet</State> Upload one with a function <code>room</code>. Until then no room opens.</p>}
           {on && hooks.data && !hooks.data.webhooks.some(({ events, off }) => !off && events.includes(RESULTS)) && <p><State is="warn">No webhook takes results</State> Give one the event <code>{RESULTS}</code>. Until then no room opens. {webhooks}</p>}
           <Loaded from={numbers} height="6rem">
             {({ open, results, fault }) => (
               <>
-                <dl className="facts">
-                  <div><dt>Open now</dt><dd><Figure n={open} /></dd></div>
-                  <div><dt>Results waiting</dt><dd><Figure n={results.waiting} /></dd></div>
-                  {results.since && <div><dt>Oldest waits since</dt><dd><When time={results.since} /></dd></div>}
-                </dl>
+                <RoomFacts now={{ open, results, fault }} />
                 {results.waiting > 0 && <p className="quiet small">Your server hasn't taken these yet. We send each one again for {MODULE_ROOMS.owed} days, and then it's deleted. {webhooks}</p>}
                 {fault && (
                   <div className="stack tight">
@@ -193,6 +217,7 @@ function RoomsOfModule({ kinds, module, numbers, live, reload }: { kinds: Module
 }
 
 function KindLine({ one, beside }: { one: ModuleRoomKindLine; beside?: ReturnType<ReturnType<typeof useOnOff>> }) {
+  const { app } = useApp();
   return (
     <li {...useNamed(`module-room-${one.key}`)}>
       <div className="stack tight">
@@ -202,7 +227,7 @@ function KindLine({ one, beside }: { one: ModuleRoomKindLine; beside?: ReturnTyp
         {!beside && one.off && <State is="none" icon="minus-circle">off</State>}
         {beside?.wrong}
       </div>
-      {beside && <div className="row">{beside.turn}<Go to={`${one.key}?module`}>Change<span className="sr"> {one.title}</span></Go></div>}
+      {beside && <div className="row">{beside.turn}<Go to={`/app/${app.id}/rooms/${one.key}?module`}>Change<span className="sr"> {one.title}</span></Go></div>}
     </li>
   );
 }

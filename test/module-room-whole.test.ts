@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { appObject } from "../worker/app-object";
 import { MODULE_ROOM_GAME } from "../worker/guide";
 import { moduleRoom } from "../worker/live";
+import { closeOnline } from "../worker/online";
 import { ticketIn } from "../worker/module-ticket";
 import { MODULE_ROOMS } from "../worker/numbers";
 import { eraseByProof } from "../worker/players";
 import type { Json } from "../worker/schemas";
 import { Person, SITE, api, liveApp, madeStudio, worker } from "./agent";
 import { appNow, limitRows, room as roomOf } from "./room";
-import { turns } from "./wait";
+import { heldBack, turns } from "./wait";
 
 /*
  * Module rooms from end to end: the calls of a developer's server, the lines of the players, the app, the room and a real module. Only the developer's server that takes the results is pretended.
@@ -585,4 +586,23 @@ it("ends with its app, and nothing of it goes out any more", async () => {
   server = () => 200;
   for (const time of [MINUTE, DAY]) (at(time), await ring(hers!));
   expect([ann.closed, await isEmpty(hers!), await dials(hers!), posts.length]).toEqual([[CLOSE.over], true, CLOSE.over, 1]);
+});
+
+it("opens for nobody when its app is stopped while the call is on its way", async () => {
+  const game = await newGame(PUPPET("1"));
+  const one = (sql: string) => env.DB.prepare(sql).bind(game.app.id).first();
+  await one("UPDATE api_key SET last_used = NULL WHERE app = ?");
+  const body = heldBack({ key: "late", kind: "duel", data: { id: "late" }, players: [{ player: "ann", rules: "1", origins: [PAGE] }] }, async () => {
+    await until(() => one("SELECT 1 FROM api_key WHERE app = ? AND last_used IS NOT NULL")); // The gate has let the call in.
+    await one("UPDATE app SET status = 'suspended' WHERE id = ?");
+    await closeOnline(env, [game.app]);
+  });
+  const post = (body: BodyInit) => worker(`${SITE}/v1/module-rooms`, { method: "POST", body, headers: { "Content-Type": "application/json", Authorization: `Bearer ${game.secret}` } });
+  const said = await post(body);
+  expect([said.status, await said.json()]).toEqual([503, { error: "closed_for_now", message: expect.any(String) }]);
+  const again = await post("{}");
+  expect([again.status, ((await again.json()) as { error: string }).error]).toEqual([403, "suspended"]);
+  const left = () => runInDurableObject(appObject(env, game.app), ({ store }) => store.all("SELECT word FROM module_room"));
+  await until(async () => !(await left()).length);
+  expect(await left()).toEqual([]);
 });

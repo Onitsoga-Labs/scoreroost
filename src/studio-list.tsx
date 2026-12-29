@@ -79,7 +79,7 @@ function NewStudio() {
     const { id } = await api<{ id: string }>("/api/studios", { method: "POST", body: { name: name.trim() } });
     await reload();
     go(atStudio(id), { replace: true });
-  });
+  }, () => `${name.trim()} is made. Add your first app.`);
   return (
     <Page title={first ? "Name your studio" : "New studio"} about="A studio holds your apps and the people who work on them.">
       <form className="ask" onSubmit={(e) => (e.preventDefault(), name.trim() && make.act())}>

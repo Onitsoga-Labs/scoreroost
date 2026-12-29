@@ -61,6 +61,8 @@ export const PART_SHARES = {
 /** Of the part for messages, in percent: so far goes everything that nobody waits for, from the server, from an event and as push. The rest is for turns, invites and `awaited`, so that a text to many players never keeps out a challenge. */
 export const USUAL_MESSAGES = 80;
 export type NewPart = keyof typeof PART_SHARES;
+/** How far something that a player can repeat for nothing goes in its part, in percent: wearing items, likes, showing a creation again, and a code that counts for nobody. So one player never uses up what buying, publishing and inviting have. */
+export const REPEATED = 50;
 /** `guest`: one that the game made, or nobody. */
 export type By = "guest" | "player" | "server";
 const SERVER_ROWS = 20; // Percent of the rows of the day that only events and what is no new part may use.
@@ -168,9 +170,9 @@ export function isUsed(store: Store, room: Room, part: NewPart, by: By, now: num
 /** Why a call of a new part has to wait, or null. */
 export const overShare = (store: Store, budget: Room, part: NewPart, by: By, now: number, of?: number): Refusal | null =>
   isUsed(store, budget, part, by, now, of) ? { ...brake(store, now, "share_used", store.today(now).refused_json), part } : null;
-/** A write call of a new part. What it writes is in the count of that part. */
-export const partCall = <Said>(store: Store, budget: Room, part: NewPart, by: By, now: number, run: () => Said): Said | Refusal =>
-  overBudget(store, budget, now, by !== "server") ?? overShare(store, budget, part, by, now) ?? (store.change(now, run as () => never, countOf(part, by)) as Said);
+/** A write call of a new part. What it writes is in the count of that part. `of`: how much of the part a game may use for this, in percent. The developer's server is not held to it. */
+export const partCall = <Said>(store: Store, budget: Room, part: NewPart, by: By, now: number, run: () => Said, of?: number): Said | Refusal =>
+  overBudget(store, budget, now, by !== "server") ?? overShare(store, budget, part, by, now, by === "server" ? undefined : of) ?? (store.change(now, run as () => never, countOf(part, by)) as Said);
 /** The same for what an event sets off, which only asks and never refuses the event. The caller writes in `store.under`. */
 export const hasShare = (store: Store, part: NewPart, now: number, of?: number) => !!store.room && !isUsed(store, store.room, part, "server", now, of);
 

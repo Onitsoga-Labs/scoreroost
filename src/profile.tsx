@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import { formatScore } from "../worker/app-object/format";
 import { birdName } from "../worker/bird-name";
-import { childrenInWords, featureWords } from "../worker/children";
+import { featureWords } from "../worker/children";
 import type { BoardLine, ListingPage, ListingState, ProfilePage, ProfileWords, PublicKeyLine, Top } from "../worker/contract";
 import { CATEGORIES, CATEGORY_WORDS, LANGUAGES, NEEDED, PLATFORMS, PLAY_MODES, PRICES, STATUSES, TYPES, languageName } from "../worker/listing-words";
 import { useApp } from "./app";
@@ -10,7 +10,9 @@ import { api, useAct, useData } from "./api";
 import { spread } from "./places";
 import { Screenshots } from "./screenshots";
 import "./settings.css";
-import { Ask, Button, Check, Code, Drawn, Field, Go, Loaded, Page, Part, Pick, Picks, Sign, Stage, State, Wrong, count, useTell } from "./ui";
+import { SIGN } from "./signs";
+import { Ask, Button, Check, Code, Drawn, Field, Fold, Loaded, Part, Pick, Picks, Stage, State, Wrong, count } from "./ui";
+import { SaveRow } from "./unsaved";
 
 /*
  * The profile of the app: one form with fixed lists, its screenshots, and the way to a public page.
@@ -32,56 +34,31 @@ const Stands = ({ listing }: { listing: ListingPage["listing"] }) => {
   return <State is={is}>{words}</State>;
 };
 
-/** In the settings of a live app: how far its profile is, and the way to it. */
-export function ProfilePart() {
-  const { app, at } = useApp();
-  const found = useData<ListingPage>(`${at}/listing`);
-  return (
-    <Part sign="profile" title="Profile">
-      <p className="quiet">What the app is, in one standard form with screenshots. It is private until you ask for a public page.</p>
-      <Loaded from={found} height="3rem">
-        {({ listing }) => (
-          <div className="row">
-            <Stands listing={listing} />
-            <Go to={`/app/${app.id}/settings/profile`}>Open the profile</Go>
-          </div>
-        )}
-      </Loaded>
-    </Part>
-  );
-}
-
-export function ProfileOfApp() {
+/** One view of the settings of a live app. */
+export function Profile() {
   const { app, at } = useApp();
   const found = useData<ProfilePage>(`${at}/profile`);
   const page = useData<ListingPage>(`${at}/listing`, 30_000);
-  const none = !app.may.manage ? `An owner or an admin of ${app.workspace.name} can change the profile. Your role there does not allow it.` : app.test_of ? "A test app has no profile. Open the live app to write one." : undefined;
   const reload = () => Promise.all([found.reload(), page.reload()]).then(() => {});
   return (
-    <Page title="Profile" logo={<Sign of="profile" />} action={app.may.manage && <Go to={`/app/${app.id}/settings`} icon="arrow-left">Back to the settings</Go>}>
-      {none ? (
-        <p className="quiet">{none}</p>
-      ) : (
-        <Loaded from={found} height="40rem">
-          {({ profile }) => (
-            <Loaded from={page} height="40rem">
-              {(data) => {
-                const { screenshots: _, ...words } = profile ?? { screenshots: [] };
-                return (
-                  <Editor saved={profile ? (words as ProfileWords) : null} data={data} reload={reload}>
-                    {profile ? <Screenshots profile={profile} live={app.status === "live"} onSaved={reload} /> : <Part sign="logo" title="Screenshots"><p className="quiet">Save the profile first. Then you can add up to 8.</p></Part>}
-                  </Editor>
-                );
-              }}
-            </Loaded>
-          )}
+    <Loaded from={found} height="40rem">
+      {({ profile }) => (
+        <Loaded from={page} height="40rem">
+          {(data) => {
+            const { screenshots: _, ...words } = profile ?? { screenshots: [] };
+            return (
+              <Editor saved={profile ? (words as ProfileWords) : null} data={data} reload={reload}>
+                {profile ? <Screenshots profile={profile} live={app.status === "live"} onSaved={reload} /> : <Part sign="logo" title="Screenshots"><p className="quiet">Save the profile first. Then you can add up to 8.</p></Part>}
+              </Editor>
+            );
+          }}
         </Loaded>
       )}
-    </Page>
+    </Loaded>
   );
 }
 
-/** Whether the app is made for children, as three answers. The part "Privacy" of the settings asks the same. */
+/** Whether the app is made for children, as three answers. The view "Privacy" of the settings asks it. */
 export type Said = "yes" | "no" | "";
 export const FOR_CHILDREN: { value: Said; label: string }[] = [{ value: "yes", label: "Yes" }, { value: "no", label: "No" }, { value: "", label: "Not answered" }];
 export const asSaid = (is: boolean | null): Said => (is === null ? "" : is ? "yes" : "no");
@@ -95,12 +72,12 @@ const textOf = (text: string | null) => text?.trim() || null;
 /** The answer of a save takes the place of what was sent. What the person typed while it was on its way stays. */
 export const unlessTyped = <T,>(sent: T, saved: T) => (now: T) => (now === sent ? saved : now);
 
-function Editor({ saved, data, reload, children }: { saved: ProfileWords | null; data: ListingPage; reload: () => Promise<void>; children: React.ReactNode }) {
+function Editor({ saved, data, reload, children }: { saved: ProfileWords | null; data: ListingPage; reload: () => Promise<void>; children: ReactNode }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const { listing } = data;
   const live = app.status === "live";
-  const [words, setWords] = useState<ProfileWords>(() => saved ?? { type: "game", name: app.name, ...NOTHING });
+  const start: ProfileWords = saved ?? { type: "game", name: app.name, ...NOTHING };
+  const [words, setWords] = useState(start);
   const set = (more: Partial<ProfileWords>) => setWords((old) => ({ ...old, ...more }));
   const keys = useData<{ keys: PublicKeyLine[] }>(`${at}/public-keys`);
   const key = keys.data?.keys.find(({ revoked }) => revoked === null)?.key;
@@ -115,8 +92,9 @@ function Editor({ saved, data, reload, children }: { saved: ProfileWords | null;
     url: textOf(words.url),
     platforms: words.platforms.map(({ platform, url }) => ({ platform, url: textOf(url) })),
     board: chosen?.key ?? null,
+    for_children: saved?.for_children ?? null, // The view "Privacy" asks it.
   };
-  const changed = !saved || JSON.stringify(sent) !== JSON.stringify(saved);
+  const changed = JSON.stringify(sent) !== JSON.stringify(start);
   const long = (sent.description?.length ?? 0) > 1000;
   const full = !!sent.name && !long;
   const save = useAct(async () => {
@@ -125,41 +103,56 @@ function Editor({ saved, data, reload, children }: { saved: ProfileWords | null;
     const { screenshots: _, ...now } = profile!;
     setWords(unlessTyped(words, now));
     await reload();
-    tell("The profile is saved.");
-  });
+  }, () => (listing?.shown ? "The profile is saved. Visitors see the change after our yes." : "The profile is saved."));
+
+  const said = [words.status, words.price, words.languages.length, words.type === "game" && words.play_modes.length, chosen].filter(Boolean).length;
+  const [more] = useState(said > 0);
 
   return (
     <>
-      <Where data={data} />
-      <div className="listing">
-        <form className="stack" onSubmit={(e) => (e.preventDefault(), live && full && changed && save.act())}>
-          <Part sign="profile" title="What it is">
-            <Pick
-              label="Type"
-              value={words.type}
-              onChange={(type) => set({ type, categories: words.categories.filter((one) => Object.hasOwn(CATEGORIES[type], one)), play_modes: type === "game" ? words.play_modes : [] })}
-              options={choices(TYPES).map(({ value, label }) => ({ value, label }))}
-            />
-            <Field label="Name" hint="60 characters at most." value={words.name} onChange={(name) => set({ name })} maxLength={60} autoComplete="off" required disabled={!live} />
-            <Field label="One line about it" hint="140 characters at most, without a web address or an email address." value={words.headline ?? ""} onChange={(headline) => set({ headline })} maxLength={140} disabled={!live} />
-            <Field label="More about it" hint="1,000 characters at most, without a link." rows={6} value={words.description ?? ""} onChange={(description) => set({ description })} disabled={!live} wrong={long ? `This has ${count(sent.description!.length)} characters. Make it 1,000 or fewer.` : undefined} />
-            <Picks label="Categories" hint="Up to 3." options={choices<string>(CATEGORIES[words.type]) as { value: ProfileWords["categories"][number]; label: string; says: string }[]} value={words.categories} onChange={(categories) => set({ categories })} most={3} />
-          </Part>
-          <Part sign="browser" title="Where to find it">
-            <Picks
-              label="Runs on"
-              options={choices(PLATFORMS)}
-              value={words.platforms.map(({ platform }) => platform)}
-              onChange={(on) => set({ platforms: on.map((platform) => words.platforms.find((one) => one.platform === platform) ?? { platform, url: null }) })}
-            />
-            {words.platforms
-              .filter(({ platform }) => platform !== "web")
-              .map((one) => (
-                <Field key={one.platform} label={`Store link for ${PLATFORMS[one.platform]}`} hint="Optional. An https address." className="mono" inputMode="url" value={one.url ?? ""} onChange={(url) => set({ platforms: words.platforms.map((other) => (other === one ? { ...one, url } : other)) })} maxLength={300} autoComplete="off" spellCheck={false} disabled={!live} />
-              ))}
-            <Field label="Address of your site" hint="An https address with a domain name." className="mono" inputMode="url" placeholder="https://game.example" value={words.url ?? ""} onChange={(url) => set({ url })} maxLength={300} autoComplete="off" spellCheck={false} disabled={!live} />
-          </Part>
-          <Part sign="appSettings" title="Good to know">
+      <div className="stack">
+        <p className="quiet">What the app is, in one standard form with screenshots. {data.open ? "It is private until you ask for a public page." : `${NOT_OPEN} The profile is private, and only your studio reads it.`}</p>
+        <Where data={data} />
+      </div>
+      <Stage sign="profile" title="In a list of apps" side={<span className="small quiet">Follows what you type</span>}>
+        <div className="entry">
+          <div>
+            <h3 className="long">{sent.name || "Its name"}</h3>
+            <p className="long">{sent.headline || "Your line about it."}</p>
+            <p className="quiet small">{[TYPES[words.type], ...words.categories.map((one) => CATEGORY_WORDS[one])].join(", ")}</p>
+          </div>
+          {chosen && key && <EntryWire key={chosen.key} board={chosen} />}
+        </div>
+      </Stage>
+      <form className="profile-form" onSubmit={(e) => (e.preventDefault(), live && full && (changed || !saved) && save.act())}>
+        <Part sign="profile" title="What it is">
+          <Pick
+            label="Type"
+            value={words.type}
+            onChange={(type) => set({ type, categories: words.categories.filter((one) => Object.hasOwn(CATEGORIES[type], one)), play_modes: type === "game" ? words.play_modes : [] })}
+            options={choices(TYPES).map(({ value, label }) => ({ value, label }))}
+          />
+          <Field label="Name" value={words.name} onChange={(name) => set({ name })} maxLength={60} autoComplete="off" required disabled={!live} />
+          <Field label="One line about it" hint="140 characters at most, without a web address or an email address." value={words.headline ?? ""} onChange={(headline) => set({ headline })} maxLength={140} disabled={!live} />
+          <Field label="More about it" hint="1,000 characters at most, without a link." rows={4} value={words.description ?? ""} onChange={(description) => set({ description })} disabled={!live} wrong={long ? `This has ${count(sent.description!.length)} characters. Make it 1,000 or fewer.` : undefined} />
+          <Picks label="Categories" hint="Up to 3." options={choices<string>(CATEGORIES[words.type]) as { value: ProfileWords["categories"][number]; label: string; says: string }[]} value={words.categories} onChange={(categories) => set({ categories })} most={3} />
+        </Part>
+        <Part sign="browser" title="Where to find it">
+          <Picks
+            label="Runs on"
+            options={choices(PLATFORMS)}
+            value={words.platforms.map(({ platform }) => platform)}
+            onChange={(on) => set({ platforms: on.map((platform) => words.platforms.find((one) => one.platform === platform) ?? { platform, url: null }) })}
+          />
+          {words.platforms
+            .filter(({ platform }) => platform !== "web")
+            .map((one) => (
+              <Field key={one.platform} label={`Store link for ${PLATFORMS[one.platform]}`} hint="Optional. An https address." className="mono" inputMode="url" value={one.url ?? ""} onChange={(url) => set({ platforms: words.platforms.map((other) => (other === one ? { ...one, url } : other)) })} maxLength={300} autoComplete="off" spellCheck={false} disabled={!live} />
+            ))}
+          <Field label="Address of your site" hint="An https address with a domain name." className="mono" inputMode="url" placeholder="https://game.example" value={words.url ?? ""} onChange={(url) => set({ url })} maxLength={300} autoComplete="off" spellCheck={false} disabled={!live} />
+        </Part>
+        <Fold title={`State, ${words.type === "game" ? "players, " : ""}price, languages and a board`} icon={SIGN.appSettings} open={more} side={<span className="quiet">{said ? `${said} filled in` : "optional"}</span>}>
+          <div className="stack">
             <Pick label="State" value={words.status ?? ""} onChange={(status) => set({ status: status || null })} options={orNot(STATUSES)} />
             {words.type === "game" && <Picks label="Players" options={choices(PLAY_MODES)} value={words.play_modes} onChange={(play_modes) => set({ play_modes })} />}
             <Pick label="Price" value={words.price ?? ""} onChange={(price) => set({ price: price || null })} options={orNot(PRICES)} />
@@ -167,7 +160,6 @@ function Editor({ saved, data, reload, children }: { saved: ProfileWords | null;
               <summary>Languages: {words.languages.length ? words.languages.map(languageName).join(", ") : "none chosen"}</summary>
               <Picks label="Languages" hideLabel options={BY_NAME} value={words.languages} onChange={(languages) => set({ languages })} />
             </details>
-            <Pick label="Made for children" hint={childrenInWords()} value={asSaid(words.for_children)} onChange={(said) => set({ for_children: isSaid(said) })} options={FOR_CHILDREN.map((one) => ({ ...one, disabled: !live }))} />
             {boards.length > 0 ? (
               <Pick label="A board for the public page" value={chosen?.key ?? ""} onChange={(board) => set({ board: board || null })} options={[{ value: "", label: "No board" }, ...boards.map((one) => ({ value: one.key, label: one.title }))]} />
             ) : (
@@ -175,37 +167,27 @@ function Editor({ saved, data, reload, children }: { saved: ProfileWords | null;
             )}
             {chosen && !!keys.data && !key && (
               <p className="small">
-                A public page shows the board only while the app has a public key. <Link to={`/app/${app.id}/keys`}>Make one</Link>.
+                A public page shows the board only while the app has a public key. <Link to={`/app/${app.id}/keys/public`}>Make one</Link>.
               </p>
             )}
-          </Part>
+          </div>
+        </Fold>
+        <p className="small">Made for children: <b>{FOR_CHILDREN.find(({ value }) => value === asSaid(app.for_children))!.label.toLowerCase()}</b>. The profile shows this. <Link to={`/app/${app.id}/settings/privacy#children`} state={{ view: true }}>Change the answer</Link></p>
+        <div className="stack tight">
           {listing?.shown && changed && <p className="hint">What you change waits for our yes. Until then visitors see the profile as it was.</p>}
           {save.problem && <Wrong>{save.problem.message}{Array.isArray(save.problem.features) && ` On now: ${featureWords(save.problem.features)}.`}</Wrong>}
-          <div>
-            <Button type="submit" kind={saved && !changed ? undefined : "main"} {...save.button} disabled={!live || !full || !changed}>
-              Save the profile
-            </Button>
-          </div>
-        </form>
-        <aside className="listing-side">
-          <Stage sign="profile" title="In a list of apps" side={<span className="small quiet">Follows what you type</span>}>
-            <div className="entry">
-              <div>
-                <h3 className="long">{sent.name || "Its name"}</h3>
-                <p className="long">{sent.headline || "Your line about it."}</p>
-                <p className="quiet small">{[TYPES[words.type], ...words.categories.map((one) => CATEGORY_WORDS[one])].join(", ")}</p>
-              </div>
-              {chosen && key && <EntryWire key={chosen.key} board={chosen} />}
-            </div>
-          </Stage>
-          {data.open ? <Ready data={data} saved={!!saved && !changed} reload={reload} live={live} /> : <p className="quiet">{NOT_OPEN} The profile is private, and only your studio reads it.</p>}
-        </aside>
-        <div className="listing-rest">
-          {children}
-          {data.open && data.proof && <Proof listing={listing} proof={data.proof} reload={reload} live={live} />}
-          {listing && <Remove reload={reload} />}
+          {/* The first one can be saved as it is, with only the name of the app. */}
+          {saved || changed ? (
+            <SaveRow dirty={changed} {...save.button} disabled={!live || !full} onUndo={() => (setWords(start), save.clear())}>Save the profile</SaveRow>
+          ) : (
+            <div><Button type="submit" kind="main" {...save.button} disabled={!live}>Save the profile</Button></div>
+          )}
         </div>
-      </div>
+      </form>
+      {children}
+      {data.open && <Ready data={data} saved={!!saved && !changed} reload={reload} live={live} />}
+      {data.open && data.proof && <Proof listing={listing} proof={data.proof} reload={reload} live={live} />}
+      {listing && <Remove reload={reload} />}
     </>
   );
 }
@@ -277,12 +259,10 @@ function Where({ data: { open, listing } }: { data: ListingPage }) {
 
 function Proof({ listing, proof, reload, live }: { listing: Listing | null; proof: NonNullable<ListingPage["proof"]>; reload: () => Promise<void>; live: boolean }) {
   const { at } = useApp();
-  const tell = useTell();
   const check = useAct(async () => {
     await api(`${at}/listing/prove`, { method: "POST", body: {} });
     await reload();
-    tell("We found the code. The site is yours.");
-  });
+  }, "We found the code. The site is yours.");
   return (
     <Part id="proof" sign="browser" title="Show that the site is yours" side={listing?.proved_at ? <State is="good">found {listing.how === "dns" ? "in the DNS record" : "in the file"}</State> : <State is="none">not shown yet</State>}>
       <p className="quiet">
@@ -315,14 +295,12 @@ function Proof({ listing, proof, reload, live }: { listing: Listing | null; proo
 /** What is still missing before they can ask, each line with a tick, and then the question. */
 function Ready({ data: { use, listing, missing }, saved, reload, live }: { data: ListingPage; saved: boolean; reload: () => Promise<void>; live: boolean }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [mine, setMine] = useState(false);
   const confirmed = !!listing?.confirmed || mine;
   const ask = useAct(async () => {
     await api(`${at}/listing/ask`, { method: "POST", body: { may_use_pictures: confirmed } });
     await reload();
-    tell("We have your question.");
-  });
+  }, "You asked for a public page. We read the profile now.");
   if (listing?.state === "waiting" || listing?.state === "shown")
     return (
       <Part sign="directory" title="Our answer">
@@ -375,14 +353,12 @@ function Ready({ data: { use, listing, missing }, saved, reload, live }: { data:
 /** Also while the directory is closed, and for a suspended app: it only takes away. */
 function Remove({ reload }: { reload: () => Promise<void> }) {
   const { at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const remove = useAct(async () => {
     await api(`${at}/listing`, { method: "DELETE" });
     setAsked(false);
-    tell("The public page is removed.");
     await reload();
-  });
+  }, "The public page is removed.");
   return (
     <div>
       <Button kind="danger" icon="trash" onClick={() => setAsked(true)}>

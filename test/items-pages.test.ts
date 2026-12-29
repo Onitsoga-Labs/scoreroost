@@ -12,7 +12,7 @@ vi.mock("react", async (original) => ({ ...(await original<object>()), ...(await
 vi.mock("react-router", async (original) => ({ ...(await original<object>()), useParams: () => params, useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }), useNavigate: () => went }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => ({}), why: () => "" }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
 const PAGES = import.meta.glob<Record<string, any>>("../src/{items,gift-codes}.tsx");
@@ -191,6 +191,18 @@ describe("the form of an item", () => {
     for (const no of ["stack", "most", "slot"]) expect(sent).not.toHaveProperty(no);
   });
 
+  it("offers a save of a change only once something differs", async () => {
+    const form = await open("red-hat");
+    const dirty = () => one(form.out, "SaveRow").props.dirty;
+    expect(dirty()).toBe(false);
+    field(form.out, "Players can buy it").onChange(false);
+    await settle();
+    expect(dirty()).toBe(true);
+    field(form.out, "Players can buy it").onChange(true);
+    await settle();
+    expect(dirty()).toBe(false);
+  });
+
   it("asks for a currency before a price", async () => {
     said["/setup"] = { currencies: [], goals: [] };
     params = { key: "potion" };
@@ -265,6 +277,24 @@ describe("a player's items", () => {
     one(give.out, "form").props.onSubmit({ preventDefault: () => {} });
     await settle();
     expect(tell.mock.calls).toEqual([["Took 2 Potion. The player has 2 now.", undefined]]);
+  });
+
+  it("try a failed page of the history again as it was, and keep the lines before it", async () => {
+    said["/players/items"] = OWNED;
+    said["/players/items/log"] = { log: [{ item: "potion", amount: 1, why: "call:gift", at: "2026-12-20T10:00:00.000Z" }], next: 7 };
+    const owned = inside((await open()).out);
+    await settle();
+    const history = inside(one(loaded(owned.out), "ItemHistory"));
+    one(history.out, "details").props.onToggle({ currentTarget: { open: true } });
+    await settle();
+    said["/players/items/log"] = Response.json({ error: "offline", message: "No connection." }, { status: 503 });
+    one(history.out, "Button", (props) => words(props.children) === "Show more").props.onClick();
+    await settle();
+    said["/players/items/log"] = { log: [{ item: "potion", amount: 2, why: "use", at: "2026-12-19T10:00:00.000Z" }], next: null };
+    one(history.out, "Trouble").props.retry();
+    await settle();
+    expect(posts().filter(({ url }) => url.endsWith("/log")).map(({ body }) => body.from)).toEqual([undefined, 7, 7]);
+    expect(all(history.out, ({ type }) => type === "li")).toHaveLength(2);
   });
 
   it("only show to a viewer", async () => {

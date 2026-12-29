@@ -8,7 +8,7 @@ import { api, useAct, useData } from "./api";
 import { type Clash, LISTS, type List, NAME, SHORT, clashesOf, withKeys } from "./setup-form";
 import { Token } from "./badge";
 import { SIGN } from "./signs";
-import { Button, Check, Field, Go, Icon, Loaded, Page, State, Wrong, useTell } from "./ui";
+import { Button, Check, Field, Go, Icon, Loaded, Page, State, Wrong } from "./ui";
 
 import "./rewards.css";
 
@@ -19,11 +19,11 @@ export default function Templates() {
   const setup = useData<Setup>(`${at}/setup`);
   const may = app.may.boards && app.status === "live";
   return (
-    <Page title="Templates" about="Ready setups for common game features. Save one, and change it like anything that you made." action={<Go to={`/app/${app.id}/rewards`}>See the rewards</Go>}>
+    <Page title="Templates" about="Ready setups for common game features. Save one, then change it like anything you made." action={<Go to={`/app/${app.id}/rewards`} icon="arrow-left">Rewards</Go>}>
       {may ? (
         <Loaded from={setup} height="60rem">
           {(data) => (
-            <ul className="holds templates">
+            <ul className="templates">
               {TEMPLATES.map((template) => (
                 <One key={template.key} template={template} data={data} reload={setup.reload} />
               ))}
@@ -45,6 +45,17 @@ const bringsOf = (setup: Template["setup"]) =>
 const id = ({ list, key }: Clash) => `${list} ${key}`;
 
 const SIGNS: Record<List, string> = { boards: SIGN.board, streaks: SIGN.streak, currencies: SIGN.currency, goals: SIGN.achievement, counters: SIGN.counter, rules: SIGN.rule, leagues: SIGN.league };
+const MANY: Record<List, string> = { boards: "boards", streaks: "streaks", currencies: "currencies", goals: "achievements", counters: "counters", rules: "rules", leagues: "leagues" };
+
+/** How much of each a template makes, so that two can be compared at a look. */
+const Sums = ({ setup }: { setup: Template["setup"] }) => (
+  <p className="sums small quiet">
+    {(Object.keys(LISTS) as List[]).map((list) => {
+      const n = setup[list]?.length;
+      return n ? <span key={list} className="signed"><Icon name={SIGNS[list]} />{n} {n === 1 ? LISTS[list] : MANY[list]}</span> : null;
+    })}
+  </p>
+);
 
 const Brings = ({ things }: { things: ReturnType<typeof bringsOf> }) => (
   <ul className="brings">
@@ -64,13 +75,11 @@ const Brings = ({ things }: { things: ReturnType<typeof bringsOf> }) => (
 function One({ template, data, reload }: { template: Template; data: Setup; reload: () => Promise<void> }) {
   const { app, at, reload: reloadApp } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const [to, setTo] = useState<Record<string, string>>({});
   const [use, setUse] = useState<string[]>([]);
+  const [asked, setAsked] = useState(false); // Another key is asked for only of who wants this one.
   const has = { ...data, boards: app.boards };
   const clashes = clashesOf(template.setup, has);
-  const brings = bringsOf(template.setup);
-  const few = brings.length > 5 ? 4 : 5; // Never a line that opens for one thing only.
   const taken = (list: List, key: string) => has[list].some((one) => one.key === key);
   // What keeps a new key from working. An empty one is not wrong yet.
   const wrong = (clash: Clash) => {
@@ -90,59 +99,61 @@ function One({ template, data, reload }: { template: Template; data: Setup; relo
     const checked = await api<SavedRewards>(`${at}/setup`, { method: "POST", body: { ...sent, check: true } });
     if ((Object.keys(LISTS) as List[]).some((list) => checked[list]?.some(({ result }) => result !== "created"))) {
       await Promise.all([reload(), reloadApp()]);
+      setAsked(true);
       throw { code: "taken", message: "This app got one of these keys a moment ago. Look at the keys above, then save again." };
     }
     await api(`${at}/setup`, { method: "POST", body: { ...sent, check: false } });
     await reloadApp(); // A template may have made a board.
-    tell(`${template.title} is saved.`);
     go(`/app/${app.id}/rewards`);
-  });
+  }, `${template.title} is saved.`);
 
   return (
     <li>
-      <form className="stack" onSubmit={(e) => (e.preventDefault(), ready && save.act())}>
-        <h2>{template.title}</h2>
-        <p>
-          <Words>{template.says}</Words>
-        </p>
-        <p className="quiet">
-          <b>What your game does.</b> <Words>{template.needs}</Words>
-        </p>
-        <h3 className="small">What you get</h3>
-        <Brings things={brings.slice(0, few)} />
-        {brings.length > few && (
-          <details>
-            <summary>{brings.length - few} more</summary>
-            <Brings things={brings.slice(few)} />
+      <form className="template" onSubmit={(e) => (e.preventDefault(), ready ? save.act() : setAsked(true))}>
+        <div className="stack tight">
+          <h2>{template.title}</h2>
+          <p><Words>{template.says}</Words></p>
+          <Sums setup={template.setup} />
+        </div>
+        <div className="stack tight">
+          <h3 className="small">What your game does</h3>
+          <p className="quiet small"><Words>{template.needs}</Words></p>
+        </div>
+        <div className="stack tight whole">
+          {clashes.length > 0 && !asked && (
+            <p className="small">
+              <State is="warn"><span><Words>{`This app has ${clashes.map(({ key }) => `\`${key}\``).join(", ")} already.`}</Words></span></State>
+            </p>
+          )}
+          {asked &&
+            clashes.map((clash) => (
+              <fieldset key={id(clash)} className="field">
+                <legend className="sr">The {LISTS[clash.list]} {clash.key}</legend>
+                <State is="warn"><span><Words>{`This app has a ${LISTS[clash.list]} \`${clash.key}\` already.`}</Words></span></State>
+                {clash.list === "currencies" && (
+                  <Check
+                    label={`Pay into your ${clash.key}`}
+                    about="Your currency stays as it is."
+                    checked={reused(clash)}
+                    onChange={(checked) => setUse((all) => (checked ? [...all, clash.key] : all.filter((key) => key !== clash.key)))}
+                  />
+                )}
+                {!reused(clash) && (
+                  <Field label={`Another key for the ${LISTS[clash.list]}`} className="mono" value={to[id(clash)] ?? ""} onChange={(key) => setTo((all) => ({ ...all, [id(clash)]: key }))} maxLength={32} autoComplete="off" spellCheck={false} wrong={wrong(clash)} />
+                )}
+              </fieldset>
+            ))}
+          {asked && renamed && <p className="quiet small">The words above name the template's keys. In your code, use the keys that you write here.</p>}
+          {save.problem && <Wrong>{save.problem.message}</Wrong>}
+          <div className="row">
+            <Button type="submit" {...save.button} disabled={asked && !ready}>
+              {clashes.length && !asked ? "Choose keys" : "Save"}<span className="sr"> {template.title}</span>
+            </Button>
+          </div>
+          <details className="small">
+            <summary>All that you get<span className="sr">: {template.title}</span></summary>
+            <Brings things={bringsOf(template.setup)} />
           </details>
-        )}
-        {clashes.map((clash) => (
-          <fieldset key={id(clash)} className="field">
-            <legend className="sr">The {LISTS[clash.list]} {clash.key}</legend>
-            <State is="warn">
-              <span>
-                <Words>{`This app has a ${LISTS[clash.list]} \`${clash.key}\` already.`}</Words>
-              </span>
-            </State>
-            {clash.list === "currencies" && (
-              <Check
-                label={`Pay into your ${clash.key}`}
-                about="Your currency stays as it is."
-                checked={reused(clash)}
-                onChange={(checked) => setUse((all) => (checked ? [...all, clash.key] : all.filter((key) => key !== clash.key)))}
-              />
-            )}
-            {!reused(clash) && (
-              <Field label={`Another key for the ${LISTS[clash.list]}`} className="mono" value={to[id(clash)] ?? ""} onChange={(key) => setTo((all) => ({ ...all, [id(clash)]: key }))} maxLength={32} autoComplete="off" spellCheck={false} wrong={wrong(clash)} />
-            )}
-          </fieldset>
-        ))}
-        {renamed && <p className="quiet small">The words above name the template's keys. In your code, use the keys that you write here.</p>}
-        {save.problem && <Wrong>{save.problem.message}</Wrong>}
-        <div>
-          <Button type="submit" {...save.button} disabled={!ready}>
-            Save<span className="sr"> {template.title}</span>
-          </Button>
         </div>
       </form>
     </li>

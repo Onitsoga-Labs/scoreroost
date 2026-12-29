@@ -32,9 +32,9 @@ beforeEach(() => {
 it("is off with one switch each, a sentence and what players need", () => {
   const html = draw(OFF);
   expect(switches(html)).toEqual([[false, false], [false, false], [false, false], [false, false]]);
-  expect(html.match(/What to do/g)).toHaveLength(5);
+  expect(html.match(/Read more<span class="sr"> about: /g)).toHaveLength(5); // What players need, beside each switch and the card.
   expect(html).not.toContain("<form");
-  for (const id of ["social", "invites", "recent", "invite-links", "groups", "cards"]) expect(html).toContain(`id="${id}"`);
+  for (const id of ["invites", "recent", "invite-links", "groups", "cards"]) expect(html).toContain(`id="${id}"`);
 });
 
 it("shows each form once it is on, and what a card can't show any more", () => {

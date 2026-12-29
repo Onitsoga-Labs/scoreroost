@@ -10,7 +10,8 @@ import { Rules } from "./boards";
 import "./health.css";
 import { platformName } from "./shared";
 import { Need } from "./privacy";
-import { Ask, Button, Check, Field, Loaded, Part, Pick, Picks, State, Wrong, useTell, useWayTo } from "./ui";
+import { Ask, Check, Field, Loaded, Part, Pick, Picks, State, Wrong } from "./ui";
+import { SaveRow } from "./unsaved";
 
 /* Which versions of the game may play, as one part of the settings of an app. The game asks when it starts, and shows what it hears: worker/game-version.ts. */
 
@@ -48,11 +49,10 @@ const wrongVersion = (text: string) => (!text.trim() || VERSION.test(text.trim()
 export function VersionsPart({ setup, reload }: { setup: Rewards; reload: () => Promise<void> }) {
   const { app } = useApp();
   const now = setup.game_versions;
-  useWayTo("versions");
   const change = app.may.manage && app.status === "live";
   return (
-    <Part sign="version" title="Game versions" id="versions">
-      <p className="quiet">Your game sends its version when it starts, and learns whether it can go on. Set the oldest version that may still play, and the newest one. <a href="/docs/health#versions">How to build it</a></p>
+    <Part sign="version" title="Game versions" alone>
+      <p className="quiet">Your game sends its version when it starts, and learns whether it can go on. <a href="/docs/health#versions">How to build it</a></p>
       <Need of="game_versions" />
       {!now && <p><State is="none">Every version may play</State></p>}
       {change ? <Form key={JSON.stringify(now)} now={now} languages={setup.languages} reload={reload} /> : now && <Lines of={now} />}
@@ -91,7 +91,6 @@ const Lines = ({ of }: { of: Versions }) => (
 
 function Form({ now, languages, reload }: { now: Versions | null; languages: string[]; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const profile = useData<ProfilePage>(app.test_of ? null : `${at}/profile`).data;
   const own = [now?.must, now?.offer].flatMap((texts) => (typeof texts === "object" ? Object.keys(texts) : []));
   const known = [...new Set([...languages, ...own])];
@@ -118,9 +117,8 @@ function Form({ now, languages, reload }: { now: Versions | null; languages: str
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { game_versions: sent, check: false } });
     setAsked(false);
-    tell(sent ? "The game versions are saved." : "Every version may play now.");
     await reload();
-  });
+  }, () => (sent ? "Your game goes by these versions now." : "Every version may play now."));
   const refuses = !!sent?.refuse && !now?.refuse;
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -162,7 +160,7 @@ function Form({ now, languages, reload }: { now: Versions | null; languages: str
         {long.some((language) => language !== tongue) && <Wrong>The text in {languageName(long.find((language) => language !== tongue)!)} is too long.</Wrong>}
         <div aria-live="polite">{ready && (check.wrong !== undefined ? <Wrong>{check.wrong}</Wrong> : check.said?.game_versions && <Rules reads={check.said.game_versions.reads} />)}</div>
         {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
-        {(changed || now) && <div><Button type="submit" kind="main" {...(asked ? {} : save.button)} disabled={!ready || check.wrong !== undefined}>Save the versions</Button></div>}
+        {(changed || now) && <SaveRow dirty={changed} busy={!asked && save.busy} failed={!asked && !!save.problem} disabled={!ready || check.wrong !== undefined} onUndo={() => (setDraft(draftOf(now, tongues[0]!)), save.clear())}>Save the versions</SaveRow>}
       </form>
       {now && <Try rules={now} />}
       {asked && (

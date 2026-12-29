@@ -10,7 +10,7 @@ vi.mock("react", async (original) => ({ ...(await original<object>()), ...(await
 vi.mock("react-router", async (original) => ({ ...(await original<object>()), useParams: () => params, useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }), useNavigate: () => () => {}, useSearchParams: () => [new URLSearchParams(), () => {}] }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => ({}), why: () => "" }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => () => {} }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell: () => {} }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
 const PAGES = import.meta.glob<Record<string, any>>("../src/{boards,gift-picker,rewards}.tsx");

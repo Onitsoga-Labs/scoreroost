@@ -5,11 +5,11 @@ import type { Faced } from "./studios";
 
 /* What the palette finds, and in which order. No screen here, so a test reads it too. */
 
-/** `group`: where it stands while nothing is typed; without one it is not shown then. `logo`: of a studio or an app, in place of the icon. `also`: other words for it, which are not shown. `to` is an address of the app, `docs` one of the docs. */
-export type Place = { id: string; label: string; icon: string; logo?: Faced; to?: string; docs?: string; kind?: string; also?: string; group?: string; about?: string; mono?: boolean; job?: boolean };
+/** `group`: where it stands while nothing is typed; without one it is not shown then. `logo`: of a studio or an app, in place of the icon. `also`: other words for it, which are not shown. `to` is an address of the app, `docs` one of the docs. `view`: one of several inside a page. */
+export type Place = { id: string; label: string; icon: string; logo?: Faced; to?: string; docs?: string; kind?: string; also?: string; group?: string; about?: string; mono?: boolean; job?: boolean; view?: boolean };
 /** The icon of the page at an address: that of the nearest place around it. */
 export const iconAt = (places: Place[], path: string) =>
-  places.reduce<Place | undefined>((best, place) => (place.to && `${path}/`.startsWith(`${place.to}/`) && place.to.length > (best?.to?.length ?? 0) ? place : best), undefined)?.icon;
+  places.reduce<Place | undefined>((best, place) => (place.to && !place.view && `${path}/`.startsWith(`${place.to}/`) && place.to.length > (best?.to?.length ?? 0) ? place : best), undefined)?.icon;
 export type Hit = Place & { score: number; marks: [from: number, to: number][] };
 
 /** What stands behind the first 12 characters of a key is a secret, and so are a webhook's secret, a player token, a player secret and a move code. The signing key of a game is in its code, and still has no place in an address. */
@@ -164,7 +164,8 @@ function read(asked: string, homes: Home[]): Hit[] {
   if (hits[0]?.label === code && hits[0].to) hits.splice(1, 0, { id: `docs ${code}`, label: `${code} in the docs`, icon: SIGN.docs, docs: `/docs/errors#${code}`, kind: "Docs", score: 99, marks: [] });
   if (/^sr_sk_/.test(asked)) return each(homes, "key", `Open the key ${asked}`, SIGN.key, `/keys#${asked}`, 100);
   if (/^sr_[ca]k_/.test(asked)) return []; // The key of a studio, or of an agent. No app has it.
-  if (/^sr_gk_/.test(asked)) return each(homes, "signing keys", "Open the signing keys", SIGN.signingKey, "/keys#signing-keys", 100);
+  if (/^sr_gk_/.test(asked)) return each(homes, "signing keys", "Open the signing keys", SIGN.signingKey, "/keys/signing", 100);
+  if (/^sr_pk_/.test(asked)) return each(homes, "public keys", "Open the public keys", SIGN.key, "/keys/public", 100);
   if (/^sr_/.test(asked)) return each(homes, "keys", "Open the keys", SIGN.key, "/keys", 100);
   return hits;
 }

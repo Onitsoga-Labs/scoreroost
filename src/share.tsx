@@ -9,7 +9,8 @@ import "./boards.css";
 import { go } from "./motion";
 import { LOGO_HEIGHT, boardHeight, progressHeight } from "./places";
 import { SIGN, type Thing } from "./signs";
-import { Button, Check, Code, Empty, Field, Go, Loaded, Num, Page, Part, Pick, Picks, Stage, useTell, wrongNumber } from "./ui";
+import { tell } from "./tell";
+import { Button, Check, Code, Empty, Field, Go, Loaded, Num, Page, Part, Pick, Picks, Stage, wrongNumber } from "./ui";
 
 export const HEX = /^[0-9a-fA-F]{6}$/;
 /** As the embed takes it: 6 hex digits without #. A person may well type the #. */
@@ -54,10 +55,10 @@ export function Share() {
       </Page>
     );
   return (
-    <Page title={`Share ${board.title}`} about="Frames for your own website: the board, its teams, or a player’s own progress. Players stand there with a public name or a made-up bird name, and never with their id." action={<Go to={back} icon="arrow-left">Back to the board</Go>}>
+    <Page title={`Share ${board.title}`} about="Put the board, its teams or a player’s own progress on your website. Visitors see public or made-up names, and no player IDs." action={<Go to={back} icon="arrow-left">Back to the board</Go>}>
       {board.page && (
         <Part sign="browser" title="A page with a link">
-          <p className="quiet">Anybody with this link can open the board. Turn “A page with a link” off in its settings, and the link stops working.</p>
+          <p className="quiet">Anyone with this link can open the board. It works until you turn “A page with a link” off in the settings of the board.</p>
           <Code what="the link" wrap>{`${location.origin}/b/${app.id}/${board.key}`}</Code>
           <p>
             <a href={`/b/${app.id}/${board.key}`} target="_blank" rel="noopener">
@@ -75,7 +76,7 @@ export function Share() {
             <Empty sign="key" title="A public key first">
               <p className="quiet">The lines name the app with a public key, and the key names the websites that may show it.</p>
               {app.may.manage ? (
-                <Go to={`/app/${app.id}/keys`} kind="main" icon="key">
+                <Go to={`/app/${app.id}/keys/public`} kind="main" icon="key">
                   Make a public key
                 </Go>
               ) : (
@@ -142,7 +143,6 @@ function Preview({ src, title, height, wide }: { src: string; title: string; hei
 
 function Lines({ board, keys }: { board: { key: string; title: string; banner: string | null; teams?: boolean }; keys: PublicKeyLine[] }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [chosen, setChosen] = useState(keys[0]!.key);
   const [frame, setFrame] = useState<Frame>("board");
   const [set, setSet] = useState(START);
@@ -188,17 +188,6 @@ function Lines({ board, keys }: { board: { key: string; title: string; banner: s
         </Stage>
         <div className="stack wide">
           <Pick label="Look" hint="Auto follows the light or dark setting of each visitor." value={set.look} onChange={(look) => change({ look })} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "auto", label: "Auto" }]} />
-          <fieldset className="field">
-            <legend>Colors</legend>
-            <p className="hint">Leave one empty for the look’s own. A color that could not be read on the background gives way.</p>
-            <div className="stack">
-              <Color label="Background" value={set.bg} ours={ours("bg")} onChange={(bg) => change({ bg })} />
-              <Color label="Text" value={set.text} ours={ours("text")} onChange={(text) => change({ text })} />
-              <Color label="Accent" value={set.accent} ours={ours("accent")} onChange={(accent) => change({ accent })} />
-            </div>
-          </fieldset>
-          <Pick label="Font" value={set.font} onChange={(font) => change({ font })} options={[{ value: "ours", label: "Ours" }, { value: "system", label: "System" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Mono" }]} />
-          <Num label="Corner radius, 0 to 24" optional least={0} most={24} value={set.radius} onChange={(radius) => change({ radius })} />
           {frame !== "progress" ? (
             <>
               <Num label="Rows, 3 to 20" least={3} most={20} value={set.rows} onChange={(rows) => change({ rows })} />
@@ -214,6 +203,22 @@ function Lines({ board, keys }: { board: { key: string; title: string; banner: s
             />
           )}
           <Check label="Show the logo of the app" about={app.logo ? undefined : "This app has no logo yet."} disabled={!app.logo} checked={set.logo} onChange={(logo) => change({ logo })} />
+          <details className="more">
+            <summary>Colors, font and corners</summary>
+            <div className="stack">
+              <fieldset className="field">
+                <legend>Colors</legend>
+                <p className="hint">Leave one empty for the look’s own. A color that could not be read on the background gives way.</p>
+                <div className="stack">
+                  <Color label="Background" value={set.bg} ours={ours("bg")} onChange={(bg) => change({ bg })} />
+                  <Color label="Text" value={set.text} ours={ours("text")} onChange={(text) => change({ text })} />
+                  <Color label="Accent" value={set.accent} ours={ours("accent")} onChange={(accent) => change({ accent })} />
+                </div>
+              </fieldset>
+              <Pick label="Font" value={set.font} onChange={(font) => change({ font })} options={[{ value: "ours", label: "Ours" }, { value: "system", label: "System" }, { value: "serif", label: "Serif" }, { value: "mono", label: "Mono" }]} />
+              <Num label="Corner radius, 0 to 24" optional least={0} most={24} value={set.radius} onChange={(radius) => change({ radius })} />
+            </div>
+          </details>
           <div>
             <Button icon={SIGN.again} onClick={startAgain}>Start again</Button>
           </div>
@@ -229,7 +234,7 @@ function Lines({ board, keys }: { board: { key: string; title: string; banner: s
           ) : (
             "This key has no website, so no page but this one can show the frame yet."
           )}{" "}
-          {app.may.manage && <Link to={`/app/${app.id}/keys`}>Change the websites</Link>}
+          {app.may.manage && <Link to={`/app/${app.id}/keys/public`}>Change the websites</Link>}
         </p>
         <Code what="the lines" wrap>{`${GROW(location.origin)}
 <iframe src="${location.origin}${src}"

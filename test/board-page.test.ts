@@ -8,7 +8,7 @@ import { madeStudio, secretFor } from "./agent";
 /* The page of one board, for whoever has its link: /b/<app>/<board>. */
 
 const SITE = "https://scoreroost.test";
-const actor: Actor = { user: "user of pages", workspace: "board-pages", role: "owner" };
+const actor: Actor = { user: "owner of board-pages", workspace: "board-pages", role: "owner" };
 type App = NonNullable<Awaited<ReturnType<typeof createApp>>>;
 
 const ask = async (path: string, init: RequestInit = {}) => {

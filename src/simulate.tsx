@@ -81,7 +81,7 @@ function Players({ data }: { data: Rewards }) {
   const run = useAct(async () => {
     const answer = await api<Simulated>(`${at}/simulate`, { method: "POST", body });
     setSaid((old) => ({ said: answer, asked: JSON.stringify(body), turn: (old?.turn ?? 0) + 1 }));
-  });
+  }, null); // It only reads: the numbers show below.
 
   return (
     <>

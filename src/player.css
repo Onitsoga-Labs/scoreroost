@@ -1,16 +1,23 @@
 /* The page of a player: src/players.tsx and src/progress.tsx. */
 
-/* The search. Alone it is the question of the page. Beside a player it steps back into the line of the title. */
-.p-seek { flex: 0 1 44rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: var(--s-4) var(--s-5); align-items: start; }
-.p-seek .ask { grid-template-columns: minmax(0, 1fr) auto; }
-.p-seek.large { flex: 1 0 100%; order: 1; }
-.p-seek.large .input { min-height: 3.5rem; padding-inline: var(--s-4); font-size: var(--t-4); }
-.p-seek.large .button { min-height: 3.5rem; padding-inline: var(--s-4); }
-.p-seen { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 0 var(--s-5); }
-.p-seen a { display: grid; align-content: center; height: 100%; min-height: 3.75rem; padding: var(--s-2) var(--s-1); border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; transition: background-color var(--touch); }
+/* The search, and the list below it: who, where they play, and when they were last here. */
+.p-seek { grid-template-columns: minmax(0, 32rem) auto; }
+.p-filters { display: flex; flex-wrap: wrap; gap: var(--s-4) var(--s-6); }
+.p-filters:empty { display: none; }
+.p-seen { display: grid; border-top: 1px solid var(--line); }
+.p-seen a { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 4fr) 11rem; align-items: center; gap: var(--s-1) var(--s-5); min-height: 4rem; padding: var(--s-3) var(--s-2); border-bottom: 1px solid var(--line); color: var(--ink); text-decoration: none; overflow-wrap: anywhere; transition: background-color var(--touch); }
 .p-seen a:hover { background: var(--raised); }
 .p-seen a:hover b { color: var(--egg); }
-.p-seen a > span { display: flex; flex-wrap: wrap; gap: 0 var(--s-3); }
+.p-seen a > span { min-width: 0; }
+.p-seen a > span:first-child { display: grid; justify-items: start; }
+.p-seen a > span:first-child .mono.small { color: var(--ink-2); }
+.p-from { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); color: var(--ink-2); }
+.p-last { display: grid; justify-items: end; text-align: right; }
+.p-refused:focus { outline: none; }
+/* The sentence for a view in which nothing came. It waits a moment, because each part asks for itself. */
+.p-maybe { display: grid; gap: var(--s-7); }
+.p-maybe > p:last-child { animation: fade var(--turn) 500ms backwards; }
+.p-maybe:has(> :not(p:last-child)) > p:last-child { display: none; }
 /* Two times, side by side where both fit. */
 .p-span { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--s-4); max-width: 34rem; }
 
@@ -30,6 +37,7 @@
 .p-no-place { grid-column: 3 / 5; }
 
 /* What the last events did. */
+.p-who ~ .viewed p > .state { white-space: normal; }
 .p-happened { display: grid; border-top: 1px solid var(--line); }
 .p-happened > li { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: var(--s-1) var(--s-4); align-items: baseline; padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
 
@@ -60,7 +68,10 @@ details > .p-has { margin-top: var(--s-3); }
   .p-no-place { grid-column: 1 / -1; order: 1; }
 }
 @media (max-width: 40rem) {
-  .p-seek { flex-basis: 100%; }
+  .p-seek { grid-template-columns: minmax(0, 1fr) auto; }
+  .p-seen a { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 0; }
+  .p-seen .p-from { grid-column: 1 / -1; order: 1; }
+  .p-from:empty { display: none; }
   .p-happened > li { grid-template-columns: minmax(0, 1fr); }
-  .p-seek .ask > .button { grid-row: 3; margin-top: 0; }
+  .p-seek.ask > .button { grid-row: 3; margin-top: 0; }
 }

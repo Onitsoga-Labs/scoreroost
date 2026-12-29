@@ -273,21 +273,142 @@ describe("what waits", () => {
     }, TEN));
 
   it("needs a yes and a device, and a player who is not in the game", () =>
-    withPush(async ({ store, score, device, send, waits, choose }) => {
+    withPush(async ({ app, store, score, device, send, waits, choose }) => {
       score("ann");
       await send({});
       await choose("ann", { push: true });
       await send({});
       expect(waits()).toEqual([]);
       await device("ann");
+      const asked = outside();
       store.isHere = () => true;
-      await send({});
-      expect(waits()).toEqual([]);
-      store.isHere = () => false;
+      await send({ awaited: true });
+      store.isHere = () => false; // They saw it in the open game, so it doesn't ring once they close it.
+      await app.alarm();
+      expect([asked, waits()]).toEqual([[], []]);
       await send({ push: false });
       expect(waits()).toEqual([]);
       await send({});
       expect(waits()).toHaveLength(1);
+    }));
+
+  it("tells the server for how many players it rings now, and never who has the game open", () =>
+    withPush(async ({ store, score, device, send, choose, save }) => {
+      for (const one of ["ann", "bob", "cat"]) score(one);
+      const rings = async (sent = {}) => {
+        const said = await send({ players: ["ann", "bob", "cat", "nobody"], awaited: true, ...sent });
+        return "ringing" in said ? [said.sent, said.ringing] : said;
+      };
+      expect(await rings()).toEqual([3, 0]); // No yes and no device.
+      await choose("bob", { push: true });
+      expect(await rings()).toEqual([3, 0]); // A yes alone is not enough.
+      await device("ann");
+      expect(await rings()).toEqual([3, 1]);
+      expect(await rings({ push: false })).toEqual([3, 0]);
+      expect(await rings({ at: NOW + HOUR })).toEqual([3, 0]);
+      store.isHere = () => true;
+      expect(await rings()).toEqual([3, 1]);
+      store.isHere = () => false;
+      await choose("ann", { off: ["direct"] });
+      expect(await rings()).toEqual([3, 0]);
+      await choose("ann", { off: [] });
+      // The limit of the day, of what somebody waits for and of the rest.
+      store.all("UPDATE told SET day = '2038-01-06', awaited = 10");
+      expect([await rings(), await rings({ awaited: undefined })]).toEqual([[3, 0], [3, 1]]);
+      store.all("UPDATE told SET day = '2038-01-05'");
+      expect(await rings()).toEqual([3, 1]);
+      // Quiet hours, and browsers that are off.
+      const push = (more: object) => save({ messages: { templates: [], push: { quiet: null, web: true, ...more } } });
+      await push({ quiet: { from: "11:00", to: "13:00" } });
+      expect(await rings()).toEqual([3, 0]);
+      await push({ web: false });
+      expect(await rings()).toEqual([3, 0]);
+      await push({});
+      expect(await rings()).toEqual([3, 1]);
+    }));
+
+  it("says the same about who has the game open in every later answer too", () =>
+    withPush(async ({ app, store, score, device, send, save, waits }) => {
+      for (const one of ["ann", "bob"]) (score(one), await device(one));
+      await save({ messages: { templates: [{ key: "turn", on: "server", title: "Your turn", text: "Play", to: ["push"] }], push: { quiet: null, web: true, a_day: 2 } } });
+      const [bob] = store.all<{ handle: string }>("SELECT handle FROM player WHERE external_id = 'bob'");
+      outside();
+      const both = async (sent: object) => [await send({ players: ["ann"], ...sent }), await send({ players: ["bob"], ...sent })];
+      const same = ([ann, bob]: object[]) => (expect(bob).toEqual(ann), ann);
+      const stored = () => store.all("SELECT day, sent, awaited, said_json FROM told ORDER BY player");
+      store.isHere = (handle) => handle === bob!.handle;
+      expect(same(await both({ template: "turn", message: undefined, push: undefined }))).toMatchObject({ sent: 1, ringing: 1 });
+      expect(same(await both({ template: "turn", message: undefined, push: undefined }))).toMatchObject({ sent: 1, ringing: 1 }); // Before the first one rang.
+      vi.setSystemTime(NOW + 4 * MINUTE); // The next step of 5 minutes.
+      await app.alarm();
+      expect(waits()).toEqual([]);
+      expect(stored()[1]).toEqual(stored()[0]);
+      vi.setSystemTime(NOW + HOUR);
+      expect(same(await both({ template: "turn", message: undefined, push: undefined }))).toMatchObject({ sent: 1, ringing: 0 }); // It rests.
+      for (const wait of [2, 3]) {
+        same(await both({}));
+        vi.setSystemTime(NOW + wait * HOUR);
+        await app.alarm();
+      }
+      expect(same(await both({}))).toMatchObject({ ringing: 0 }); // The limit of the day.
+      expect(stored()[1]).toEqual(stored()[0]);
+    }));
+
+  /** The same texts for a player who is away, and for one who does something with the first of them. What a server can read after it has to be equal. */
+  const TURN = { key: "turn", on: "server", title: "Your turn", text: "Play", to: ["inbox", "push"], every_hours: 20 };
+  const seenBy = async (more: object[], during: (at: Inside) => Promise<unknown>) => {
+    let said: unknown;
+    vi.setSystemTime(NOW);
+    await withPush(async (at) => {
+      const { app, store, score, device, send, waits } = at;
+      score("ann");
+      await device("ann");
+      const asked = outside();
+      for (const [i, one] of more.entries()) {
+        await send({ message: undefined, push: undefined, ...one });
+        if (!i) await during(at);
+      }
+      vi.setSystemTime(NOW + 5 * MINUTE);
+      await app.alarm();
+      expect(waits()).toEqual([]);
+      said = { stats: pushStats(store, 1).days, told: store.all("SELECT day, sent, awaited, said_json FROM told"), next: [(await send({ template: "turn", message: undefined, push: undefined })) as { ringing: number }].map(({ ringing }) => ringing), rang: asked.length };
+    }, { templates: [TURN, { ...TURN, key: "later" }] });
+    return said as { rang: number };
+  };
+  const open = async ({ store }: Inside) => void (store.isHere = () => true);
+
+  it("counts a message the same for a player who read or deleted it in the open game", async () => {
+    const turn = [{ template: "turn" }];
+    const { rang, ...away } = await seenBy(turn, async () => {});
+    expect(away).toMatchObject({ stats: [{ kind: "server", sent: 1, dropped: 0 }], told: [{ sent: 1 }], next: [0] });
+    const read = ({ app }: Inside) => app.readUpTo({ id: "ann" }, undefined, LOTS);
+    const remove = ({ app, waits }: Inside) => app.removeMessage({ id: "ann" }, (waits()[0] as { line: number }).line);
+    expect(rang).toBe(1);
+    for (const during of [open, read, remove, async (at: Inside) => (await open(at), await read(at))]) expect(await seenBy(turn, during)).toEqual({ ...away, rang: 0 });
+  });
+
+  it("counts the first text when the player saw it, and rings the one that came after they closed the game", async () => {
+    const both = [{ template: "turn" }, { template: "later" }];
+    const away = await seenBy(both, async () => {});
+    expect(away).toMatchObject({ rang: 1, stats: [{ sent: 1, dropped: 1 }] });
+    expect(await seenBy(both, ({ app }) => app.readUpTo({ id: "ann" }, undefined, LOTS))).toEqual(away);
+  });
+
+  it("rings a news that waited for an answer also while the game is open", () =>
+    withPush(async ({ app, store, score, device, choose, news, waits }) => {
+      score("ann");
+      await device("ann");
+      await choose("ann", { news: true });
+      expect(await news({})).toMatchObject({ id: 1 });
+      let status = 503;
+      const asked = outside(() => new Response(null, { status }));
+      await app.alarm();
+      expect([asked.length, waits().length]).toEqual([1, 1]);
+      status = 201;
+      store.isHere = () => true;
+      vi.setSystemTime(NOW + HOUR);
+      await app.alarm();
+      expect([asked.length, waits().length]).toEqual([2, 0]);
     }));
 
   it("is dropped when the player opened the game, deleted the message, or it ended", () =>
@@ -299,7 +420,7 @@ describe("what waits", () => {
       await send({ key: "a" });
       const [{ line }] = waits() as [{ line: number }];
       await app.removeMessage({ id: "ann" }, line);
-      expect(waits()).toEqual([]);
+      expect(waits()).toMatchObject([{ line }]); // It goes quietly at its turn.
       await send({ key: "b", ends: NOW + 10 * MINUTE });
       vi.setSystemTime(NOW + 11 * MINUTE);
       await app.alarm();
@@ -307,7 +428,7 @@ describe("what waits", () => {
       store.isHere = () => true;
       await app.alarm();
       expect([asked.length, waits().length]).toEqual([0, 0]);
-      expect(pushStats(store, 1).days).toMatchObject([{ kind: "direct", sent: 0, dropped: 2 }]);
+      expect(pushStats(store, 1).days).toMatchObject([{ kind: "direct", sent: 2, dropped: 1 }]);
     }));
 
   it("moves with a newer message of the same key, also to a later moment", () =>

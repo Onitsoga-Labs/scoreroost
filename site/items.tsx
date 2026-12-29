@@ -176,7 +176,7 @@ export const items: Page = {
       <ul className="points">
         <li>Each purchase, use, gift or typed code is one call. Items that come from an achievement, a rule or a prize take no extra call.</li>
         <li>
-          What items write counts toward your <a href="/docs/limits#day">spending limits</a>, in a share of its own. When it's used up, players get <Err of="share_used" /> and scores still count.
+          What items write counts toward your <a href="/docs/limits#day">spending limits</a>, in a share of its own. When it's used up, players get <Err of="share_used" /> and scores still count. In a game without a server, putting items on can use half of the share, so buying always has the rest.
         </li>
         <li>An app can have {ITEMS.items} items and {ITEMS.slots} slots. A bundle or a gift code gives up to {ITEMS.held} things.</li>
         <li>

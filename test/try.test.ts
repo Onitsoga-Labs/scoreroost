@@ -302,7 +302,7 @@ describe("the warnings", () => {
 
 /* ---- Over the API. ---- */
 
-const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 async function newApps(workspace: string) {
   await madeStudio(workspace);
   const app = (await createApp(env.DB, actor(workspace), "Game"))!;

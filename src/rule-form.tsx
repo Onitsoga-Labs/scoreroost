@@ -6,7 +6,7 @@ import { ITEMS, MOST_COMPARED } from "../worker/numbers";
 import { useApp } from "./app";
 import { OneGift, kindsIn } from "./gift-picker";
 import { Need } from "./privacy";
-import { Sheet, toRule, useNames, wrongName } from "./reward-kit";
+import { More, Sheet, toRule, useNames, wrongName } from "./reward-kit";
 import { useOtherApps } from "./studio";
 import { NAME, OPS, SIGNS, type Compare, type Op, type Row, type Then, type When, actionsOf, fitsThen, fromCondition, fromEffect, isGroup, isWhole, namesIn, toCondition, toEffect, wrongSide } from "./setup-form";
 import { keyOf } from "./shared";
@@ -122,12 +122,14 @@ export function RuleForm({ old, data }: { old?: RuleLine; data: Rewards }) {
           { value: "ever", label: "Once ever" },
         ]}
       />
-      <fieldset className="field">
-        <legend>Trial</legend>
-        <Check label="Try it first" about="The rule is checked and does nothing. We count how often it would have run." checked={trial} onChange={setTrial} />
-        {old?.trial && <Tried tried={old.tried} />}
-      </fieldset>
-      {names.onOff}
+      <More has={old ? "a trial, on or off" : "a trial"} open={old?.trial || undefined}>
+        <fieldset className="field">
+          <legend>Trial</legend>
+          <Check label="Try it first" about="The rule is checked and does nothing. We count how often it would have run." checked={trial} onChange={setTrial} />
+          {old?.trial && <Tried tried={old.tried} />}
+        </fieldset>
+        {names.onOff}
+      </More>
     </Sheet>
   );
 }

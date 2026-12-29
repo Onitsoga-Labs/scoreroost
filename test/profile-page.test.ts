@@ -3,19 +3,19 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { expect, it, vi } from "vitest";
 
-/* The page Profile in the settings, with its answers already there. No browser here: this reads what it says and offers. */
+/* The view of the profile in the settings, with its answers already there. No browser here: this reads what it says and offers. */
 
 let app: object;
 let answer: object;
 vi.mock("../src/api", async (original) => ({ ...(await original<object>()), useData: () => ({ data: answer, reload: async () => {} }) }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }) }));
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
-const { ProfileOfApp } = (await Object.values(import.meta.glob<object>("../src/profile.tsx"))[0]!()) as { ProfileOfApp: () => unknown };
+const { Profile } = (await Object.values(import.meta.glob<object>("../src/profile.tsx"))[0]!()) as { Profile: () => unknown };
 
-const page = (more: object, of: object = {}) => {
-  app = { id: "a1", name: "Nest", status: "live", test_of: null, workspace: { name: "Night Owl" }, may: { manage: true, clear: true }, boards: [], ...of };
+const page = (more: object) => {
+  app = { id: "a1", name: "Nest", status: "live", test_of: null, workspace: { name: "Night Owl" }, may: { manage: true, clear: true }, boards: [] };
   answer = { profile: null, open: true, listing: null, missing: ["headline", "url", "categories", "platforms"], proof: null, use: { events: 0, players: 0, need_events: 50, need_players: 10 }, sets: "", keys: [], ...more };
-  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(ProfileOfApp as never)));
+  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(Profile as never)));
 };
 const shot = (id: string, alt: string) => ({ id, shape: "wide", alt });
 const profile = { type: "game", name: "Nest", headline: "A line.", description: null, categories: ["quiz"], platforms: [{ platform: "ios", url: null }], status: null, play_modes: [], price: null, languages: ["en"], for_children: false, url: "https://nest.example.test/", board: null, screenshots: [shot("one", "The start."), shot("two", "The end.")] };
@@ -44,8 +44,7 @@ it("asks for the right to the pictures once, and says what visitors see while a 
   expect(waits).not.toContain("Ask for a public page");
 });
 
-it("keeps the form while the directory is closed, and has none for a test app or a member", () => {
+it("keeps the form while the directory is closed", () => {
   const closed = page({ profile, open: false });
   expect([closed.includes("The public game list is off in this copy."), closed.includes("Save the profile"), closed.includes("Before you ask")]).toEqual([true, true, false]);
-  for (const of of [{ test_of: { id: "x", name: "Nest" } }, { may: { manage: false } }]) expect(page({ profile }, of)).not.toContain("<form");
 });

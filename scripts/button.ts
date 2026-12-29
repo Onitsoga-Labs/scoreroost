@@ -264,7 +264,7 @@ const FREE = [":!.github", `:!${SETTINGS}`, ":!README.md"];
 
 /**
  * What the person adds to their repo once. GitHub lets no workflow change a workflow, so this one stays as it is for years. It holds as little as it can: the steps are `update` in the newest version.
- * The wait stands here and not in `update`, because nothing of a version may run before it is over. GitHub sets the time of a release, and locks the tag of an immutable one. The date of a commit is whatever its author says.
+ * The wait stands here and not in `update`, because nothing of a version may run before it is over. At night it takes the newest version whose wait is over, or new ones that come each day would hold it back for ever. GitHub sets the time of a release, and locks the tag of an immutable one. The date of a commit is whatever its author says.
  * The tag is fetched by its full name: a branch can have the same one, and `git clone --branch` would take that.
  * By itself it does nothing until AUTO_UPDATE in wrangler.jsonc is on. The form of Cloudflare asks for that, and it is off by default (owner).
  */
@@ -290,11 +290,12 @@ jobs:
       - env:
           GITHUB_TOKEN: \${{ github.token }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && ! grep -qiE '^ *"AUTO_UPDATE": *"(${YES})"' ${SETTINGS}; then echo "Automatic updates are off."; exit 0; fi
-          tag=$(git ls-remote --tags --refs --sort=-v:refname ${repo}.git | grep -oE 'v[0-9]+\\.[0-9]{3}$' | head -n 1)
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && ! grep -qiE '^[^/]*"AUTO_UPDATE"[[:space:]]*:[[:space:]]*"(${YES})"' ${SETTINGS}; then echo "Automatic updates are off."; exit 0; fi
           if [ "$GITHUB_EVENT_NAME" = schedule ]; then
-            old=$(curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/${new URL(repo).pathname.slice(1)}/releases/tags/$tag" | jq '.immutable and (.draft or .prerelease | not) and (.published_at | fromdate) < now - ${WAITS_DAYS * 86_400}')
-            if [ "$old" != true ]; then echo "$tag waits until its release is ${WAITS_DAYS} days old and locked."; exit 0; fi
+            tag=$(curl -fsS -H "Authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/${new URL(repo).pathname.slice(1)}/releases?per_page=100" | jq -r '[.[] | select(.immutable and (.draft or .prerelease | not) and (.tag_name | test("^v[0-9]+[.][0-9]{3}$"))) | select((.published_at | fromdate) < now - ${WAITS_DAYS * 86_400}) | .tag_name] | max_by(.[1:] | split(".") | map(tonumber)) // empty')
+            if [ -z "$tag" ]; then echo "No release is locked and ${WAITS_DAYS} days old."; exit 0; fi
+          else
+            tag=$(git ls-remote --tags --refs --sort=-v:refname ${repo}.git | grep -oE 'v[0-9]+\\.[0-9]{3}$' | head -n 1)
           fi
           git init -q "$RUNNER_TEMP/new"
           cd "$RUNNER_TEMP/new"
@@ -323,7 +324,7 @@ export async function update(repo: Repo, env: Env) {
   if (step < 0) return say(`This copy is newer than ${version}. Nothing to do.`);
   if (env.GITHUB_EVENT_NAME === "schedule") {
     const byHand = 'Open Actions in this repo, choose "Update ScoreRoost" and press Run workflow. To stop the updates at night, set AUTO_UPDATE in wrangler.jsonc to "off".';
-    if (step === 0) return say(`This copy has the newest version, ${version}.`);
+    if (step === 0) return say(`This copy has ${version} already. Newer ones wait first.`);
     if (now[0] > was[0]) stop(`${version} is a big one, and it can need something from you. Nothing was changed. Read what is new at ${REPO}, then start it yourself. ${byHand}`);
     // The first commit is that of Cloudflare's form.
     const since = git("log", "-1", "--format=%H", "--fixed-strings", `--author=<${BY}>`).trim() || git("rev-list", "--max-parents=0", "HEAD").trim().split("\n").at(-1)!;

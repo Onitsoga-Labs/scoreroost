@@ -18,7 +18,7 @@ const ask = async (path: string, init: RequestInit = {}) => {
   return { status: res.status, headers: res.headers, text: await res.text() };
 };
 
-const actor: Actor = { user: "user of names", workspace: "frame-names", role: "owner" };
+const actor: Actor = { user: "owner of frame-names", workspace: "frame-names", role: "owner" };
 let app: NonNullable<Awaited<ReturnType<typeof createApp>>>;
 let key: string;
 let secret: string;

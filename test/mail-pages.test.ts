@@ -29,7 +29,7 @@ const { MailFails } = await from(import.meta.glob("../src/strip.tsx"));
 
 const now = (state: MailNow["state"], more: Partial<MailNow> = {}): MailNow => ({ state, since: 1, code: null, says: `It is ${state}.`, next: "Run `bun run setup`.", link: { name: "Email Sending", url: "https://dash.example.test/" }, codes: null, ...more });
 const mail = (more: Partial<OpsMail> = {}): OpsMail => ({ mail: now("not_tested"), from: "scores@studio.example", players_from: null, owner: "owner@studio.example", alert_to: null, alert_to_fails: null, alerts: "on", first_setup: null, steps: ["plan", "mail", "who"], tests_left: 10, ...more });
-const html = (page: unknown, props: object = {}, read: OpsMail = mail()) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(MailContext, { value: { data: read, reload: async () => {} } }, createElement(page as never, props))));
+const html = (page: unknown, props: object = {}, read: OpsMail = mail(), at = "/") => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [at] }, createElement(MailContext, { value: { data: read, reload: async () => {} } }, createElement(page as never, props))));
 const form = (it: OpsMail, more: object = {}) => html(AlertMail, { it, reload: async () => {}, ...more });
 const copy = { ...COPY, copy: {} };
 
@@ -50,7 +50,7 @@ it("opens a new copy with the step that comes next, each with a way past it", ()
   const who = html(Home, {}, mail({ first_setup: "who" }));
   for (const text of [LIST.open ? "Save and go on" : "Save and finish", "Skip for now", "Skipped. It waits under"]) expect(who, text).toContain(text);
   // It says where the name shows, that it is one for all studios, and what other people here change.
-  for (const text of ["Your name and contact", "when they sign in", "one name for all your studios", "data processing agreement"]) expect(who, text).toContain(text);
+  for (const text of ["Your name and contact", "People who sign in", "one name for all your studios", "data processing agreement"]) expect(who, text).toContain(text);
   answers["/api/ops/settings"] = { ...(answers["/api/ops/settings"] as object), alone: true };
   const alone = html(Home, {}, mail({ first_setup: "who" }));
   for (const [text, there] of [["until you add someone", true], ["data processing agreement", false]] as const) expect(alone.includes(text), text).toBe(there);
@@ -90,16 +90,15 @@ it("says what each state of email needs", () => {
 });
 
 it("shows on every page that email fails, and nothing else", () => {
-  expect(html(MailFails, { mail: now("fails") })).toContain("/ops/settings#alerts");
+  expect(html(MailFails, { mail: now("fails") })).toContain("/ops/settings/mail");
   for (const state of ["no_sender", "not_tested", "works"] as const) expect(html(MailFails, { mail: now(state) })).toBe("");
 });
 
 it("marks a limit that sends no mail", () => {
   expect(html(SpendingLimits)).not.toContain("Sends you no mail");
   (answers["/api/ops/limits"] as any).settings = { ...copy, quiet: ["neurons"] };
-  const page = html(SpendingLimits);
-  expect(page.match(/Sends you no mail/g)).toHaveLength(1);
-  expect(page).toContain("Limits that send you no mail");
+  expect(html(SpendingLimits).match(/Sends you no mail/g)).toHaveLength(1);
+  expect(html(SpendingLimits, {}, mail(), "/ops/limits/plan")).toContain("Limits that send you no mail");
 });
 
 it("takes an address only with its code, and tells an old code from a wrong one", async () => {

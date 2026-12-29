@@ -3,12 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PushPage, Rewards } from "../worker/contract";
-import { type Element, all, mount, one, settle, words } from "./hooks";
+import { type Element, all, mount, one, settle, viewOf, words } from "./hooks";
 
 /* The pages of push, and what rings in the forms for messages, pressed and drawn without a browser. The server is made up: each test says what it answers. */
 
 let app: any;
 let params: Record<string, string> = {};
+let view = ""; // The view of the page that is open.
 let drawn = false; // Whether React draws the page to HTML, with its own hooks. Else the hooks of test/hooks.ts run it.
 let answers: Record<string, unknown>;
 const go = vi.fn();
@@ -19,10 +20,10 @@ vi.mock("react", async (original) => {
   const both = Object.fromEntries(Object.entries(hooks).map(([name, stand]) => [name, (...given: unknown[]) => (drawn ? real[name] : (stand as (...all: unknown[]) => unknown))(...given)]));
   return { ...real, ...both };
 });
-vi.mock("react-router", async (original) => ({ ...(await original<object>()), useParams: () => params, useNavigate: () => go, useSearchParams: () => [new URLSearchParams(), () => {}], useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }) }));
+vi.mock("react-router", async (original) => ({ ...(await original<object>()), useParams: () => params, useNavigate: () => go, useSearchParams: () => [new URLSearchParams(), () => {}], useLocation: () => ({ hash: "", key: "one", pathname: `/app/a1/push${view && `/${view}`}`, search: "" }) }));
 vi.mock("../src/app", () => ({ Words: ({ children }: { children: string }) => children, useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }) }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [], workspaces: [{ id: "w", role: "owner" }] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 vi.mock("../src/api", async (original) => {
   const real = await original<Record<string, any>>();
   return { ...real, useData: (path: string | null, ...rest: unknown[]) => (drawn ? { reload: async () => {}, ...(path && path in answers ? { data: answers[path] } : {}) } : real.useData(path, ...rest)) };
@@ -56,7 +57,7 @@ const sent = () => calls.filter(({ method }) => method !== "GET");
 
 beforeEach(() => {
   app = { id: "a1", name: "Nest", status: "live", test_of: null, for_children: false, workspace: { id: "w", name: "Night Owl" }, may: { boards: true, manage: true, clear: true, messages: true }, boards: [] };
-  [params, drawn, answers, calls] = [{}, false, {}, []];
+  [params, drawn, answers, calls, view] = [{}, false, {}, [], ""];
   tell.mockClear();
   go.mockClear();
   vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {}, getElementById: () => null, activeElement: null });
@@ -75,14 +76,16 @@ const draw = (what: string, data: Record<string, unknown>, props: object = {}) =
   [drawn, answers] = [true, data];
   return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(pages[what], props))).replaceAll("&#x27;", "'");
 };
-const drawPush = (setup: object, page: object) => draw("Push", { "/api/apps/a1/setup": setup, "/api/apps/a1/push": page });
+const drawPush = (setup: object, page: object, open = "") => ((view = open), draw("Push", { "/api/apps/a1/setup": setup, "/api/apps/a1/push": page }));
 /** A part of the page Push, run by itself. */
 const part = async (name: string, setup: object = SETUP, page: object = PAGE) => {
   answer = ({ method, url }) => (method === "GET" ? (url.endsWith("/setup") ? setup : page) : { saved: true });
-  const view = show(() => pages.Push());
+  const open = show(() => pages.Push());
   await settle();
-  const { from, children } = one(view.out, "Loaded").props;
-  return inside(one(children(from.data), name));
+  const { from, children } = one(open.out, "Loaded").props;
+  const tree = children(from.data);
+  // While push is on, the test and the settings are views of their own.
+  return inside(one(all(tree, ({ type }) => type?.name === "Views").length ? viewOf(tree, name === "Try" ? "test" : "settings") : tree, name));
 };
 const submit = (tree: unknown) => one(tree, "form").props.onSubmit({ preventDefault: () => {} });
 
@@ -92,7 +95,7 @@ describe("the page Push", () => {
     expect(html).toContain("Push is off");
     expect(html).toContain("Steam has no push");
     expect(html.match(/role="switch"/g)).toHaveLength(1);
-    expect(html.match(/Ask players first\./g)).toHaveLength(2);
+    expect(html.match(/Ask players first|Ask once more for news/g)).toEqual(["Ask players first", "Ask once more for news"]);
     expect(html).not.toMatch(/<form|What rang|Ring your own/);
     expect(draw("Push", {})).not.toContain("Push is off"); // Still loading.
   });
@@ -110,10 +113,12 @@ describe("the page Push", () => {
 
   it("shows a viewer everything, and nothing to change", () => {
     app.may = { boards: false, manage: false, clear: false, messages: false };
-    const html = drawPush(SETUP, { ...PAGE, days: [day()] });
+    const seen = { ...PAGE, days: [day()] };
+    const html = drawPush(SETUP, seen) + drawPush(SETUP, seen, "settings");
     for (const text of ["com.example.game", "21:00 to 10:00", "An achievement is done", "Held back"]) expect(html, text).toContain(text);
     expect(html).not.toMatch(/<form|Send a test|Keys of the studio|See the texts/);
     expect(html.match(/<input[^>]*role="switch"[^>]*>/)![0]).toContain("disabled");
+    expect(drawPush(SETUP, seen, "test")).toContain("No page here");
     expect(drawPush(OFF, NONE)).toContain("An owner or an admin of Night Owl can turn it on.");
   });
 
@@ -178,11 +183,36 @@ describe("the page Push", () => {
     input(form.out, "Page that a press opens").onChange("https://game.example/play");
     await settle();
     submit(form.out);
-    expect(save).toHaveBeenCalledWith({ quiet: { from: "21:00", to: "08:00" }, a_day: 2, awaited_a_day: 10, news_a_day: 2, web: true, web_open: "https://game.example/play" });
+    // Only what was changed: the rest is read again, so that a change of somebody else stays.
+    expect(save).toHaveBeenCalledWith({ quiet: { from: "21:00", to: "08:00" }, news_a_day: 2, web: true, web_open: "https://game.example/play" });
     input(form.out, "Nothing rings at night").onChange(false);
     await settle();
     submit(form.out);
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ quiet: null }));
+  });
+
+  it("reads the settings by no clock, and saves a change over what somebody else set", async () => {
+    vi.useFakeTimers();
+    try {
+      let a_day = 2;
+      answer = ({ method, url }) => (method === "GET" ? (url.endsWith("/setup") ? { ...SETUP, messages: { inbox_days: 12, push: { ...PUSH, a_day } } } : PAGE) : { saved: true });
+      const open = show(() => pages.Push());
+      await vi.advanceTimersByTimeAsync(10);
+      const { from, children } = one(open.out, "Loaded").props;
+      const settings = inside(one(viewOf(children(from.data), "settings"), "Settings"));
+      const how = one(settings.out, "How");
+      const form = show<any>(() => how.type(how.props));
+      input(form.out, "News with push in a day").onChange("3");
+      a_day = 5; // A teammate, meanwhile.
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls.filter(({ url }) => url.endsWith("/setup"))).toHaveLength(1);
+      expect(input(form.out, "News with push in a day").value).toBe("3");
+      submit(form.out);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(sent()[0]!.body.messages).toEqual({ inbox_days: 12, push: { ...PUSH, a_day: 5, news_a_day: 3 } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("asks before it rings a device, and says what became of each", async () => {

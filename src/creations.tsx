@@ -4,13 +4,16 @@ import type { CreationCounts, CreationFull, CreationList, CreationOpened, Creati
 import { CREATIONS_OFF_DAYS } from "../worker/end-dates";
 import { CREATIONS, CREATION_REASONS, type CreationReason } from "../worker/numbers";
 import { useApp } from "./app";
-import { type Problem, api, isProblem, saveFile, useAct, useData } from "./api";
+import { api, isProblem, saveFile, useAct, useData } from "./api";
 import { wrongNotice } from "./notice";
 import { Turn } from "./player-settings";
 import { CheckFirst, Need } from "./privacy";
 import { Gone, usePaged } from "./shared";
 import { SIGN } from "./signs";
-import { Ask, Button, Empty, Field, Go, Id, Loaded, Named, Num, Page, Part, Pick, State, When, Wrong, count, goToPart, inKb, useTell, useWayTo, wrongNumber } from "./ui";
+import { tell, tellProblem } from "./tell";
+import { Ask, Button, Empty, Field, Go, Id, Loaded, Named, Num, Page, Part, Pick, State, When, Wrong, Views, count, inKb, wrongNumber } from "./ui";
+import { SaveRow } from "./unsaved";
+import { APP_VIEWS } from "./views";
 import "./feedback.css";
 import "./settings.css";
 
@@ -70,7 +73,6 @@ const YES = { waiting: "Let others see it", held: "Show it again", shown: "Keep 
 /** Both answers of a person, for the list and for the page of one. `after` reads again. `version` and `changed_at` go along, so nobody decides about a newer one than they saw. */
 export function useDecide(after: () => Promise<unknown>) {
   const { app, at, reload } = useApp();
-  const tell = useTell();
   const [on, setOn] = useState("");
   const [asked, setAsked] = useState<CreationFull>();
   const [reason, setReason] = useState<CreationReason>("illegal");
@@ -92,7 +94,7 @@ export function useDecide(after: () => Promise<unknown>) {
     void reload(); // The number in the navigation.
     setAsked(undefined);
     tell(sent.decision === "keep" ? (now.open ? "Others can see it now." : now.hidden ? "It shows once its maker stops hiding it." : "It is kept. Others see it once its maker is not hidden from everyone or only kept any more.") : `It is taken down. You can bring it back for ${CREATIONS.down} days.`);
-  });
+  }, null);
   const may = app.may.boards && app.status === "live";
   return {
     acts: (one: CreationFull) =>
@@ -126,9 +128,8 @@ export function Creations() {
   const { app, at } = useApp();
   const setup = useData<Rewards>(`${at}/setup`);
   const counts = useData<CreationCounts>(`${at}/creations/counts`, 30_000);
-  useWayTo("settings");
   return (
-    <Page title="Creations" about={ABOUT} action={app.may.manage && !!setup.data?.creations && <Button icon={SIGN.appSettings} onClick={() => goToPart("settings")}>Settings</Button>}>
+    <Page title="Creations" about={ABOUT}>
       <Loaded from={setup} height="24rem">
         {({ creations, creations_end_at }) => {
           const settings = <Settings of={creations} ends={creations_end_at} reload={() => Promise.all([setup.reload(), counts.reload()])} />;
@@ -144,10 +145,13 @@ export function Creations() {
               </>
             );
           return (
-            <>
-              <Loaded from={counts} height="24rem">{(now) => <Now counts={now} words={app.may.messages} show={creations.show} after={counts.reload} />}</Loaded>
-              {settings}
-            </>
+            <Views
+              label="Creations"
+              base={`/app/${app.id}/creations`}
+              views={APP_VIEWS.creations}
+              of={{ "": app.creations || undefined }}
+              show={{ "": () => <Loaded from={counts} height="24rem">{(now) => <Now counts={now} words={app.may.messages} show={creations.show} after={counts.reload} />}</Loaded>, "+settings": () => settings }}
+            />
           );
         }}
       </Loaded>
@@ -267,16 +271,14 @@ export function OneCreation() {
 function One({ one, after }: { one: CreationOpened; after: () => Promise<void> }) {
   const { app, at, reload } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const decide = useDecide(after);
   const stop = useStop(after);
   const [asked, setAsked] = useState(false);
   const remove = useAct(async () => {
     await api(`${at}/creations/delete`, { method: "POST", body: { code: one.code } });
     void reload();
-    tell("The creation is deleted.");
     go(`/app/${app.id}/creations`);
-  });
+  }, "The creation is deleted.");
   const reports = sum(one.reasons);
   return (
     <>
@@ -332,15 +334,14 @@ function One({ one, after }: { one: CreationOpened; after: () => Promise<void> }
 /** Whether one player can publish and change. What they have stays as it is. */
 function useStop(after: () => Promise<unknown>) {
   const { at } = useApp();
-  const tell = useTell();
   const send = (player: string, stop: boolean) => api(`${at}/players/creations`, { method: "POST", body: { player, stop } });
   const say = (stop: boolean) => (stop ? "This player can publish nothing more." : "This player can publish again.");
   return useAct(async (player: string, stop: boolean) => {
     await send(player, stop);
     await after();
     // The undo comes later, maybe on another page, where a refusal would show nowhere.
-    tell(say(stop), { label: "Undo", run: () => void send(player, !stop).then(() => (tell(say(!stop)), after())).catch((problem: Problem) => tell(problem.message)) });
-  });
+    tell(say(stop), { label: "Undo", run: () => void send(player, !stop).then(() => (tell(say(!stop)), after())).catch(tellProblem) });
+  }, null);
 }
 
 /** On the page of one player, and only while they are stopped: what they publish is on the page of all creations. */
@@ -387,7 +388,6 @@ export function readTags(text: string): { tags: CreationsSetup["tags"]; wrong?: 
 
 function Settings({ of, ends, reload }: { of: CreationsSetup | null; ends: string | null; reload: () => Promise<unknown> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const live = app.status === "live";
   const [asked, setAsked] = useState<"on" | "off">();
   const [contact, setContact] = useState("");
@@ -395,12 +395,11 @@ function Settings({ of, ends, reload }: { of: CreationsSetup | null; ends: strin
     await api(`${at}/setup`, { method: "POST", body: { creations, check: false } });
     await reload();
     setAsked(undefined);
-    tell(creations ? "Creations are on. Now build the calls into your game." : "Creations are off.");
-  });
+  }, (_, on) => (on ? "Creations are on. Now build the calls into your game." : "Creations are off."));
   const close = () => (setAsked(undefined), turn.clear());
   const last = new Date(Date.now() + (app.ahead ?? 0) + CREATIONS_OFF_DAYS * 86_400_000).toISOString().slice(0, 10);
   return (
-    <Part sign="appSettings" title="Settings" id="settings">
+    <Part sign="appSettings" title="Settings" alone>
       <div className="turns">
         {app.may.manage ? (
           <Turn id="creations" needs="creations" name="Players can share what they build" on={!!of} disabled={!live || turn.busy} onChange={(on) => setAsked(on ? "on" : "off")} about={<>Your game sends a title and a text of up to {inKb(CREATIONS.bytes)}, such as a level, and gets a code that others can open. No one checks the content. <a href="/docs/creations">How creations work</a></>}>
@@ -438,7 +437,6 @@ function Settings({ of, ends, reload }: { of: CreationsSetup | null; ends: strin
 
 function SettingsForm({ of, live, reload }: { of: CreationsSetup; live: boolean; reload: () => Promise<unknown> }) {
   const { at } = useApp();
-  const tell = useTell();
   const [from, setFrom] = useState(of.from);
   const [show, setShow] = useState(of.show);
   const [contact, setContact] = useState(of.contact);
@@ -452,8 +450,7 @@ function SettingsForm({ of, live, reload }: { of: CreationsSetup; live: boolean;
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { creations: next, check: false } });
     await reload();
-    tell("The settings for creations are saved.");
-  });
+  }, "The settings for creations are saved.");
   const options = <T extends string>(from: Record<T, { label: string; about: string }>) => (Object.keys(from) as T[]).map((value) => ({ value, ...from[value], disabled: !live }));
   return (
     <form className="stack wide" onSubmit={(e) => (e.preventDefault(), !wrong && !same && save.act())}>
@@ -465,7 +462,7 @@ function SettingsForm({ of, live, reload }: { of: CreationsSetup; live: boolean;
       <Num label="Reports that hold a creation" hint={`From ${CREATIONS.hold.least} to ${CREATIONS.hold.most}, each by another player who signed in. It is then out of sight until you decide. After you kept a version, reports no longer hold it.`} least={CREATIONS.hold.least} most={CREATIONS.hold.most} value={reports} onChange={setReports} disabled={!live} />
       <Field label="Tags" hint={`One on each line, as hard: Hard levels. Your game sends the part before the colon. A creation can have up to ${CREATIONS.tags}.`} className="mono" rows={4} disabled={!live} value={tags} wrong={read.wrong} onChange={setTags} />
       <Num label="Room for all creations, in MB" hint={`From ${CREATIONS.room_mb.least} to ${count(CREATIONS.room_mb.most)}. Guests that your game made can use half of it.`} least={CREATIONS.room_mb.least} most={CREATIONS.room_mb.most} value={room} onChange={setRoom} disabled={!live} />
-      <div><Button type="submit" {...save.button} disabled={!live || wrong || same}>Save the settings</Button></div>
+      <SaveRow dirty={!same} {...save.button} disabled={!live || wrong}>Save the settings</SaveRow>
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
     </form>
   );

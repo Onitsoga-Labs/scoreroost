@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clean } from "../worker/app-object/clean";
-import { DAY } from "../worker/app-object/day";
+import { DAY, openBy } from "../worker/app-object/day";
 import { erase } from "../worker/app-object/erase";
 import { relate } from "../worker/app-object/friends";
 import { hidePlayer, restrictPlayer } from "../worker/app-object/hidden";
 import { confirmByServer, linkPage, linksLife, listLinks, makeLink, removeLink, useLink } from "../worker/app-object/links";
+import { PART_SHARES } from "../worker/app-object/made";
 import { mergePlayers } from "../worker/app-object/merge";
 import { copyOf } from "../worker/app-object/person";
 import type { Store } from "../worker/app-object/store";
 import { setup } from "../worker/schemas";
+import { room } from "./room";
 import { LOTS, NOW, handleOf, inGame, inside, play, players, refused, rows, saved, written } from "./social";
 
 /* Invite links and who came by one: worker/app-object/links.ts. */
@@ -31,6 +33,30 @@ const SETUP = {
 const coins = (store: Store, id: string) => (copyOf(store, id) as any).balances?.coins ?? store.all<{ amount: number }>("SELECT amount FROM balance JOIN player ON number = player WHERE external_id = ?", id)[0]?.amount ?? 0;
 
 describe("invite links", () => {
+  it("still count new players and can be made, however often one player sends a code", () =>
+    inside("links repeated", (store) => {
+      saved(store, SETUP);
+      players(store, "ann", "old", "eve");
+      later(3 * DAY); // They are not new any more.
+      players(store, "new");
+      const code = codeOf(store, "ann", { room: 1 });
+      const [eve, fresh, old] = [inGame(store, "eve"), inGame(store, "new"), inGame(store, "old")];
+      const small = room(1000);
+      const most = openBy((small.strangers * PART_SHARES.invites.player) / 100, store.now());
+      const send = (who: typeof eve) => useLink(store, who, code, small, store.now()) as any;
+      const taken = () => list(store, "ann").links[0].taken;
+      const used = () => [taken(), store.today(store.now()).open_invites, store.today(store.now()).rows_written];
+      expect(send(eve)).toMatchObject({ data: { room: 1 }, referral: false });
+      expect(taken()).toBe(1);
+      store.change(store.now(), () => store.all("UPDATE usage_day SET open_invites = ?", Math.ceil(most / 2)));
+      const before = used();
+      for (let i = 0; i < 2; i++) expect(send(eve)).toMatchObject({ data: { room: 1 }, referral: false });
+      expect(used()).toEqual(before);
+      expect(makeLink(store, old, null, "the-app", small, store.now())).toHaveProperty("code");
+      expect(send(fresh)).toMatchObject({ data: { room: 1 }, referral: true });
+      expect(taken()).toBe(2);
+    }));
+
   it("are off until the developer turns them on, and then a score writes the same rows", async () => {
     const cost = (name: string, sent: object) =>
       inside(name, (store) => {

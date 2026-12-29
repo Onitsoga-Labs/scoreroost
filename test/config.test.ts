@@ -18,7 +18,7 @@ const GAME = "https://game.example";
 type Item = { key: string; value?: unknown; note?: string | null };
 
 async function newApp(workspace: string) {
-  const actor: Actor = { user: `user of ${workspace}`, workspace, role: "owner" };
+  const actor: Actor = { user: `owner of ${workspace}`, workspace, role: "owner" };
   await madeStudio(workspace);
   return { ...(await liveApp(actor, { origins: [GAME] })), actor };
 }

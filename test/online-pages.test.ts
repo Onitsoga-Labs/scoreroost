@@ -62,5 +62,5 @@ it("opens the switch for online status only with friends, and never in an app fo
   expect(input(part(null, false))).toContain("disabled");
   expect(part(null, false)).toContain("Turn on friends first");
   expect(input(part("codes", false, true))).toContain("disabled");
-  expect(part("codes", true)).toContain("/app/a1/analytics#online");
+  expect(part("codes", true)).toContain("/app/a1/analytics/online");
 });

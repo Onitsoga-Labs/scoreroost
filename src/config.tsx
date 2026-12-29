@@ -13,7 +13,8 @@ import { type Draft, type ValueKind, draftOf, kindOfValue, readDraft } from "./s
 import { Gone, SaveRow, arrive, keyOf } from "./shared";
 import "./live.css";
 import { SIGN } from "./signs";
-import { Ask, Button, Code, Empty, Field, Go, Icon, Loaded, Page, Part, Pick, Sign, When, Wrong, count, putIn, takeOut, useTell } from "./ui";
+import { useUnsaved } from "./unsaved";
+import { Ask, Button, Code, Empty, Field, Fold, Go, Icon, Loaded, Page, Pick, Sign, When, Wrong, count, putIn, takeOut } from "./ui";
 
 /* Live config: named values that a game reads when it starts. worker/app-object/config.ts keeps them. */
 
@@ -111,10 +112,10 @@ export function Config() {
               </Empty>
             )}
             {config.length > 0 && (
-              <Part sign="share" title="Read them in your game">
+              <Fold title="How your game reads them">
                 <p className="quiet">Build the defaults into your game, because a player can be offline when it starts. They stand in the first line of this code. A change can take up to half a minute to show.</p>
                 <PublicCall end="config" lines={sample(config)} />
-              </Part>
+              </Fold>
             )}
           </>
         )}
@@ -125,7 +126,6 @@ export function Config() {
 
 function List({ values, segments, change, reload }: { values: ConfigLine[]; segments: SegmentLine[]; change: boolean; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const place = useLocation();
   const rows = useRows<HTMLTableSectionElement>();
   const [text, setText] = useState("");
@@ -136,8 +136,7 @@ function List({ values, segments, change, reload }: { values: ConfigLine[]; segm
     await api(`${at}/setup`, { method: "POST", body: { config: [{ key, value: null }], check: false } });
     await reload();
     setAsked(undefined);
-    tell(`The value ${key} is removed.`);
-  });
+  }, (_, { key }) => `The value ${key} is removed.`);
   return (
     <div className="stack">
       {(values.length > FIND_FROM || text) && <div className="sift"><Field label="Find a value" hideLabel placeholder="Key or note" type="search" autoComplete="off" spellCheck={false} value={text} onChange={setText} /></div>}
@@ -278,7 +277,6 @@ function Others({ list, kind, segments, onChange }: { list: Other[]; kind: Value
 function Form({ old, values, segments }: { old?: ConfigLine; values: ConfigLine[]; segments: SegmentLine[] }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const [name, setName] = useState("");
   // Every value of the form is of one type. JSON holds any, for values that came over the API with several.
   const [was] = useState<ValueKind>(() => (!old ? "flag" : old.for?.some(({ value }) => kindOfValue(value) !== kindOfValue(old.value)) ? "json" : kindOfValue(old.value)));
@@ -287,6 +285,9 @@ function Form({ old, values, segments }: { old?: ConfigLine; values: ConfigLine[
   const [others, setOthers] = useState<Other[]>(() => (old?.for ?? []).map(({ segment, value }) => ({ segment, draft: draftOf(value, was) })));
   const [note, setNote] = useState(old?.note ?? "");
   const key = old?.key ?? name.trim();
+  const typed = JSON.stringify([name, kind, draft, others, note]);
+  const [start] = useState(typed);
+  useUnsaved(typed !== start);
   const taken = !old && values.some((one) => one.key === key);
   const read = readDraft(kind, draft);
   const readOthers = others.map(({ segment, draft }) => ({ segment, ...readDraft(kind, draft) }));
@@ -303,9 +304,8 @@ function Form({ old, values, segments }: { old?: ConfigLine; values: ConfigLine[
   const back = `/app/${app.id}/config`;
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { config: [item], check: false } });
-    tell(`The value ${key} is ${old ? "saved" : "made"}.`);
     go(`${back}#config-${key}`);
-  });
+  }, () => (old ? (JSON.stringify([item!.value, item!.for]) === JSON.stringify([old.value, old.for]) ? `The note of ${key} is saved.` : `Games get the new value of ${key} from now on.`) : `The value ${key} is made. Your game can read it now.`));
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (item && !same && !refused) save.act();

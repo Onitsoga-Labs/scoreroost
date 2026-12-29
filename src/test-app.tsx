@@ -10,7 +10,7 @@ import { api, useAct } from "./api";
 import "./rooms.css";
 import { useApps } from "./shell";
 import { toMinute } from "./player-place";
-import { Ask, Button, Field, Figure, Go, Icon, Part, Sign, Tag, Wrong, useTell } from "./ui";
+import { Ask, Button, Field, Figure, Go, Icon, Part, Sign, Tag, Wrong } from "./ui";
 
 const HOUR = 60;
 const STEPS = [
@@ -39,7 +39,6 @@ export function TestBar({ onMoved }: { onMoved: () => void }) {
   const { app, at, reload } = useApp();
   const { may } = app;
   const live = app.status === "live";
-  const tell = useTell();
   const { hash } = useLocation();
   const [asked, setAsked] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -68,15 +67,14 @@ export function TestBar({ onMoved }: { onMoved: () => void }) {
     setPassed({ from, to, boards: closed(app.boards, from, to), moved: movedOn(app.boards, from, to), ...ended(from, to), streaks: on(setup?.streaks), leagues: on(setup?.leagues), unread: !setup });
     await reload();
     onMoved();
-  });
+  }, (_, minutes) => `The clock moved on by ${far(minutes * 60_000)}.`);
   const reset = useAct(async () => {
     await api(`${at}/clock/reset`, { method: "POST", body: { reset: true } });
     await reload();
     onMoved();
     setAsked(false);
     setPassed(undefined);
-    tell("The test app starts again, without players.");
-  });
+  }, "The test app starts again, without players.");
   const moves = live && may.boards;
   return (
     <section className="testbar" aria-label="Test app" ref={bar}>
@@ -201,18 +199,16 @@ export function TestPart() {
   const { app, at, reload } = useApp();
   const apps = useApps();
   const go = useNavigate();
-  const tell = useTell();
   const make = useAct(async () => {
     const { id } = await api<{ id: string }>(`${at}/test`, { method: "POST", body: { test: true } });
     await reload();
     apps.reload();
-    tell("The test app is made. Make a key for it.");
     go(`/app/${id}`);
-  });
+  }, "The test app is made. Make a key for it.");
   if (app.test_of) return null;
   return (
     <Part sign="testApp" title="Test app">
-      <p className="quiet">A copy with the same boards and rewards, and no players. You can move its clock forward to see a streak break or a week close, and simulate players on its rewards. It has its own keys, and may use only a part of the day.</p>
+      <p className="quiet">A copy with the same boards and rewards, and no players. Move its clock forward to see a streak break or a week close, and simulate players on its rewards. It has its own keys, and may use only a part of the day.</p>
       <div>
         {app.test_app ? (
           <Go to={`/app/${app.test_app}`}>Open the test app</Go>

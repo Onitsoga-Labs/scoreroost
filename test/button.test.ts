@@ -534,7 +534,7 @@ describe("new versions", () => {
 
   it("come by themselves only after the person turned that on, and only to a version with a tag", () => {
     const file = updateWorkflow(REPO);
-    expect(file).toContain(`= schedule ] && ! grep -qiE '^ *"AUTO_UPDATE": *"(on|yes|true)"' wrangler.jsonc; then`);
+    expect(file).toContain(`= schedule ] && ! grep -qiE '^[^/]*"AUTO_UPDATE"[[:space:]]*:[[:space:]]*"(on|yes|true)"' wrangler.jsonc; then`);
     expect(file.indexOf("exit 0")).toBeLessThan(file.indexOf("git ls-remote"));
     expect(file).toContain(`git ls-remote --tags --refs --sort=-v:refname ${REPO}.git | grep -oE 'v[0-9]+\\.[0-9]{3}$'`);
     expect(file).toContain("could break your copy"); // A warning stands beside the switch.
@@ -547,9 +547,10 @@ describe("new versions", () => {
   it("wait 2 days before a line of them runs, by a time and a tag that nobody can change, and never come from a branch with the name of a version", async () => {
     const script = updateWorkflow(REPO).split("run: |\n")[1]!.replace(/^ {10}/gm, "");
     const nights = await (await fetch(`${inject("loader")}update`, { method: "POST", body: JSON.stringify({ script, repo: REPO }) })).json<Nights>();
-    const good = "install good\nscripts/button.ts good\n";
-    expect(Object.fromEntries(Object.entries(nights).map(([name, { code, ran }]) => [name, [code, ran]]))).toEqual({ "old enough": [0, good], "too new": [0, ""], "can still move": [0, ""], "a try": [0, ""], "no release": [0, ""], "by hand": [0, good] });
-    expect(nights["too new"]!.out).toContain("v9.999 waits");
+    const [good, before] = ["good", "before"].map((name) => `install ${name}\nscripts/button.ts ${name}\n`);
+    expect(Object.fromEntries(Object.entries(nights).map(([name, { code, ran }]) => [name, [code, ran]]))).toEqual({ "old enough": [0, good], "too new": [0, ""], "one too new": [0, before], "can still move": [0, ""], "a try": [0, ""], "a draft": [0, ""], "no release": [0, ""], "by hand": [0, good], "with tabs": [0, good], "in one line": [0, good], "commented out": [0, ""] });
+    expect(nights["too new"]!.out).toContain("No release is locked and 2 days old.");
+    expect(nights["commented out"]!.out).toContain("Automatic updates are off.");
   });
 
   /** Runs an update against a pretended repo. */
@@ -589,7 +590,7 @@ describe("new versions", () => {
 
   it("leave a copy alone at night that has the newest one, or whose person has to look first", async () => {
     for (const [how, why] of [
-      [{ now: "1.237.0" }, "has the newest version, v1.237."],
+      [{ now: "1.237.0" }, "has v1.237 already"],
       [{ was: "2.10.0", now: "2.9.0" }, "This copy is newer"],
       [{ now: "2.0.0" }, "STOP v2.000 is a big one"],
       [{ changed: "src/app.tsx\nworker/api.ts\n" }, "STOP You changed src/app.tsx, worker/api.ts, and"],

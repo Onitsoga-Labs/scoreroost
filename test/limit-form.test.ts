@@ -15,9 +15,9 @@ vi.mock("../src/shell", () => ({ useMe: () => me, useStudio: () => ({ studio: { 
 const load = (files: Record<string, () => Promise<unknown>>) => Object.values(files)[0]!() as Promise<Record<string, (props: object) => unknown>>;
 const form = await load(import.meta.glob("../src/limits.tsx"));
 const desk = await load(import.meta.glob("../src/ops/limits.tsx"));
-const html = (page: unknown, data: unknown, props: object = {}) => {
+const html = (page: unknown, data: unknown, props: object = {}, at = "/") => {
   answer = data;
-  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(page as never, props)));
+  return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [at] }, createElement(page as never, props)));
 };
 
 const line = (product: Product, more: Partial<LimitLine> = {}): LimitLine => ({ product, known: PRODUCTS[product].known, per: PRODUCTS[product].per.free, used_today: 10, used_month: 20, used: product === "neurons" ? 0 : 10, limit: null, full: null, reaches: null, ...more });
@@ -90,7 +90,7 @@ describe("the part of an app and of a studio", () => {
   const app = (data: AppLimits) => html(form.SpendingLimits, data, { level: "app", path: "/api/apps/a", live: true });
   it("starts with the studio's limits and nothing to set", () => {
     const page = app(ofApp());
-    for (const text of ["Use the studio&#x27;s limits", "Set limits for this app", "Scores and changes", "Calls", "Stored data", "3 more limits", "AI checks", "/app/s/ws-1/settings#limits"]) expect(page, text).toContain(text);
+    for (const text of ["Use the studio&#x27;s limits", "Set limits for this app", "Scores and changes", "Calls", "Stored data", "3 more limits", "AI checks", "/app/s/ws-1/settings/limits"]) expect(page, text).toContain(text);
     for (const text of ["Set a limit<", "Take the limit away", "/ops/limits", "class=\"meter\""]) expect(page, text).not.toContain(text);
   });
   it("shows a limit of its own with its meter, and that a lower one above counts", () => {
@@ -120,7 +120,8 @@ describe("the page of the desk", () => {
     }),
     ...more,
   });
-  const page = (of: OpsLimits) => html(desk.SpendingLimits, { ...of, intake: "on", alerts: "on" });
+  /** All its views, one after the other. */
+  const page = (of: OpsLimits) => ["", "/plan", "/stop"].map((view) => html(desk.SpendingLimits, { ...of, intake: "on", alerts: "on" }, {}, `/ops/limits${view}`)).join("");
   it("is calm for a copy that nobody set up", () => {
     const calm = page(data("free"));
     for (const text of ["inside what Cloudflare gives for free", "11 more limits", "AI checks", "Databases of the apps, rows written", "Stop all writes", "Spend Management", "Newest backups that always stay", "Part of a day for calls that only read", "Scores from servers still count until 90%"]) expect(calm, text).toContain(text);

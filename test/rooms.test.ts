@@ -150,6 +150,25 @@ describe("a room with a code", () => {
     });
   });
 
+  it("stays closed to a player whom somebody of the match blocked, also in the next one", async () => {
+    const game = await duo({ rooms: [{ ...DUEL, seats: { least: 2, most: 3 } }, JUDGED] }, ["ann", "bob", "cat", "dan"]);
+    await inApp(game, async (store, object) => {
+      const { room, code } = (await object.makeRoom("ann", { kind: "duel" }, null, LOTS)) as { room: string; code: string };
+      await object.joinRoom("bob", { code }, LOTS);
+      store.change(store.now(), () => store.all("INSERT INTO bond (player, other, kind) VALUES (?, ?, 'block')", numberOf(store, "ann"), numberOf(store, "cat")));
+      await object.unseat(room, [{ seat: 0, ban: false }]); // Ann leaves, and her block still counts.
+      expect(await object.joinRoom("cat", { code }, LOTS)).toEqual({ refused: "wrong_room_code" });
+      await object.joinRoom("ann", { code }, LOTS);
+      await object.roomStarts(room, [0, 1]);
+      await over(object, room);
+      const next = (await object.rematch(room, [0, 1], LOTS)) as { room: string };
+      const again = ((await object.enterRoom({ player: "ann", ended: 0 }, next.room)) as any).made as { code: string };
+      expect(again.code).toMatch(/^\w{8}$/);
+      expect(await object.joinRoom("cat", { code: again.code }, LOTS)).toEqual({ refused: "wrong_room_code" });
+      expect(await object.joinRoom("dan", { code: again.code }, LOTS)).toMatchObject({ room: next.room, seat: 2 });
+    });
+  });
+
   it("frees a seat, but never for one whom the first player removed", async () => {
     const game = await duo({}, ["ann", "bob", "cat"]);
     await inApp(game, async (_, object) => {

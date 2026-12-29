@@ -623,8 +623,8 @@ export type MessageGift = { currency: string; amount: number } | { item: string;
 /** One message of one player. `title` is null for the developer's answer, `picture` and `icon` are addresses, `about` is the handle of the friend whom it names. */
 export type InboxMessage = { id: number; kind: string; title: string | null; text: string; data: object | null; picture: string | null; icon: string | null; group: string | null; gift: MessageGift[] | null; taken: boolean; ends: string; read: boolean; about: string | null };
 export type InboxNews = { id: number; title: string; text: string; data: object | null; picture: string | null; icon: string | null; gift: MessageGift[] | null; taken: boolean; starts: string; ends: string; read: boolean };
-/** How many got it, and who did not. `off`: they turned this text off. */
-export type MessagesSent = { sent: number; unknown: string[]; full: string[]; restricted: string[]; off: string[] };
+/** How many got it, on how many players' devices it rings now, and who did not get it. `off`: they turned this text off. */
+export type MessagesSent = { sent: number; ringing: number; unknown: string[]; full: string[]; restricted: string[]; off: string[] };
 /** A text that the app sends by itself, in the form of a save, with what it does in words. A save of one sends `messages: { inbox_days, templates: [it] }`, and the others stay. Any change needs the right to manage. */
 export type TemplateLine = TemplateInput & { reads: string };
 /** News for its developer, with `message` as a save takes it. */
@@ -653,7 +653,7 @@ export type PushPage = PushCounts & { on: boolean; keys: { channel: DeviceLine["
 /** What a player chose about push. `push` and `news` are null until the player was asked. `off`: what they turned off, of `kinds`. No device has its address here. */
 export type PushChoices = { push: boolean | null; news: boolean | null; off: string[]; kinds: string[]; language: string | null; zone: string | null; devices: DeviceLine[] };
 export type DeviceLine = { id: string; channel: "apns" | "fcm" | "web"; app: string; seen: string };
-/** How often what rang, for each UTC day. `sent` and `failed` count devices. `dropped` counts messages that did not go out, because of a limit, a no or their end. */
+/** How often what rang, for each UTC day. `sent` and `failed` count devices, and `sent` also those that stayed quiet because the player saw the message in the open game. `dropped` counts messages that did not go out, because of a limit, a no or their end. */
 export type PushCounts = { days: { day: string; kind: string; sent: number; failed: number; dropped: number; opened: number }[] };
 /** One line for each device of the player. `status` is what Apple, Google or the browser's maker answered, or 0 without an answer. */
 export type PushTested = { results: { id: string; channel: DeviceLine["channel"]; status: number; reason: string }[] };

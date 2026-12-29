@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { BoardLine, LadderLine, ModuleRoomKindLine, Rewards, RoomKindLine, RulesModule, SavedRewards, Webhooks } from "../worker/contract";
 import { listed } from "../worker/app-object/format";
@@ -10,13 +10,14 @@ import { api, useAct, useCheck, useData } from "./api";
 import { Rules } from "./boards";
 import { mayRooms, whyNoRooms } from "./live-rooms";
 import { Need } from "./privacy";
-import { useNames, wrongName } from "./reward-kit";
+import { useDirty, useNames, wrongName } from "./reward-kit";
 import { actionsOf } from "./setup-form";
-import { Gone, SaveRow } from "./shared";
+import { Gone } from "./shared";
 import { SIGN, type Thing } from "./signs";
 import "./settings.css";
 import "./live-rooms.css";
-import { Check, Field, Go, Icon, Loaded, Num, Page, Pick, Sign, State, Suggest, Wrong, count, useTell, wrongNumber } from "./ui";
+import { Button, Check, Field, Fold, Go, Loaded, Num, Page, Part, Pick, Sign, State, Suggest, Wrong, count, wrongNumber } from "./ui";
+import { SaveRow } from "./unsaved";
 
 /* The forms of the rooms: a kind of match, a kind of module room, and a ladder. */
 
@@ -51,31 +52,46 @@ export const EditRoomKind = () => {
 };
 export const EditLadder = () => <Edit list="ladders" most={ROOMS.ladders} one="ladder">{(old, data) => <LadderForm key={old?.key ?? ""} old={old} data={data} />}</Edit>;
 
+/** A fold of settings that few change. It opens by itself once something in it is set, and never closes by itself. Also for tournament-form.tsx. */
+export function More({ title, set, children }: { title: string; set: boolean; children: ReactNode }) {
+  const open = useRef(set);
+  open.current ||= set;
+  return <Fold title={title} open={open.current}>{children}</Fold>;
+}
+
+/** The view of Rooms that lists each, and the name of its line there. */
+const AFTER = { rooms: ["+kinds", "room"], ladders: ["+ladders", "ladder"], module_rooms: ["+module", "module-room"] } as const;
+
 /** The frame of each. `item`: what a save sends, or null while something is missing, which `lacks` then names. */
-function RoomSheet({ list, one, old, sign, item, lacks, why, children }: { list: "rooms" | "ladders" | "module_rooms"; one: string; old?: { title: string; reads?: string }; sign: Thing; item: { key: string } | null; lacks: string; why?: (because: unknown) => string | undefined; children: ReactNode }) {
+function RoomSheet({ list, one, old, sign, item, lacks, why, children }: { list: keyof typeof AFTER; one: string; old?: { title: string; reads?: string }; sign: Thing; item: { key: string; title: string } | null; lacks: string; why?: (because: unknown) => string | undefined; children: ReactNode }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
-  const back = `/app/${app.id}/rooms`;
+  const [view, line] = AFTER[list];
+  const back = `/app/${app.id}/rooms/${view}`;
   // The server explains it, so that this page and the engine cannot disagree.
   const { said, wrong, refused } = useCheck<SavedRewards>(`${at}/setup`, item ? JSON.stringify({ [list]: [item], check: true }) : "");
   const no = item && (refused && why?.(refused.because) || wrong);
   const reads = (item && said?.[list]?.[0]?.reads) || old?.reads;
+  const { dirty, typed } = useDirty(!!old, item);
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { [list]: [item], check: false } });
-    tell(`The ${one} is ${old ? "saved" : "made"}.`);
-    go(`${back}#${{ rooms: "room", ladders: "ladder", module_rooms: "module-room" }[list]}-${item!.key}`);
-  });
+    go(`${back}#${line}-${item!.key}`);
+  }, () => `The ${one} “${item!.title}” is ${old ? "saved" : "made"}.`);
   const submit = (e: FormEvent) => (e.preventDefault(), item && !no && void save.act());
+  const label = old ? `Save the ${one}` : `Make the ${one}`;
   return (
     <Page logo={<Sign of={sign} />} title={old ? `Change ${old.title}` : `New ${one}`}>
-      <form className="sheet under-form" onSubmit={submit}>
+      <form className="sheet under-form" onSubmit={submit} onChange={typed}>
         <div className="stack wide">{children}</div>
         <aside className="reads">
           <h2>What this {one} does</h2>
           <div aria-live="polite">{no ? <Wrong>{no}</Wrong> : reads ? <Rules reads={reads} /> : lacks && <p className="quiet">{lacks} Then you see here what it does.</p>}</div>
           {reads && !no && lacks && <p role="status">{lacks}</p>}
-          <SaveRow save={save} disabled={!item || !!no} back={back}>{old ? `Save the ${one}` : `Make the ${one}`}</SaveRow>
+          {save.problem && <Wrong>{save.problem.message}</Wrong>}
+          <div className="row">
+            {old ? <SaveRow dirty={dirty} {...save.button} disabled={!item || !!no}>{label}</SaveRow> : <Button type="submit" kind="main" {...save.button} disabled={!item || !!no}>{label}</Button>}
+            <Go to={back} kind="plain">Cancel</Go>
+          </div>
         </aside>
       </form>
     </Page>
@@ -98,7 +114,7 @@ function MoveHook() {
   const { app, at } = useApp();
   const hooks = useData<Webhooks>(`${at}/webhooks`);
   const own = useData<RulesModule>(`${at}/rules-module`);
-  const link = (words: string) => <Link to={`/app/${app.id}/keys#webhooks`}>{words}</Link>;
+  const link = (words: string) => <Link to={`/app/${app.id}/keys/webhooks`}>{words}</Link>;
   return (
     <div className="stack tight">
       <Loaded from={hooks} height="4rem">
@@ -108,7 +124,7 @@ function MoveHook() {
             return (
               <>
                 <p><State is={own.data.possible ? "good" : "warn"}>{own.data.possible ? "Your module judges the moves" : "This copy can't run your module"}</State></p>
-                <p className="quiet small long">{own.data.possible ? "It runs in this copy, and no webhook is asked." : "Until it can, no match of this kind can start."} <Link to={`/app/${app.id}/rooms#rules`}>See the module</Link></p>
+                <p className="quiet small long">{own.data.possible ? "It runs in this copy, and no webhook is asked." : "Until it can, no match of this kind can start."} <Link to={`/app/${app.id}/rooms/+module`}>See the module</Link></p>
               </>
             );
           return (
@@ -219,105 +235,112 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
       <Need of="rooms" />
       {names.fields}
       {old && <p className="quiet small">Matches that are being played keep the settings they began with.</p>}
-      <fieldset className="field">
-        <legend>How many play</legend>
+      <Part title="Players and turns">
         <div className="row bottom">
           <Num label="Fewest players" least={seats.least} most={seats.most} value={least} onChange={(least) => set({ least })} />
           <Field label="Most players" className="mono" inputMode="numeric" autoComplete="off" value={most} onChange={(most) => set({ most })} wrong={(most.trim() && wrongNumber(most, seats.least, seats.most)) || wrongSeats} />
         </div>
-      </fieldset>
-      <Pick
-        label="Who moves when"
-        hint={rules ? "Your own rules judge each move here, so they also say whose turn it is. That can be several players at once. For the other two, change “Who says how it ended” first." : undefined}
-        value={moves}
-        // Only a round in which all move at once needs an end. Our number for it goes again with it.
-        onChange={(to) => set({ moves: to, round: to === "together" ? round || "30" : moves === "together" && round === "30" ? "" : round })}
-        options={[
-          { value: "turns", label: "One after the other", about: "As in chess. Only the player whose turn it is can move." },
-          { value: "together", label: "All at the same time", about: "As in rock paper scissors. No one sees a move before the round is over.", disabled: rules },
-          { value: "free", label: "Any time", about: "As in a race or a quiz. The others see every move right away.", disabled: rules },
-        ]}
-      />
-      {moves === "turns" && <Num label="Seconds for a turn" hint={`Up to ${count(seconds.most)}, which is ${seconds.most / DAY} days.${long(turn)}${rules ? " Your server can give any turn another time." : ""}`} least={seconds.least} most={seconds.most} value={turn} onChange={(turn) => set({ turn })} />}
-      {rules ? (
-        <p className="quiet small">Your server also says when a round or the match is over, so there's nothing to set for rounds.</p>
-      ) : (
-        <>
-          <Num label="Rounds" hint={`Up to ${ROOMS.rounds}. The match can end earlier.`} least={1} most={ROOMS.rounds} value={rounds} onChange={(rounds) => set({ rounds })} />
-          <Num label="Seconds for a round" hint={`${moves === "together" ? "" : "Leave it empty for no limit."}${long(round)}`.trim() || undefined} least={seconds.least} most={seconds.most} optional={moves !== "together"} value={round} onChange={(round) => set({ round })} />
-        </>
-      )}
-      {!free && <Num label={`Missed ${moves === "turns" ? "turns" : "rounds"} until a player is out`} hint={`In a row, up to ${ROOMS.misses}. Leave it empty for our usual ${days ? 1 : ROOMS.missed}.`} least={1} most={ROOMS.misses} optional value={missed} onChange={(missed) => set({ missed })} />}
-      <fieldset className="field">
-        <legend>When someone loses the connection</legend>
-        <div className="stack">
-          {!free && <Check label="Players can close the game between moves" about="For a match over days. Only missed turns or rounds cost a player their seat. You can write a message for their turn, and a reminder before it runs out." checked={days} onChange={(days) => set({ days })} />}
-          {days && <p className="quiet small">A room waits {ROOMS.waits.days / 24} days for players, or {ROOMS.waits.usual} hours if a guest made it. The match ends {ROOMS.life.days / 24} days after the last move, and after {ROOMS.life.most / 24} days at the latest.</p>}
-          {!days && <Num label="Seconds to come back" hint="After that, they lose their seat." least={ROOMS.away.least} most={ROOMS.away.most} value={away} onChange={(away) => set({ away })} />}
-        </div>
-      </fieldset>
-      <Pick
-        label="When a player leaves for good"
-        value={when_left}
-        onChange={(when_left) => set({ when_left })}
-        options={[
-          { value: "last", label: "The others play on", about: "Whoever is left alone has won." },
-          { value: "stop", label: "The match ends", about: "It doesn't count." },
-        ]}
-      />
-      <Pick
-        label="Who says how it ended"
-        value={referee}
-        onChange={(referee) => set({ referee })}
-        options={[
-          { value: "none", label: "No one", about: "The match is only for fun. No result is kept." },
-          { value: "agree", label: "The players' games", about: "It counts when they all report the same. Two players who agree on a lie can still fake one, so give nothing of value for it." },
-          { value: "server", label: "Your server, after the match", about: "It gets the whole record and decides. Use this when ratings or rewards matter." },
-          { value: "rules", label: "Your server, move by move", about: moves === "turns" ? "It checks each move, and says what every player sees and who moves next. Use this for hidden cards, or when no one should see a move that breaks the rules." : "For this, choose “One after the other” under “Who moves when” first. Your server can still let several players move at once.", disabled: moves !== "turns" },
-        ]}
-      />
-      {rules && <MoveHook />}
-      {(referee !== "none" || !rated) && (
-        <>
-          {ladders.length > 0 ? (
-            <Pick label="Ladder" hint={rated ? "Matches with strangers and those your server makes move its ratings. Matches with a code never do." : "Its ratings find opponents of about the same strength."} value={ladder ?? ""} onChange={(ladder) => set({ ladder })} options={[{ value: "", label: "None" }, ...ladders.map(({ key, title }) => ({ value: key, label: title }))]} />
+        <Pick
+          label="Who moves when"
+          hint={rules ? "Your own rules judge each move here, so they also say whose turn it is. That can be several players at once. For the other two, change “Who says how it ended” first." : undefined}
+          value={moves}
+          // Only a round in which all move at once needs an end. Our number for it goes again with it.
+          onChange={(to) => set({ moves: to, round: to === "together" ? round || "30" : moves === "together" && round === "30" ? "" : round })}
+          options={[
+            { value: "turns", label: "One after the other", about: "As in chess. Only the player whose turn it is can move." },
+            { value: "together", label: "All at the same time", about: "As in rock paper scissors. No one sees a move before the round is over.", disabled: rules },
+            { value: "free", label: "Any time", about: "As in a race or a quiz. The others see every move right away.", disabled: rules },
+          ]}
+        />
+        {moves === "turns" && <Num label="Seconds for a turn" hint={`Up to ${count(seconds.most)}, which is ${seconds.most / DAY} days.${long(turn)}${rules ? " Your server can give any turn another time." : ""}`} least={seconds.least} most={seconds.most} value={turn} onChange={(turn) => set({ turn })} />}
+        {rules ? (
+          <p className="quiet small">Your server also says when a round or the match is over, so there's nothing to set for rounds.</p>
+        ) : (
+          <>
+            <Num label="Rounds" hint={`Up to ${ROOMS.rounds}. The match can end earlier.`} least={1} most={ROOMS.rounds} value={rounds} onChange={(rounds) => set({ rounds })} />
+            <Num label="Seconds for a round" hint={`${moves === "together" ? "" : "Leave it empty for no limit."}${long(round)}`.trim() || undefined} least={seconds.least} most={seconds.most} optional={moves !== "together"} value={round} onChange={(round) => set({ round })} />
+          </>
+        )}
+        {!free && (
+          <div className="field">
+            <Check label="Players can close the game between moves" about="For a match over days. Only missed turns or rounds cost a player their seat." checked={days} onChange={(days) => set({ days })} />
+          </div>
+        )}
+      </Part>
+      <Part title="The result">
+        <Pick
+          label="Who says how it ended"
+          value={referee}
+          onChange={(referee) => set({ referee })}
+          options={[
+            { value: "none", label: "No one", about: "The match is only for fun. No result is kept." },
+            { value: "agree", label: "The players' games", about: "It counts when they all report the same. Two players who agree on a lie can still fake one, so give nothing of value for it." },
+            { value: "server", label: "Your server, after the match", about: "It gets the whole record and decides. Use this when ratings or rewards matter." },
+            { value: "rules", label: "Your server, move by move", about: moves === "turns" ? "It checks each move, and says what every player sees and who moves next. Use this for hidden cards, or when no one should see a move that breaks the rules." : "For this, choose “One after the other” under “Who moves when” first. Your server can still let several players move at once.", disabled: moves !== "turns" },
+          ]}
+        />
+        {rules && <MoveHook />}
+        {(referee !== "none" || !rated) && (
+          <>
+            {ladders.length > 0 ? (
+              <Pick label="Ladder" hint={rated ? "Matches with strangers and those your server makes move its ratings. Matches with a code never do." : "Its ratings find opponents of about the same strength."} value={ladder ?? ""} onChange={(ladder) => set({ ladder })} options={[{ value: "", label: "None" }, ...ladders.map(({ key, title }) => ({ value: key, label: title }))]} />
+            ) : (
+              <p className="quiet small">For ratings you need a ladder where {referee === "agree" ? "the players' games decide" : "your server decides"} too. <Link to={`/app/${app.id}/rooms/ladders/+new`}>Make a ladder</Link></p>
+            )}
+            {usable.length > 0 && (ladder || !rated || !ladders.length) && (
+              <div className="field">
+                <Check label="Matches move these ratings" about="Turn it off to only find opponents with them. Then any ladder works here." checked={rated} onChange={(rated) => set({ rated })} />
+              </div>
+            )}
+          </>
+        )}
+      </Part>
+      <Part title="Finding others">
+        <Check label="Players can look for a match" about="We put players of about the same rating together. Without this, they meet by a code, or your server puts them together." checked={strangers} onChange={(strangers) => set({ strangers })} />
+        {strangers && (
+          <>
+            <Need of="matchmaking" />
+            <Num label="Seconds to wait for others" least={MATCHMAKING.wait.least} most={MATCHMAKING.wait.most} value={wait} onChange={(wait) => set({ wait })} />
+            {days && (
+              <>
+                <Num label="Days to wait with the game closed" hint={`Optional, from 1 to ${MATCHMAKING.days}. Empty: players only wait with the game open.`} least={1} most={MATCHMAKING.days} optional value={wait_days} onChange={(wait_days) => set({ wait_days })} />
+                <Fold title="While they wait with the game closed">
+                  <p className="quiet small">We keep looking, and the match can begin with nobody connected. Write a message for “A match is ready”, so that whoever waited hears of it.</p>
+                </Fold>
+              </>
+            )}
+            <Field label="Only players with the same" hint={`Optional. Up to ${MATCHMAKING.match_on} names that your game sends, such as language or map.`} className="mono" value={draft.match_on} onChange={(match_on) => set({ match_on })} maxLength={100} autoComplete="off" autoCapitalize="off" spellCheck={false} wrong={wrongFields} />
+          </>
+        )}
+      </Part>
+      <Part title="More settings">
+        <More title="Leaving and missed turns" set={missed !== "" || (!days && away !== "60") || when_left !== "last"}>
+          {days ? (
+            <p className="quiet small">A room waits {ROOMS.waits.days / 24} days for players, or {ROOMS.waits.usual} hours if a guest made it. The match ends {ROOMS.life.days / 24} days after the last move, and after {ROOMS.life.most / 24} days at the latest. You can write a message for their turn, and a reminder before it runs out.</p>
           ) : (
-            <p className="quiet small">For ratings you need a ladder where {referee === "agree" ? "the players' games decide" : "your server decides"} too. <Link to={`/app/${app.id}/rooms/ladders/+new`}>Make a ladder</Link></p>
+            <Num label="Seconds to come back" hint="After that, a player who lost the connection loses their seat." least={ROOMS.away.least} most={ROOMS.away.most} value={away} onChange={(away) => set({ away })} />
           )}
-          {usable.length > 0 && (ladder || !rated || !ladders.length) && (
-            <div className="field">
-              <Check label="Matches move these ratings" about="Turn it off to only find opponents with them. Then any ladder works here." checked={rated} onChange={(rated) => set({ rated })} />
-            </div>
-          )}
-        </>
-      )}
-      {referee !== "none" && (
-        <fieldset className="field">
-          <legend>Actions that a match counts</legend>
+          {!free && <Num label={`Missed ${moves === "turns" ? "turns" : "rounds"} until a player is out`} hint={`In a row, up to ${ROOMS.misses}. Leave it empty for our usual ${days ? 1 : ROOMS.missed}.`} least={1} most={ROOMS.misses} optional value={missed} onChange={(missed) => set({ missed })} />}
+          <Pick
+            label="When a player leaves for good"
+            value={when_left}
+            onChange={(when_left) => set({ when_left })}
+            options={[
+              { value: "last", label: "The others play on", about: "Whoever is left alone has won." },
+              { value: "stop", label: "The match ends", about: "It doesn't count." },
+            ]}
+          />
+        </More>
+        {referee !== "none" && (
+          <More title="Actions that a match counts" set={!!(played || won)}>
           <p className="hint">Optional. {referee !== "agree" ? "Streaks, achievements and rules can listen to them, as if your server had sent an event." : "Players could fake these, so they only reach streaks and achievements that take actions from the game."}</p>
           <div className="row bottom">
             <Suggest label="For every player" className="mono" value={played} onChange={(played) => set({ played })} choices={actions} maxLength={32} wrong={wrongName(played)} />
             <Suggest label="For the winner" className="mono" value={won} onChange={(won) => set({ won })} choices={actions} maxLength={32} wrong={wrongName(won)} />
           </div>
-        </fieldset>
-      )}
-      <fieldset className="field">
-        <legend>Strangers</legend>
-        <div className="stack">
-          <Check label="Players can look for a match" about="We put players of about the same rating together. Without this, they meet by a code, or your server puts them together." checked={strangers} onChange={(strangers) => set({ strangers })} />
-          {strangers && (
-            <>
-              <Need of="matchmaking" />
-              <Num label="Seconds to wait for others" least={MATCHMAKING.wait.least} most={MATCHMAKING.wait.most} value={wait} onChange={(wait) => set({ wait })} />
-              {days && <Num label="Days to wait with the game closed" hint={`Optional, from 1 to ${MATCHMAKING.days}. Empty means players only wait with the game open. We keep looking, and the match can begin without anyone connected. Write a message for “A match is ready”, so that whoever waited hears of it.`} least={1} most={MATCHMAKING.days} optional value={wait_days} onChange={(wait_days) => set({ wait_days })} />}
-              <Field label="Only players with the same" hint={`Optional. Up to ${MATCHMAKING.match_on} names that your game sends, such as language or map.`} className="mono" value={draft.match_on} onChange={(match_on) => set({ match_on })} maxLength={100} autoComplete="off" autoCapitalize="off" spellCheck={false} wrong={wrongFields} />
-            </>
-          )}
-        </div>
-      </fieldset>
-      <fieldset className="field">
-        <legend>Playing against someone who is away</legend>
-        <div className="stack">
+          </More>
+        )}
+        <More title="Playing against someone who is away" set={draft.leaves}>
           <Check
             label="Players can leave a team behind for others"
             about={missing.length ? `This needs ${listed(missing)}.` : "Or a deck, a base or the recording of a run. Others play against it while its owner is away, and your server plays that side."}
@@ -343,13 +366,12 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
               <p className="quiet small">So far this has only run in our own tests, so try it in your game before you release.</p>
             </>
           )}
-        </div>
-      </fieldset>
-      <fieldset className="field">
-        <legend>More</legend>
-        <Check label="Rematch" about="When everyone wants another match, a new room opens with the same players." checked={rematch} onChange={(rematch) => set({ rematch })} />
-        <Check label="Computer players" about={`The first player in a room can fill free seats with them. Your ${rules ? "server" : "game"} plays their moves.`} checked={computers} onChange={(computers) => set({ computers })} />
-      </fieldset>
+        </More>
+        <More title="Rematch and computer players" set={!rematch || computers}>
+          <Check label="Rematch" about="When everyone wants another match, a new room opens with the same players." checked={rematch} onChange={(rematch) => set({ rematch })} />
+          <Check label="Computer players" about={`The first player in a room can fill free seats with them. Your ${rules ? "server" : "game"} plays their moves.`} checked={computers} onChange={(computers) => set({ computers })} />
+        </More>
+      </Part>
       {names.onOff}
     </RoomSheet>
   );
@@ -376,11 +398,11 @@ function ModuleKindForm({ old, data }: { old?: ModuleRoomKindLine; data: Rewards
     names.ok && !names.taken && sound && (!asks || told)
       ? { key: names.key, title: names.title, off: names.off, place, close: Object.fromEntries(CLOSES.map(([name]) => [name, Number(codes[name])])) as ModuleRoomKindInput["close"], messages: Number(messages), message_bytes: Number(bytes) }
       : null;
-  const lacks = item ? "" : names.taken ? "Write another key." : names.needs || (!sound ? "One field under More is not right yet." : "Tick the box about your privacy notice.");
+  const lacks = item ? "" : names.taken ? "Write another key." : names.needs || (!sound ? "One field under More settings is not right yet." : "Tick the box about your privacy notice.");
   return (
     <RoomSheet list="module_rooms" one="module room kind" old={old} sign="room" item={item} lacks={lacks}>
       <Need of="module_rooms" />
-      <p className="quiet small">A room of this kind opens once your module has a function <code>room</code> and a webhook takes <code>room.result</code>. Your server opens each one.</p>
+      <p className="quiet small">A room opens once your module has a function <code>room</code> and a webhook takes <code>room.result</code>. Your server opens each one.</p>
       {names.fields}
       {old && <p className="quiet small">Rooms that are open keep the settings they began with.</p>}
       <Pick
@@ -393,17 +415,12 @@ function ModuleKindForm({ old, data }: { old?: ModuleRoomKindLine; data: Rewards
         ]}
       />
       {place === "near" && (
-        <div className="need">
-          <Icon name={SIGN.warning} />
-          <div>
-            <p className="small">{NEAR_WARNING}</p>
-            {asks && <Check label="Our privacy notice will say this" checked={told} onChange={setTold} />}
-          </div>
-        </div>
+        <Fold icon={SIGN.warning} title="Say this in your privacy notice" open>
+          <p className="small">{NEAR_WARNING}</p>
+          {asks && <Check label="Our privacy notice will say this" checked={told} onChange={setTold} />}
+        </Fold>
       )}
-      <details>
-        <summary>More</summary>
-        <div className="stack">
+      <More title="More settings" set={CLOSES.some(([name, usual]) => codes[name] !== String(usual)) || messages !== String(MODULE_ROOMS.messages.usual) || bytes !== String(MODULE_ROOMS.message_bytes)}>
           <fieldset className="field">
             <legend>Close codes</legend>
             <p className="hint">Your game reads these when we close a connection by ourselves. From 4000 to 4999.</p>
@@ -413,8 +430,7 @@ function ModuleKindForm({ old, data }: { old?: ModuleRoomKindLine; data: Rewards
           </fieldset>
           <Num label={`Messages of one player in ${MODULE_ROOMS.messages.seconds} seconds`} hint={`Up to ${MODULE_ROOMS.messages.most}, and ${MODULE_ROOMS.messages.hour} times as many in an hour. Whoever sends more is closed as noisy.`} least={1} most={MODULE_ROOMS.messages.most} value={messages} onChange={setMessages} />
           <Num label="Largest message, in bytes" hint={`Up to ${count(MODULE_ROOMS.message_bytes)}.`} least={1} most={MODULE_ROOMS.message_bytes} value={bytes} onChange={setBytes} />
-        </div>
-      </details>
+      </More>
       {names.onOff}
     </RoomSheet>
   );

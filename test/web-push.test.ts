@@ -77,7 +77,7 @@ it("the file that a game copies shows a push and opens the game", async () => {
   let tabs: { focus: () => void }[] = [];
   vi.spyOn(globalThis, "addEventListener").mockImplementation(((name: string, run: (event: object) => void) => void (heard[name] = run)) as never);
   vi.stubGlobal("registration", { showNotification: async (...all: unknown[]) => void shown.push(all) });
-  vi.stubGlobal("clients", { matchAll: async () => tabs, openWindow: async (at: string) => void opened.push(at) });
+  vi.stubGlobal("clients", { matchAll: async (which?: { includeUncontrolled?: boolean }) => (which?.includeUncontrolled ? tabs : []), openWindow: async (at: string) => void opened.push(at) });
   await Object.values(import.meta.glob("../public/push-worker.js"))[0]!();
   vi.restoreAllMocks();
   const say = async (name: string, event: object) => (heard[name]!({ ...event, waitUntil: (all: Promise<unknown>) => waits.push(all) }), Promise.all(waits));
@@ -89,6 +89,7 @@ it("the file that a game copies shows a push and opens the game", async () => {
   await press();
   expect(opened).toEqual(["https://game.example/", "/"]);
   const focus = vi.fn();
+  // The page that registered the file is not controlled by it before it loads again.
   tabs = [{ focus }];
   await press();
   expect([focus.mock.calls.length, opened.length]).toEqual([1, 2]);

@@ -24,7 +24,7 @@ import { room } from "./room";
 
 /* /your-cloud says which ids get in and what goes on which day. Here the real API gets the same ids, and the real clean-up the same days. */
 
-const actor: Actor = { user: "user of the cloud", workspace: "market-cloud", role: "owner" };
+const actor: Actor = { user: "owner of market-cloud", workspace: "market-cloud", role: "owner" };
 let secret: string;
 const send = async (path: string, body: object, headers = {}) =>
   (await (await exports.default.fetch(`https://scoreroost.test/v1${path}`, { method: "POST", headers: { Authorization: `Bearer ${secret}`, ...headers }, body: JSON.stringify(body) })).json()) as any;

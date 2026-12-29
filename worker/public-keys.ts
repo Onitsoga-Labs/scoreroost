@@ -1,7 +1,8 @@
 import { env } from "cloudflare:workers";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from "node:crypto";
-import { type Actor, type App, placed, shut, trail } from "./apps";
+import { type Actor, type App, mayStill, placed, shut, trail } from "./apps";
 import type { OutsideKind, PublicKeyLine } from "./contract";
+import { still } from "./gate";
 import { guards } from "./guard";
 import type { Holder, Pass } from "./app-object/made";
 import { SIGNED_IN } from "./app-object/player";
@@ -37,11 +38,11 @@ export async function appOfPublicKey(db: D1Database, key: string, more = "NULL")
   return { app, origins: JSON.parse(origins_json) as string[], intake, restoring, last_day, more: asked };
 }
 
-/** How long the Worker remembers a public key, and how long the old answer holds while one read asks again: 5 seconds together. And for how many keys at once. */
-const KEPT = 4000;
-const ASKING = 1000;
+/** How long the Worker remembers a public key, when one read asks again while the others still get the old answer, and for how many keys at once. */
+const KEPT = 5000;
+const ASKS_AGAIN = 4000;
 const MOST_KEPT = 1000;
-const kept = new Map<string, { until: number; found: NonNullable<Awaited<ReturnType<typeof appOfPublicKey>>> }>();
+const kept = new Map<string, { until: number; ends: number; found: NonNullable<Awaited<ReturnType<typeof appOfPublicKey>>> }>();
 
 /**
  * The same for a read without a player that the cache may answer, and for no other call: so many people can look at one board without a question to D1 for each.
@@ -52,11 +53,12 @@ export async function appForRead(db: D1Database, key: string, more = "NULL") {
   const [now, name] = [Date.now(), `${key} ${more}`];
   const had = kept.get(name);
   if (had && had.until > now) return had.found;
-  if (had) had.until = now + ASKING;
+  if (had) had.until = had.ends; // Counted from the question, never from this read: else traffic would keep a stopped key alive.
   const found = await appOfPublicKey(db, key, more);
   if (kept.size >= MOST_KEPT) kept.clear();
   // One that is closed or has a full limit is asked again each time, so that it opens at once.
-  if (found && !found.restoring && !shut(found.app) && !found.app.room.stops.length) kept.set(name, { until: now + KEPT, found });
+  if (found && !found.restoring && !shut(found.app) && !found.app.room.stops.length) kept.set(name, { until: now + ASKS_AGAIN, ends: now + KEPT, found });
+  else kept.delete(name);
   return found;
 }
 
@@ -70,16 +72,17 @@ export const publicKeysOf = async (db: D1Database, app: App) =>
 /** Makes a public key. The same name and websites again give the key that exists, so that an agent may repeat the call. */
 export async function addPublicKey(db: D1Database, actor: Actor, app: App, { name, origins }: { name: string; origins: string[] }) {
   const websites = JSON.stringify(origins);
-  await db.batch([
+  const [added] = await db.batch([
     db
       .prepare(
-        `INSERT INTO public_key (key, app, name, origins_json, created_by, created) SELECT ?1, ?2, ?3, ?4, ?5, ?6
-         WHERE (SELECT count(*) FROM public_key WHERE app = ?2 AND revoked IS NULL) < ?7
-           AND NOT EXISTS (SELECT 1 FROM public_key WHERE app = ?2 AND name = ?3 AND origins_json = ?4 AND revoked IS NULL)`,
+        `INSERT INTO public_key (key, app, name, origins_json, created_by, created) SELECT ?3, ?4, ?5, ?6, ?1, ?7
+         WHERE ${still("manage")} AND (SELECT count(*) FROM public_key WHERE app = ?4 AND revoked IS NULL) < ?8
+           AND NOT EXISTS (SELECT 1 FROM public_key WHERE app = ?4 AND name = ?5 AND origins_json = ?6 AND revoked IS NULL)`,
       )
-      .bind(`sr_pk_${randomBytes(24).toString("base64url")}`, app.id, name, websites, actor.user, Date.now(), MOST_PUBLIC_KEYS),
+      .bind(actor.user, actor.workspace, `sr_pk_${randomBytes(24).toString("base64url")}`, app.id, name, websites, Date.now(), MOST_PUBLIC_KEYS),
     trail(db, actor, "public_key.add", app.id),
   ]);
+  if (!added!.meta.changes && !(await mayStill(db, actor))) return "not_allowed";
   const row = await db.prepare(`SELECT ${COLUMNS} FROM public_key WHERE app = ? AND name = ? AND origins_json = ? AND revoked IS NULL`).bind(app.id, name, websites).first<Row>();
   return row ? line(row) : "too_many_public_keys";
 }

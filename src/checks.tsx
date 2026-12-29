@@ -8,7 +8,7 @@ import { useApp } from "./app";
 import { api, useAct, useData } from "./api";
 import { amount } from "./limit-words";
 import { Turn } from "./player-settings";
-import { Ask, Button, Field, Loaded, Meter, Part, State, Suggest, Wrong, count, useTell, useWayTo } from "./ui";
+import { Ask, Button, Field, Fold, Loaded, Meter, Part, State, Suggest, Wrong, count, useWayTo } from "./ui";
 import { KIND, WordingOf } from "./wording";
 
 /* The AI checks of an app: their switches in the settings, and on the page of the players the look at the names that are here already. */
@@ -20,6 +20,7 @@ const CHECKS = {
     name: "Names of players and teams",
     needs: "name_checks",
     on: "New names are checked from now on.",
+    ended: "Names are not checked any more.",
     asks: "Turn off the check of names?",
     off: "New names show without a check. Names that wait show now, except those that the word check stopped: they are refused. Names that were refused stay refused.",
   },
@@ -34,6 +35,7 @@ const CHECKS = {
     name: "Messages from players",
     needs: "feedback_checks",
     on: "New messages are checked from now on.",
+    ended: "Messages are not checked any more.",
     asks: "Turn off the check of messages?",
     off: "New messages get no mark, and the marks you have now go. No message is deleted.",
   },
@@ -41,6 +43,7 @@ const CHECKS = {
     name: "Texts and pictures that your server sends",
     needs: "sent_checks",
     on: "Your server can send texts and pictures now.",
+    ended: "Your server can't send texts and pictures any more.",
     asks: "Turn off the check of texts and pictures?",
     off: "Every call to /v1/check is refused from now on.",
   },
@@ -55,20 +58,18 @@ const CHECKS = {
 
 export function AiChecks({ setup: { checks, check_config: config, names, feedback }, reload }: { setup: Rewards; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const live = app.status === "live" && app.may.manage;
   const here = useData<NameChecks>(`${at}/names/check`);
   const ready = here.data?.ready !== false;
   const [asked, setAsked] = useState<Name>();
   const [last, setLast] = useState<Name>(); // The switch that the last try was about.
-  useWayTo("checks", "checks-names", "checks-unseen", "checks-country");
+  useWayTo("checks-names", "checks-unseen", "checks-country");
   const save = useAct(async (which: Name, on: boolean) => {
     setLast(which);
     await api(`${at}/setup`, { method: "POST", body: { checks: { [which]: on }, check: false } });
     await reload();
     setAsked(undefined);
-    tell(on ? CHECKS[which].on : which === "country" ? "The player's country isn't used any more." : which === "unseen" ? "New names wait until the model has looked at them." : "The check is off.");
-  });
+  }, (_, which, on) => (on ? CHECKS[which].on : which === "country" ? "The player's country isn't used any more." : which === "unseen" ? "New names wait until the model has looked at them." : CHECKS[which].ended));
   const wording = (part: keyof Rewards["check_config"], on: boolean) => (
     <WordingOf
       part={part}
@@ -94,44 +95,40 @@ export function AiChecks({ setup: { checks, check_config: config, names, feedbac
     disabled: !live || save.busy || (!checks[which] && !((ready || which === "unseen") && possible)), // `unseen` asks no model.
     onChange: (on: boolean) => (on !== (which === "unseen") ? void save.act(which, on) : (save.clear(), setAsked(which))),
   });
+  const to = (view: string) => ({ to: `/app/${app.id}/settings/${view}`, state: { view: true } });
   const wrong = (which: Name) => save.problem && !asked && last === which && <Wrong>{save.problem.message}</Wrong>;
   return (
-    <Part sign="check" title="AI checks" id="checks">
-      <p className="quiet">An AI model on Cloudflare can look at what players write, before you or other players see it. It makes mistakes, so you have the last word, and no player is ever banned by it. Each check is off until you turn it on. <a href="/docs/checks">How the checks work</a></p>
+    <Part sign="check" title="AI checks" alone>
+      <p className="quiet">An AI model on Cloudflare looks at what players write, before you or other players see it. It makes mistakes, so you have the last word, and it never bans a player. <a href="/docs/checks">How the checks work</a></p>
       {!app.may.manage && <p className="quiet">An owner or an admin of {app.workspace.name} can change these.</p>}
       {app.for_children && <p className="quiet">This app is made for children, so these stay off.</p>}
       {!ready && !app.for_children && <p><State is="warn">This copy has no AI model</State> <span className="small">Whoever runs it has to update it first.</span></p>}
       <div className="turns">
-        <Turn {...turn("names", !!names)} about={`A new name waits for the check. ${own ? "The wording is your studio's own, and only your studio has tested it, so look at what it refuses." : checks.country ? "" : "It catches most names that are bad everywhere, and misses many local swear words."} If it refuses a good one, you can allow it on the player's page.`}>
-          {!names && !checks.names && !app.for_children && <p className="small">Players have no names yet. <Link to="#names">Turn on player names first</Link></p>}
+        <Turn {...turn("names", !!names)} about={`A new name waits for the check. If it refuses a good one, you can allow it on the player's page. ${own ? "The wording is your studio's own, and only your studio has tested it, so look at what it refuses." : checks.country ? "" : "It catches most names that are bad everywhere, and misses many local swear words."}`}>
+          {!names && !checks.names && !app.for_children && <p className="small">Players have no names yet. <Link {...to("names")}>Turn on player names first</Link></p>}
           {checks.names && <p className="small">Names from before are only checked when you ask for it. <Link to={`/app/${app.id}/players`}>Check them on the Players page</Link></p>}
-          <UsedUp>{checks.unseen ? "New names from players wait until there is room again. Names from your server show and are checked later, except those that the word check stops." : "New names wait until there is room again."}</UsedUp>
           {wrong("names")}
           {wording("names", checks.names)}
         </Turn>
-        <Turn {...turn("unseen", checks.names)} about={<>Off: a new name stays hidden until the model has looked at it, for up to {REFUSED_NAME_DAYS} days. Only its player sees it. On: the name shows after the word check alone, and the model looks at it later. <a href="/docs/names#unseen">When to turn it on</a></>}>
+        <Turn {...turn("unseen", checks.names)} about={<>{checks.unseen ? "A new name shows after the word check alone, and the model looks at it later." : `A new name stays hidden until the model has looked at it, for up to ${REFUSED_NAME_DAYS} days. Only its player sees it.`} <a href="/docs/names#unseen">When to turn it on</a></>}>
           {!checks.names && !app.for_children && <p className="small"><State is="none" icon="lock-simple">{checks.unseen ? "It does nothing while the check of names is off." : "This needs the check of names."}</State>{live && <> <Link to="#checks-names">Turn on that check first</Link></>}</p>}
           {wrong("unseen")}
         </Turn>
-        <Turn {...turn("country", checks.names)} about={<>An ordinary name in one country can sound bad in another. With this on, the model also gets the country's name with each new name, such as Portugal, and judges the name for people there too. In our own test it caught only a few more local swear words, for about twice the cost. <a href="/docs/names#country">How it decides</a></>}>
+        <Turn {...turn("country", checks.names)} about={<>The model also gets the country's name with each new name, such as Portugal, and judges the name for people there too. In our own test it caught only a few more local swear words, for about twice the cost. <a href="/docs/names#country">How it decides</a></>}>
           {!checks.names && !app.for_children && <p className="small"><State is="none" icon="lock-simple">{checks.country ? "It does nothing while the check of names is off." : "This needs the check of names."}</State>{live && <> <Link to="#checks-names">Turn on that check first</Link></>}</p>}
           {wrong("country")}
         </Turn>
         <Turn {...turn("feedback", feedback)} about="Messages that look like insults, threats, ads or scams get a mark, and you can hide those on the Feedback page. You still get every message, and nothing is deleted.">
-          {!feedback && !checks.feedback && !app.for_children && <p className="small">Players can't send you messages yet. <Link to="#feedback">Turn on messages first</Link></p>}
-          <UsedUp>Messages still arrive, and get their mark later.</UsedUp>
+          {!feedback && !checks.feedback && !app.for_children && <p className="small">Players can't send you messages yet. <Link {...to("players#feedback")}>Turn on messages first</Link></p>}
           {wrong("feedback")}
           {wording("messages", checks.feedback)}
         </Turn>
         <Turn {...turn("calls")} about={<>For profile texts, avatars and the like. Your server sends one to <code>POST /v1/check</code> before other players see it, and gets <code>ok</code>, <code>unsure</code> or <code>refuse</code>. <a href="/docs/checks#send">How to send one</a></>}>
-          <UsedUp>The call says when to try again. Until then let a person look, or let it wait.</UsedUp>
           {wrong("calls")}
-          <div>
-            {wording("texts", checks.calls)}
-            {wording("pictures", checks.calls)}
-          </div>
+          {wording("texts", checks.calls)}
+          {wording("pictures", checks.calls)}
         </Turn>
-        <Cost any={checks.names || checks.feedback || checks.calls} more={checks.country || own} />
+        <Cost any={checks.names || checks.feedback || checks.calls} more={checks.country || own} unseen={checks.unseen} />
       </div>
       {asked && (
         <Ask title={CHECKS[asked].asks} yes={asked === "unseen" ? "Show them" : asked === "country" ? "Stop using the country" : "Turn off the check"} busy={save.busy} problem={save.problem} onYes={() => save.act(asked, asked === "unseen")} onNo={() => (setAsked(undefined), save.clear())}>
@@ -174,7 +171,7 @@ function Try({ part, words, fits, ready, country: used }: { part: TryPart; words
   const ask = useAct(async () => {
     setSaid({ about });
     setSaid({ about, is: await api<WordingTried>(`${at}/checks/try`, { method: "POST", body: { part, words, text: text.trim(), ...(country && { country }) } }) });
-  });
+  }, null);
   const long = text.trim().length > TRY_LENGTH[part] ? `Use ${count(TRY_LENGTH[part])} characters or fewer.` : undefined;
   const lost = where.trim() && !country ? "Pick a country from the list." : undefined;
   const now = said?.about === about ? said : undefined;
@@ -224,17 +221,15 @@ function Try({ part, words, fits, ready, country: used }: { part: TryPart; words
   );
 }
 
-const UsedUp = ({ children }: { children: string }) => <p className="quiet small"><b>When the day's amount is used up:</b> {children}</p>;
-
 /** One amount for all checks. The number of the limit is in the spending limits, and here is only what this app used of it. */
-function Cost({ any, more }: { any: boolean; more: boolean }) {
+function Cost({ any, more, unseen }: { any: boolean; more: boolean; unseen: boolean }) {
   const { app, at } = useApp();
   const line = useData<AppLimits>(any && !app.test_of ? `${at}/limits` : null).data?.lines.find(({ product }) => product === "neurons");
   const most = line?.limit ?? line?.most ?? null;
   return (
     <section className="turn">
       <h3>What the checks cost</h3>
-      <p className="quiet">Nothing at first. Cloudflare gives each account 10,000 neurons a day for free, and the checks stop there unless the limit was raised. A neuron is Cloudflare's unit for AI work, and a name takes about 1 to 7.{more && " The player's country or a longer wording makes that more."} A new day starts at midnight UTC.</p>
+      <p className="quiet">Nothing at first. Cloudflare gives each account 10,000 neurons a day for free, and the checks stop there unless the limit was raised.</p>
       {app.test_of && <p className="small">This is a test app, so nothing goes to a model and nothing is used. <a href="/docs/checks#send">What it answers</a></p>}
       {line && line.used !== null && (
         <div className="used">
@@ -242,7 +237,15 @@ function Cost({ any, more }: { any: boolean; more: boolean }) {
           {most !== null && <Meter at={most ? line.used / most : 1} />}
         </div>
       )}
-      <p className="small"><Link to="#limits">See the spending limits</Link></p>
+      <Fold title="When the day's amount is used up">
+        <ul className="dots small quiet">
+          <li><b>Names:</b> {unseen ? "New names from players wait until there is room again. Names from your server show and are checked later, except those that the word check stops." : "New names wait until there is room again."}</li>
+          <li><b>Messages:</b> They still arrive, and get their mark later.</li>
+          <li><b>Texts and pictures:</b> The call says when to try again. Until then let a person look, or let it wait.</li>
+        </ul>
+      </Fold>
+      <Fold title="What a neuron is"><p className="quiet small">Cloudflare's unit for AI work. A name takes about 1 to 7.{more && " The player's country or a longer wording makes that more."} A new day starts at midnight UTC.</p></Fold>
+      <p className="small"><Link to={`/app/${app.id}/settings/limits`} state={{ view: true }}>See the spending limits</Link></p>
     </section>
   );
 }
@@ -250,15 +253,13 @@ function Cost({ any, more }: { any: boolean; more: boolean }) {
 /** The names that are here from before the check. It is on the page of the players, and only while the check is on. */
 export function NamesCheck() {
   const { app, at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const from = useData<NameChecks>(`${at}/names/check`, 10_000);
   const start = useAct(async () => {
     await api<NameChecks>(`${at}/names/check`, { method: "POST", body: {} });
     await from.reload();
     setAsked(false);
-    tell("The check has started. You can leave this page.");
-  });
+  }, "The check has started. You can leave this page.");
   if (!from.data?.on) return null;
   const { waiting, running, left } = from.data;
   return (

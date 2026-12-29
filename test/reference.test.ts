@@ -43,7 +43,7 @@ import { accountFile, askedOfGoogle, giveGoogleKey } from "./google";
 import { part, png } from "./picture-files";
 import { limitRows, room } from "./room";
 
-const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 const ask = async (path: string, init: RequestInit = {}, base = "https://scoreroost.test") => {
   const res = await exports.default.fetch(`${base}${path}`, init);
   const text = await res.text();
@@ -70,9 +70,10 @@ afterAll(() => {
 });
 
 /** The test app of an app, with a key of its own. */
-async function testAppOf(workspace: string, { app }: Made) {
-  const test = (await createTestApp(env, actor(workspace), app)) as App;
-  const secret = await secretFor(actor(workspace), test);
+async function testAppOf({ app }: Made) {
+  const owner = actor(app.workspace);
+  const test = (await createTestApp(env, owner, app)) as App;
+  const secret = await secretFor(owner, test);
   return { app: test, secret, key: "" };
 }
 
@@ -593,9 +594,9 @@ describe("the reference", () => {
       if (call.id === "server-remove-sign-in") sends = { ...call, example: { ...call.example, params: { ...call.example.params, signIn: joined } } };
       if (call.id === "server-join-sign-in") expect((await sendEvent(signing!, { player: "u_1001", occurred_at: EXAMPLE_NOW, actions: [{ name: "go" }] })).status).toBe(200);
       // No model is asked in a test app: test/checks.test.ts has the answers of a pretended one.
-      if (call.id === "check") expect((await send((testing ??= await testAppOf("examples", made)), "POST", "/v1/setup", { checks: { calls: true } })).status).toBe(200);
+      if (call.id === "check") expect((await send((testing ??= await testAppOf(made)), "POST", "/v1/setup", { checks: { calls: true } })).status).toBe(200);
       // The clock moves only in a test app, and only one has a simulator. A game without a server has an app and a board of its own.
-      const by = call.path.startsWith("/v1/clock") || call.id === "simulate" || call.id === "check" ? (testing ??= await testAppOf("examples", made)) : call.id === "end-player-secrets" ? (arcade ??= await arcadeApp("arcade")) : call.id.endsWith("sign-in") || call.id === "mail-sign-in-code" ? (signing ??= await signInApp(await testAppOf("signing", await newApp("signing")))) : ofGames(call) ? (arcade ??= await arcadeApp("arcade")) : made;
+      const by = call.path.startsWith("/v1/clock") || call.id === "simulate" || call.id === "check" ? (testing ??= await testAppOf(made)) : call.id === "end-player-secrets" ? (arcade ??= await arcadeApp("arcade")) : call.id.endsWith("sign-in") || call.id === "mail-sign-in-code" ? (signing ??= await signInApp(await testAppOf(await newApp("signing")))) : ofGames(call) ? (arcade ??= await arcadeApp("arcade")) : made;
       // A round takes some seconds.
       if (call.id === "guest-scores") vi.setSystemTime(Date.parse(EXAMPLE_NOW) + 30_000);
       const { status, body } = await request(sends, by, names ? chooser : call.id === "guest-take-friend-code" ? mate : ofGames(call) ? guest : token);
@@ -727,7 +728,7 @@ describe("the refusals of the reference", () => {
     const progress = (path: string, headers: Record<string, string> = {}) => ask(`/v1/public/${made.key}/progress${path}`, { headers });
     const pass = async () => ({ Authorization: `Bearer ${(await send(made, "POST", "/v1/player-tokens", { player: "u_1" })).body.token}` });
 
-    const [testing, hooks] = [await testAppOf("refusals", made), await newApp("hooks")];
+    const [testing, hooks] = [await testAppOf(made), await newApp("hooks")];
     // The apps of this test write about 68,000 rows together. A free copy stops its test apps at 70,000, and a slow run gets there.
     await env.DB.prepare("INSERT INTO ops_setting (name, value) VALUES ('limits', '{\"plan\":\"paid\"}')").run();
     await limitRows(testing.app.id, 1e9);
@@ -975,7 +976,7 @@ describe("the refusals of the reference", () => {
       test_purchase: () => go(bought("test-1")),
       real_purchase: async () => {
         const live = await shopApp(`tested-${++keys}`);
-        const test = await signInApp(await testAppOf(live.app.workspace, live));
+        const test = await signInApp(await testAppOf(live));
         await giveGoogleKey(actor(live.app.workspace), test.app);
         return go(bought("x"), test);
       },
@@ -1456,8 +1457,8 @@ describe("the refusals of the reference", () => {
     /** A player in the app that has no room, from before. */
     const known = () => appObject(env, broke.app).record({ player: "u_1", key: "before", at: Date.parse(EXAMPLE_NOW), scores: [] }, room(1e9));
     /** A test app without any room. */
-    const spent = async (name: string) => {
-      const none = await testAppOf(name, broke);
+    const spent = async () => {
+      const none = await testAppOf(broke);
       await limitRows(none.app.id, 0);
       return none;
     };
@@ -1556,7 +1557,7 @@ describe("the refusals of the reference", () => {
         wrong_client_id: () => one({}, { aud: "2.apps.googleusercontent.com" }),
         wrong_sign_in: () => one({}, { iss: "https://elsewhere.example" }),
         play_games_refused: async () => {
-          await savePlayClient(env.DB, { user: "u1", workspace: "refusals", role: "owner" }, GOOGLE, "made-up-secret-of-a-test");
+          await savePlayClient(env.DB, { user: "owner of refusals", workspace: "refusals", role: "owner" }, GOOGLE, "made-up-secret-of-a-test");
           vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () => Response.json({ error: "invalid_client" }, { status: 401 }));
           return go({ provider: "play_games", nonce: (await ask(`/v1/public/${signing.key}/sign-in/start`, { method: "POST", body: JSON.stringify({ provider: "play_games" }) })).body.nonce, token: { client_id: GOOGLE, code: "4/x" } });
         },
@@ -3828,7 +3829,7 @@ describe("the refusals of the reference", () => {
       },
       "connect-module-room": { upgrade_needed: () => ask("/v1/module-rooms/connect") },
       "move-clock": {
-        over_budget: async () => send(await spent("clock"), "POST", "/v1/clock", { forward_minutes: 1 }),
+        over_budget: async () => send(await spent(), "POST", "/v1/clock", { forward_minutes: 1 }),
         bad_request: () => send(testing, "POST", "/v1/clock", {}),
         not_a_test_app: () => send(made, "POST", "/v1/clock", { forward_minutes: 1 }),
         clock_too_far: async () => {
@@ -3838,7 +3839,7 @@ describe("the refusals of the reference", () => {
       },
       "reset-clock": {
         over_budget: async () => {
-          const app = await spent("clock-back");
+          const app = await spent();
           await inStore(app, "UPDATE meta SET clock = 60000");
           return send(app, "POST", "/v1/clock/reset");
         },
@@ -3848,7 +3849,7 @@ describe("the refusals of the reference", () => {
         bad_request: () => simulate(testing, { days: 91 }),
         not_a_test_app: () => simulate(made),
         over_budget: async () => {
-          return simulate(await spent("broke"));
+          return simulate(await spent());
         },
         too_many_events: () => simulate(testing, { days: 90, players: [{ name: "a", plays: 100, actions: [{ name: "go", times: 144 }] }] }),
         too_many_boards: () => draft({ boards: Array.from({ length: LIMITS.boards }, (_, i) => ({ key: `more-${i}`, title: "More", mode: "best" })) }),

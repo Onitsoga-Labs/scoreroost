@@ -238,7 +238,8 @@ async function tellFewer(env: Env, now: number, gone: Set<string>, none: string[
       `The limit for stored files is ${(limit / 1e9).toFixed(2)} GB, and it is reached. New pictures are refused.`,
       ...(gone.size ? [`Old backups were deleted, the largest apps first. The newest ${keep} of each app stay. Apps: ${[...gone].join(", ")}`] : []),
       ...(none.length ? [`No new backup, because there is no room: ${none.join(", ")}. Their newest backups stay, and all other apps have a new one.`] : []),
-      `Allow more on the desk, or keep fewer backups: ${env.AUTH_ORIGIN}/ops/limits`,
+      `Allow more on the desk: ${env.AUTH_ORIGIN}/ops/limits`,
+      `Or keep fewer backups: ${env.AUTH_ORIGIN}/ops/limits/plan`,
     ].join("\n"),
   );
 }

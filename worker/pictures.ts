@@ -5,7 +5,7 @@ import type { Pages } from "./api";
 import { appObject } from "./app-object";
 import { DAY, HOUR } from "./app-object/day";
 import { type App, newId, trail } from "./apps";
-import { TAKES_NEW, rolesWho } from "./gate";
+import { still } from "./gate";
 import { copyFull, fullOf, studioGuards } from "./guard";
 import { isOver } from "./last-day";
 import { MOST_PICTURES, pictureIn } from "./looks";
@@ -274,10 +274,6 @@ export async function takeDown(env: Env, id: string): Promise<string | null> {
 }
 
 /* Setting a logo. The gates of studios.ts and pages.ts have run: the person has the right for it in this studio. */
-
-/** Asked again inside the statement that makes the change, because a role, a freeze or a plan can end meanwhile. ?1 is the person, ?2 the studio. */
-const still = (right: "manage" | "boards" | "clear") =>
-  `EXISTS (SELECT 1 FROM workspace w JOIN member m ON m.workspace = w.id AND m.user = ?1 AND m.role IN ${rolesWho(right)} WHERE w.id = ?2 AND ${right === "clear" ? "w.frozen IS NULL" : TAKES_NEW})`;
 
 /**
  * Puts `logo` in the place of what a studio or an app shows, and takes the old picture away. Null takes it away, which is also open to a studio that closes.

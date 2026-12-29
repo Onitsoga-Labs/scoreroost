@@ -7,24 +7,26 @@ import { WaysTo } from "./gate";
 import { Leave } from "./people";
 import { CodeStep } from "./shared";
 import { useApps } from "./shell";
+import { SIGN } from "./signs";
 import { afterAccount, atStudio } from "./studios";
-import { Ask, Button, Field, Go, Icon, Loaded, Logo, Page, Part, Sign, SignInAgain, Signed, State, Trouble, When, Wrong, count, useTell, useWayTo } from "./ui";
+import { Ask, Button, Field, Fold, Go, Icon, Loaded, Logo, Page, Part, Sign, SignInAgain, Signed, State, Trouble, When, Wrong, count, useWayTo } from "./ui";
+import { forgetChanges } from "./unsaved";
 
 export function AccountPage() {
   const account = useData<Account>("/api/account");
   const by = useData<Door>("/api/door").data?.run_by;
   const apps = useApps();
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const others = useAct(async () => {
     const { ended } = await api<{ ended: number }>("/api/account/sign-out-others", { method: "POST", body: {} });
-    tell(ended === 1 ? "1 other sign-in ended." : `${ended} other sign-ins ended.`);
     account.reload();
-  });
+    return ended;
+  }, (ended) => (ended === 1 ? "1 other sign-in ended." : `${ended} other sign-ins ended.`));
   const remove = useAct(async (email: string) => {
     await api("/api/account", { method: "DELETE", body: { email } });
+    forgetChanges();
     location.assign("/signin?out");
-  });
+  }, "Your account is deleted.");
   // The logos are in the other list, which stays empty for somebody whom we stopped.
   const faced = ({ id, name }: { id: string; name: string }) => ({ id, name, logo: apps.data?.workspaces.find((one) => one.id === id)?.logo ?? null });
   return (
@@ -57,9 +59,7 @@ export function AccountPage() {
             {agents > 0 && <YourAgents onStopped={account.reload} />}
             <Part sign="browser" title={sessions.length === 1 ? "Signed in only here" : `Signed in here and in ${sessions.length === 2 ? "1 other browser" : `${count(sessions.length - 1)} other browsers`}`} side={sessions.length > 1 && <Button icon="sign-out" {...others.button} onClick={others.act}>End all others</Button>}>
               {others.problem && <Trouble problem={others.problem} />}
-              <details>
-                <summary>{sessions.length === 1 ? "Since when, and until when" : "When each one began and ends"}</summary>
-                <div className="stack">
+              <Fold title={sessions.length === 1 ? "Since when, and until when" : "When each one began and ends"}>
                   <p className="quiet">We store no device and no place. If you do not know one of them, end the others.</p>
                   <table className="table">
                     <thead>
@@ -79,18 +79,16 @@ export function AccountPage() {
                       ))}
                     </tbody>
                   </table>
-                </div>
-              </details>
+              </Fold>
               {sign_ins.length > 0 && (
-                <details>
-                  <summary>The last {sign_ins.length === 1 ? "sign-in" : `${sign_ins.length} sign-ins`}</summary>
+                <Fold title={sign_ins.length === 1 ? "The last sign-in" : `The last ${sign_ins.length} sign-ins`}>
                   <p className="quiet">Every time somebody signed in to this account, also where it ended since. If you do not know one, end the others{may_change_email ? " and check who can read your email" : ""}.</p>
                   <ul className="dots">{sign_ins.map((time) => <li key={time}><When time={time} /> <span className="quiet mono small">{new Date(time).toISOString().slice(0, 16).replace("T", " ")} UTC</span></li>)}</ul>
-                </details>
+                </Fold>
               )}
             </Part>
             <Part sign="export" title="Your data">
-              <p className="quiet">A file with all that we keep about you: the account, your studios, your agents and what you changed. The players of an app are in the export of that app.</p>
+              <p className="quiet">One file with your account, studios, agents and changes. The players of an app are in that app's export.</p>
               <div>
                 <a className="button" href="/api/account/copy" download>
                   <Icon name="download-simple" />
@@ -99,8 +97,16 @@ export function AccountPage() {
               </div>
             </Part>
             <Part sign="delete" title="Delete your account">
-              <p className="quiet">It goes at once.{agents > 0 && (agents === 1 ? " Your agent stops." : ` Your ${count(agents)} agents stop.`)} Nightly backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer while a backup or a restore is failing, or while the storage is full.</p>
-              <p className="quiet">In studios of other people, the list of changes keeps a random id of your account for up to a year. It has no address. The list of the person who runs this copy keeps that id for up to a year too. A note with only the id stays for 60 days, so that a repaired database deletes the account again. If this account was stopped, a code made from your address stays for a year, so that nobody opens a new account with it.</p>
+              <p className="quiet">It goes at once.{agents > 0 && (agents === 1 ? " Your agent stops." : ` Your ${count(agents)} agents stop.`)} Backups can hold older data for a while.</p>
+              <Fold title="What is kept after that, and for how long">
+                <ul className="dots quiet">
+                  <li>Nightly backups and Cloudflare's history of the database can hold older data for up to 30 days more. It can be longer while a backup or a restore is failing, or while the storage is full.</li>
+                  <li>In studios of other people, the list of changes keeps a random id of your account for up to a year. It has no address.</li>
+                  <li>The list of the person who runs this copy keeps that id for up to a year too.</li>
+                  <li>A note with only the id stays for 60 days, so that a repaired database deletes the account again.</li>
+                  <li>If this account was stopped, a code made from your address stays for a year, so that nobody opens a new account with it.</li>
+                </ul>
+              </Fold>
               {studios.length > 0 && (
                 <ul className="holds">
                   {studios.map((studio) => (
@@ -110,7 +116,7 @@ export function AccountPage() {
                         <h3 className="long">{studio.name}</h3>
                         <p className="small">{afterAccount(studio)}</p>
                       </div>
-                      {studio.then?.stays && <Go to={`${atStudio(studio.id)}/settings#owner`}>Hand it over first</Go>}
+                      {studio.then?.stays && <Go to={`${atStudio(studio.id)}/settings/owner`}>Hand it over first</Go>}
                     </li>
                   ))}
                 </ul>
@@ -141,7 +147,6 @@ export function AccountPage() {
 
 /** Another address for the account: a code goes there, and the old address hears of the change. */
 function NewEmail({ now, fresh, onChanged }: { now: string; fresh: boolean; onChanged: () => Promise<void> }) {
-  const tell = useTell();
   const [email, setEmail] = useState("");
   const [sent, setSent] = useState<string>(); // Where the code went.
   const [code, setCode] = useState("");
@@ -152,18 +157,16 @@ function NewEmail({ now, fresh, onChanged }: { now: string; fresh: boolean; onCh
     if (throwaway) throw { code: "throwaway", message: "We do not send to addresses that end after some minutes. Use another one." };
     setSent(to);
     setCode("");
-  });
+  }, null); // The page itself says where the code went, if it can go there.
   const check = useAct(async () => {
     await api("/api/account/email/check", { method: "POST", body: { email: sent, code: code.trim() } });
     await onChanged();
     setSent(undefined);
     setEmail("");
-    tell("Your new address is saved. Every other sign-in ended.");
-  });
+  }, "Your new address is saved. Every other sign-in ended.");
   const again = send.problem?.code === "sign_in_again";
   return (
-    <details className="new-email">
-      <summary>Change your email address</summary>
+    <Fold title="Change your email address" icon={SIGN.email}>
       {!fresh || again ? (
         <div className="stack"><SignInAgain /></div>
       ) : sent ? (
@@ -177,23 +180,21 @@ function NewEmail({ now, fresh, onChanged }: { now: string; fresh: boolean; onCh
           {send.problem && <Wrong>{send.problem.message}</Wrong>}
         </form>
       )}
-    </details>
+    </Fold>
   );
 }
 
 /** Every agent that this person let in, also one that reaches no studio any more. */
 function YourAgents({ onStopped }: { onStopped: () => unknown }) {
   const mine = useData<MyAgents>("/api/agents");
-  const tell = useTell();
   const [asked, setAsked] = useState<MyAgents["agents"][number] | "all">();
   useWayTo("agents");
   const stop = useAct(async (which: MyAgents["agents"][number] | "all") => {
     await api(which === "all" ? "/api/agents" : `/api/agents/${encodeURIComponent(which.client)}`, { method: "DELETE" });
     await mine.reload();
     setAsked(undefined);
-    tell(which === "all" ? "All your agents are stopped." : "The agent is stopped.");
     onStopped();
-  });
+  }, (_, which) => (which === "all" ? "All your agents are stopped." : "The agent is stopped."));
   return (
     <Part sign="agent" title="Your agents" id="agents" side={(mine.data?.agents.length ?? 0) > 1 && <Button kind="danger" icon="prohibit" onClick={() => setAsked("all")}>Stop all</Button>}>
       <Loaded from={mine} height="8rem">

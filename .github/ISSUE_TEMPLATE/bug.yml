@@ -1,0 +1,65 @@
+name: Something doesn't work
+description: Tell us what broke, and how we can see it too.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for telling us. Everyone can read this issue, so please leave out keys, passwords, player ids and the data of real people.
+        Is it a security problem? [Tell us in private](https://github.com/Onitsoga-Labs/scoreroost/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: It's at the bottom of the app's menu.
+      placeholder: v1.275
+    validations:
+      required: true
+  - type: dropdown
+    id: deployed
+    attributes:
+      label: How do you run it?
+      options:
+        - With the Deploy to Cloudflare button
+        - With bun run setup in a terminal
+        - On my own computer, with bun run dev
+        - I don't run it myself, this is about the website or the docs
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: The steps, one per line. If it's about the API, add the request without its key.
+      placeholder: |
+        1. Open a board
+        2. Press Save
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: Copy the error message if there is one. Check a screenshot for names and keys before you add it.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      description: Only if it's about a page. If you use a screen reader or a similar tool, name it here.
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: Before you send it
+      options:
+        - label: There are no keys, passwords or players' data in this issue.
+          required: true
+        - label: I send this for free, on the terms in section 8 of the [license](https://github.com/Onitsoga-Labs/scoreroost/blob/main/LICENSE).
+          required: true

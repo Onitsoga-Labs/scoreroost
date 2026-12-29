@@ -8,7 +8,7 @@ import { type Who, award, balanceOf } from "./currency";
 import { MOST } from "./day";
 import { listed } from "./format";
 import { canBeFaked, giveLevels, levelsOf, passed, progressOfPlayer } from "./goal";
-import { type By, GAME_KEY, type Holder, callerNumber, guestNumber, isMade, mayGame, no, partCall } from "./made";
+import { type By, GAME_KEY, type Holder, REPEATED, callerNumber, guestNumber, isMade, mayGame, no, partCall } from "./made";
 import { type Listed, type PartLife, type Parts, partOf } from "./parts";
 import { oldestLine, payLevels } from "./progress";
 import { markUsed } from "./purchases";
@@ -387,10 +387,11 @@ function dress(store: Store, who: Caller, named: [slot: string, item: string][],
   });
   if (wrong) return no(store, { refused: "not_worn_there", slot: wrong[0] });
   if (done(old)) return as();
-  return partCall(store, budget, "items", "id" in who ? "server" : byOf(store, number), now, () => {
+  const run = () => {
     playedToday(store, number);
     return put();
-  });
+  };
+  return partCall(store, budget, "items", "id" in who ? "server" : byOf(store, number), now, run, REPEATED);
 }
 
 /** A player puts one item in a slot, or takes off what is there with null. The same again writes nothing. To take it off always works, whatever the app has used and whoever may wear something. */

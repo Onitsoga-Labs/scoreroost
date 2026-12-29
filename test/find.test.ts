@@ -83,8 +83,8 @@ describe("the search", () => {
     expect(search(PLACES, "sr_sk_AbCd12", [HOPPER])[0]).toMatchObject({ to: "/app/a/keys#sr_sk_AbCd12" });
     for (const secret of [`sr_sk_${"x".repeat(43)}`, `Authorization: Bearer sr_sk_${"x".repeat(43)}`, "sr_sk_AbCd123", `sr_ck_${"x".repeat(43)}`, `sr_ak_${"x".repeat(43)}`, `sr_wh_${"x".repeat(43)}`, `sr_pt_${"x".repeat(30)}`, `sr_ps_${"x".repeat(60)}`, `sr_rc_${"x".repeat(100)}`, `sr_gk_${"x".repeat(43)}`]) expect(isSecret(secret), secret).toBe(true);
     expect(isSecret(`sr_pk_${"x".repeat(43)}`)).toBe(false); // A public key is no secret, and no player either.
-    expect(names(`sr_pk_${"x".repeat(43)}`, "/app/a")).toEqual(["Open the keys"]);
-    expect(search(PLACES, "sr_gk_AbCd12", [HOPPER])[0]).toMatchObject({ label: "Open the signing keys", to: "/app/a/keys#signing-keys" }); // Nothing of the key is in the address.
+    expect(names(`sr_pk_${"x".repeat(43)}`, "/app/a")).toEqual(["Open the public keys"]);
+    expect(search(PLACES, "sr_gk_AbCd12", [HOPPER])[0]).toMatchObject({ label: "Open the signing keys", to: "/app/a/keys/signing" }); // Nothing of the key is in the address.
     expect(search(PLACES, "signature").map(({ docs }) => docs)).toContain("/docs/no-server");
     expect(search(PLACES, "sr_ak_AbCd12", [HOPPER])).toEqual([]);
     expect(search(PLACES, "sr_ck_AbCd12", [HOPPER])).toEqual([]); // The key of a studio is in no app.

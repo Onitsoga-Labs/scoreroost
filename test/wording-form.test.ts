@@ -12,7 +12,7 @@ vi.mock("react", async (original) => ({ ...(await original<object>()), ...(await
 vi.mock("react-router", async (original) => ({ ...(await original<object>()), useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }) }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null }));
 vi.mock("../src/shell", () => ({ useApps: () => ({}), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 
 const FILES = import.meta.glob<Record<string, any>>("../src/{checks,wording}.tsx");
 const file = (name: string) => FILES[`../src/${name}`]!();

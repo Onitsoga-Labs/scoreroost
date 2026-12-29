@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Element, all, mount, one, settle, words } from "./hooks";
+import { type Element, all, mount, one, settle, viewOf, words } from "./hooks";
 
 /* The pages of an app, pressed without a browser (test/hooks.ts). The server is made up: each test says what it answers. */
 
 let app: any;
 let params: Record<string, string> = {};
 let query = "";
+let path = "/app/a1";
 let first: { board?: object; action?: string } = {};
 const setQuery = vi.fn();
 const tell = vi.fn<(text: string, action?: { label: string; run: () => void }) => void>();
@@ -13,13 +14,13 @@ vi.mock("react", async (original) => ({ ...(await original<object>()), ...(await
 vi.mock("react-router", async (original) => ({
   ...(await original<object>()),
   useParams: () => params,
-  useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }),
+  useLocation: () => ({ hash: "", key: "one", pathname: path, search: "" }),
   useNavigate: () => () => {},
   useSearchParams: () => [new URLSearchParams(query), setQuery],
 }));
-vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => first, why: () => "" }));
+vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => first, why: () => "", short: (day: string) => new Date(day).toLocaleDateString("en", { day: "numeric", month: "short", timeZone: "UTC" }) }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell, tellProblem: ({ message }: { message: string }) => tell(message) }));
 vi.mock("../src/picture", () => ({ redraw: async () => ({ fill: new Blob(["x"]), shape: "wide" }) }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
@@ -70,6 +71,7 @@ beforeEach(() => {
   app = { id: "a1", name: "Nest", status: "live", test_of: null, ahead: 0, for_children: false, workspace: { id: "w", name: "Night Owl" }, may: { boards: true, manage: true, clear: true, messages: true }, boards: [] };
   params = {};
   query = "";
+  path = "/app/a1";
   first = {};
   setQuery.mockClear();
   calls = [];
@@ -94,12 +96,13 @@ describe("a switch of a reward", () => {
     answer = ({ method }) => (method === "GET" ? { streaks: [], currencies: [], goals: [goal()], counters: [], rules: [], leagues: [] } : { saved: true });
     const view = show(() => Rewards());
     await settle();
-    const list = inside(one(loaded(view.out), "Playground"));
+    const kinds = inside(one(loaded(view.out), "Kinds"));
+    const switches = () => viewOf(kinds.out, "goals").props.switches;
     const old = goal(); // What the page read, and may hold for half a minute.
     const written = () => calls.filter(({ method }) => method === "POST").at(-1)!.body.goals[0];
 
     title = "First victory"; // A teammate, or an agent.
-    await one(list.out, "List").props.switches.turn("goals", old, true);
+    await switches().turn("goals", old, true);
     expect(written()).toMatchObject({ title: "First victory", off: true });
 
     title = "The very first";
@@ -116,7 +119,8 @@ it("names where points came from and went to, and calls nothing a board that is 
   answer = () => ({ streaks: [], currencies: [coins], goals: [], counters: [], rules: [], leagues: [], flow: Object.keys(from).map((source) => ({ currency: "coins", source, given: 5, taken: 1 })) });
   const view = show(() => Rewards());
   await settle();
-  const flow = inside(one(loaded(view.out), "Flow"));
+  const currencies = inside(viewOf(inside(one(loaded(view.out), "Kinds")).out, "currencies"));
+  const flow = inside(one(currencies.out, "Flow"));
   expect(all(flow.out, ({ type, props }) => type === "td" && props["data-name"] === "From").map((cell) => words(cell))).toEqual([...Object.values(from), "All sources"]);
 });
 
@@ -127,7 +131,7 @@ describe("an event board", () => {
     params = { board: "cup" };
     answer = () => ({ boards: [{ reads: "" }] });
     const form = inside(EditBoard());
-    expect(one(form.out, "Button", (props) => props.type === "submit").props.disabled).toBe(true);
+    expect(one(form.out, "SaveRow").props.disabled).toBe(true);
     expect(words(form.out)).toContain("An event needs a start and an end.");
   });
 });
@@ -266,10 +270,10 @@ describe("a player's page", () => {
 
 describe("a save that is on its way", () => {
   it("leaves what the person types in the profile meanwhile", async () => {
-    const { ProfileOfApp } = await page("profile");
+    const { Profile } = await page("profile");
     const profile = { type: "game", name: "Nest", headline: null, description: null, categories: [], platforms: [], status: null, play_modes: [], price: null, languages: [], for_children: false, url: null, board: null, screenshots: [] };
     answer = ({ url }) => (url.includes("/listing") ? { listing: null, open: false, missing: [], use: {}, keys: [] } : url.includes("/public-keys") ? { keys: [] } : { profile });
-    const view = show(() => ProfileOfApp());
+    const view = show(() => Profile());
     await settle();
     const editor = inside(one(loaded(loaded(view.out)), "Editor"));
     const about = () => one(editor.out, "Field", (props) => props.label === "More about it").props;
@@ -423,6 +427,21 @@ describe("a spending limit", () => {
   });
 });
 
+describe("a secret key whose answer never came", () => {
+  it("is the same one on the next press, with the name and the kind that the server kept", async () => {
+    const { newKey } = await (import.meta.glob<Record<string, any>>("../src/make-key.tsx")["../src/make-key.tsx"]!());
+    let lost = true;
+    answer = () => (lost ? Response.json({ error: "internal", message: "It broke." }, { status: 500 }) : { name: "live server", kind: "send", prefix: "p" });
+    await expect(newKey("/api/apps/a2", "live server", "send")).rejects.toMatchObject({ code: "internal" });
+    lost = false;
+    const made = await newKey("/api/apps/a2", "laptop", "full"); // The form changed since.
+    expect([made.name, made.kind]).toEqual(["live server", "send"]);
+    expect(calls.map(({ body }) => body.hash)).toEqual([calls[0]!.body.hash, calls[0]!.body.hash]);
+    await newKey("/api/apps/a2", "laptop", "full"); // The next one is new.
+    expect(calls[2]!.body.hash).not.toBe(calls[0]!.body.hash);
+  });
+});
+
 describe("a webhook", () => {
   const hook = { id: "h1", url: "https://old.example/hook", events: ["goal.done"], off: null as string | null, failing: null, created: "2026-12-01T00:00:00Z" };
   const open = async (server: { hook: typeof hook }) => {
@@ -525,6 +544,28 @@ describe("the webhook that judges the moves of matches", () => {
     await settle();
     expect([one(add.out, "HookFields").props.wrong, words(one(add.out, "Wrong"))]).toEqual([undefined, expect.stringContaining("Another webhook judges the moves already")]);
   });
+
+  it("forgets the refusal of the address as soon as the person types again", async () => {
+    const view = await open([], { error: "bad_url", message: "Give an https address." });
+    const add = inside(one(loaded(view.out), "NewHook"));
+    const fields = () => one(add.out, "HookFields").props;
+    const press = async () => {
+      fields().onUrl("http://old.example/in");
+      fields().onEvents(["goal.done"]);
+      await settle();
+      one(add.out, "form").props.onSubmit({ preventDefault() {} });
+      await settle();
+    };
+    await press();
+    expect(fields().wrong).toBe("Give an https address.");
+    fields().onUrl("https://new.example/in");
+    await settle();
+    expect(fields().wrong).toBeUndefined();
+    await press();
+    fields().onEvents(["level.up"]);
+    await settle();
+    expect(fields().wrong).toBeUndefined();
+  });
 });
 
 describe("the audit of one person", () => {
@@ -544,10 +585,11 @@ describe("the audit of one person", () => {
 describe("the days for guests", () => {
   it("follow a new number without a new form", async () => {
     const { Settings } = await page("settings");
-    answer = () => ({ guest_days: 90 });
-    const from = inside(one(Settings(), "FromSetup"));
+    answer = () => ({ names: null, checks: {}, guest_days: 90 });
+    path = "/app/a1/settings/names";
+    const view = show<any>(() => Settings());
     await settle();
-    const guests = one(loaded(from.out), "GuestDays");
+    const guests = one(loaded(viewOf(view.out, "names")), "GuestDays");
     expect(guests.key).toBeNull();
     let now = 90;
     const form = inside(guests, () => ({ now }));
@@ -689,7 +731,7 @@ describe("unusual scores", () => {
     const form = inside(EditBoard());
     const tick = () => one(form.out, "Check", ({ label }) => label === "Mark unusual scores").props;
     const number = () => all(form.out, ({ type, props }) => type?.name === "Num" && props.label.startsWith("How many times further"))[0]?.props as Element["props"];
-    const stops = () => one(form.out, "Button", ({ type }) => type === "submit").props.disabled;
+    const stops = () => one(form.out, "SaveRow").props.disabled;
     const saved = async () => {
       calls = [];
       one(form.out, "form").props.onSubmit({ preventDefault: () => {} });
@@ -728,20 +770,18 @@ describe("unusual scores", () => {
     expect([has(null), has(4)]).toEqual([0, 1]);
   });
 
-  it("says at the top of the page that marks wait below the places", async () => {
+  it("says how many marks wait beside the link to them", async () => {
     expect([(await listed([])).counts.at(-1), (await listed([line, { ...line, player: "p-2" }])).counts.at(-1)]).toEqual([0, 2]);
     const { BoardPage } = await page("boards");
     params = { board: "arcade" };
     app.boards = [{ ...board, unusual: 4 }];
     const view = show(() => BoardPage());
     const tell = one(view.out, "UnusualScores").props.onCount;
-    expect(words(view.out)).not.toContain("marked as unusual");
-    tell(1);
-    await settle();
-    expect(words(view.out)).toContain("One score is marked as unusual.Look at it");
+    const beside = () => one(view.out, "ViewLinks").props.of.unusual;
+    expect(beside()).toBeUndefined();
     tell(2);
     await settle();
-    expect(words(view.out)).toContain("2 scores are marked as unusual.Look at them");
+    expect(beside()).toBe(2);
   });
 
   it("says how far out a score is, and that nothing was refused", async () => {
@@ -851,7 +891,7 @@ describe("old lists of a board", () => {
     for (const text of ["", "0", "1001"]) {
       number().onChange(text);
       await settle();
-      expect([one(view.out, "Button", ({ type }) => type === "submit").props.disabled, await send()]).toEqual([true, undefined]);
+      expect([one(view.out, "SaveRow").props.disabled, await send()]).toEqual([true, undefined]);
     }
   });
 
@@ -938,7 +978,7 @@ describe("what is left from before an app was made for children", () => {
     app.for_children = true;
     const said = async (left: object) => {
       answer = ({ url }) => (url.endsWith("/profile") ? { profile: null, left } : { google: [], apple: [], play_games: [], steam: [] });
-      const part = show<any>(() => PrivacyPart({ setup: {}, steam: { data: { state: "off" }, reload: async () => {} }, reload: async () => {} }));
+      const part = show<any>(() => PrivacyPart({ setup: {}, reload: async () => {} }));
       await settle();
       const view = inside(one(part.out, "ForChildren"));
       await settle();
@@ -1075,15 +1115,11 @@ describe("scores that wait for the developer's server", () => {
     expect(words(view.out)).not.toContain("for your server");
     tell({ of: 1, soon: false });
     await settle();
-    expect(words(view.out)).toContain("One score waits for your server.Look at it");
-    // No link: what stands after the # of this page is a player. The button goes to the heading.
-    expect(all(view.out, ({ props }) => String(props.href ?? props.to).startsWith("#"))).toEqual([]);
-    const { on: keys, heading } = desk("waiting");
-    press(view.out, "Look at it");
-    expect(keys()).toBe(heading);
+    expect(words(view.out)).toContain("One score waits for your server. Look at it");
+    expect(all(view.out, ({ props }) => !!props.to && words(props.children).startsWith("Look at"))[0]!.props.to.search).toBe("?view=waiting");
     tell({ of: 1200, soon: true });
     await settle();
-    expect(words(view.out)).toContain("1,200 scores wait for your server. The oldest one is deleted within a day.Look at them");
+    expect(words(view.out)).toContain("1,200 scores wait for your server. The oldest one is deleted within a day. Look at them");
     // The page stays when the person goes to another board, and the count of this one with it.
     app.boards = [{ ...board, key: "weekly", unchecked: false, proof: false }];
     params = { board: "weekly" };
@@ -1133,6 +1169,22 @@ describe("the numbers of today", () => {
     return { view, tree, head, shown, empty: `${empty?.props.title ?? "none fits"} ${words(empty)}` };
   };
 
+  it("draws 25 lines at first and more on request, with a heading where the time changes", async () => {
+    const minutes = (n: number) => ({ received_at: new Date(Date.now() - n * 60_000).toISOString() });
+    const { tree } = await says("", { events: Array.from({ length: 40 }, (_, i) => line(40 - i, minutes(i < 3 ? 0.1 : 5))), today: null });
+    const list = inside(one(tree, "List"));
+    const lines = () => all(list.out, ({ type }) => type?.name === "Line").length;
+    expect([lines(), all(list.out, ({ type }) => type === "h2").map((title) => words(title))]).toEqual([25, ["In the last minute", "In the last hour"]]);
+    vi.stubGlobal("requestAnimationFrame", (run: () => void) => run());
+    press(list.out, "Show more");
+    await settle();
+    expect(lines()).toBe(40);
+    expect(all(list.out, ({ props }) => props?.children === "Show more")).toEqual([]);
+    const { groupOf } = await page("events");
+    const noon = Date.parse("2026-12-22T12:00:00Z");
+    expect(["2026-12-22T02:00:00Z", "2026-12-21T23:00:00Z", "2026-12-18T02:00:00Z"].map((time) => groupOf(time, noon))).toEqual(["Earlier today", "Yesterday", "Dec 18"]);
+  });
+
   it("has only the lines of today, and says nothing more when none is missing", async () => {
     const { shown, head } = await says("day=today", { events: [line(3), line(2), old(1)], today: day({ n: 2, listed: 2 }) });
     expect(shown).toEqual([3, 2]);
@@ -1164,7 +1216,7 @@ describe("the numbers of today", () => {
     const both = await says("day=today&show=refused", { events, today: day({ n: 2, listed: 2 }, refused) });
     expect(both.shown).toEqual([4]);
     expect(both.head).toContain("6 refused today");
-    expect(both.head).toContain("5 have no line here, only their reason:5over_budgetA spending limit or a share of the day stopped these.");
+    expect(both.head).toContain("5 have no line here, only their reason:5a spending limit is reached over_budgetA spending limit or a share of the day stopped these.");
     const limit = await says("day=today&show=refused&why=over_budget", { events, today: day({ n: 2, listed: 2 }, refused) });
     expect(limit.shown).toEqual([]);
     expect(limit.head).toContain("5 refused today");
@@ -1222,7 +1274,7 @@ describe("the numbers of today", () => {
       return tree.type?.name === "Refused" ? words(tree.type(tree.props)) : words(tree);
     };
     expect(did({ call: "import_results", n: 1500, scores: [] })).toBe("imported 1,500 results");
-    expect(did({ call: "spend", refused: "not_enough", player: null, scores: [] })).toContain("refused to take points from a player: not_enough");
+    expect(did({ call: "spend", refused: "not_enough", player: null, scores: [] })).toContain("refused to take points from a player: the player doesn't have enough not_enough");
     expect(did({ gone: true, player: null, scores: [] })).toContain("The player was deleted");
     expect(nobodyOf(line(1, { gone: true }))).toBe("deleted player");
     expect(nobodyOf(line(1, { call: "delete" }))).toBe("no player named");
@@ -1271,10 +1323,13 @@ describe("the signing keys", () => {
   const codes = (tree: unknown) => all(tree, ({ type }) => type?.name === "Code");
   const buttons = (tree: unknown) => all(tree, ({ type }) => type?.name === "Button").map(({ props }) => words(props.children));
 
-  it("hide while no key and no board could use one", async () => {
-    expect((await open([], [])).view.out).toBeNull();
-    expect((await open([], [{ key: "a", title: "A" }, { key: "b", title: "B", unchecked: true, archived: true }])).view.out).toBeNull();
-    expect((await open([1], [])).view.out).not.toBeNull();
+  it("say what is missing while no key and no board could use one, and offer no button to make one", async () => {
+    for (const boards of [[], [{ key: "a", title: "A" }, { key: "b", title: "B", unchecked: true, archived: true }]]) {
+      const { view } = await open([], boards);
+      expect(one(view.out, "Empty").props.title).toBe("Nothing to sign yet");
+      expect(all(view.out, ({ type }) => type?.name === "Loaded")).toEqual([]);
+    }
+    expect(all((await open([1], [])).view.out, ({ type }) => type?.name === "Empty")).toEqual([]);
     expect(words((await open([], [{ key: "arcade", title: "Arcade", unchecked: true }])).view.out)).toContain("No board needs a signature yet.");
   });
 
@@ -1339,7 +1394,7 @@ describe("the analytics page", () => {
     answer = ({ url }) => (url.includes("/setup") ? {} : { opens_from: "2026-12-01", days: [], span: { opens: 0 }, countries: [], other_countries: 0, platforms: [], sources: [], goals: [] });
     const view = show<any>(() => Analytics());
     await settle();
-    const opens = inside(one(loaded(view.out), "OpensOf"));
+    const opens = inside(one(loaded(viewOf(view.out, "opens")), "OpensOf"));
     const code = () => all(opens.out, ({ type }) => type?.name === "OpenLine");
     expect(code()).toHaveLength(0);
     one(opens.out, "details").props.onToggle({ currentTarget: { open: true } });

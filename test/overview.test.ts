@@ -2,7 +2,7 @@ import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { type AppObject, appObject } from "../worker/app-object";
-import type { AppInfo, BoardLine, EventLine, KeyLine } from "../worker/contract";
+import type { AppInfo, BoardLine, EventLine } from "../worker/contract";
 import { setup } from "../worker/schemas";
 import { room } from "./room";
 
@@ -12,7 +12,7 @@ const load = async (files: Record<string, () => Promise<Record<string, any>>>) =
 const { codesOf, covered, fits, fixOf, kindsOf, partsOf } = await load(import.meta.glob<Record<string, any>>("../src/events.tsx"));
 const { spanOf, spread } = await load(import.meta.glob<Record<string, any>>("../src/live.tsx"));
 const { todayOf } = await load(import.meta.glob<Record<string, any>>("../src/app.tsx"));
-const { keyIn, stateOf } = await load(import.meta.glob<Record<string, any>>("../src/keys.tsx"));
+const { keyIn, hookTrouble } = await load(import.meta.glob<Record<string, any>>("../src/keys.tsx"));
 
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -49,14 +49,14 @@ describe("what an event did", () => {
   const mixed = event({ scores: [{ board: "daily", period: "", result: "refused", reason: "closed" }, { board: "high", period: "", result: "counted" }, { board: "week", period: "", result: "kept" }], actions: [{ name: "puzzle", amount: 3 }] });
 
   it("says it in short, and finds every reason", () => {
-    expect(partsOf(mixed).map(({ text }: { text: string }) => text)).toEqual(["refused on daily: closed", "counted on high", "kept the older result on week", "did puzzle (3)"]);
+    expect(partsOf(mixed).map(({ text }: { text: string }) => text)).toEqual(["refused on daily: the period was over", "counted on high", "kept the older result on week", "did puzzle (3)"]);
     expect(codesOf(mixed)).toEqual(["closed"]);
     expect(codesOf(event({ refused: "too_old", scores: [] }))).toEqual(["too_old"]);
     expect(codesOf(event())).toEqual([]);
   });
 
   it("is found by its player, a board, an action or a reason", () => {
-    for (const text of ["ADA", " week ", "puz", "closed"]) expect(fits(mixed, text), text).toBe(true);
+    for (const text of ["ADA", " week ", "puz", "closed", "was over"]) expect(fits(mixed, text), text).toBe(true);
     expect(fits(mixed, "bob")).toBe(false);
     expect(fits(event({ player: null, refused: "unknown_board", board: "dayly", scores: [] }), "dayly")).toBe(true);
   });
@@ -86,18 +86,25 @@ it("adds to today only what came after the app was read", () => {
 });
 
 it("makes each number of today a link to its list for today, also of a reason without a line", async () => {
-  const { AppContext, Today } = await load(import.meta.glob<Record<string, any>>("../src/app.tsx"));
+  const { AppContext, Head, Refusals } = await load(import.meta.glob<Record<string, any>>("../src/app.tsx"));
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { MemoryRouter } = await import("react-router");
   const { createElement } = await import("react");
   const app = { today: { events: 13, players: 2, refused: { over_budget: 2, bad_name: 1 }, last_line: 9 }, month_players: 40, boards: [], may: {} };
   const events = [event({ id: 9, call: "look", refused: "bad_name", player: null, scores: [] })];
-  const draw = (app: object) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/"] }, createElement(AppContext, { value: { app } }, createElement(Today, { events, day: "2026-12-22", wire: [], onShow: () => {} }))));
+  const draw = (app: object) => renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ["/"] }, createElement(AppContext, { value: { app } }, createElement(Head, { events }), createElement(Refusals, { events, day: "2026-12-22", wire: [], onShow: () => {} }))));
   const html = draw(app);
   for (const to of ["events?day=today", "players?played=today", "events?day=today&amp;show=refused", "events?day=today&amp;show=refused&amp;why=over_budget", "events?day=today&amp;show=refused&amp;why=bad_name"]) expect(html, to).toContain(`href="/${to}"`);
   expect(html).toContain("The last one was a call to set a player&#x27;s look, name, platform or sign-in, or say they opened the game.");
   expect(html).toContain("See why");
-  expect(draw({ ...app, today: { events: 0, players: 0, refused: {}, last_line: 9 } })).toContain("No event yet today.");
+  expect(draw({ ...app, today: { events: 0, players: 0, refused: {}, last_line: 9 } })).toContain("No event yet today");
+  // What a rule of the app wanted is no fault: it needs nobody, and says so.
+  expect(html).toContain("Refused today, and needs a change");
+  expect(html).toContain("2 of today&#x27;s refusals need a change in your game");
+  const usual = draw({ ...app, today: { events: 3, players: 2, refused: { closed: 3 }, last_line: 9 } });
+  expect(usual).toContain("3 were refused by your own rules. Nothing is broken.");
+  expect(usual).not.toContain("needs a change");
+  expect(usual).not.toContain("What waits for you");
 });
 
 it("takes the start of a secret key from an address, and never a whole one", () => {
@@ -118,15 +125,13 @@ it("keeps each kind of event as far back as it goes, and draws only the time tha
   expect(covered([taken[0]!, near, old])).toEqual([taken[0]!, near, old]); // Neither kind is full, so nothing is missing.
 });
 
-const key = (prefix: string, more: Partial<KeyLine> = {}): KeyLine => ({ name: prefix, prefix, kind: "full", created: 1, last_used: null, revoked: null, works: !more.revoked, ...more });
 
-it("says the state of the keys and the webhooks in one line", () => {
+it("says in the views of the keys what the webhooks do not get through", () => {
   const since = new Date(NOW).toISOString();
-  expect(stateOf([key("a", { last_used: Date.now() }), key("b", { revoked: 5 })], [{ off: false, failing_since: since }])).toEqual({ keys: "1 secret key, last used just now", hooks: "1 webhook does not arrive", is: "warn" });
-  expect(stateOf([key("a"), key("b")], [{ off: true, failing_since: since }, { off: true, failing_since: null }])).toEqual({ keys: "2 secret keys, not used yet", hooks: "1 webhook turned off by us", is: "bad" });
-  expect(stateOf([key("b", { revoked: 5 })], [{ off: false, failing_since: null }])).toMatchObject({ keys: "No secret key works", hooks: "1 webhook, none failing" });
-  expect(stateOf([key("a", { revoked: Date.now() + 1000, works: true }), key("b")])).toMatchObject({ keys: "2 secret keys, not used yet" }); // The old one of a rotation, on its last day.
-  expect(stateOf([])).toMatchObject({ hooks: "No webhook" });
+  expect(hookTrouble([{ off: false, failing_since: since }])).toEqual({ text: "1 webhook does not arrive", is: "warn" });
+  expect(hookTrouble([{ off: true, failing_since: since }, { off: true, failing_since: since }, { off: false, failing_since: since }])).toEqual({ text: "1 webhook does not arrive, 2 webhooks turned off by us", is: "bad" });
+  expect(hookTrouble([{ off: false, failing_since: null }, { off: true, failing_since: null }])).toBeUndefined();
+  expect(hookTrouble(undefined)).toBeUndefined();
 });
 
 it("tells the overview of a webhook that fails, and the list of apps of a reward", () =>

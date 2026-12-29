@@ -22,6 +22,7 @@ describe("what the desk works out", () => {
   it("does not call a job on time that never ran", () => {
     expect(jobState({ late: false, runs: [] })).toEqual(["none", "has not run yet"]);
     expect(jobState({ late: false, runs: [{}] })).toEqual(["good", "on time"]);
+    expect(jobState({ late: false, runs: [{ ok: false }, { ok: true }] })).toEqual(["bad", "failed last time"]); // Never "on time" after a failure.
     expect(jobState({ late: true, runs: [] })).toEqual(["warn", "late"]);
   });
 

@@ -726,7 +726,7 @@ describe("the data of a player", () => {
 });
 
 describe("over the API", () => {
-  const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+  const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
   async function newApp(workspace: string) {
     await madeStudio(workspace);
     return liveApp(actor(workspace), { origins: ["https://game.example"] });

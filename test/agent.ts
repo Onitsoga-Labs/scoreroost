@@ -27,6 +27,8 @@ export async function studioOf(db: D1Database, user: string): Promise<Actor> {
   if (!(await owned())) await madeStudio(user, user);
   return { user, workspace: (await owned())!, role: "owner" };
 }
+/** The owner of a studio that is there. */
+export const ownerOf = async (workspace: string): Promise<Actor> => ({ user: (await env.DB.prepare("SELECT user FROM member WHERE workspace = ? AND role = 'owner'").bind(workspace).first<string>("user"))!, workspace, role: "owner" });
 /** A studio with an id of the test's own, and its owner. An owner that is not there is made too. */
 export async function madeStudio(id: string, user = `owner of ${id}`) {
   await env.DB.batch([

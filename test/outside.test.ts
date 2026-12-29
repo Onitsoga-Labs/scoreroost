@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { appObject } from "../worker/app-object";
 import { DAY, Store, dateOf } from "../worker/app-object/store";
-import { type Actor, PREFIX, createApp } from "../worker/apps";
+import { PREFIX, createApp } from "../worker/apps";
 import { backUp, backupsOf, fewerBackups, measureStores, restoreApp, thinned } from "../worker/backup";
 import { type Rank, judge, near, pace, spend, takeMail } from "../worker/guard";
 import { takeOne } from "../worker/limit";
@@ -13,7 +13,7 @@ import { sendMail } from "../worker/mail";
 import { countJob, meter } from "../worker/meter";
 import { settings } from "../worker/settings";
 import { cost } from "../site/cost";
-import { SITE, Person, madeStudio, secretFor, studioOf, worker } from "./agent";
+import { SITE, Person, madeStudio, ownerOf, secretFor, studioOf, worker } from "./agent";
 import { png } from "./picture-files";
 import { appNow, room } from "./room";
 
@@ -329,7 +329,7 @@ describe("pictures", () => {
 
 describe("the database of the copy", () => {
   it("takes no change when its writes are used up, and scores, reads and what takes away go on", async () => {
-    const actor: Actor = { user: `owner of ${studio}`, workspace: studio, role: "owner" };
+    const actor = await ownerOf(studio);
     const app = (await createApp(env.DB, actor, "Game"))!;
     const key = await secretFor(actor, app);
     const v1 = (path: string, body: object) => worker(`${SITE}/v1${path}`, { method: "POST", headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "Idempotency-Key": randomBytes(8).toString("hex") }, body: JSON.stringify(body) });

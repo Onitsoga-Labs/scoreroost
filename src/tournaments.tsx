@@ -14,7 +14,7 @@ import { usePaged, usePost } from "./shared";
 import { SIGN } from "./signs";
 import "./settings.css";
 import "./tournaments.css";
-import { Ask, Button, Code, Empty, Go, Icon, Id, Loaded, Page, Part, Pick, State, Trouble, When, Wrong, count, useTell } from "./ui";
+import { Ask, Button, Code, Empty, Fold, Go, Icon, Id, Loaded, Page, Part, Pick, State, Trouble, When, Wrong, count } from "./ui";
 
 /* Tournaments: what is set up, one time that a tournament runs (an edition) with its bracket or rounds, and one match. The form is tournament-form.tsx. worker/app-object/tournament.ts runs them. */
 
@@ -63,7 +63,7 @@ export function TournamentsPage() {
   return (
     <Page
       title="Tournaments"
-      about={<>Players sign up, play at a set time, and the best ones win prizes from your game. ScoreRoost pairs them, runs the rounds and pays the prizes. <a href="/docs/tournaments">How tournaments work</a></>}
+      about={<>Players sign up, play at a set time and win prizes from your game. <a href="/docs/tournaments">How tournaments work</a></>}
       action={may && list.length > 0 && list.length < TOURNAMENTS.set_up && <Go to="+new" icon="plus">New tournament</Go>}
     >
       <Loaded from={setup} height="24rem">
@@ -76,10 +76,10 @@ export function TournamentsPage() {
             </>
           ) : (
             <Empty sign="tournament" title="No tournaments yet">
-              <p className="quiet">Set one up, and players can sign up for it. They can play for the best score, in a bracket, or in rounds where nobody is out. Tournaments are off until you make one.</p>
+              <p className="quiet">Set one up, and players can sign up for it. They can play for the best score, in a bracket, or in rounds where nobody is out. ScoreRoost pairs them, runs the rounds and pays the prizes. Tournaments are off until you make one.</p>
               <Need of="tournaments" />
               <CheckFirst of="tournaments" />
-              {may ? <div><Go to="+new" kind="main" icon="plus">New tournament</Go></div> : <p className="quiet">{whyNoCups(app)}{app.for_children && app.may.manage && <> <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></>}</p>}
+              {may ? <div><Go to="+new" kind="main" icon="plus">New tournament</Go></div> : <p className="quiet">{whyNoCups(app)}{app.for_children && app.may.manage && <> <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></>}</p>}
             </Empty>
           )
         }
@@ -101,7 +101,9 @@ function Editions({ all }: { all: Listed[] }) {
       {past.length > 0 && (
         <Part sign="audit" title="Ended">
           <ul className="holds">{past.map((one) => <Edition key={one.id} one={one} />)}</ul>
-          <p className="quiet small">The last {TOURNAMENTS.past} of each tournament. Everything about one is deleted {CUP_DAYS} days after its end.</p>
+          <Fold title="How long they are kept">
+            <p className="quiet small">The last {TOURNAMENTS.past} of each tournament show here. Everything about one is deleted {CUP_DAYS} days after its end.</p>
+          </Fold>
         </Part>
       )}
     </>
@@ -144,7 +146,7 @@ function Lines({ list, all, reload }: { list: TournamentLine[]; all?: Listed[]; 
   const may = mayCups(app);
   const beside = useOnOff("tournaments", reload);
   return (
-    <Part sign="appSettings" title="Set up" id="tournaments">
+    <Part sign="appSettings" title="Set up">
       <ul className="holds">{list.map((one) => <Line key={one.key} one={one} editions={all?.find(({ tournament }) => tournament === one.key)?.editions} beside={may ? beside(one) : undefined} />)}</ul>
       <Need of="tournaments" />
       <CheckFirst of="tournaments" />
@@ -175,25 +177,28 @@ function Line({ one, editions, beside }: { one: TournamentLine; editions?: CupLi
 
 /** The code for a page of the developer, with a public key of this app in it. */
 function OnYourPage({ list }: { list: TournamentLine[] }) {
-  const { at } = useApp();
+  const { app, at } = useApp();
   const keys = useData<{ keys: PublicKeyLine[] }>(`${at}/public-keys`);
   const [chosen, setChosen] = useState(list[0]!.key);
   const key = list.some((one) => one.key === chosen) ? chosen : list[0]!.key;
   return (
     <Part sign="share" title="Show it on your page">
-      <p className="quiet">This shows the matches and the players, and reads them again every minute. Players whom you hid are left out.</p>
-      {list.length > 1 && <Pick label="Tournament" value={key} onChange={setChosen} options={list.map((one) => ({ value: one.key, label: one.title }))} />}
-      <Loaded from={keys} height="8rem">
-        {({ keys }) => {
-          const open = keys.find(({ revoked }) => revoked === null)?.key;
-          return (
-            <>
-              {!open && <p>Make a public key first, and write it where the code says <code>PUBLIC_KEY</code>.</p>}
-              <div className="short"><Code what="the code" wrap>{tournamentLines(location.origin, open ?? "PUBLIC_KEY", key)}</Code></div>
-            </>
-          );
-        }}
-      </Loaded>
+      <p className="quiet">This shows the matches and the players of a public tournament. Players whom you hid are left out.</p>
+      <Fold title="The code for your page">
+        {list.length > 1 && <Pick label="Tournament" value={key} onChange={setChosen} options={list.map((one) => ({ value: one.key, label: one.title }))} />}
+        <Loaded from={keys} height="8rem">
+          {({ keys }) => {
+            const open = keys.find(({ revoked }) => revoked === null)?.key;
+            return (
+              <>
+                {!open && <p>Make a public key first, and write it where the code says <code>PUBLIC_KEY</code>. <Link to={`/app/${app.id}/keys/public`}>Make a public key</Link></p>}
+                <div className="short"><Code what="the code" wrap>{tournamentLines(location.origin, open ?? "PUBLIC_KEY", key)}</Code></div>
+              </>
+            );
+          }}
+        </Loaded>
+        <p className="quiet small">It reads them again every minute.</p>
+      </Fold>
     </Part>
   );
 }
@@ -212,7 +217,6 @@ const NoCup = () => (
 export function EditionPage() {
   const { id } = useParams();
   const { app, at } = useApp();
-  const tell = useTell();
   const path = `${at}/tournaments/${encodeURIComponent(id!)}`;
   const [every, setEvery] = useState<number>();
   const pages = usePaged<Read, CupEntrant, HTMLTableSectionElement>((from) => `${path}${from ? `?from=${from}` : ""}`, ({ players_list }) => players_list ?? [], (one) => one.player ?? one.handle, every);
@@ -225,14 +229,13 @@ export function EditionPage() {
     const { given_back } = await api<{ given_back: number }>(`${path}/cancel`, { method: "POST", body: {} });
     await pages.again();
     setStopping(false);
-    tell(given_back ? `The tournament is cancelled. ${count(given_back)} ${given_back === 1 ? "player gets" : "players get"} the fee back.` : "The tournament is cancelled.");
-  });
+    return given_back;
+  }, (given_back) => (given_back ? `The tournament is cancelled. ${count(given_back)} ${given_back === 1 ? "player gets" : "players get"} the fee back.` : "The tournament is cancelled."));
   const remove = useAct(async ({ player, label }: CupEntrant) => {
     await api(`${path}/remove`, { method: "POST", body: { player } });
     await pages.again();
     setLeaving(undefined);
-    tell(`${label} is out of the tournament.`);
-  });
+  }, (_, { label }) => `${label} is out of the tournament.`);
   if (pages.first.problem && NOTHING.includes(pages.first.problem.code)) return <NoCup />;
   return (
     <Page title={pages.first.data?.title ?? "Tournament"} action={<Back />}>
@@ -448,7 +451,10 @@ export function CupMatchPage() {
   const { app, at } = useApp();
   const path = `${at}/tournaments/${encodeURIComponent(id!)}`;
   const round = Number(match!.split("-")[0]) || 1;
-  const read = useData<CupPage>(`${path}?round=${round}`, SOON);
+  const [every, setEvery] = useState<number>();
+  const read = useData<CupPage>(`${path}?round=${round}`, every);
+  const state = read.data?.state;
+  useEffect(() => setEvery(state === "running" ? SOON : state === "open" ? 60_000 : undefined), [state]); // Nothing changes one that ended.
   const one = read.data?.matches?.find((one) => one.match === match);
   const back = <Go to={`/app/${app.id}/tournaments/run/${id}`} icon="arrow-left">{read.data?.title ?? "The tournament"}</Go>;
   if (read.problem && NOTHING.includes(read.problem.code)) return <NoCup />;
@@ -485,7 +491,7 @@ export function CupMatchPage() {
                   Best of {cup.best_of}. {winner === null ? ends_at && <>The clock decides it <When time={ends_at} ahead={app.ahead} />.</> : how && `${HOW[how] ?? "Decided"}.`}
                 </p>
               </Part>
-              {a && b && <RoomsOf path={path} match={match!} />}
+              {a && b && <RoomsOf path={path} match={match!} goes={cup.state === "running"} />}
               {live && a && b && <Fix cup={cup} one={one!} path={path} reload={read.reload} />}
             </>
           );
@@ -496,9 +502,9 @@ export function CupMatchPage() {
 }
 
 /** The live rooms of a match, or a sentence that the server sends the results. */
-function RoomsOf({ path, match }: { path: string; match: string }) {
+function RoomsOf({ path, match, goes }: { path: string; match: string; goes: boolean }) {
   const { app } = useApp();
-  const rooms = useData<CupRooms>(`${path}/rooms?match=${match}`, 60_000);
+  const rooms = useData<CupRooms>(`${path}/rooms?match=${match}`, goes ? 60_000 : undefined);
   return (
     <Part sign="room" title="Rooms">
       <Loaded from={rooms} height="5rem">
@@ -530,7 +536,6 @@ type Reason = keyof typeof FIX_REASONS;
 /** A person says who won, with a reason from a list. It asks before it sends, because the next round is paired from it. */
 function Fix({ cup, one: { match, a, b, winner }, path, reload }: { cup: CupPage; one: CupMatch; path: string; reload: () => Promise<void> }) {
   const { app } = useApp();
-  const tell = useTell();
   const sides = ([["a", a], ["b", b]] as const).flatMap(([of, side]) => (side && "player" in side && side.player && of !== winner ? [{ value: side.player, label: side.label }] : []));
   const [chosen, setWho] = useState<string>("");
   const [why, setWhy] = useState<Reason>("result");
@@ -540,11 +545,11 @@ function Fix({ cup, one: { match, a, b, winner }, path, reload }: { cup: CupPage
     try {
       const { duplicate } = await api<CupSaid>(`${path}/fix`, { method: "POST", body: { match, winner: player, reason: why } });
       await reload();
-      tell(duplicate ? "They had won already, so nothing changed." : "The result is changed.");
+      return duplicate;
     } finally {
       setAsked(false); // What went wrong stands beside the form.
     }
-  });
+  }, (duplicate) => (duplicate ? "They had won already, so nothing changed." : "The result is changed."));
   if (!app.may.manage || app.status !== "live") return <p className="quiet">{app.status === "live" ? `An owner or an admin of ${app.workspace.name} can correct who won.` : "This app takes no change now."}</p>;
   const submit = (e: FormEvent) => (e.preventDefault(), to && setAsked(true));
   return (

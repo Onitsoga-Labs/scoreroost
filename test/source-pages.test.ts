@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Element, all, mount, one, settle, words } from "./hooks";
+import { type Element, all, mount, one, settle, viewOf, words } from "./hooks";
 
 /* The numbers by platform and store, and the filter of the two lists of players, pressed without a browser (test/hooks.ts). The server is made up. */
 
@@ -13,7 +13,7 @@ vi.mock("react-router", async (original) => ({
 }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => ({}), why: () => "", short: (day: string) => day }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => () => {} }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell: () => {} }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
 const PAGES = import.meta.glob<Record<string, any>>("../src/{analytics,players,segments}.tsx");
@@ -77,35 +77,35 @@ describe("Analytics by source", () => {
 
   it("puts the sources side by side, with everything first in the filter", async () => {
     const view = await open([source("ios"), source("windows/steam", { active: { today: 7, week: 8, month: 9 } }), source("web/other"), source("other")]);
-    expect(labels(view.out)).toEqual(["Everything", "iOS", "Windows, Steam", "Web, another store", "Other"]);
-    const table = inside(one(loaded(view.out), "BySource")).out;
+    expect(labels(viewOf(view.out))).toEqual(["Everything", "iOS", "Windows, Steam", "Web, another store", "Other"]);
+    const table = inside(one(loaded(viewOf(view.out)), "BySource")).out;
     const rows = all(table, ({ type }) => type === "tr").map((row) => all(row, ({ type }) => type === "th" || type === "td").map((cell) => words(cell)));
     expect(rows.slice(0, 3)).toEqual([["Source", "Active today", "This week", "This month", "New", "Returning", "Opens"], ["iOS", "1", "2", "3", "4", "5", "6"], ["Windows, Steam", "7", "8", "9", "4", "5", "6"]]);
     // On a phone each value stands beside its name.
     expect(all(table, ({ type }) => type === "td").every(({ props }) => props["data-name"])).toBe(true);
     expect(words(table)).toContain("counts in both, and once in the total");
-    expect(words(table)).toContain("neither new nor returning on the others");
+    expect(words(viewOf(view.out))).toContain("neither new nor returning on the others");
   });
 
   it("has neither the filter nor the table without a source, and no column of opens that nobody counted", async () => {
     const none = await open([]);
-    expect(picker(none.out)).toBeNull();
-    expect(inside(one(loaded(none.out), "BySource")).out).toBeNull();
-    const { out } = inside(one(loaded((await open([source("ios", { opens: null })])).out), "BySource"));
+    expect(picker(viewOf(none.out))).toBeNull();
+    expect(inside(one(loaded(viewOf(none.out)), "BySource")).out).toBeNull();
+    const { out } = inside(one(loaded(viewOf((await open([source("ios", { opens: null })])).out)), "BySource"));
     expect(words(out)).not.toContain("Opens");
   });
 
   it("shows one source alone, says what it leaves out, and keeps the filter while it loads and after the source left the list", async () => {
     const view = await open([source("ios"), source("windows/steam")]);
-    picker(view.out).onChange("windows/steam");
+    picker(viewOf(view.out)).onChange("windows/steam");
     await Promise.resolve();
-    expect([loaded(view.out), labels(view.out)]).toEqual([undefined, ["Everything", "iOS", "Windows, Steam"]]);
+    expect([loaded(viewOf(view.out)), labels(viewOf(view.out))]).toEqual([undefined, ["Everything", "iOS", "Windows, Steam"]]);
     await settle();
     expect(urls.at(-1)).toBe("/stats?days=30&source=windows%2Fsteam");
-    const tree = loaded(view.out);
+    const tree = ["", "coming-back", "actions", "opens"].map((at) => loaded(viewOf(view.out, at)));
     expect(["Tallies", "PlayersByDay", "OpensOf", "ComeBack", "Does"].map((name) => named(tree, name).length)).toEqual([1, 1, 1, 1, 1]);
-    expect(["BySource", "VisitorsByDay", "Stops", "OnlineNow"].flatMap((name) => named(tree, name))).toEqual([]);
-    expect(words(view.out)).toContain("aren't shown by platform");
+    expect(["BySource", "VisitorsByDay", "Stops"].flatMap((name) => named(tree, name))).toEqual([]);
+    expect(words(viewOf(view.out))).toContain("aren't shown by platform");
     // Its parts draw without what is only there for the whole app.
     expect(words(inside(one(tree, "OpensOf")).out)).not.toContain("Countries");
     expect(words(inside(one(tree, "Does")).out)).not.toContain("CSV");
@@ -116,9 +116,24 @@ describe("Analytics by source", () => {
     expect(one(inside(one(tree, "PlayersByDay")).out, "Bars").props.parts).toEqual(["Returning", "First day in the game"]);
     expect(words(inside(one(tree, "Tallies")).out)).toBeDefined();
     answer = () => ({ ...BOTH, source: "windows/steam", sources: [] });
-    one(view.out, "Pick").props.onChange("7");
+    one(viewOf(view.out), "Pick").props.onChange("7");
     await settle();
-    expect([urls.at(-1), labels(view.out)]).toEqual(["/stats?days=7&source=windows%2Fsteam", ["Everything", "Windows, Steam"]]);
+    expect([urls.at(-1), labels(viewOf(view.out))]).toEqual(["/stats?days=7&source=windows%2Fsteam", ["Everything", "Windows, Steam"]]);
+  });
+
+  it("answers each chart in words, from its own numbers", async () => {
+    const view = await open([]);
+    const drawn = (at: string, name: string, more = {}) => {
+      const part = one(loaded(viewOf(view.out, at)), name);
+      return words(inside({ ...part, props: { ...part.props, ...more } }).out);
+    };
+    expect(drawn("", "Tallies")).toContain("3 players played this week, 3 more than by this day last week.");
+    expect(drawn("", "PlayersByDay")).toMatch(/1 player was new in these 30 days\. The busiest day was .*, with 3 players\./);
+    expect(drawn("opens", "OpensOf")).toContain("Your game was opened 6 times in these 30 days, 6 more than in the 30 days before.");
+    expect(drawn("actions", "Does")).toContain("“win” was done most: 2 times, 100% of all actions.");
+    const week = (joined: number, after_7: number | null) => ({ week: "2026-12-14", joined, after_7, after_30: null });
+    expect(drawn("coming-back", "ComeBack", { weeks: [week(9, null), week(6, 3), week(4, 1)] })).toContain("4 of 10 players came back 7 days or more after their first event. That is 40%.");
+    expect(drawn("coming-back", "ComeBack", { weeks: [week(9, null)] })).toContain("It is too early to tell.");
   });
 });
 
@@ -213,9 +228,9 @@ describe("the lists by who signed in", () => {
     const { NewestList } = await page("players");
     const view = show<any>(() => NewestList({ typed: "", today: false }));
     await settle();
-    expect(ways(view.out).options.map(({ label }: { label: string }) => label)).toEqual(["Everybody", "Not signed in", "Signed in", "With Google Play", "With email"]);
+    expect(ways(view.out).options.map(({ label }: { label: string }) => label)).toEqual(["Everyone", "Not signed in", "Signed in", "With Google Play", "With email"]);
     const items = all(inside(named(loaded(view.out), "Lines")[0]!).out, ({ type }) => type === "li");
-    expect(items.map(said)).toEqual([["Signed in with Google Play and email"], ["Not signed in"]]);
+    expect(items.map(said)).toEqual([["Signed in with Google Play and email"], []]);
     expect(words(loaded(view.out))).toMatch(/2\s*players\s*in this app\s*\.\s*1\s*signed in and\s*1\s*did not/);
     expect(words(loaded(view.out))).toContain("send signed_in_with");
     ways(view.out).onChange("play_games");

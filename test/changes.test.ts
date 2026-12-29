@@ -7,7 +7,7 @@ import { byKey, noteChange, setupLine } from "../worker/changes";
 import type { Changes } from "../worker/contract";
 import { Agent, Person, SITE, api, worker } from "./agent";
 
-const { SAYS, wordsOf } = Object.values(import.meta.glob("../src/changes.tsx", { eager: true }))[0] as Record<string, any>;
+const { SAYS, manyOf, wordsOf } = Object.values(import.meta.glob("../src/changes.tsx", { eager: true }))[0] as Record<string, any>;
 const ann = new Agent("Ann's agent");
 const annIn = new Person("ann@scoreroost.test");
 const bob = new Person("bob@scoreroost.test");
@@ -104,7 +104,7 @@ describe("who changed what", () => {
     expect(seen).toEqual(Array.from({ length: 120 }, (_, i) => `b${119 - i}`));
     // Another studio's app: none of its lines, as for one that is not there.
     const bobs = (await send(bob, "GET", "/api/apps")).body.workspaces.find((one: { role: string }) => one.role === "owner").id;
-    const other = (await createApp(env.DB, { user: "x", workspace: bobs, role: "owner" }, "Other"))!;
+    const other = (await createApp(env.DB, { user: `owner of ${bobs}`, workspace: bobs, role: "owner" }, "Other"))!;
     expect((await changes(`?app=${other.id}`)).lines).toEqual([]);
   });
 
@@ -142,4 +142,10 @@ describe("the words", () => {
     expect(wordsOf({ what: "not.known", on: null })).toBe("not.known");
     expect(renderToStaticMarkup(createElement("p", null, wordsOf({ what: "constructor", on: null })))).toBe("<p>constructor</p>");
   });
+});
+
+it("counts the things of a long save, and never folds away what a person agreed to", () => {
+  expect(manyOf({ what: "setup.save", on: "+board:a ~board:b -streak:c …24" })).toBe(27);
+  expect(manyOf({ what: "setup.save", on: "+board:a !names" })).toBe(0);
+  expect(manyOf({ what: "app.create", on: null })).toBe(0);
 });

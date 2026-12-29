@@ -11,11 +11,18 @@ export async function makeKey(kind: "sk" | "ck" | "ak" = "sk") {
   return { key, prefix: key.slice(0, START), hash };
 }
 export const START = 12;
-/** Makes a key and registers it. The key itself goes to the person who asked, and nowhere else. */
+/** A key whose answer never came, by app. The next press sends it again, so no key is left that nobody has. */
+const unsent = new Map<string, Awaited<ReturnType<typeof makeKey>>>();
+/** Makes a key and registers it. The key itself goes to the person who asked, and nowhere else. The name and the kind are those that the server keeps: the first ones. */
 export async function newKey(at: string, name: string, kind: SecretKind = "full") {
-  const { key, prefix, hash } = await makeKey();
-  await api(`${at}/keys`, { method: "POST", body: { name, prefix, hash, kind } });
-  return { key, prefix };
+  const made = unsent.get(at) ?? (await makeKey());
+  unsent.set(at, made);
+  const kept = await api<{ name: string; kind: SecretKind }>(`${at}/keys`, { method: "POST", body: { name, prefix: made.prefix, hash: made.hash, kind } }).catch((problem) => {
+    if (problem.code === "used_before") unsent.delete(at); // It was stopped since, so the next press needs a new one.
+    throw problem;
+  });
+  unsent.delete(at);
+  return { key: made.key, name: kept.name, kind: kept.kind };
 }
 
 /** A key that is worth a look. We never stop one by ourselves. */

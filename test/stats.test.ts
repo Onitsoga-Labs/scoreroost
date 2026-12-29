@@ -28,7 +28,7 @@ const at = (time: number | string) => vi.setSystemTime(typeof time === "string" 
 
 async function newApp(workspace: string) {
   at(NOON);
-  const actor: Actor = { user: `user of ${workspace}`, workspace, role: "owner" };
+  const actor: Actor = { user: `owner of ${workspace}`, workspace, role: "owner" };
   await madeStudio(workspace);
   return { ...(await liveApp(actor, { origins: [GAME] })), actor };
 }

@@ -1,7 +1,17 @@
-/* The rewards: a made-up player beside them, and each reward with how that player stands. */
+/* The overview: what there is of each kind, and a made-up player beside it. */
 .playground { display: grid; gap: var(--s-6); align-items: start; }
 .playground > * { min-width: 0; }
-.under-title { margin-top: calc(-1 * var(--s-2)); }
+.tally { display: grid; border-top: 1px solid var(--line); }
+.tally a { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--s-4); min-height: var(--tap); padding: var(--s-4) var(--s-3); margin-inline: calc(-1 * var(--s-3)); border-radius: var(--r-2); color: var(--ink); text-decoration: none; transition: background-color var(--touch); }
+.tally li { border-bottom: 1px solid var(--line); }
+.tally a:hover { background: var(--raised); }
+.tally a:active { background: var(--hover); }
+.tally a > span:nth-child(2) { display: grid; gap: var(--s-1); max-width: 68ch; }
+.tally a > .icon { color: var(--ink-3); }
+.tally a > .icon:first-child { width: 1.25rem; height: 1.25rem; color: var(--ink-2); }
+.tally .many { font: 600 var(--t-5)/1 var(--mono); font-variant-numeric: tabular-nums; }
+.tally .moves { color: var(--egg); animation: fade var(--turn); }
+.empty .tally li:last-child { border-bottom: 0; }
 
 /* The field to play in. */
 .playing .does, .playing .outcome { display: grid; gap: var(--s-4); }
@@ -21,17 +31,19 @@
 
 /* One reward: its name and its switch, what it does, and how the player stands. */
 .rewards { display: grid; border-top: 1px solid var(--line); }
-.reward { display: grid; gap: var(--s-2) var(--s-6); padding: var(--s-4) var(--s-3) var(--s-5); margin-inline: calc(-1 * var(--s-3)); border-bottom: 1px solid var(--line); border-radius: var(--r-1); scroll-margin-top: var(--s-5); }
+.reward { display: grid; gap: var(--s-2) var(--s-6); padding: var(--s-4) var(--s-3); margin-inline: calc(-1 * var(--s-3)); border-bottom: 1px solid var(--line); border-radius: var(--r-1); scroll-margin-top: var(--s-5); }
 .reward > * { min-width: 0; }
 .reward .head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--s-4); }
-.reward .names { display: flex; flex-wrap: wrap; flex: 1 1 10rem; align-items: baseline; gap: 0 var(--s-3); min-width: 0; }
+.reward .names { display: flex; flex-wrap: wrap; flex: 1 1 10rem; align-items: center; gap: 0 var(--s-3); min-width: 0; }
 .reward .names > * { min-width: 0; }
+@media (max-width: 40rem) { .reward .names > div { flex: 1 1 5rem; } } /* A long title breaks beside its picture, never under it. */
 .reward .does-what { align-content: start; }
-.reward .names .state { align-self: center; }
 .reward .acts { gap: var(--s-1); }
 .reward .switch { min-width: 5.5rem; }
+@media (min-width: 40.01rem) { .reward .does-what.pictured { padding-left: calc(40px + var(--s-3)); } } /* Under the title, past the picture. */
 .reward.off .names h3, .reward.off .does-what { color: var(--ink-2); }
 .reward .rules { padding-bottom: var(--s-2); }
+.reward summary { margin-block: calc(-1 * var(--s-2)); } /* The press area stays, the row does not grow with it. */
 .standing { display: grid; align-content: start; gap: var(--s-2); }
 .value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--s-2); color: var(--ink-2); }
 .value b { color: var(--ink); font-size: var(--t-5); font-weight: 600; line-height: 1.2; transition: color var(--turn); }
@@ -55,35 +67,36 @@
 
 /* The kinds, and the ready setups. */
 .kinds { display: grid; border-top: 1px solid var(--line); }
-.kinds > li { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; align-items: start; gap: var(--s-2) var(--s-5); padding: var(--s-5) 0; border-bottom: 1px solid var(--line); }
+.kinds > li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) auto; align-items: start; gap: var(--s-2) var(--s-5); padding: var(--s-5) 0; border-bottom: 1px solid var(--line); }
 .kinds h2 { letter-spacing: normal; }
 .empty .kinds > li:last-child { border-bottom: 0; }
-.templates h2 + p { font-size: var(--t-3); }
-.brings, .brings + details { width: 100%; max-width: 44rem; }
-.holds .brings li { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: baseline; gap: var(--s-3); padding: var(--s-2) 0; border-bottom: 0; }
-.holds .brings li + li { border-top: 1px solid var(--line); }
+.templates { display: grid; border-top: 1px solid var(--line); }
+.templates > li { padding: var(--s-6) 0; border-bottom: 1px solid var(--line); }
+.template { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--s-4) var(--s-6); }
+.template > * { min-width: 0; max-width: 68ch; }
+.template > .whole { grid-column: 1 / -1; }
+.sums { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); }
+.brings { max-width: 44rem; margin-top: var(--s-2); }
+.brings li { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: baseline; gap: var(--s-3); padding: var(--s-2) 0; }
+.brings li + li { border-top: 1px solid var(--line); }
 .brings p > span { display: block; }
 .table.totals td b { font-weight: 700; color: var(--egg); }
 
 @media (min-width: 40.01rem) {
-  .playground .reward { grid-template-columns: minmax(0, 1fr) minmax(0, 17rem); }
-  .playground .reward > .head { grid-column: 1 / -1; }
+  .reward:has(> .standing) { grid-template-columns: minmax(0, 1fr) minmax(0, 17rem); }
+  .reward:has(> .standing) > .head { grid-column: 1 / -1; }
 }
 @media (min-width: 72rem), (max-width: 40rem) {
   .playing .presses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .playing .presses > :first-child { grid-column: 1 / -1; }
 }
-/* Side by side, so that the button and what it moves are in view together. */
 @media (min-width: 72rem) {
-  .playground { grid-template-columns: 21rem minmax(0, 1fr); }
-  .playground .reward { grid-template-columns: minmax(0, 1fr) minmax(0, 15rem); }
-}
-@media (min-width: 72rem) and (min-height: 40rem) {
-  .playground > .stage { position: sticky; top: var(--s-6); max-height: calc(100dvh - 2 * var(--s-6)); overflow-y: auto; scrollbar-width: thin; }
+  .playground { grid-template-columns: minmax(0, 1fr) 21rem; }
 }
 @media (max-width: 60rem) { .reward { scroll-margin-top: 4.5rem; } }
 @media (max-width: 40rem) {
   .kinds > li { grid-template-columns: minmax(0, 1fr); }
+  .template { grid-template-columns: minmax(0, 1fr); }
   .kinds > li > .button { justify-self: start; }
   .title > .reward-starts { width: 100%; }
 }

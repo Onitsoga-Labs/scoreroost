@@ -182,7 +182,7 @@ const call = async (who: Person, method: string, path: string, body?: unknown) =
   return { status: res.status, text, body: JSON.parse(text) as any };
 };
 
-const actor: Actor = { user: "user of licenses", workspace: "licenses", role: "owner" };
+const actor: Actor = { user: "owner of licenses", workspace: "licenses", role: "owner" };
 let secret: string;
 let app: NonNullable<Awaited<ReturnType<typeof createApp>>>;
 let open: string;

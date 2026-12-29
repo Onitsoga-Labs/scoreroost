@@ -7,7 +7,7 @@ import { PROOFS } from "../worker/numbers";
 import { useApp } from "./app";
 import { api, isProblem, useAct, useData } from "./api";
 import { SIGN } from "./signs";
-import { Ask, Button, Loaded, Named, Part, State, When, Wrong, count, inKb, useNextLine, useTell } from "./ui";
+import { Ask, Button, Fold, Loaded, Named, Part, State, When, Wrong, count, inKb, useNextLine } from "./ui";
 
 type Said = { result: "counted" | "kept" | "refused"; reason?: string; unusual?: true };
 
@@ -18,7 +18,6 @@ type Said = { result: "counted" | "kept" | "refused"; reason?: string; unusual?:
 export function WaitingScores({ board, named, onCount, onMark }: { board: BoardLine; named: (period: string) => string; onCount: (waits: { of: number; soon: boolean }) => void; onMark: () => void }) {
   const { app, at } = useApp();
   const { manage } = app.may;
-  const tell = useTell();
   const waiting = useData<Waiting>(`${at}/boards/${board.key}/waiting`);
   const of = waiting.data?.of ?? 0;
   const oldest = waiting.data?.list[0];
@@ -44,8 +43,8 @@ export function WaitingScores({ board, named, onCount, onMark }: { board: BoardL
     }
     await waiting.reload();
     setAsked(undefined);
-    tell(words);
-  });
+    return words;
+  }, (words) => words);
   const next = useNextLine("waiting", answer.busy);
   if (!board.proof && !of && !waiting.problem) return null;
   const may = manage && app.status === "live";
@@ -53,7 +52,7 @@ export function WaitingScores({ board, named, onCount, onMark }: { board: BoardL
 
   return (
     <Part id="waiting" sign="waiting" title="Waiting for your server">
-      <p className="quiet">These scores count only after a yes. Your server gets a recording of each round and answers. {may ? "If it was down, you can answer here. " : !manage && `If it was down, an owner or an admin of ${app.workspace.name} can answer here. `}We don't show the recording, and without an answer a score is deleted after {PROOFS.days} days.</p>
+      <p className="quiet">Your server says yes or no to each score. Without an answer, a score is deleted after {PROOFS.days} days.{may ? " If it was down, you can answer here." : !manage && ` If it was down, an owner or an admin of ${app.workspace.name} can answer here.`}</p>
       <Loaded from={waiting} height="6rem">
         {({ list: lines, of }) =>
           lines.length ? (
@@ -86,6 +85,7 @@ export function WaitingScores({ board, named, onCount, onMark }: { board: BoardL
           )
         }
       </Loaded>
+      <Fold title="How this works"><p className="quiet small">Your server gets a recording of each round, and answers. A score counts only after a yes. We don't show the recording.</p></Fold>
       {answer.problem && !asked && <Wrong>{answer.problem.message}</Wrong>}
       {asked && (
         <Ask sign="stop" title="Refuse this score?" yes="Refuse the score" busy={answer.busy} problem={answer.problem} onYes={() => answer.act(asked, false)} onNo={() => (setAsked(undefined), answer.clear())}>

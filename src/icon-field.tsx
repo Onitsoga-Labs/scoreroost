@@ -27,7 +27,7 @@ export default function IconField({ value, file, kind, preview, onChange }: { va
     setCuts(made);
     setWhole(false);
     onChange(value, made.fill);
-  });
+  }, null); // Nothing is sent: the picture shows here.
   const icon = address ?? iconPath(value, kind);
   const own = !!file || pictureIn(value) !== null;
   const words = find.trim().toLowerCase().split(/\s+/);

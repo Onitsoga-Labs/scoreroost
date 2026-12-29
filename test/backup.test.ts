@@ -221,12 +221,12 @@ describe("a restore", () => {
   it("never opens a board to the public again that was closed after the copy", async () => {
     const app = await newApp("private-again");
     const object = appObject(env, app);
-    const two = ["one", "two"].map((key) => ({ ...BOARDS[0]!, key, title: key, public: true }));
-    await object.saveBoards(two, false, room(1e9));
+    const three = ["one", "two", "three"].map((key) => ({ ...BOARDS[0]!, key, title: key, public: true, page: key !== "one" }));
+    await object.saveBoards(three, false, room(1e9));
     await env.BACKUPS.put(`apps/${app.id}/${today()}.jsonl`, (await object.exportPart(null)).lines.join("\n"));
-    await object.saveBoards([{ ...two[0]!, public: false }], false, room(1e9));
+    await object.saveBoards([{ ...three[0]!, public: false }, { ...three[2]!, page: false }], false, room(1e9)); // The last one closes only its own page.
     await restoreApp(env, app, today());
-    expect((await object.boards()).map(({ key, public: open }) => [key, open])).toEqual([["one", false], ["two", true]]);
+    expect((await object.boards()).map(({ key, public: open, page }) => [key, open, !!page])).toEqual([["one", false, false], ["two", true, true], ["three", true, false]]);
   });
 
   it("sends no value and no call that is too large, however much stands now", async () => {

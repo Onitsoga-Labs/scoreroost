@@ -7,7 +7,8 @@ import { api, useAct, useData } from "./api";
 import { goesToo } from "./player-place";
 import { type From, HIDDEN, HIDE, undoing, useUndone } from "./progress";
 import { SIGN } from "./signs";
-import { Ask, Button, Loaded, Named, Part, Pick, State, When, Wrong, useNextLine, useTell } from "./ui";
+import { tell } from "./tell";
+import { Ask, Button, Fold, Loaded, Named, Part, Pick, State, When, Wrong, useNextLine } from "./ui";
 
 const idOf = ({ player, period }: UnusualLine) => `${player} ${period}`;
 
@@ -15,7 +16,6 @@ const idOf = ({ player, period }: UnusualLine) => `${player} ${period}`;
 export function UnusualScores({ board, named, onCount }: { board: BoardLine; named: (period: string) => string; onCount: (count: number) => void }) {
   const { app, at } = useApp();
   const { manage, clear } = app.may;
-  const tell = useTell();
   const marks = useData<Unusual>(`${at}/boards/${board.key}/unusual`);
   useUndone(marks.reload);
   const count = marks.data?.list.length ?? 0;
@@ -28,8 +28,8 @@ export function UnusualScores({ board, named, onCount }: { board: BoardLine; nam
     next.from(marks.data!.list.findIndex((one) => idOf(one) === idOf(line)));
     const said = await api<{ fine: boolean }>(`${at}/boards/${board.key}/unusual/fine`, { method: "POST", body: { player: line.player, period: line.period } });
     await marks.reload();
-    tell(said.fine ? "The mark is gone, and the score stays." : "That mark was gone already.");
-  });
+    return said.fine;
+  }, (fine) => (fine ? "The mark is gone, and the score stays." : "That mark was gone already."));
   const act = useAct(async ({ what, line }: NonNullable<typeof asked>) => {
     const { player, period, hidden_by_you } = line;
     next.from(marks.data!.list.findIndex((one) => idOf(one) === idOf(line)));
@@ -40,18 +40,18 @@ export function UnusualScores({ board, named, onCount }: { board: BoardLine; nam
     } else {
       const put = (from: From) => api(`${at}/players/hidden`, { method: "POST", body: { player, from } });
       await put(from);
-      tell(HIDDEN[from], undoing(() => put(before), () => HIDDEN[before], tell));
+      tell(HIDDEN[from], undoing(() => put(before), () => HIDDEN[before]));
     }
     await marks.reload();
     setAsked(undefined);
-  });
+  }, null);
   const ask = (what: "remove" | "hide", line: UnusualLine) => (act.clear(), setFrom(line.hidden_by_you ? "everyone" : "public"), setAsked({ what, line }));
   const next = useNextLine("unusual", fine.busy || act.busy);
   const score = (line: UnusualLine) => formatScore(line.score, board.shown);
 
   return (
     <Part id="unusual" sign="unusual" title="Unusual scores">
-      <p className="quiet">A score gets a mark when it is much further out than usual on this board. That proves nothing, so look before you decide. Nothing was refused: a marked score counts like any other. Only your studio sees this list.{!(manage && clear) && ` An owner or an admin of ${app.workspace.name} can decide.`}</p>
+      <p className="quiet">These scores are much further out than usual. That proves nothing, so look before you decide.{!(manage && clear) && ` An owner or an admin of ${app.workspace.name} can decide.`}</p>
       <Loaded from={marks} height="6rem">
         {({ list: lines }) =>
           lines.length ? (
@@ -82,6 +82,7 @@ export function UnusualScores({ board, named, onCount }: { board: BoardLine; nam
           )
         }
       </Loaded>
+      <Fold title="What a mark does"><p className="quiet small">Nothing was refused: a marked score counts like any other. Only your studio sees this list.</p></Fold>
       {fine.problem && <Wrong>{fine.problem.message}</Wrong>}
       {asked && (
         <Ask

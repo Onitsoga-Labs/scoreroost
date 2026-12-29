@@ -9,10 +9,11 @@ import { Moment, momentOf, written } from "./boards";
 import { type GiftDraft, Gifts, type Goods, draftsOf, giftWords, readGifts } from "./gift-picker";
 import { useRows } from "./motion";
 import { CheckFirst, Need } from "./privacy";
-import { useNames } from "./reward-kit";
+import { More, useDirty, useNames } from "./reward-kit";
 import { Gone, SaveRow, arrive, usePost } from "./shared";
 import "./items.css";
-import { Ask, Button, Code, Empty, Field, Fresh, Go, Loaded, Meter, Num, Page, Part, Pick, Sign, State, Trouble, When, Wrong, count, useTell, wrongNumber } from "./ui";
+import { Ask, Button, Code, Empty, Field, Fresh, Go, Loaded, Meter, Num, Page, Part, Pick, Sign, State, Trouble, When, Wrong, count, wrongNumber } from "./ui";
+import { SaveRow as Unsaved } from "./unsaved";
 
 /* Gift codes: the batches, a form for one, and new codes, which show once. A code is never read back, because only its hash is kept: worker/app-object/gift-codes.ts. */
 
@@ -33,7 +34,6 @@ export function GiftCodesPage() {
   const goods = useGoods();
   const place = useLocation();
   const rows = useRows<HTMLUListElement>();
-  const tell = useTell();
   const [made, setMade] = useState<{ batch: GiftBatch; codes: string[] }>(); // Only here until the person has them, so nothing may take their place.
   // `key`: one for one press, so that a request that is sent again makes no more codes.
   const [making, setMaking] = useState<{ batch: GiftBatch; key: string }>();
@@ -44,13 +44,13 @@ export function GiftCodesPage() {
     setMade({ batch, codes });
     setMaking(undefined);
     await batches.reload();
-  });
+    return codes.length;
+  }, (made) => `${count(made)} ${made === 1 ? "code is" : "codes are"} made. Save them now.`);
   const remove = useAct(async ({ key, title }: GiftBatch) => {
     await api(`${at}/gift-codes/${key}`, { method: "DELETE" });
     await batches.reload();
     setAsked(undefined);
-    tell(`${title} is deleted, and its codes stopped.`);
-  });
+  }, (_, { title }) => `${title} is deleted, and its codes stopped.`);
   const wait = batches.data && !goods.data ? goods : batches;
   const all = batches.data?.batches ?? [];
   const may = mayBatch(app);
@@ -95,7 +95,7 @@ export function GiftCodesPage() {
             </div>
           ) : (
             <Empty sign="giftCode" title="No gift codes yet">
-              <p className="quiet">Make one code for everyone, or up to {count(GIFT_CODES.a_call)} codes at a time that work once each.</p>
+              <p className="quiet">A thank-you for your newsletter, or a prize at a fair: a player types the code and gets coins or items. Make one code for everyone, or up to {count(GIFT_CODES.a_call)} codes at a time that work once each.</p>
               {may ? (
                 <>
                   <Need of="gift_codes" />
@@ -179,7 +179,6 @@ const plainCode = (text: string) => text.toUpperCase().replace(/[\s-]/g, "");
 function Form({ old, batches, goods }: { old?: GiftBatch; batches: GiftBatch[]; goods: Goods }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const names = useNames(batches, old && { key: old.key, title: old.title }, "Players see it when they use a code.");
   const [shared, setShared] = useState(old?.shared ?? true);
   const [gives, setGives] = useState<GiftDraft[]>(() => draftsOf(old?.gives ?? []));
@@ -201,18 +200,16 @@ function Form({ old, batches, goods }: { old?: GiftBatch; batches: GiftBatch[]; 
   const fits = names.ok && !names.taken && !!gifts && !!end && !wrongEnds && (!starts.trim() || !!begin) && (!shared || (!wrongCode && (!!typed || !!old) && !!most.trim() && !wrongNumber(most, 1, GIFT_CODES.players)));
   const lacks = fits ? "" : names.needs || (names.taken && "Write another key.") || (!fixed && !gives.length && "Add what a player gets.") || (shared && !old && !typed && "Write the code.") || (!ends.trim() && "Write when it ends.") || "One field is not right yet.";
   const back = `/app/${app.id}/gift-codes`;
+  const same = old && { starts: old.starts, from: old.from };
+  const body = { title: names.title, gives: gifts, ...(shared && { most: Number(most), ...(typed && !fixed && { code: typed }) }), from, starts: begin, ...(fixed && same), ends: end };
+  const { dirty, typed: typing } = useDirty(!!old, body);
   const save = useAct(async () => {
-    const same = old && { starts: old.starts, from: old.from };
-    await api(`${at}/gift-codes/${names.key}`, {
-      method: "PUT",
-      body: { title: names.title, gives: gifts, ...(shared && { most: Number(most), ...(typed && !fixed && { code: typed }) }), from, starts: begin, ...(fixed && same), ends: end },
-    });
-    tell(`${names.title} is ${old ? "saved" : "made"}.${!old && !shared ? " Now make its codes." : ""}`);
+    await api(`${at}/gift-codes/${names.key}`, { method: "PUT", body });
     go(`${back}#batch-${names.key}`);
-  });
+  }, () => `${names.title} is ${old ? "saved" : "made"}.${!old && !shared ? " Now make its codes." : ""}`);
   return (
-    <Page logo={<Sign of="giftCode" />} title={old ? `Change ${old.title}` : "New gift code"}>
-      <form className="sheet" onSubmit={(e: FormEvent) => (e.preventDefault(), fits && save.act())}>
+    <Page logo={<Sign of="giftCode" />} title={old ? `Change ${old.title}` : "New gift code"} action={<Go to={back} icon="arrow-left">Gift codes</Go>}>
+      <form className="sheet" onSubmit={(e: FormEvent) => (e.preventDefault(), fits && save.act())} onChange={typing}>
         <div className="stack wide">
           {fixed && <p className="quiet">Players used this already, so only the title{shared ? ", the limit" : ""} and the end can change. It gives {giftWords(goods, old!.gives)}.</p>}
           {!old && (
@@ -235,28 +232,31 @@ function Form({ old, batches, goods }: { old?: GiftBatch; batches: GiftBatch[]; 
             </div>
           )}
           {shared && <Num label="How many players can use it" least={1} most={GIFT_CODES.players} value={most} onChange={setMost} />}
-          {!fixed && (
-            <Pick
-              label="Who can use a code in the game"
-              value={from}
-              onChange={setFrom}
-              options={[
-                { value: "server", label: "Nobody, only your server", about: "Your server sends the code that a player typed." },
-                { value: "signed_in", label: "Players who signed in", about: "The game sends it itself.", disabled: !app.may.manage },
-                { value: "everyone", label: "Everyone, guests too", about: "One person can make many guests and use a code with each.", disabled: !app.may.manage },
-              ]}
-            />
-          )}
-          {!fixed && !app.may.manage && <p className="quiet small">Only an owner or an admin can let the game use codes.</p>}
           <fieldset className="field">
-            <legend>When it works</legend>
-            <p className="hint">In UTC. {old ? "An end in the past stops it now." : "Leave the start empty to begin at once."}</p>
-            <div className="pair top">
-              {!fixed && <Moment label="Starts" value={starts} onChange={setStarts} />}
-              <Moment label="Ends" value={ends} onChange={setEnds} />
-            </div>
+            <legend>Until when it works</legend>
+            <p className="hint">In UTC.{old ? " An end in the past stops it now." : !starts.trim() && " It works at once."}</p>
+            <Moment label="Ends" value={ends} onChange={setEnds} />
             {wrongEnds && <Wrong>{wrongEnds}</Wrong>}
           </fieldset>
+          {!fixed && (
+            <More has="a later start, use from the game" open={!!old?.starts || undefined}>
+              <Pick
+                label="Who can use a code in the game"
+                value={from}
+                onChange={setFrom}
+                options={[
+                  { value: "server", label: "Nobody, only your server", about: "Your server sends the code that a player typed." },
+                  { value: "signed_in", label: "Players who signed in", about: "The game sends it itself.", disabled: !app.may.manage },
+                  { value: "everyone", label: "Everyone, guests too", about: "One person can make many guests and use a code with each.", disabled: !app.may.manage },
+                ]}
+              />
+              {!app.may.manage && <p className="quiet small">Only an owner or an admin can let the game use codes.</p>}
+              <div className="stack tight">
+                <Moment label="Starts" value={starts} onChange={setStarts} />
+                <p className="hint">In UTC. Leave it empty to begin at once.</p>
+              </div>
+            </More>
+          )}
         </div>
         <aside className="reads">
           <h2>What happens</h2>
@@ -267,7 +267,14 @@ function Form({ old, batches, goods }: { old?: GiftBatch; batches: GiftBatch[]; 
               <p className="quiet">{lacks}</p>
             )}
           </div>
-          <SaveRow save={save} disabled={!fits} back={back}>{old ? "Save the batch" : shared ? "Make the gift code" : "Make the batch"}</SaveRow>
+          {old ? (
+            <>
+              {save.problem && <Wrong>{save.problem.message}</Wrong>}
+              <Unsaved dirty={dirty} {...save.button} disabled={!fits}>Save the batch</Unsaved>
+            </>
+          ) : (
+            <SaveRow save={save} disabled={!fits} back={back}>{shared ? "Make the gift code" : "Make the batch"}</SaveRow>
+          )}
         </aside>
       </form>
     </Page>

@@ -48,7 +48,7 @@ it("shows a studio with what the desk can do now, and nothing else", () => {
   for (const text of ["Delete studio", "Make owner", "waits for you", "/ops/developers/scoreroost"]) expect(open, text).not.toContain(text);
 
   // Whether it may send codes to players, and with which address.
-  for (const text of ["Player mail", "Codes by email to players", "Codes share the address of all other mail", "You can give players' codes another address".replace("'", "&#x27;"), "/ops/settings#alerts"]) expect(open, text).toContain(text);
+  for (const text of ["Player mail", "Codes by email to players", "Codes share the address of all other mail", "You can give players' codes another address".replace("'", "&#x27;"), "/ops/settings/mail"]) expect(open, text).toContain(text);
   expect(html(Studio, { ...studio, player_mail_from: "own" })).toContain("Codes have their own address");
   expect(html(Studio, { ...studio, player_mail_from: "none" })).toContain("no code is sent");
   const free = html(Studio, { ...studio, player_mail_free: true });
@@ -129,22 +129,23 @@ it("shows the end of the service with what can be done now, and says UTC", async
   const none: OpsEnding = { last_day: null, over: false, fetch_until: null, may_delete: false, first: "2027-03-31", word: "end the service", mails: { sent: 0, wait: 0, a_day: 200, held: false }, left: { studios: 2, apps: 3 } };
   Object.assign(settings, { months: 24, people: [], more: 0, mail: true, deletes: true }); // One answer serves every read here, also the list of logins that nobody uses.
   Object.assign(settings, { rules: alertRules, defaults: alertRules, waiting: 0 }); // And which alerts come by mail.
-  const page = (more: Partial<OpsEnding> = {}) => html(Settings!, { ...settings, ...none, ...more, ...(!more.last_day && { last_day: null }) });
+  const views = (data: unknown) => ["", "/mail", "/switches", "/end"].map((view) => html(Settings!, data, `/ops/settings${view}`, "/ops/settings/*")).join("");
+  const page = (more: Partial<OpsEnding> = {}) => views({ ...settings, ...none, ...more, ...(!more.last_day && { last_day: null }) });
   const calm = page();
   for (const text of ["End of the service", "Set the last day", "goes on"]) expect(calm, text).toContain(text);
   for (const text of ["Call it off", "waiting.", "Left here"]) expect(calm, text).not.toContain(text);
 
   // Alone, the parts about other people are closed away. The way to the public game list is always there.
-  const alone = html(Settings!, { ...settings, ...none, alone: true });
+  const alone = views({ ...settings, ...none, alone: true });
   for (const text of ["Delete unused logins", "Move studios each day", "Set the last day", "For when other people have a login here"]) expect([calm.includes(text), alone.includes(text)], text).toEqual(text.startsWith("For") ? [false, true] : [true, false]);
   for (const page of [calm, alone]) expect(page).toContain('href="/ops/directory"');
-  expect(html(Settings!, { ...settings, ...none, alone: true, last_day: "2027-03-31" })).toContain("End of the service"); // One that is set stays in sight.
+  expect(views({ ...settings, ...none, alone: true, last_day: "2027-03-31" })).toContain("Move to a later day"); // One that is set stays in sight.
 
   // With Cloudflare's login its list decides. Else people are added, and nobody can register.
-  const theirs = html(Settings!, { ...settings, ...none, cloudflare: { team: "acme.cloudflareaccess.com" } });
+  const theirs = views({ ...settings, ...none, cloudflare: { team: "acme.cloudflareaccess.com" } });
   expect(theirs).toContain("its policy decides who may");
   for (const text of ["Nobody can register", "/ops/developers"]) expect([calm.includes(text), theirs.includes(text)], text).toEqual([true, false]);
-  const wrong = html(Settings!, { ...settings, ...none, cloudflare: { team: null } });
+  const wrong = views({ ...settings, ...none, cloudflare: { team: null } });
   for (const text of ["bun run setup login", "bun run code"]) expect([theirs.includes(text), wrong.includes(text)], text).toEqual([false, true]);
   for (const text of ["by Cloudflare&#x27;s list", "has a login here"]) expect([theirs.includes(text), wrong.includes(text)], text).toEqual([true, false]);
 

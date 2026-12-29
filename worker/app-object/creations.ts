@@ -12,7 +12,7 @@ import { type Board, type Row as BoardRow, plainBoard, read } from "./board";
 import { listDeleted } from "./erase";
 import { friendsMode, onBoardOf } from "./friends";
 import { hasTemplate, tell } from "./inbox";
-import { type By, type Holder, callerNumber, hasShare, mayGame, no, partCall } from "./made";
+import { type By, type Holder, REPEATED, callerNumber, hasShare, mayGame, no, partCall } from "./made";
 import type { Pauses } from "./name-check";
 import { dropEntries } from "./old-periods";
 import { queue } from "./outbox";
@@ -315,7 +315,7 @@ export function setHiddenByMaker(store: Store, who: Who, code: string, hidden: b
     relist(store, player.number);
     return mineNow(store, code);
   };
-  return hidden ? taking(store, who, now, run) : partCall(store, budget, "creations", byOf(who, player.made), now, run);
+  return hidden ? taking(store, who, now, run) : partCall(store, budget, "creations", byOf(who, player.made), now, run, REPEATED);
 }
 
 /* ---- Everybody else ---- */
@@ -387,11 +387,12 @@ export function like(store: Store, who: Who, code: string, liked: boolean, budge
   const has = markOf(store, player.number, code);
   if (!!has?.liked === liked) return { likes: row.likes, liked };
   if (!has && marksFull(store, player)) return no(store, { refused: "creations_full" });
-  return partCall(store, budget, "creations", byOf(who, player.made), now, () => {
+  const run = () => {
     mark(store, player.number, code, "liked = 1");
     store.all("UPDATE creation SET likes = likes + 1 WHERE number = ?", row.number);
     return { likes: row.likes + 1, liked };
-  });
+  };
+  return partCall(store, budget, "creations", byOf(who, player.made), now, run, REPEATED);
 }
 
 /**

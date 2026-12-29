@@ -40,14 +40,14 @@ describe("the part of the settings", () => {
     expect(part(OFF)).toMatch(/players who said yes/);
     expect(locked(part(OFF))).toBe(false);
     const none = part({ ...OFF, choices: [] });
-    expect([none.includes('href="/app/s/w/settings#sign-in"'), locked(none)]).toEqual([true, true]);
+    expect([none.includes('href="/app/s/w/settings/sign-in#steam"'), locked(none)]).toEqual([true, true]);
     app.for_children = true;
     expect(part(OFF)).toMatch(/made for children/);
     expect(locked(part(OFF))).toBe(true);
     app.for_children = false;
     app.test_of = { id: "live" };
     const test = part(OFF);
-    expect([test.includes("test app"), test.includes('href="/app/live/settings#steam"'), test.includes('role="switch"')]).toEqual([true, true, false]);
+    expect([test.includes("test app"), test.includes('href="/app/live/settings/steam"'), test.includes('role="switch"')]).toEqual([true, true, false]);
   });
 
   it("says why it is paused, and what to do", () => {

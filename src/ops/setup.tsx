@@ -3,7 +3,8 @@ import type { OpsLimits, OpsMail, OpsSettings, SetupStep } from "../../worker/co
 import { type CopyLimits, PRODUCTS, type Plan, usualOf } from "../../worker/guard-words";
 import { api, useAct, useData } from "../api";
 import { FIRST, PER, WORDS, amount, withPlan } from "../limit-words";
-import { Button, Icon, Id, Loaded, Page, UnderHead, Wrong, focusIt, useTell } from "../ui";
+import { tell } from "../tell";
+import { Button, Icon, Id, Loaded, Page, UnderHead, Wrong, focusIt } from "../ui";
 import { PlanForm } from "./limits";
 import { JoinList } from "./list";
 import { AlertMail } from "./mail";
@@ -16,18 +17,16 @@ const TITLES: Record<SetupStep, string> = { login: "Sign in with Cloudflare", pl
 export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; reload: () => Promise<void> }) {
   const limits = useData<OpsLimits>("/api/ops/limits");
   const settings = useData<OpsSettings>("/api/ops/settings");
-  const tell = useTell();
   const first = useRef(step); // The keyboard goes along only after a press here.
   const { steps } = it;
   const at = steps.indexOf(step);
-  /** Saves which step comes next, with what the last one asks. */
-  const go = async (more: object = {}) => {
+  /** Saves which step comes next, with what the last one asks. `said`: the message for a step that is not the last. */
+  const go = async (more: object = {}, said?: string) => {
     const next = steps[at + 1] ?? "done";
     await api("/api/ops/settings", { method: "PATCH", body: { ...more, first_setup: next } });
     await Promise.all([reload(), limits.reload(), settings.reload()]);
-    if (next !== "done") return;
-    tell("This copy is set up.");
-    document.getElementById("work")?.focus();
+    if (next === "done") (tell("This copy is set up."), document.getElementById("work")?.focus());
+    else if (said) tell(said);
   };
   const said: Record<SetupStep, ReactNode> = {
     login: <>Skipped. You can <a href="/docs/your-own-copy#button-login">turn it on later</a>.</>,
@@ -55,13 +54,13 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
                       <Loaded from={limits} height="26rem">{(data) => <PlanStep data={data} go={go} />}</Loaded>
                     ) : name === "mail" ? (
                       <>
-                        <p className="quiet">This copy emails you when something breaks and when a spending limit is close or reached. Say who the mail comes from and who gets it, and send yourself a test.</p>
+                        <p className="quiet">Your copy emails you when something breaks, or when a spending limit is close. Pick the sender and your inbox, then send yourself a test.</p>
                         <AlertMail it={it} reload={reload} onward={go} skip={<Skip go={go} />} />
                       </>
                     ) : name === "list" ? (
                       <JoinList skip={<Skip go={go} />} onward={<Skip go={go} main />} />
                     ) : (
-                      <Loaded from={settings} height="26rem">{(now) => <RunByForm now={now} change={go} yes={steps[at + 1] ? "Save and go on" : "Save and finish"} skip={<Skip go={go} />} />}</Loaded>
+                      <Loaded from={settings} height="26rem">{(now) => <RunByForm now={now} change={(to) => go(to, "Your name is saved.")} yes={steps[at + 1] ? "Save and go on" : "Save and finish"} skip={<Skip go={go} />} />}</Loaded>
                     )}
                   </div>
                 )}
@@ -74,9 +73,11 @@ export function Setup({ it, step, reload }: { it: OpsMail; step: SetupStep; relo
   );
 }
 
+type Go = (more?: object, said?: string) => Promise<void>;
+
 /** `main`: nothing is left to do in this step. */
-function Skip({ go, main }: { go: () => Promise<void>; main?: boolean }) {
-  const act = useAct(() => go());
+function Skip({ go, main }: { go: Go; main?: boolean }) {
+  const act = useAct(() => go({}, main ? undefined : "Skipped. You can do it later."), null); // `go` says it.
   return (
     <>
       <Button kind={main ? "main" : "plain"} {...act.button} onClick={act.act}>{main ? "Go on" : "Skip for now"}</Button>
@@ -88,21 +89,21 @@ function Skip({ go, main }: { go: () => Promise<void>; main?: boolean }) {
 /** Cloudflare's login needs a rule in the account of the person, and only they can make it. The next build finds it: scripts/button.ts. */
 const LoginStep = ({ owner, children }: { owner: string; children: ReactNode }) => (
   <>
-    <p className="quiet">Your setup password worked once. After these two steps you sign in with your Cloudflare login, and you need no password here.</p>
-    <p>First, open the applications of Zero Trust at Cloudflare. Create a self-hosted one with a public hostname, and use these values:</p>
+    <p className="quiet">The setup password works only once. Do these two steps, and from then on you sign in with your Cloudflare login.</p>
+    <p><b>1.</b> At Cloudflare, under Zero Trust, add a self-hosted application with a public hostname. Use these values:</p>
     <dl className="asks">
       <div><dt>Address</dt><dd><Id what="the address">{location.host}</Id></dd></div>
       <div><dt>Path</dt><dd><Id what="the path">auth/cloudflare</Id><p className="quiet small">Without this path, Cloudflare blocks your games too.</p></dd></div>
       <div><dt>Policy</dt><dd>Allow, for the email <Id what="the email address">{owner}</Id></dd></div>
     </dl>
-    <p>Then, in your repo, commit a small change, such as a space in <code>README.md</code>. The new build finds the application and turns the login on.</p>
-    <p className="quiet small">The first time, Cloudflare asks for a team name, a plan and a payment method. Its free plan covers 50 people in your whole account. <a href="/docs/your-own-copy#button-login">All the steps</a></p>
+    <p><b>2.</b> Commit any small change to your repo, such as a space in <code>README.md</code>. Cloudflare builds your copy again, and the login is on.</p>
+    <p className="quiet small">The first time, Cloudflare asks for a team name, a plan and a payment method. The free plan covers 50 people across your whole account. <a href="/docs/your-own-copy#button-login">All the steps</a></p>
     <div className="row"><a className="button main" href="https://dash.cloudflare.com/?to=/:account/one/access-controls/apps" target="_blank" rel="noreferrer">Open Cloudflare</a>{children}</div>
   </>
 );
 
-function PlanStep({ data, go }: { data: OpsLimits; go: () => Promise<void> }) {
-  const save = async (next: CopyLimits) => void (await api("/api/ops/limits", { method: "PUT", body: next }));
+function PlanStep({ data, go }: { data: OpsLimits; go: Go }) {
+  const save = async (next: CopyLimits) => (await api("/api/ops/limits", { method: "PUT", body: next }), tell("The plan is saved."));
   return (
     <PlanForm data={data} save={save} onward={go} skip={<Skip go={go} />}>
       {(plan) => <Gives settings={data.settings} plan={plan} />}
@@ -115,14 +116,14 @@ function Gives({ settings, plan }: { settings: CopyLimits; plan: Plan }) {
   const { copy } = withPlan(settings, plan).next;
   return (
     <div className="stack tight">
-      <p>These limits then hold for the whole copy:</p>
+      <p>This copy then stops at these limits:</p>
       <dl className="asks">
         {FIRST.map((product) => {
           const n = copy[product] === undefined ? usualOf(product, plan) : copy[product];
           return <div key={product}><dt>{WORDS[product].name}</dt><dd>{n === null ? "no limit" : `${amount(product, n)}${PER[PRODUCTS[product].per[plan]]}`}</dd></div>;
         })}
       </dl>
-      <p className="quiet small">ScoreRoost refuses new scores and calls close to one of them, but it <a href="/docs/cost#not">can't stop every cost</a>. You can change every number later, under Spending limits.</p>
+      <p className="quiet small">Close to a limit, ScoreRoost refuses new scores and calls. It <a href="/docs/cost#not">can't stop every cost</a>. You can change every number later, under Spending limits.</p>
     </div>
   );
 }

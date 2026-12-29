@@ -6,7 +6,7 @@ import { Words } from "./app";
 import "./rooms.css";
 import { usePaged } from "./shared";
 import { useStudio } from "./shell";
-import { Empty, Loaded, Page, Pick, When } from "./ui";
+import { Empty, Fold, Loaded, Page, Pick, When } from "./ui";
 
 /* Who changed what in the open studio, in words. worker/changes.ts reads the lines. */
 
@@ -167,6 +167,20 @@ export const SAYS: Record<string, (on: string | null) => string> = {
 /** A line that is newer than this page still shows, by its own name. */
 export const wordsOf = ({ what, on }: Pick<ChangeLine, "what" | "on">) => (Object.hasOwn(SAYS, what) ? SAYS[what]!(on) : what);
 
+/** How many things one save of a setup changed. A long one is counted, and opens to its words. What an agent's person agreed to is never folded away. */
+export const manyOf = ({ what, on }: Pick<ChangeLine, "what" | "on">) =>
+  what !== "setup.save" || !on || on.includes("!") ? 0 : on.split(" ").reduce((sum, part) => sum + (part.startsWith("…") ? Number(part.slice(1)) : 1), 0);
+
+function What({ line }: { line: ChangeLine }) {
+  const many = manyOf(line);
+  const words = (
+    <span className="long">
+      <Words>{wordsOf(line)}</Words>
+    </span>
+  );
+  return many > 6 ? <Fold title={`${many} changes in one save`}>{words}</Fold> : words;
+}
+
 /** Who did it. The name of an agent is what it calls itself. */
 function Who({ line: { by, who, you, agent } }: { line: ChangeLine }) {
   if (by === "scoreroost") return <>ScoreRoost</>;
@@ -189,7 +203,7 @@ export function ChangesPage() {
       </Page>
     );
   return (
-    <Page title="Changes" about={`Who changed the apps, keys and people of this studio in the last 12 months.${where ? ` ${where}` : ""}`}>
+    <Page title="Changes" about={`Who changed apps, keys and people in the last 12 months.${where ? ` ${where}` : ""}`}>
       <List key={`${at} ${app}`} at={at} app={app} onApp={(id) => setQuery(id ? { app: id } : {}, { replace: true })} />
     </Page>
   );
@@ -223,8 +237,8 @@ function List({ at, app, onApp }: { at: string; app: string; onApp: (id: string)
                   {lines.map((line) => (
                     <tr key={line.id}>
                       <td data-name="When"><When time={line.time} /></td>
-                      <td data-name="Who"><Who line={line} /></td>
-                      <td data-name="What"><span className="long"><Words>{wordsOf(line)}</Words></span></td>
+                      <td data-name="Who"><div><Who line={line} /></div></td>
+                      <td data-name="What"><What line={line} /></td>
                       <td data-name="App">{line.app ? <span className="long">{line.app.name ?? "an app that is gone"}</span> : <span className="quiet">the studio</span>}</td>
                     </tr>
                   ))}

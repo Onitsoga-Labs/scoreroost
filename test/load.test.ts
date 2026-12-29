@@ -11,7 +11,7 @@ const send = (url: string, init: RequestInit) => exports.default.fetch(url, init
 describe("the load test", () => {
   it("sends what it says, one by one and in batches, and its totals are those of the board", async () => {
     await madeStudio("load");
-    const actor = { user: "u", workspace: "load", role: "owner" } as const;
+    const actor = { user: "owner of load", workspace: "load", role: "owner" } as const;
     const secret = await secretFor(actor, (await createApp(env.DB, actor, "Load"))!);
     const run = async (...more: string[]) => {
       const said: string[] = [];

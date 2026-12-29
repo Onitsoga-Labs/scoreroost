@@ -1,18 +1,79 @@
 import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { DAY, HOUR, MINUTE } from "../worker/app-object/day";
 import { callDid, callWanted } from "../worker/call-words";
 import type { BoardLine, EventLine, EventList, Listed, LogDay, NotListed } from "../worker/contract";
-import { Sample, SendAction, Words, useApp, useFirst, why } from "./app";
+import type { Reason } from "../worker/reasons";
+import { Sample, SendAction, Words, short, useApp, useFirst, why } from "./app";
 import { useData } from "./api";
 import { lasts } from "./clock";
 import { ExportButton } from "./copies";
 import "./live.css";
 import { useRows } from "./motion";
 import { windowWords } from "./player-place";
-import { Button, Code, Empty, Field, Go, Loaded, Named, Page, Pick, State, When, count } from "./ui";
+import { Button, Code, Empty, Field, Fold, Go, Loaded, Named, Page, Pick, State, When, addTo, count } from "./ui";
 
 /** Each reason why something of this event was refused. Its other boards may have counted it. */
 export const codesOf = ({ refused, scores, name_refused }: EventLine) => (refused ? [refused] : [...scores.flatMap(({ result, reason }) => (result === "refused" ? [reason ?? ""] : [])), ...(name_refused ? [name_refused] : [])]);
+
+/** What a refusal is, in a few words. The sentence of the API says more, and the code stays beside it for a search. */
+const TITLES: Partial<Record<Reason, string>> = {
+  unknown_board: "no board has this key",
+  version_missing: "the version is missing",
+  tiebreak_missing: "the second number is missing",
+  bad_period: "the period is named wrong",
+  too_old: "older than 7 days",
+  in_the_future: "its time is in the future",
+  deleted: "the player was deleted",
+  over_budget: "a spending limit is reached",
+  half_used: "today's share is used up",
+  not_open_yet: "the period hadn't started",
+  closed: "the period was over",
+  not_recent: "too old for this board",
+  archived: "the board is closed",
+  total_too_large: "the total would be too large",
+  out_of_range: "outside the scores that this board takes",
+  run_missing: "the run code is missing",
+  run_used: "the run code was used, or doesn't fit",
+  signature_missing: "the signature is missing",
+  signature_wrong: "the signature doesn't fit",
+  proof_missing: "the proof is missing",
+  too_fast: "too fast for this board",
+  names_off: "player names are off",
+  bad_name: "this name can't be used",
+  player_name_taken: "the name is taken",
+  name_stopped: "names are blocked for this player",
+  name_too_soon: "too soon for another name",
+  player_restricted: "this player's data is only kept",
+  feedback_off: "messages from players are off",
+  feedback_stopped: "you stopped messages of this player",
+  bad_feedback: "contact details or a link in it",
+  too_much_feedback: "too many messages from this player",
+  feedback_full: "too many messages are waiting",
+  unknown_action: "the game can't send this action",
+  unknown_currency: "no currency has this key",
+  unknown_item: "no item has this key",
+  unknown_goal: "no achievement or quest has this key",
+  unknown_streak: "no streak has this key",
+  unknown_counter: "no counter has this key",
+  not_enough_items: "the player has too few of it",
+  wrong_gift_code: "the gift code doesn't work",
+  gift_code_had: "the player used a code of this batch before",
+  gift_code_tries: "too many wrong gift codes today",
+  tournament_full: "all places are taken",
+  item_full: "the player has the most of it already",
+  not_enough: "the player doesn't have enough",
+  teams_off: "teams are off",
+  no_team: "no team has this id",
+  team_full: "the team is full",
+  in_another_team: "the player is in another team",
+};
+export const titleOf = (code: string) => TITLES[code as Reason];
+const because = (code: string) => (titleOf(code) ? `: ${titleOf(code)}` : "");
+/** Refusals that are no fault: a rule of the app did its work, and nothing in the code has to change. */
+const EXPECTED = new Set<string>(["closed", "not_recent", "deleted", "too_fast", "bad_name", "player_name_taken", "name_stopped", "name_too_soon", "player_restricted", "feedback_stopped", "bad_feedback", "too_much_feedback", "item_full", "not_enough", "not_enough_items", "wrong_gift_code", "gift_code_had", "gift_code_tries", "tournament_full", "team_full"] satisfies Reason[]);
+export const isExpected = (code: string) => EXPECTED.has(code);
+const refusedIs = (code: string) => (isExpected(code) ? "none" : "bad");
 
 /** The log keeps 100 events that every board took, apart from them 100 with a refusal, and 100 calls that are no event: worker/app-object/log.ts. */
 export const MOST_KEPT = 100;
@@ -94,7 +155,7 @@ export function DayCount({ today, refused, text, lines }: { today: LogDay; refus
               <li key={one.reason}>
                 <b className="mono">{count(without(one))}</b>
                 <div className="stack tight">
-                  <p><code>{one.reason}</code></p>
+                  <p><b className="cap">{titleOf(one.reason) ?? "refused"}</b> <code className="quiet small">{one.reason}</code></p>
                   <p className="quiet"><Words>{why(one.reason)}</Words></p>
                   <p className="quiet small">{noLine(one.why)}</p>
                 </div>
@@ -116,24 +177,27 @@ export const reasonsOf = ({ refused }: LogDay, text: string) => {
 export const nobodyOf = ({ gone, call, refused }: EventLine) => (gone ? "deleted player" : call && !refused ? "no player named" : "player not kept");
 
 /** What one event did, one short part for each kind. For a line that is no link, a search and a screen reader. */
-export function partsOf({ refused, board, scores, actions, call, n, gone, name_refused }: EventLine): { is: "good" | "none" | "bad"; text: string }[] {
-  if (call) return refused ? [{ is: "bad", text: `refused to ${callWanted(call)}: ${refused}` }] : [{ is: "good", text: callDid(call, n) }];
-  if (refused) return [{ is: "bad", text: `refused${board ? ` on ${board}` : ""}: ${refused}` }];
-  const name = name_refused ? [{ is: "bad" as const, text: `refused the name: ${name_refused}` }] : [];
-  const on = (result: string) => scores.filter((one) => one.result === result).map((one) => one.board).join(", ");
+type Did = { is: "good" | "none" | "bad"; text: string; code?: string };
+export function partsOf({ refused, board, scores, actions, call, n, gone, name_refused }: EventLine): Did[] {
+  const no = (said: string, code: string): Did => ({ is: refusedIs(code), text: `${said}${because(code)}`, code });
+  if (call) return refused ? [no(`refused to ${callWanted(call)}`, refused)] : [{ is: "good", text: callDid(call, n) }];
+  if (refused) return [no(`refused${board ? ` on ${board}` : ""}`, refused)];
+  const on = (result: string) => scores.filter((one) => one.result === result).map((one) => one.board);
+  const named = (boards: string[]) => (boards.length > 2 ? `${boards.length} boards` : boards.join(" and "));
+  const [counted, older] = [on("counted"), on("kept")];
   return [
-    ...scores.flatMap(({ board, result, reason }) => (result === "refused" ? [{ is: "bad" as const, text: `refused on ${board}: ${reason}` }] : [])),
-    ...(on("counted") ? [{ is: "good" as const, text: `counted on ${on("counted")}` }] : []),
-    ...(on("kept") ? [{ is: "none" as const, text: `kept the older result on ${on("kept")}` }] : []),
+    ...scores.flatMap(({ board, result, reason }) => (result === "refused" ? [no(`refused on ${board}`, reason ?? "")] : [])),
+    ...(counted.length ? [{ is: "good" as const, text: `counted on ${named(counted)}` }] : []),
+    ...(older.length ? [{ is: "none" as const, text: `kept the older result on ${named(older)}` }] : []),
     ...(actions.length ? [{ is: "good" as const, text: `did ${actions.map(({ name, amount }) => (amount !== undefined && amount !== 1 ? `${name} (${count(amount)})` : name)).join(", ")}` }] : []),
-    ...name,
-    ...(gone && !on("refused") && !name_refused ? [{ is: "none" as const, text: "only the time is left" }] : []),
+    ...(name_refused ? [no("refused the name", name_refused)] : []),
+    ...(gone && !on("refused").length && !name_refused ? [{ is: "none" as const, text: "only the time is left" }] : []),
   ];
 }
 /** Whether an event has these letters in its player, a board, an action, a reason or the words of its call. */
 export function fits(event: EventLine, text: string) {
   const typed = text.trim().toLowerCase();
-  return [event.player ?? nobodyOf(event), event.label ?? "", ...(event.call ? [callDid(event.call, event.n), callWanted(event.call)] : []), event.board ?? "", ...event.scores.map(({ board }) => board), ...event.actions.map(({ name }) => name), ...codesOf(event)].some((one) => one.toLowerCase().includes(typed));
+  return [event.player ?? nobodyOf(event), event.label ?? "", ...(event.call ? [callDid(event.call, event.n), callWanted(event.call)] : []), event.board ?? "", ...event.scores.map(({ board }) => board), ...event.actions.map(({ name }) => name), ...codesOf(event).flatMap((code) => [code, titleOf(code) ?? ""])].some((one) => one.toLowerCase().includes(typed));
 }
 
 /** How many letters to change, add or take away until two words are the same. */
@@ -225,10 +289,10 @@ export function Events() {
     );
   };
   return (
-    <Page title="Events" action={<Button icon={live ? "minus-circle" : "arrows-clockwise"} onClick={() => (setLive(!live), live || read.reload())}>{live ? "Hold still" : "Follow again"}</Button>}>
+    <Page title="Events" about="What your server sent, the newest first. Open a line to see all of it." action={<Button icon={live ? "minus-circle" : "arrows-clockwise"} onClick={() => (setLive(!live), live || read.reload())}>{live ? "Hold still" : "Follow again"}</Button>}>
       <div className="sift">
-        <Field label="Find in these events" hideLabel placeholder="Player, board, action or reason" type="search" autoComplete="off" spellCheck={false} value={text} onChange={type} />
-        <Pick label="Which days" hideLabel value={days} onChange={(days) => look({ days })} options={[{ value: "today", label: "Today" }, { value: "all", label: "Last days" }]} />
+        <Field label="Find in these events" hideLabel placeholder="Find a player, board or action" type="search" autoComplete="off" spellCheck={false} value={text} onChange={type} />
+        <Pick label="Which days" hideLabel value={days} onChange={(days) => look({ days })} options={[{ value: "today", label: "Today" }, { value: "all", label: "Last 7 days" }]} />
         <Pick label="Which events" hideLabel value={show} onChange={(show) => look({ show })} options={[{ value: "all", label: "All" }, { value: "refused", label: "Refused", sign: "stop" }]} />
       </div>
       <Loaded from={read} height="24rem">
@@ -237,12 +301,14 @@ export function Events() {
           const events = days === "today" ? kept.filter(({ received_at }) => received_at.startsWith(day)) : kept;
           return kept.length || (days === "today" && (app.last_event_at || today?.events.n || today?.refused.length)) ? (
             <>
-              {days === "all" ? <p className="quiet small">Up to 7 days back. <Reach events={events} />{sentByGame(app.boards) && ` ${FROM_SERVER}`}</p>
-              : today ? <DayCount today={today} refused={show === "refused"} text={text} lines={events.filter(wanted)} />
-              : <p className="quiet">{testDay(day)}</p>}
+              {days === "today" && (today ? <DayCount today={today} refused={show === "refused"} text={text} lines={events.filter(wanted)} /> : <p className="quiet">{testDay(day)}</p>)}
               <List key={days} all={events} wanted={wanted} filter={show === "all" && !text.trim() ? "" : `${show} ${text.trim()}`} live={live}>
                 {none(events, today)}
               </List>
+              <Fold title="What is in this list, and for how long">
+                {events.length > 0 && <p className="quiet"><Reach events={events} />{sentByGame(app.boards) && ` ${FROM_SERVER}`}</p>}
+                <About />
+              </Fold>
             </>
           ) : (
             <Empty sign="event" title={app.last_event_at ? "No event from your server in the log" : "No event yet"}>
@@ -269,20 +335,21 @@ export function Events() {
           <div>
             <ExportButton href={`${at}/events/csv`}>Save the last events as CSV</ExportButton>
           </div>
-          <p className="quiet small">This is no history. The file has every line that we still keep, for up to 7 days, also when you look at today only. It holds your player ids, so keep it safe.</p>
+          <p className="quiet small">Every line of the last 7 days that we still keep, also when you look at today only. It holds your player ids, so keep it safe.</p>
         </div>
       )}
-      <details>
-        <summary>What stands here, and for how long</summary>
-        <p className="quiet">The last {MOST_KEPT} events that counted, the last {MOST_KEPT} refused ones and the last {MOST_KEPT} other calls, for up to 7 days. An event that only some of its boards refused is with the refused ones.</p>
-        <p className="quiet">Other calls are what your server or a person on these pages did beside sending events, such as an import, a new look or a gift of points. Each counts as an event of the day, and an import counts once for each result or player in it.</p>
-        <p className="quiet">Something that was refused as a whole has no player here. After you delete a player, their lines stay for the rest of the 7 days without them: only when each one came, and what was refused.</p>
-        <p className="quiet">Not here: the same event sent twice, a question about a player or a team that isn't there, a request with a mistake in its form, and what a spending limit stopped. Scores and actions that the game sends itself aren't here either, so that many of them can't push out the events of your server.</p>
-        <p className="quiet">New events show within a few seconds. If you don't touch this page for 10 minutes, it looks for them once a minute until you're back.</p>
-      </details>
     </Page>
   );
 }
+const About = () => (
+  <>
+    <p className="quiet">The last {MOST_KEPT} events that counted, the last {MOST_KEPT} refused ones and the last {MOST_KEPT} other calls, for up to 7 days. An event that only some of its boards refused is with the refused ones.</p>
+    <p className="quiet">Other calls are what your server or a person on these pages did beside sending events, such as an import, a new look or a gift of points. Each counts as an event of the day, and an import counts once for each result or player in it.</p>
+    <p className="quiet">Something that was refused as a whole has no player here. After you delete a player, their lines stay for the rest of the 7 days without them: only when each one came, and what was refused.</p>
+    <p className="quiet">Not here: the same event sent twice, a question about a player or a team that isn't there, a request with a mistake in its form, and what a spending limit stopped. Scores and actions that the game sends itself aren't here either, so that many of them can't push out the events of your server.</p>
+    <p className="quiet">New events show within a few seconds. If you don't touch this page for 10 minutes, it looks for them once a minute until you're back.</p>
+  </>
+);
 /** On a test app: the counts go by the real day, so only the lines are known here. */
 const NoLine = () => (
   <Empty sign="event" title="No refused event has a line">
@@ -296,9 +363,24 @@ const NoneFits = ({ events, children }: { events: EventLine[]; children: ReactNo
   </Empty>
 );
 
+/** Under which heading a line goes: `now` is when the list was read, so that no line changes its place by itself. */
+export function groupOf(time: string, now: number) {
+  const age = now - Date.parse(time);
+  if (age < MINUTE) return "In the last minute";
+  if (age < HOUR) return "In the last hour";
+  const day = (at: number) => new Date(at).toISOString().slice(0, 10);
+  return time.startsWith(day(now)) ? "Earlier today" : time.startsWith(day(now - DAY)) ? "Yesterday" : short(time.slice(0, 10));
+}
+const FIRST = 25;
+
 /** The lines. While the person reads, new ones wait behind a button, so that nothing moves away under the pointer, the keyboard or the eye. */
 function List({ all, wanted, filter, live, children }: { all: EventLine[]; wanted: (event: EventLine) => boolean; filter: string; live: boolean; children: ReactNode }) {
-  const [shown, setShown] = useState(all);
+  const { app } = useApp();
+  const now = () => Date.now() + (app.ahead ?? 0);
+  const [{ lines: shown, at }, setRead] = useState(() => ({ lines: all, at: now() }));
+  const setShown = (lines: EventLine[]) => setRead({ lines, at: now() });
+  const [more, setMore] = useState({ of: filter, n: FIRST });
+  const most = more.of === filter ? more.n : FIRST; // Another filter begins at the top again.
   const list = useRows<HTMLUListElement>();
   const reads = () => {
     const it = list.current;
@@ -336,10 +418,20 @@ function List({ all, wanted, filter, live, children }: { all: EventLine[]; wante
       </div>
       {lines.length ? (
         <ul ref={list} tabIndex={-1} aria-label="Events, the newest first">
-          {lines.map((event) => <Line key={event.id} event={event} />)}
+          {lines.slice(0, most).flatMap((event, i, part) => {
+            const group = groupOf(event.received_at, at);
+            const line = <Line key={event.id} event={event} />;
+            return i && group === groupOf(part[i - 1]!.received_at, at) ? [line] : [<li key={group} className="feed-when"><h2>{group}</h2></li>, line];
+          })}
         </ul>
       ) : (
         children
+      )}
+      {lines.length > most && (
+        <div className="feed-more">
+          <Button onClick={() => addTo(list.current, () => setMore({ of: filter, n: most + 2 * FIRST }))}>Show more</Button>
+          <span className="quiet small">{most} of {lines.length} lines</span>
+        </div>
       )}
     </div>
   );
@@ -352,9 +444,14 @@ function Line({ event }: { event: EventLine }) {
     <li>
       <details onToggle={(e) => setOpen(e.currentTarget.open)}>
         <summary>
-          <span className="quiet"><When time={event.received_at} ahead={app.ahead} /></span>
           {event.player === null ? <span className="quiet">{nobodyOf(event)}</span> : event.name ? <b className="long"><Named name={event.name} tag={event.tag} label={event.label!} /></b> : <b className="mono long">{event.player}</b>}
-          <span className="did">{partsOf(event).map(({ is, text }) => <State key={text} is={is}><span>{text}</span></State>)}</span>
+          <span className="did">
+            {partsOf(event).map(({ is, text, code }, i) => {
+              const said = <span key={text}>{text}{code && <> <code className="quiet">{code}</code></>}</span>;
+              return i && is !== "bad" ? said : <State key={text} is={is}>{said}</State>;
+            })}
+          </span>
+          <span className="quiet small"><When time={event.received_at} ahead={app.ahead} /></span>
         </summary>
         {open && <Whole event={event} />}
       </details>
@@ -418,12 +515,12 @@ export function Did({ event }: { event: EventLine }) {
   );
 }
 
-/** The code, for the search in a log. Then what to do. */
+/** What was wrong, with the code for the search in a log. Then what to do. */
 function Refused({ code, board, said, whole }: { code: string; board: string | null; said: string; whole?: boolean }) {
   const { app } = useApp();
   return (
     <div>
-      <State is="bad">{said}: <code>{code}</code></State>
+      <State is={refusedIs(code)}><span>{said}{because(code)} <code className="quiet small">{code}</code></span></State>
       <p className="quiet small"><Words>{fixOf(code, board, app.boards).say ?? `${whole && board ? `Board \`${board}\`. ` : ""}${why(code)}`}</Words></p>
     </div>
   );

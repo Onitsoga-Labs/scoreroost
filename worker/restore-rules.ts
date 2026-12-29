@@ -65,14 +65,14 @@ export function restoreRules(children = false, since = 0, hash: (id: string) => 
   };
 
   // A board comes back public only when it is public now. One with `unchecked` comes back open only when games may write to it now.
-  // So a board that is not there now comes back closed, and one that lost the mark too.
+  // So a board that is not there now comes back closed, and one that lost the mark too. Its own page stays off when it is off now.
   let boards = 0;
   // What it sends to Steam comes back only when it goes to the same leaderboard now: everybody sees it there.
   // And one that needs signatures or a yes now still needs them, where the game writes to it in the copy too. An app for children has no proofs and no marks on unusual scores.
   const [open, games, signed, proof, atSteam] = [new Set<string>(), new Set<string>(), new Set<string>(), new Set<string>(), new Map<string, number>()];
   // How many old periods stay is the setting of now: what was deleted on purpose goes again, and what a copy would delete stays. Only where the board had the same periods.
   const keeps = new Map<string, Board["board"]>();
-  type Board = { board: { key: string; period?: string; one_period?: boolean; keep_periods?: number | null; public?: boolean; unchecked?: boolean; signed?: boolean; proof?: boolean; unusual?: number | null; archived?: boolean; steam?: number | null } };
+  type Board = { board: { key: string; period?: string; one_period?: boolean; keep_periods?: number | null; public?: boolean; page?: boolean; unchecked?: boolean; signed?: boolean; proof?: boolean; unusual?: number | null; archived?: boolean; steam?: number | null } };
   const board: Rule = {
     starts: '{"board":',
     see: (line) => {
@@ -89,7 +89,7 @@ export function restoreRules(children = false, since = 0, hash: (id: string) => 
       const { board } = JSON.parse(line) as Board;
       const now = keeps.get(board.key);
       const same = now?.period === board.period && !now?.one_period === !board.one_period;
-      return [JSON.stringify({ board: { ...board, ...(now && same && (now.keep_periods ?? null) !== (board.keep_periods ?? null) && { keep_periods: now.keep_periods ?? null }), public: !!board.public && open.has(board.key), ...(board.steam && atSteam.get(board.key) !== board.steam && { steam: null }), ...(board.unchecked && signed.has(board.key) && { signed: true }), ...(children && board.unusual && { unusual: null }), ...(children ? board.proof && { proof: false } : board.unchecked && proof.has(board.key) && { proof: true }), ...(board.unchecked && !games.has(board.key) && { archived: true }) } })];
+      return [JSON.stringify({ board: { ...board, ...(now && same && (now.keep_periods ?? null) !== (board.keep_periods ?? null) && { keep_periods: now.keep_periods ?? null }), public: !!board.public && open.has(board.key), ...(now && !now.page && board.page && { page: false }), ...(board.steam && atSteam.get(board.key) !== board.steam && { steam: null }), ...(board.unchecked && signed.has(board.key) && { signed: true }), ...(children && board.unusual && { unusual: null }), ...(children ? board.proof && { proof: false } : board.unchecked && proof.has(board.key) && { proof: true }), ...(board.unchecked && !games.has(board.key) && { archived: true }) } })];
     },
   };
 

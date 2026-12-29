@@ -5,7 +5,7 @@ import { signInAfter, signInChanges } from "./app-object/sign-in-setup";
 import { placeHash } from "./auth";
 import type { KeyHint } from "./contract";
 import { TIMES, TIME_NAMES, type Time } from "./end-dates";
-import { type Role, TAKES_NEW } from "./gate";
+import { type Role, TAKES_NEW, still } from "./gate";
 import { type Room, guards, judge, roomOf } from "./guard";
 import { midnight, takeOne } from "./limit";
 import { OWN, drawingAt } from "./looks";
@@ -313,19 +313,23 @@ export function hintOf({ created, last_used }: { created: number; last_used: num
 export const keysOf = async (db: D1Database, app: App) =>
   (await db.prepare(`SELECT name, prefix, kind, created, last_used, revoked, ${WORKS} AS works FROM api_key WHERE app = ? ORDER BY created`).bind(Date.now(), app.id).all<Key>()).results.map((key) => ({ ...key, works: !!key.works, ...(key.works && hintOf(key)) }));
 
-/** Registers a key by its hash. The key was made on the developer's machine, and we never see it before its first use. */
+/** Whether this person may still make keys. Asked after an insert that wrote nothing, for the right reason. */
+export const mayStill = async (db: D1Database, { user, workspace }: Actor) => !!(await db.prepare(`SELECT ${still("manage")} AS may`).bind(user, workspace).first<number>("may"));
+
+/** Registers a key by its hash. The key was made on the developer's machine, and we never see it before its first use. The insert asks for the role again: somebody who was removed meanwhile must leave no key behind. */
 export async function addKey(db: D1Database, actor: Actor, app: App, key: { name: string; prefix: string; hash: string; kind?: SecretKind }) {
   const { kind = "full" } = key;
   const [added] = await db.batch([
     db
       .prepare(
-        `INSERT INTO api_key (hash, app, prefix, name, kind, created_by, created) SELECT ?, ?, ?, ?, ?, ?, ?
-         WHERE (SELECT count(*) FROM api_key WHERE app = ? AND revoked IS NULL) < ? ON CONFLICT DO NOTHING`,
+        `INSERT INTO api_key (hash, app, prefix, name, kind, created_by, created) SELECT ?3, ?4, ?5, ?6, ?7, ?1, ?8
+         WHERE ${still("manage")} AND (SELECT count(*) FROM api_key WHERE app = ?4 AND revoked IS NULL) < ?9 ON CONFLICT DO NOTHING`,
       )
-      .bind(key.hash, app.id, key.prefix, key.name, kind, actor.user, Date.now(), app.id, MOST_KEYS),
+      .bind(actor.user, actor.workspace, key.hash, app.id, key.prefix, key.name, kind, Date.now(), MOST_KEYS),
     trail(db, actor, `key.add ${kind}`, app.id),
   ]);
   if (added!.meta.changes) return { name: key.name, prefix: key.prefix, kind, fresh: true };
+  if (!(await mayStill(db, actor))) return "not_allowed";
   // The same call again, after a lost answer, is fine. It keeps its first name and its first kind. A key that another app has, or that was revoked, is not.
   const mine = await db.prepare("SELECT name, prefix, kind FROM api_key WHERE hash = ? AND app = ? AND revoked IS NULL").bind(key.hash, app.id).first<{ name: string; prefix: string; kind: SecretKind }>();
   if (mine) return { ...mine, fresh: false };
@@ -339,18 +343,19 @@ export async function addKey(db: D1Database, actor: Actor, app: App, key: { name
  */
 export async function rotateKey(db: D1Database, actor: Actor, app: App, key: { name: string; prefix: string; new_prefix: string; hash: string; overlap: boolean }) {
   const now = Date.now();
-  const old = "app = ? AND name = ? AND prefix = ? AND revoked IS NULL";
   const [added] = await db.batch([
     db
       .prepare(
-        `INSERT INTO api_key (hash, app, prefix, name, kind, created_by, created) SELECT ?, app, ?, name, kind, ?, ? FROM api_key
-         WHERE ${old} AND NOT EXISTS (SELECT 1 FROM api_key WHERE app = ? AND prefix = ?) AND (NOT ? OR (SELECT count(*) FROM api_key WHERE app = ? AND ${WORKS}) < ?) LIMIT 1 ON CONFLICT DO NOTHING`,
+        `INSERT INTO api_key (hash, app, prefix, name, kind, created_by, created) SELECT ?3, app, ?4, name, kind, ?1, ?5 FROM api_key
+         WHERE app = ?6 AND name = ?7 AND prefix = ?8 AND revoked IS NULL AND ${still("manage")} AND NOT EXISTS (SELECT 1 FROM api_key WHERE app = ?6 AND prefix = ?4)
+           AND (NOT ?9 OR (SELECT count(*) FROM api_key WHERE app = ?6 AND ${WORKS}5) < ?10) LIMIT 1 ON CONFLICT DO NOTHING`,
       )
-      .bind(key.hash, key.new_prefix, actor.user, now, app.id, key.name, key.prefix, app.id, key.new_prefix, key.overlap ? 1 : 0, app.id, now, 2 * MOST_KEYS),
+      .bind(actor.user, actor.workspace, key.hash, key.new_prefix, now, app.id, key.name, key.prefix, key.overlap ? 1 : 0, 2 * MOST_KEYS),
     // Only when the line before made the new key. Else a call that fails would leave the app with none.
-    db.prepare(`UPDATE api_key SET revoked = ? WHERE changes() > 0 AND ${old}`).bind(now + (key.overlap ? OVERLAP : 0), app.id, key.name, key.prefix),
+    db.prepare(`UPDATE api_key SET revoked = ? WHERE changes() > 0 AND app = ? AND name = ? AND prefix = ? AND revoked IS NULL`).bind(now + (key.overlap ? OVERLAP : 0), app.id, key.name, key.prefix),
     trail(db, actor, "key.rotate", app.id),
   ]);
+  if (!added!.meta.changes && !(await mayStill(db, actor))) return "not_allowed";
   const line = (which: string, ...values: string[]) => db.prepare(`SELECT revoked FROM api_key WHERE app = ? AND name = ? AND ${which}`).bind(app.id, key.name, ...values).first<{ revoked: number | null }>();
   const [before, after] = [await line("prefix = ?", key.prefix), await line("hash = ? AND prefix = ? AND revoked IS NULL", key.hash, key.new_prefix)];
   const ends = !!before?.revoked && before.revoked > now;

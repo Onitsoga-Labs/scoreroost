@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import type { WordingState } from "../worker/contract";
 import { WORDING } from "../worker/numbers";
 import { useAct } from "./api";
-import { Ask, Button, Field, State, Wrong, count, useTell, wrongNumber } from "./ui";
+import { Ask, Button, Field, State, Wrong, count, wrongNumber } from "./ui";
+import { SaveRow } from "./unsaved";
 import "./settings.css";
 
 /*
@@ -74,8 +75,6 @@ type Props = {
 /** Closed at first, so that the switches stay what people see. What is typed stays when it is closed again. */
 export function WordingOf({ part, what, now, open: can, off, without = [], send, trial }: Props) {
   const [ours, words] = [now.ours as Values, now.words as Values];
-  const tell = useTell();
-  const form = useId();
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false);
   const [draft, setDraft] = useState(() => draftOf(words));
@@ -85,15 +84,14 @@ export function WordingOf({ part, what, now, open: can, off, without = [], send,
     const own = ownOf(draft, ours);
     await send(own);
     setDraft(draftOf({ ...ours, ...own })); // As the server keeps it, without the spaces at the ends.
-    tell(!own ? `Our wording for ${what} is back.` : off ? "The wording is saved. It counts once the check is on." : `The wording is saved, and counts for new ${what}.`);
-  });
+    return own;
+  }, (own) => (!own ? `Our wording for ${what} is back.` : off ? "Your wording is saved. It counts once the check is on." : `Your wording counts for new ${what} now.`));
   const back = useAct(async () => {
     if (ownOf(draftOf(words), ours)) await send(null);
     setDraft(draftOf(ours));
     setAsked(false);
     save.clear();
-    tell(`Our wording for ${what} is back.`);
-  });
+  }, `Our wording for ${what} is back.`);
   const fields = Object.keys(ours).filter((field) => !without.includes(field));
   const differs = (field: string, from = draft) => valueOf(from[field]!, ours[field]!) !== ours[field];
   const changed = fields.some((field) => differs(field, draftOf(words)));
@@ -151,7 +149,7 @@ export function WordingOf({ part, what, now, open: can, off, without = [], send,
           </div>}
           {can ? (
             <>
-              <form id={form} className="stack wide" onSubmit={(e) => (e.preventDefault(), fits && !same && void save.act())}>
+              <form className="stack wide" onSubmit={(e) => (e.preventDefault(), fits && !same && void save.act())}>
                 <div className="stack">{fields.filter((field) => field in ASKED).map(one)}</div>
                 <div className="stack">
                   <h4>What each result means</h4>
@@ -164,15 +162,13 @@ export function WordingOf({ part, what, now, open: can, off, without = [], send,
                   </div>
                   <div className="wording-numbers">{numbers.map(one)}</div>
                 </div>
+                <div className="stack tight">
+                  <SaveRow dirty={!same} {...save.button} disabled={!fits} onUndo={() => (setDraft(draftOf(words)), save.clear())}>Save the wording</SaveRow>
+                  {save.problem && <Wrong>{issue && issue in ours ? `${labelOf(part, issue)}: ` : ""}{save.problem.message}</Wrong>}
+                  {fields.some((field) => differs(field) || differs(field, draftOf(words))) && <div><Button kind="plain" icon="arrows-clockwise" disabled={save.busy} onClick={() => setAsked(true)}>Go back to our wording</Button></div>}
+                </div>
               </form>
               {trial?.(ownOf(draft, ours), fits)}
-              <div className="stack tight">
-                <div className="row">
-                  <Button type="submit" form={form} kind="main" {...save.button} disabled={!fits || (same && !save.busy)}>Save the wording</Button>
-                  {fields.some((field) => differs(field) || differs(field, draftOf(words))) && <Button kind="plain" icon="arrows-clockwise" disabled={save.busy} onClick={() => setAsked(true)}>Go back to our wording</Button>}
-                </div>
-                {save.problem && <Wrong>{issue && issue in ours ? `${labelOf(part, issue)}: ` : ""}{save.problem.message}</Wrong>}
-              </div>
             </>
           ) : (
             <dl className="asks wording-read">

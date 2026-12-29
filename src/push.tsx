@@ -12,7 +12,9 @@ import { CheckFirst, Need } from "./privacy";
 import { keyWrong } from "./push-keys";
 import "./push.css";
 import "./settings.css";
-import { Ask, Button, Check, Empty, Field, Go, Icon, Loaded, Num, Page, Part, State, Wrong, count, useTell, useWayTo, wrongNumber } from "./ui";
+import { Ask, Button, Check, Empty, Field, Fold, Go, Icon, Loaded, Num, Page, Part, State, Views, Wrong, count, wrongNumber } from "./ui";
+import { SaveRow } from "./unsaved";
+import { APP_VIEWS } from "./views";
 
 /*
  * Push: messages that ring while the game is closed. The texts and the news are on the page Messages.
@@ -26,45 +28,56 @@ type Day = PushPage["days"][number];
 const HERE: Record<Channel, string> = { apns: "iPhone, iPad and Mac", fcm: "Android, and apps with Firebase", web: "Browsers" };
 const OWN: Record<string, string> = { direct: "Messages to one or a few players", news: "News", test: "Tests" };
 const kindName = (kind: string) => (isMoment(kind) ? MOMENTS[kind].label : (OWN[kind] ?? kind));
-const toKeys = (studio: string) => `/app/s/${encodeURIComponent(studio)}/settings#push-keys`;
+const toKeys = (studio: string) => `/app/s/${encodeURIComponent(studio)}/settings/push`;
 const why = ({ may, workspace }: ReturnType<typeof useApp>["app"], what: string) => (may.manage ? "This app takes no change now." : `An owner or an admin of ${workspace.name} can ${what}.`);
 
 export function Push() {
   const { app, at } = useApp();
-  const setup = useData<Rewards>(`${at}/setup`, 30_000);
+  // The settings are not read again by a clock: that would take away what somebody types in them.
+  const setup = useData<Rewards>(`${at}/setup`);
   const page = useData<PushPage>(`${at}/push`, 30_000);
-  useWayTo("test", "settings");
   const change = app.may.manage && app.status === "live";
+  const base = `/app/${app.id}/push`;
   const reload = async () => void (await Promise.all([setup.reload(), page.reload()]));
   const from = { data: setup.data && page.data && { setup: setup.data, page: page.data }, problem: setup.problem ?? page.problem, reload };
   return (
     <Page title="Push" about="Your messages and news ring on a phone or in a browser, also while your game is closed.">
       <Loaded from={from} height="24rem">
         {({ setup, page }) => {
-          const now = setup.messages?.push ?? null;
-          return (
+          const settings = () => <Settings setup={setup} change={change} reload={reload} />;
+          return setup.messages?.push ? (
             <div className="stack wide">
-              {now ? (
-                <>
-                  <div className="note">
-                    <Icon name="flask" />
-                    <p>Nobody has tried this with Apple, Google or a real browser yet. Ring your own devices before you offer it to players. <a href="/docs/push#test">How to test</a></p>
-                  </div>
-                  <Left setup={setup} page={page} />
-                  <Where page={page} />
-                  {change && <Try />}
-                  <Rang days={page.days} />
-                </>
-              ) : (
-                <Empty sign="push" title="Push is off">
-                  <p className="quiet">With push, a message reaches a player who isn't in your game, for example when it's their turn. Your game asks each player first. <a href="/docs/push">How to build it</a></p>
-                  <p className="quiet">Steam has no push. A game there shows the inbox when it starts.</p>
-                  {!setup.messages && <p>Push is a part of messages, so turn those on first. <Link to={`/app/${app.id}/messages`}>Go to Messages</Link></p>}
-                  {!change && <p className="quiet">{why(app, "turn it on")}</p>}
-                </Empty>
-              )}
-              {!now && page.days.length > 0 && <Rang days={page.days} />}
-              <Settings setup={setup} change={change} reload={reload} />
+              <div className="note">
+                <Icon name="flask" />
+                <p>Nobody has tried this with Apple, Google or a real browser yet. Ring your own devices before you offer it to players. <a href="/docs/push#test">How to test</a></p>
+              </div>
+              <Views
+                label="Push"
+                base={base}
+                views={APP_VIEWS.push}
+                show={{
+                  "": () => (
+                    <div className="stack wide">
+                      <Left setup={setup} page={page} />
+                      <Where page={page} />
+                      <Rang days={page.days} />
+                    </div>
+                  ),
+                  test: change && (() => <Try />),
+                  settings,
+                }}
+              />
+            </div>
+          ) : (
+            <div className="stack wide">
+              <Empty sign="push" title="Push is off">
+                <p className="quiet">With push, a message reaches a player who isn't in your game, for example when it's their turn. <a href="/docs/push">How to build it</a></p>
+                <p className="quiet">Steam has no push. A game there shows the inbox when it starts.</p>
+                {!setup.messages && <p>Push is a part of messages, so turn those on first. <Link to={`/app/${app.id}/messages`}>Go to Messages</Link></p>}
+                {!change && <p className="quiet">{why(app, "turn it on")}</p>}
+              </Empty>
+              {settings()}
+              {page.days.length > 0 && <Rang days={page.days} />}
             </div>
           );
         }}
@@ -78,10 +91,10 @@ export function leftToDo({ messages, templates }: Pick<Rewards, "messages" | "te
   if (!messages?.push) return [];
   const studio = toKeys(app.workspace.id);
   return [
-    ...(!keys.length ? [{ says: "Nothing can ring yet. Add a key from Apple or Firebase in the settings of the studio, or turn on browsers below.", to: studio, go: "Add a key" }] : []),
-    ...keys.flatMap(({ channel, wrong }) => (wrong ? [{ says: keyWrong(channel, wrong), to: channel === "web" ? "#test" : studio, go: channel === "web" ? "Try it again" : "See the key" }] : [])),
-    ...(messages.push.web && !messages.push.web_open ? [{ says: "A press on a push in a browser opens the first page of your website. Name another page if your game is not there.", to: "#settings", go: "Name the page" }] : []),
-    ...(!templates.some(({ off, to }) => !off && to?.includes("push")) ? [{ says: "No text rings by itself yet. Open one under Messages, and choose where it goes.", to: `/app/${app.id}/messages#texts`, go: "See the texts" }] : []),
+    ...(!keys.length ? [{ says: "Nothing can ring yet. Add a key from Apple or Firebase in the settings of the studio, or turn on browsers in the settings of this page.", to: studio, go: "Add a key" }] : []),
+    ...keys.flatMap(({ channel, wrong }) => (wrong ? [{ says: keyWrong(channel, wrong), to: channel === "web" ? `/app/${app.id}/push/test` : studio, go: channel === "web" ? "Try it again" : "See the key" }] : [])),
+    ...(messages.push.web && !messages.push.web_open ? [{ says: "A press on a push in a browser opens the first page of your website. Name another page if your game is not there.", to: `/app/${app.id}/push/settings`, go: "Name the page" }] : []),
+    ...(!templates.some(({ off, to }) => !off && to?.includes("push")) ? [{ says: "No text rings by itself yet. Open one under Messages, and choose where it goes.", to: `/app/${app.id}/messages/+texts`, go: "See the texts" }] : []),
   ];
 }
 
@@ -164,9 +177,10 @@ function Try() {
     const { results } = await api<PushTested>(`${at}/push/test`, { method: "POST", body: { player: id } });
     setAsked(false);
     setSaid(results);
-  });
+    return results;
+  }, (results) => (results.some(({ reason }) => reason === "sent") ? "The test is sent. Look at your device." : "The test didn't ring. See why below."));
   return (
-    <Part sign="testApp" title="Ring your own device" id="test">
+    <Part sign="testApp" title="Ring your own device" alone>
       <p className="quiet">Say yes to push in your game first. Then this rings on every device that you have there, with a text of ours. An app can send 20 tests an hour.</p>
       <form className="ask" onSubmit={(e: FormEvent) => (e.preventDefault(), id && !wrong && setAsked(true))}>
         <Field label="Your player id" hint="Your own id for the player. Never an email address." className="mono" autoComplete="off" autoCapitalize="none" spellCheck={false} value={player} onChange={(to) => (setPlayer(to), setSaid(undefined))} wrong={wrong} />
@@ -249,15 +263,12 @@ function Rang({ days }: { days: Day[] }) {
               ))}
             </tbody>
           </table>
-          <details>
-            <summary>What these numbers mean</summary>
-            <div className="stack small">
-              <p><b>Sent:</b> devices for which Apple, Google or the browser's maker took it. A phone with push turned off in its settings counts too.</p>
-              <p><b>Opened:</b> what your game reported. It may do that only for players who said yes to being counted.</p>
-              <p><b>Failed:</b> devices that were refused or gave no answer, or whose key is missing or refused. Often the game sent the wrong <span className="mono">sandbox</span>, or the device belongs to another bundle ID or Firebase project. A test says why for one device. A device that no longer has the game is removed and not counted.</p>
-              <p><b>Held back:</b> messages that didn't go out, because the player had enough that day, said no, or it was too late.</p>
-            </div>
-          </details>
+          <Fold title="What these numbers mean">
+            <p className="small"><b>Sent:</b> devices for which Apple, Google or the browser's maker took it. A phone with push turned off in its settings counts too, and so does a player who saw the message in the open game. There it doesn't ring.</p>
+            <p className="small"><b>Opened:</b> what your game reported. It may do that only for players who said yes to being counted.</p>
+            <p className="small"><b>Failed:</b> devices that were refused or gave no answer, or whose key is missing or refused. Often the game sent the wrong <span className="mono">sandbox</span>, or the device belongs to another bundle ID or Firebase project. A test says why for one device. A device that no longer has the game is removed and not counted.</p>
+            <p className="small"><b>Held back:</b> messages that didn't go out, because the player had enough that day, said no, or it was too late.</p>
+          </Fold>
         </>
       ) : (
         <Empty title="Nothing rang yet">
@@ -272,21 +283,19 @@ function Rang({ days }: { days: Day[] }) {
 
 function Settings({ setup, change, reload }: { setup: Rewards; change: boolean; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const { messages } = setup;
   const now = messages?.push ?? null;
   const [asked, setAsked] = useState(false);
   const save = useAct(async (push: Partial<Setting> | null) => {
-    // The days of the inbox go along, or they would be the usual ones again. The page's copy can be old.
+    // The days of the inbox go along, or they would be the usual ones again. The page's copy can be old, so what the person didn't change is read again.
     const { messages } = await api<Rewards>(`${at}/setup`);
-    await api(`${at}/setup`, { method: "POST", body: { messages: { inbox_days: messages!.inbox_days, push }, check: false } });
+    await api(`${at}/setup`, { method: "POST", body: { messages: { inbox_days: messages!.inbox_days, push: push && { ...messages!.push, ...push } }, check: false } });
     await reload();
     setAsked(false);
-    tell(push ? (now ? "The settings for push are saved." : "Push is on. Nothing rings before a player says yes.") : "Push is off, and every device is forgotten.");
-  });
+  }, (_, push) => (push ? (now ? "The settings for push are saved." : "Push is on. Nothing rings before a player says yes.") : "Push is off, and every device is forgotten."));
   return (
-    <Part sign="appSettings" title="Settings" id="settings">
-      {app.for_children && <p className="quiet">This app is made for children, so push stays off. <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></p>}
+    <Part sign="appSettings" title="Settings" alone>
+      {app.for_children && <p className="quiet">This app is made for children, so push stays off. <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></p>}
       <div className="turns">
         <Turn id="on" name="Push" needs="push" on={!!now} disabled={!change || !messages || save.busy} onChange={(on) => (on ? void save.act({}) : setAsked(true))} about="Messages can ring on the devices of players who said yes. Nobody else hears anything.">
           {!app.for_children && <Need of="news_push" />}
@@ -318,7 +327,7 @@ const Facts = ({ now }: { now: Setting }) => (
 
 const wrongPage = (typed: string) => (!typed || (URL.canParse(typed) && new URL(typed).protocol === "https:") ? undefined : "Write the whole address, such as https://game.example/.");
 
-function How({ now, save }: { now: Setting; save: { act: (push: Setting) => unknown; button: { busy: boolean; failed: boolean }; clear: () => void } }) {
+function How({ now, save }: { now: Setting; save: { act: (push: Partial<Setting>) => unknown; button: { busy: boolean; failed: boolean }; clear: () => void } }) {
   const [quiet, setQuiet] = useState(!!now.quiet);
   const [hours, setHours] = useState(now.quiet ?? USUAL_PUSH.quiet);
   const [often, setOften] = useState({ a_day: String(now.a_day), awaited_a_day: String(now.awaited_a_day), news_a_day: String(now.news_a_day) });
@@ -330,10 +339,12 @@ function How({ now, save }: { now: Setting; save: { act: (push: Setting) => unkn
   };
   const fits = !wrong.hours && !wrong.page && ([["a_day", 10], ["awaited_a_day", 50], ["news_a_day", 3]] as const).every(([name, most]) => often[name].trim() && !wrongNumber(often[name], 1, most));
   const next: Setting = { quiet: quiet ? hours : null, a_day: Number(often.a_day), awaited_a_day: Number(often.awaited_a_day), news_a_day: Number(often.news_a_day), web, web_open: open.trim() || null };
-  const same = (Object.keys(next) as (keyof Setting)[]).every((name) => JSON.stringify(next[name]) === JSON.stringify(now[name]));
+  const changed = (Object.keys(next) as (keyof Setting)[]).filter((name) => JSON.stringify(next[name]) !== JSON.stringify(now[name]));
+  const same = !changed.length;
+  const undo = () => (setQuiet(!!now.quiet), setHours(now.quiet ?? USUAL_PUSH.quiet), setOften({ a_day: String(now.a_day), awaited_a_day: String(now.awaited_a_day), news_a_day: String(now.news_a_day) }), setWeb(now.web), setOpen(now.web_open ?? ""), save.clear());
   const number = (name: keyof typeof often) => ({ value: often[name], onChange: (to: string) => (setOften((old) => ({ ...old, [name]: to })), save.clear()) });
   return (
-    <form className="stack wide" onSubmit={(e) => (e.preventDefault(), fits && !same && void save.act(next))}>
+    <form className="stack wide" onSubmit={(e) => (e.preventDefault(), fits && !same && void save.act(Object.fromEntries(changed.map((name) => [name, next[name]]))))}>
       <fieldset className="field">
         <legend>Quiet hours</legend>
         <Check label="Nothing rings at night" about="By the clock of each player. What came meanwhile rings when they end, if it still matters then." checked={quiet} onChange={(to) => (setQuiet(to), save.clear())} />
@@ -352,7 +363,7 @@ function How({ now, save }: { now: Setting; save: { act: (push: Setting) => unkn
         <Check label="Ring in browsers too" about="For web games. Your copy makes the key by itself. On an iPhone or iPad, players have to put the game on their home screen first. If you turn it off, browsers stop ringing, and their addresses are deleted 90 days after they were last seen." checked={web} onChange={(to) => (setWeb(to), save.clear())} />
       </fieldset>
       {web && <Field label="Page that a press opens" hint="Optional. Without one, it's the first page of the website that asked." className="mono" inputMode="url" autoComplete="off" spellCheck={false} value={open} onChange={(to) => (setOpen(to), save.clear())} wrong={wrong.page} />}
-      <div><Button type="submit" kind="main" {...save.button} disabled={!fits || same}>Save the settings</Button></div>
+      <SaveRow dirty={!same} {...save.button} disabled={!fits} onUndo={undo}>Save the settings</SaveRow>
     </form>
   );
 }

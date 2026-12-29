@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { OpsStudioInfo, OpsStudios, Waits } from "../../worker/contract";
 import { api, useAct, useData } from "../api";
-import { Ask, Button, Empty, Field, Icon, Id, Loaded, Num, Page, Part, Pick, Signed, State, Switch, When, Wrong, count, numberOr, useTell, wrongNumber } from "../ui";
+import { tell, tellProblem } from "../tell";
+import { SaveRow } from "../unsaved";
+import { Ask, Button, Empty, Field, Fold, Icon, Id, Loaded, Num, Page, Part, Pick, Signed, State, Switch, When, Wrong, count, numberOr, wrongNumber } from "../ui";
 import "./desk.css";
 import { type SaveLimit, LimitLines } from "../limits";
 import { type Product, PRODUCTS, productsOf } from "../../worker/guard-words";
@@ -93,7 +95,6 @@ const WHY: Record<Waits, string> = {
 type Its = { studio: OpsStudioInfo; path: string; reload: () => void };
 
 function Info({ studio, path, reload }: Its) {
-  const tell = useTell();
   const send = useSend();
   const go = useNavigate();
   const { state, stopped, waits, may_end, name } = studio;
@@ -101,9 +102,9 @@ function Info({ studio, path, reload }: Its) {
   const gone = state === "deleting";
   const stop = async () => {
     await api(`${path}/freeze`, { method: "POST", body: { frozen: true } });
-    tell("The studio is stopped.");
     reload();
   };
+  const exceptions = studio.own.apps !== null || Object.keys(studio.own.most).length > 0;
   return (
     <>
       {waits && (
@@ -114,60 +115,42 @@ function Info({ studio, path, reload }: Its) {
           </p>
         </div>
       )}
+      {stopped && !gone && (
+        <div className="note warn">
+          <Icon name="warning-circle" />
+          <div className="stack tight">
+            {stopped === "owner" ? (
+              <p><b>This studio is stopped, together with its owner.</b> It opens when you unfreeze them. Stop it by itself as well, and it stays stopped.</p>
+            ) : (
+              <>
+                <p><b>You stopped this studio.</b> Its games are refused until you open it again.</p>
+                <div>
+                  <Button
+                    icon="check"
+                    {...send.button}
+                    onClick={() => send.act(`${path}/freeze`, { frozen: false }, (answer) => ((answer as { frozen: boolean }).frozen ? "It stays stopped, because its owner is frozen." : `${name} is open again.`), reload)}
+                  >
+                    Resume studio
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
       <dl className="facts small-facts">
         <div><dt>State</dt><dd><StudioStatus of={studio} /></dd></div>
         {state === "closing" && !owner && <div><dt>Deleted on</dt><dd>{studio.state_until === null ? "no date" : dateOf(studio.state_until)}</dd></div>}
         {studio.warned !== null && <div><dt>Last warning</dt><dd>{studio.warned === 1 ? "1 day" : `${studio.warned} days`} before</dd></div>}
         <div><dt>Owner</dt><dd>{owner ? <Link className="long" to={`/ops/developers/${encodeURIComponent(owner.user)}`}>{owner.email}</Link> : "none"}</dd></div>
+        <div><dt>Events today</dt><dd>{count(studio.events)}</dd></div>
         <div>
           <dt>Copy keys that work</dt>
           <dd>{count(studio.copy_keys.live)}{studio.copy_keys.live > 0 && <span className="quiet">, last used <When time={studio.copy_keys.last_used} /></span>}</dd>
         </div>
-        <div><dt>Studio</dt><dd><Id>{studio.id}</Id></dd></div>
         <div><dt>Created</dt><dd><When time={studio.created} /></dd></div>
-        <div><dt>Events today</dt><dd>{count(studio.events)}</dd></div>
+        <div><dt>Studio id</dt><dd><Id>{studio.id}</Id></dd></div>
       </dl>
-      {stopped === "owner" && <p className="quiet">It stopped together with its owner, and opens when you unfreeze them. Stop it by itself as well, and it stays stopped.</p>}
-      {!gone && (
-        <div className="row">
-          {stopped === "itself" ? (
-            <Button
-              icon="check"
-              {...send.button}
-              onClick={() => send.act(`${path}/freeze`, { frozen: false }, (answer) => (tell((answer as { frozen: boolean }).frozen ? "It stays stopped, because its owner is frozen." : "The studio is open again."), reload()))}
-            >
-              Resume studio
-            </Button>
-          ) : (
-            <Risk label={stopped ? "Stop it by itself too" : "Stop studio"} sign="stop" title={`Stop ${name}?`} yes="Stop it" run={stop}>
-              <p>Its people, keys, agents and games are refused from the next request, and its public boards close within seconds. Its owner can go on in other studios. Nothing is removed, and you can open it again.</p>
-            </Risk>
-          )}
-          {may_end && (
-            <Risk
-              label="Delete studio"
-              sign="delete"
-              title={`Delete ${name}?`}
-              yes="Delete for good"
-              typed={name}
-              run={async () => {
-                await api(path, { method: "DELETE", body: { name } });
-                tell("The studio is deleted.");
-                go("/ops/studios");
-              }}
-            >
-              <p>This removes the studio with its {studio.apps === 1 ? "app" : `${count(studio.apps)} apps`}, all boards, players and keys. You cannot undo it. Everybody in it gets a mail.</p>
-            </Risk>
-          )}
-        </div>
-      )}
-      {!gone && (
-        <Part sign="limit" title="Exceptions for this studio">
-          <Exceptions key={`${studio.own.apps}`} studio={studio} path={path} reload={reload} />
-          <Most studio={studio} path={path} reload={reload} />
-        </Part>
-      )}
-      {!gone && <PlayerMail studio={studio} path={path} reload={reload} />}
       <Part sign="players" title="People">
         <People studio={studio} owned={!!owner} path={path} reload={reload} />
       </Part>
@@ -181,12 +164,47 @@ function Info({ studio, path, reload }: Its) {
           <p className="quiet">This studio has no app.</p>
         )}
       </Part>
+      {!gone && <PlayerMail studio={studio} path={path} reload={reload} />}
       <Part sign="logo" title="Pictures">
         <Pictures studio={studio} path={path} reload={reload} />
       </Part>
-      <Part sign="audit" title="Changes" side={<Link to={`/ops/audit?workspace=${encodeURIComponent(studio.id)}`}>Open in the audit</Link>}>
+      {!gone && (
+        <Fold title="Exceptions for this studio" side={<span className="quiet small">{exceptions ? "some set" : "none"}</span>}>
+          <Exceptions studio={studio} path={path} reload={reload} />
+          <Most studio={studio} path={path} reload={reload} />
+        </Fold>
+      )}
+      <Fold title="Changes">
         {studio.trail.length ? <AuditTable lines={studio.trail} /> : <p className="quiet">No change is on record.</p>}
-      </Part>
+        <p className="small"><Link to={`/ops/audit?workspace=${encodeURIComponent(studio.id)}`}>Open in the audit</Link></p>
+      </Fold>
+      {!gone && (stopped !== "itself" || may_end) && (
+        <Part sign="stop" title={!may_end ? "Stop this studio" : stopped === "itself" ? "Delete this studio" : "Stop or delete"}>
+          <div className="row">
+            {stopped !== "itself" && (
+              <Risk label={stopped ? "Stop it by itself too" : "Stop studio"} sign="stop" title={`Stop ${name}?`} yes="Stop it" says={`${name} is stopped.`} run={stop}>
+                <p>Its people, keys, agents and games are refused from the next request, and its public boards close within seconds. Its owner can go on in other studios. Nothing is removed, and you can open it again.</p>
+              </Risk>
+            )}
+            {may_end && (
+              <Risk
+                label="Delete studio"
+                sign="delete"
+                title={`Delete ${name}?`}
+                yes="Delete for good"
+                typed={name}
+                says={`${name} is deleted.`}
+                run={async () => {
+                  await api(path, { method: "DELETE", body: { name } });
+                  go("/ops/studios");
+                }}
+              >
+                <p>This removes the studio with its {studio.apps === 1 ? "app" : `${count(studio.apps)} apps`}, all boards, players and keys. You cannot undo it. Everybody in it gets a mail.</p>
+              </Risk>
+            )}
+          </div>
+        </Part>
+      )}
     </>
   );
 }
@@ -199,13 +217,14 @@ const SENDER = {
 /** Whether players of this studio can get codes by email. On asks first, because strangers can then make the copy send mail. Off can only make less of it, so it saves at once. */
 function PlayerMail({ studio: { name, player_mail: on, player_mail_free: free, player_mail_from: from }, path, reload }: Its) {
   const [asked, setAsked] = useState(false);
-  const tell = useTell();
-  const save = useAct(async (to: boolean) => {
-    await api(`${path}/player-mail`, { method: "PUT", body: { on: to } });
-    setAsked(false);
-    tell(to ? `${name} can send codes to players.` : `${name} can't send codes to players any more.`);
-    reload();
-  });
+  const save = useAct(
+    async (to: boolean) => {
+      await api(`${path}/player-mail`, { method: "PUT", body: { on: to } });
+      setAsked(false);
+      reload();
+    },
+    (_, to) => (to ? `${name} can send codes to players.` : `${name} can't send codes to players any more.`),
+  );
   return (
     <Part sign="email" title="Player mail">
       {free ? <p>This is your own studio, so it needs no yes. Each of its apps turns on “Code by email” in its settings.</p> : (
@@ -216,7 +235,7 @@ function PlayerMail({ studio: { name, player_mail: on, player_mail_free: free, p
       )}
       <div>
         {SENDER[from]}
-        <p className="quiet">{from === "own" ? "If players mark codes as spam, your own sign-in mail isn't affected." : from === "shared" ? "If players mark codes as spam, your sign-in mail suffers too. You can give players' codes another address." : "Until it has one, no code is sent."} <Link to="/ops/settings#alerts">Set up email</Link></p>
+        <p className="quiet">{from === "own" ? "If players mark codes as spam, your own sign-in mail isn't affected." : from === "shared" ? "If players mark codes as spam, your sign-in mail suffers too. You can give players' codes another address." : "Until it has one, no code is sent."} <Link to="/ops/settings/mail">Set up email</Link></p>
       </div>
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       {asked && (
@@ -234,7 +253,6 @@ type Own = OpsStudioInfo["own"];
 /** Easy to undo, so it saves at once and the message offers the old numbers. */
 function Exceptions({ studio, path, reload }: Its) {
   const [apps, setApps] = useState(String(studio.own.apps ?? ""));
-  const tell = useTell();
   const send = useSend();
   const wrong = wrongNumber(apps, 0, MOST.apps, true);
   const next: Own = { apps: numberOr(apps), most: studio.own.most };
@@ -245,29 +263,19 @@ function Exceptions({ studio, path, reload }: Its) {
       onSubmit={(e) => {
         e.preventDefault();
         if (wrong || next.apps === old.apps) return;
-        void send.act(
-          `${path}/limits`,
-          next,
-          () => {
-            tell("The exceptions are saved.", { label: "Undo", run: () => void api(`${path}/limits`, { method: "PUT", body: old }).then(() => (tell("The old exceptions are back."), reload()), (problem) => tell(problem.message)) });
-            reload();
-          },
-          "PUT",
-        );
+        const undo = () => void api(`${path}/limits`, { method: "PUT", body: old }).then(() => (tell("The old exceptions are back."), setApps(String(old.apps ?? "")), reload()), tellProblem);
+        void send.act(`${path}/limits`, next, null, () => (tell("The exceptions are saved.", { label: "Undo", run: undo }), reload()), "PUT");
       }}
     >
       <p className="quiet">They count in place of the numbers that every studio has. Leave a field empty to use that number.</p>
       <Num label="Apps" least={0} most={MOST.apps} optional hint={`Every studio has ${count(studio.gives.apps)}. Apps that are over the number stay.`} value={apps} onChange={setApps} />
-      <div>
-        <Button type="submit" {...send.button} disabled={!!wrong}>Save exceptions</Button>
-      </div>
+      <SaveRow dirty={next.apps !== old.apps} {...send.button} disabled={!!wrong} onUndo={() => setApps(String(old.apps ?? ""))}>Save exceptions</SaveRow>
     </form>
   );
 }
 
 /** The most that this studio may use of each Cloudflare product. It can set lower ones itself. */
 function Most({ studio: { own, plan }, path, reload }: Its) {
-  const tell = useTell();
   const put = async (most: Own["most"]) => {
     await api(`${path}/limits`, { method: "PUT", body: { apps: own.apps, most } });
     await reload();
@@ -275,7 +283,7 @@ function Most({ studio: { own, plan }, path, reload }: Its) {
   const save: SaveLimit = async (product, n) => {
     const { [product]: _, ...others } = own.most;
     await put(typeof n === "number" ? { ...others, [product]: n } : others);
-    tell("The limit of the studio is saved.", { label: "Undo", run: () => void put(own.most).then(() => tell("The old limit is back."), (problem) => tell(problem.message)) });
+    tell(typeof n === "number" ? "The limit of the studio is saved." : "The limit of the studio is gone.", { label: "Undo", run: () => void put(own.most).then(() => tell("The old limit is back."), tellProblem) });
   };
   const line = (product: Product) => ({ product, known: PRODUCTS[product].known, per: PRODUCTS[product].per[plan], used_today: null, used_month: null, used: null, limit: own.most[product] ?? null, full: null, reaches: null });
   return (
@@ -289,18 +297,17 @@ function Most({ studio: { own, plan }, path, reload }: Its) {
 
 function People({ studio, owned, path, reload }: Its & { owned: boolean }) {
   const [email, setEmail] = useState("");
-  const tell = useTell();
   const send = useSend();
   const { offer, members } = studio;
   const closed = !!studio.stopped || studio.state === "deleting";
   const receiver = members.find(({ user }) => user === offer?.receiver);
+  const owns = "The studio has an owner.";
   const own = async (body: { user: string } | { email: string }) => {
     await api(`${path}/owner`, { method: "POST", body });
-    tell("The studio has an owner. They got a mail.");
     setEmail("");
     reload();
   };
-  const becomes = <p>The studio goes on as theirs. They get a mail. They must be signed in somewhere.</p>;
+  const becomes = <p>The studio goes on as theirs, and we send them a mail if this copy can. They must be signed in somewhere.</p>;
   return (
     <>
       {offer && (
@@ -313,7 +320,7 @@ function People({ studio, owned, path, reload }: Its & { owned: boolean }) {
             </p>
             {offer.desk && (
               <div>
-                <Button {...send.button} onClick={() => send.act(`${path}/offer`, {}, () => (tell("The offer is taken back."), reload()), "DELETE")}>Take it back</Button>
+                <Button {...send.button} onClick={() => send.act(`${path}/offer`, {}, "The offer is taken back.", reload, "DELETE")}>Take it back</Button>
               </div>
             )}
           </div>
@@ -340,7 +347,7 @@ function People({ studio, owned, path, reload }: Its & { owned: boolean }) {
                   <td data-name="Joined"><When time={created} /></td>
                   <td className="end">
                     {closed || frozen ? null : !owned ? (
-                      <Risk label="Make owner" sign="owner" title={`Make ${email} the owner?`} yes="Make them the owner" calm run={() => own({ user })}>{becomes}</Risk>
+                      <Risk label="Make owner" sign="owner" title={`Make ${email} the owner?`} yes="Make them the owner" calm says={owns} run={() => own({ user })}>{becomes}</Risk>
                     ) : (
                       role === "admin" && !offer && (
                         <Risk
@@ -348,9 +355,9 @@ function People({ studio, owned, path, reload }: Its & { owned: boolean }) {
                           title={`Offer the studio to ${email}?`}
                           yes="Offer it"
                           calm
+                          says="The offer is made. The owner and the admin got a mail."
                           run={async () => {
                             await api(`${path}/offer`, { method: "POST", body: { receiver: user } });
-                            tell("The offer is made. The owner and the admin got a mail.");
                             reload();
                           }}
                         >
@@ -369,7 +376,7 @@ function People({ studio, owned, path, reload }: Its & { owned: boolean }) {
       )}
       {!owned && !closed && (
         <div>
-          <Risk label="Make somebody else the owner" sign="owner" title="Who becomes the owner?" yes="Make them the owner" calm disabled={!email.trim()} run={() => own({ email: email.trim() })}>
+          <Risk label="Make somebody else the owner" sign="owner" title="Who becomes the owner?" yes="Make them the owner" calm disabled={!email.trim()} says={owns} run={() => own({ email: email.trim() })}>
             {becomes}
             <Field label="Address of their account" type="email" value={email} onChange={setEmail} autoComplete="off" spellCheck={false} />
           </Risk>
@@ -382,38 +389,40 @@ function People({ studio, owned, path, reload }: Its & { owned: boolean }) {
 const WHAT = { logo: "Logo", icon: "Icon", banner: "Banner", screenshot_wide: "Screenshot", screenshot_tall: "Screenshot" };
 
 function Pictures({ studio, path, reload }: Its) {
-  const tell = useTell();
   if (!studio.pictures.length) return <p className="quiet">Nobody sent a picture for this studio or its apps.</p>;
   return (
     <>
       {studio.stopped && <p className="quiet">Nobody can open a picture of a stopped studio, so it does not show here either.</p>}
       <ul className="holds">
-        {studio.pictures.map(({ id, app, kind, name, shown }) => (
-          <li key={id}>
-            <div className="row">
-              {!studio.stopped && <img className="desk-logo" src={`/api/ops/pictures/${id}`} alt={`${WHAT[kind]} of ${name}`} width="64" height="64" loading="lazy" />}
-              <div className="stack tight">
-                {app ? <Link className="whole long" to={`/ops/apps/${encodeURIComponent(app)}`}>{name}</Link> : <b className="long">{name}</b>}
-                <p className="small quiet">{kind !== "logo" ? `${WHAT[kind]} in the app` : app ? "Logo of the app" : "Logo of the studio"}{!shown && ", not in use"}</p>
+        {studio.pictures.map(({ id, app, kind, name, shown }) => {
+          let mailed = false; // Known once it is down, and the message says it.
+          return (
+            <li key={id}>
+              <div className="row">
+                {!studio.stopped && <img className="desk-logo" src={`/api/ops/pictures/${id}`} alt={`${WHAT[kind]} of ${name}`} width="64" height="64" loading="lazy" />}
+                <div className="stack tight">
+                  {app ? <Link className="whole long" to={`/ops/apps/${encodeURIComponent(app)}`}>{name}</Link> : <b className="long">{name}</b>}
+                  <p className="small quiet">{kind !== "logo" ? `${WHAT[kind]} in the app` : app ? "Logo of the app" : "Logo of the studio"}{!shown && ", not in use"}</p>
+                </div>
               </div>
-            </div>
-            {studio.state !== "deleting" && (
-              <Risk
-                label="Take it down"
-                sign="delete"
-                title={`Take the ${WHAT[kind].toLowerCase()} of ${name} down?`}
-                yes="Take it down"
-                run={async () => {
-                  const { mailed } = await api<{ mailed: boolean }>(`${path}/pictures/${encodeURIComponent(id)}`, { method: "DELETE" });
-                  tell(mailed ? `The ${WHAT[kind].toLowerCase()} is gone. We told the studio by mail.` : `The ${WHAT[kind].toLowerCase()} is gone. No mail about it went out.`);
-                  reload();
-                }}
-              >
-                <p>The file is removed, and you cannot get it back. A mail says that the {WHAT[kind].toLowerCase()} breaks the rules. It goes to the owner, or to the admins when there is no owner.</p>
-              </Risk>
-            )}
-          </li>
-        ))}
+              {studio.state !== "deleting" && (
+                <Risk
+                  label="Take it down"
+                  sign="delete"
+                  title={`Take the ${WHAT[kind].toLowerCase()} of ${name} down?`}
+                  yes="Take it down"
+                  says={() => `The ${WHAT[kind].toLowerCase()} is gone. ${mailed ? "We told the studio by mail." : "No mail about it went out."}`}
+                  run={async () => {
+                    ({ mailed } = await api<{ mailed: boolean }>(`${path}/pictures/${encodeURIComponent(id)}`, { method: "DELETE" }));
+                    reload();
+                  }}
+                >
+                  <p>The file is removed, and you cannot get it back. A mail says that the {WHAT[kind].toLowerCase()} breaks the rules. It goes to the owner, or to the admins when there is no owner.</p>
+                </Risk>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </>
   );

@@ -2,7 +2,8 @@ import { type ReactNode, useState } from "react";
 import type { OutsideKeyInfo } from "../worker/contract";
 import { SIGN_IN_ID } from "../worker/sign-in-words";
 import { api, useAct, useData } from "./api";
-import { Ask, Button, Field, Id, Loaded, Part, State, Wrong, useTell, useWayTo } from "./ui";
+import { Ask, Button, Field, Fold, Id, Loaded, Part, State, Wrong, count } from "./ui";
+import { useUnsaved } from "./unsaved";
 
 /* The keys of a studio with which its apps ring on phones. A key goes in and is never shown again. */
 
@@ -16,7 +17,7 @@ export function keyWrong(channel: "apns" | "fcm" | "web", reason: string) {
 
 const Away = ({ to, children }: { to: string; children: ReactNode }) => <a href={to} target="_blank" rel="noreferrer">{children}</a>;
 const FILE = { type: "password", autoComplete: "new-password", className: "mono", spellCheck: false };
-const KEPT = "It is stored encrypted, and no page shows it again. Never put it in your game.";
+const KEPT = "We store it encrypted and never show it again. Never put it in your game.";
 const TEN = /^[A-Z0-9]{10}$/;
 const MOST_BUNDLES = 20;
 export const bundlesIn = (text: string) => [...new Set(text.split(/[\s,]+/).filter(Boolean))];
@@ -34,9 +35,16 @@ function wrongFile(typed: string) {
 
 type Props = { at: string; may: { manage: boolean } };
 
+/** One maker that a studio is set up with, here or for sign-in: its name and how far it is on one line, which opens. */
+export const Provider = ({ title, state, open, children }: { title: string; state: ReactNode; open?: boolean; children: ReactNode }) => (
+  <div className="provider">
+    <Fold title={title} side={state} open={open}>{children}</Fold>
+  </div>
+);
+
+const SAVED = "The key is saved. Ring your own device next, on the page Push of your app.";
+
 export function PushKeys({ at, may }: Props) {
-  useWayTo("push-keys"); // From the page Push of an app.
-  const tell = useTell();
   const path = `${at}/outside-keys`;
   const from = useData<{ keys: OutsideKeyInfo[] }>(path);
   const [asked, setAsked] = useState<OutsideKeyInfo>();
@@ -44,18 +52,16 @@ export function PushKeys({ at, may }: Props) {
     await api(path, { method: "DELETE", body: { id } });
     await from.reload();
     setAsked(undefined);
-    tell("The key is removed.");
-  });
+  }, (_, { kind }) => `The ${kind === "apns" ? "Apple" : "Firebase"} key is removed. Nothing rings through it now.`);
   const add = async (body: object) => {
     await api(path, { method: "POST", body });
     await from.reload();
-    tell("The key is saved. Ring your own device next, on the page Push of your app.");
   };
   return (
-    <Part sign="push" title="Push keys" id="push-keys">
-      <p className="quiet">With these keys, the apps of this studio ring on phones. Browsers need none. Turn push on in each app, on its page Push. <a href="/docs/push">How to build it</a></p>
-      <Loaded from={from} height="16rem">{({ keys }) => (
-        <div className="stack sign-in-ids">
+    <Part sign="push" title="Push keys" alone>
+      <p className="quiet">Your apps need these keys to ring on phones, and browsers need none. Then turn push on in each app, on its page Push. <a href="/docs/push">How to build it</a></p>
+      <Loaded from={from} height="8rem">{({ keys }) => (
+        <div className="providers">
           <Keys name="Apple" kind="apns" keys={keys} onRemove={setAsked}>{may.manage && <AppleForm add={add} />}</Keys>
           <Keys name="Firebase" kind="fcm" keys={keys} onRemove={setAsked}>{may.manage && <FirebaseForm add={add} />}</Keys>
         </div>
@@ -71,12 +77,9 @@ export function PushKeys({ at, may }: Props) {
 
 function Keys({ name, kind, keys, onRemove, children }: { name: string; kind: "apns" | "fcm"; keys: OutsideKeyInfo[]; onRemove: (key: OutsideKeyInfo) => void; children: ReactNode }) {
   const mine = keys.filter((key) => key.kind === kind);
+  const bad = mine.some(({ wrong }) => wrong);
   return (
-    <section className="stack" aria-labelledby={`push-${kind}`}>
-      <div className="row">
-        <h3 id={`push-${kind}`}>{name}</h3>
-        {!mine.length ? <State is="none">not set up</State> : mine.some(({ wrong }) => wrong) ? <State is="warn">needs a look</State> : <State is="good">saved</State>}
-      </div>
+    <Provider title={name} open={bad} state={!mine.length ? <State is="none">not set up</State> : bad ? <State is="warn">needs a look</State> : <State is="good">{count(mine.length)} {mine.length === 1 ? "key" : "keys"}</State>}>
       <p className="quiet">{kind === "apns" ? "For apps on iPhone, iPad and Mac. ScoreRoost has never tried it with Apple. If your test fails, use Firebase for iPhones too." : "For apps on Android. It can also ring an iPhone, if your app has Firebase in it."}</p>
       {mine.length > 0 && (
         <ul className="holds">
@@ -93,7 +96,7 @@ function Keys({ name, kind, keys, onRemove, children }: { name: string; kind: "a
         </ul>
       )}
       {children}
-    </section>
+    </Provider>
   );
 }
 
@@ -107,13 +110,14 @@ function AppleForm({ add }: { add: (body: object) => Promise<void> }) {
     key: wrongApple(key),
   };
   const ready = key_id && team && key && bundles.length > 0 && !Object.values(wrong).some(Boolean);
+  useUnsaved(Object.values(typed).some((one) => one.trim()));
   const save = useAct(async () => {
     await add({ kind: "apns", key_id, team, bundles, key });
     setTyped({ key_id: "", team: "", bundles: "", key: "" });
-  });
+  }, SAVED);
   const field = (name: keyof typeof typed) => ({ value: typed[name], wrong: wrong[name], onChange: (to: string) => (setTyped((now) => ({ ...now, [name]: to })), save.clear()) });
   return (
-    <form className="stack" aria-labelledby="push-apns" autoComplete="off" onSubmit={(e) => (e.preventDefault(), ready && void save.act())}>
+    <form className="stack" aria-label="Apple" autoComplete="off" onSubmit={(e) => (e.preventDefault(), ready && void save.act())}>
       <Field label="Key ID" className="mono" autoComplete="off" spellCheck={false} maxLength={10} {...field("key_id")} />
       <Field label="Team ID" hint="It is in your Apple developer account, under Membership details." className="mono" autoComplete="off" spellCheck={false} maxLength={10} {...field("team")} />
       <Field label="Bundle IDs of your apps" hint="One on each line, such as com.example.game." className="mono" rows={2} {...field("bundles")} />
@@ -137,12 +141,13 @@ function FirebaseForm({ add }: { add: (body: object) => Promise<void> }) {
   const [file, setFile] = useState("");
   const typed = file.trim();
   const wrong = wrongFile(typed);
+  useUnsaved(!!typed);
   const save = useAct(async () => {
     await add({ kind: "fcm", file: typed });
     setFile("");
-  });
+  }, SAVED);
   return (
-    <form className="stack" aria-labelledby="push-fcm" autoComplete="off" onSubmit={(e) => (e.preventDefault(), typed && !wrong && void save.act())}>
+    <form className="stack" aria-label="Firebase" autoComplete="off" onSubmit={(e) => (e.preventDefault(), typed && !wrong && void save.act())}>
       <Field label="Key file of the service account (.json)" hint={`Open it in a text editor, copy all of it and paste it here. ${KEPT}`} {...FILE} value={file} onChange={(to) => (setFile(to), save.clear())} wrong={wrong} />
       <details>
         <summary>Where to get it</summary>

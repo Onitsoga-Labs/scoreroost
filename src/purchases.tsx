@@ -6,13 +6,16 @@ import { useApp } from "./app";
 import { api, useAct, useCheck, useData } from "./api";
 import { Rules } from "./boards";
 import { useRows } from "./motion";
+import { idsIn } from "./message-draft";
 import { Turn } from "./player-settings";
 import { CheckFirst } from "./privacy";
 import { useNames } from "./reward-kit";
 import { Gone, SaveRow, keyOf, usePost } from "./shared";
 import "./settings.css";
 import "./items.css";
-import { Ask, Button, Check, Code, Empty, Field, Go, Icon, Id, Loaded, Num, Page, Part, Pick, Sign, State, Suggest, Trouble, When, Wrong, count, putIn, takeOut, useTell, useWayTo, wrongNumber } from "./ui";
+import { Ask, Button, Check, Code, Empty, Field, Go, Icon, Id, Loaded, Num, Page, Part, Pick, Sign, State, Suggest, Trouble, Views, When, Wrong, count, putIn, takeOut, wrongNumber } from "./ui";
+import { SaveRow as Unsaved, useUnsaved } from "./unsaved";
+import { APP_VIEWS } from "./views";
 
 /*
  * Purchases at Apple and Google: what each product gives, the last ones that counted, and what the two stores need.
@@ -50,42 +53,67 @@ const why = (app: ReturnType<typeof useApp>["app"], what: string) => (app.may.ma
 
 export function Purchases() {
   const { app, at } = useApp();
-  const setup = useData<Rewards>(`${at}/setup`, 30_000);
+  // The settings are not read again by a clock: that would take away what somebody types in them.
+  const setup = useData<Rewards>(`${at}/setup`);
   const last = useData<PurchasesOfApp>(`${at}/purchases`, 30_000);
-  useWayTo("products", "settings");
   const change = app.may.manage && app.status === "live";
   const on = !!setup.data?.purchases;
+  const base = `/app/${app.id}/purchases`;
   const reload = async () => void (await Promise.all([setup.reload(), last.reload()]));
   const more = change && on && setup.data!.products.length > 0 && setup.data!.products.length < PURCHASES.products;
   return (
-    <Page
-      title="Purchases"
-      about="Your game sells with StoreKit or Play Billing. Your copy checks each purchase with the store, gives the player what they bought, and takes it back after a refund."
-      action={more && <Go to="+new" icon="plus">New product</Go>}
-    >
+    <Page title="Purchases" about="What players buy in your game with StoreKit or Play Billing." action={more && <Go to={`${base}/+new`} icon="plus">New product</Go>}>
       <Loaded from={setup} height="24rem">
-        {(setup) => (
-          <>
-            {!on && !setup.products.length && (
+        {(setup) => {
+          const products = () => <Products setup={setup} change={change && !!setup.purchases} />;
+          const settings = () => <Setting setup={setup} last={last} reload={reload} />;
+          const untried = (
+            <div className="note">
+              <Icon name="flask" />
+              <p>Nobody has tried this with a real purchase yet. Buy each product once as a test before you sell it. <a href="/docs/purchases#try">How to test</a></p>
+            </div>
+          );
+          return setup.purchases ? (
+            <div className="stack wide">
+              {untried}
+              <Views
+                label="Purchases"
+                base={base}
+                views={APP_VIEWS.purchases}
+                of={{ "+products": setup.products.length || undefined }}
+                show={{
+                  "": () => (
+                    <Loaded from={last} height="12rem">
+                      {(last) => (
+                        <div className="stack wide">
+                          <Left setup={setup} last={last} />
+                          <Last last={last} setup={setup} />
+                        </div>
+                      )}
+                    </Loaded>
+                  ),
+                  "+products": products,
+                  "+settings": settings,
+                }}
+              />
+            </div>
+          ) : (
+            <div className="stack wide">
               <Empty sign="purchase" title="Purchases are off">
-                <p className="quiet">Turn them on below, then say what each product gives, such as 100 gems. <a href="/docs/purchases">How to build it</a></p>
+                <p className="quiet">With purchases on, players can buy gems, a hat or a season pass in your game, and get it here.</p>
                 {!change && <p className="quiet">{why(app, "turn them on")}</p>}
               </Empty>
-            )}
-            {(on || setup.products.length > 0) && (
-              <>
-                <div className="note">
-                  <Icon name="flask" />
-                  <p>Nobody has tried this with a real purchase yet. Buy each product once as a test before you sell it. <a href="/docs/purchases#try">How to test</a></p>
-                </div>
-                {on && <Loaded from={last} height="6rem">{(last) => <Left setup={setup} last={last} />}</Loaded>}
-                <Products setup={setup} change={change && on} />
-                <Loaded from={last} height="12rem">{(last) => <Last last={last} setup={setup} />}</Loaded>
-              </>
-            )}
-            <Setting setup={setup} last={last} reload={reload} />
-          </>
-        )}
+              {settings()}
+              {setup.products.length > 0 && (
+                <>
+                  {untried}
+                  {products()}
+                  <Loaded from={last} height="12rem">{(last) => <Last last={last} setup={setup} />}</Loaded>
+                </>
+              )}
+            </div>
+          );
+        }}
       </Loaded>
     </Page>
   );
@@ -98,15 +126,16 @@ export function leftToDo(setup: Rewards, last: PurchasesOfApp, app: string): { s
   const sold = setup.products.filter(({ off }) => !off);
   const { apple, google } = settings;
   const key = last.google_key;
-  const stores = "#settings";
+  const stores = `/app/${app}/purchases/+settings`;
   return [
+    ...(!setup.products.length ? [{ says: "You have no product yet, so there is nothing to buy.", to: `/app/${app}/purchases/+products`, go: "Add a product" }] : []),
     ...(!apple.length && google === null ? [{ says: "Name your game at a store. Until then, no purchase is taken.", to: stores, go: "Add its ID" }] : []),
     ...(!apple.length && google !== null && sold.some(({ apple }) => apple) ? [{ says: "You sell a product at Apple, and no bundle ID is saved.", to: stores, go: "Add the bundle ID" }] : []),
     ...(google === null && apple.length && sold.some(({ google }) => google) ? [{ says: "You sell a product at Google, and no package name is saved.", to: stores, go: "Add the package name" }] : []),
     ...(google !== null && !key ? [{ says: "Add Google's key. Until then, purchases at Google wait, and Google gives the money back after 3 days.", to: stores, go: "Add the key" }] : []),
     ...(google !== null && key && key.package !== google ? [{ says: `Google's key is for ${key.package}, and your game is ${google}.`, to: stores, go: "See the key" }] : []),
     ...(google !== null && key?.package === google && key.wrong ? [{ says: WRONG[key.wrong] ?? WRONG.unreachable!, to: stores, go: "See the key" }] : []),
-    ...(apple.length && !last.apple_address ? [{ says: "Apple reports refunds to an address with a public key in it, and this app has no public key.", to: `/app/${app}/keys`, go: "Make a public key" }] : []),
+    ...(apple.length && !last.apple_address ? [{ says: "Apple reports refunds to an address with a public key in it, and this app has no public key.", to: `/app/${app}/keys/public`, go: "Make a public key" }] : []),
   ];
 }
 
@@ -137,7 +166,7 @@ function Products({ setup, change }: { setup: Rewards; change: boolean }) {
   const { products } = setup;
   if (!products.length)
     return (
-      <Part sign="purchase" title="Products" id="products">
+      <Part sign="purchase" title="Products" alone>
         <Empty title="No product yet">
           <p className="quiet">A product joins what you sell in the store with what the player gets here.</p>
           {!setup.currencies.length && !setup.items.length ? (
@@ -146,14 +175,14 @@ function Products({ setup, change }: { setup: Rewards; change: boolean }) {
               {change && <div className="row"><Go to={`/app/${app.id}/rewards/currencies/+new`} kind="main" icon="plus">New currency</Go><Go to={`/app/${app.id}/items/+new`} icon="plus">New item</Go></div>}
             </>
           ) : (
-            change && <div><Go to="+new" kind="main" icon="plus">New product</Go></div>
+            change && <div><Go to={`/app/${app.id}/purchases/+new`} kind="main" icon="plus">New product</Go></div>
           )}
           {!change && <p className="quiet">{why(app, "add one")}</p>}
         </Empty>
       </Part>
     );
   return (
-    <Part sign="purchase" title="Products" id="products">
+    <Part sign="purchase" title="Products" alone>
       <table className="table items">
         <caption className="sr">Products and what each one gives</caption>
         <thead>
@@ -178,7 +207,7 @@ function Products({ setup, change }: { setup: Rewards; change: boolean }) {
               <td data-name="ID in the store">
                 <div className="stack tight">{(["apple", "google"] as const).map((store) => one[store] && <span key={store} className="long"><span className="quiet small">{STORE[store]}</span> <code className="long"><Dotted>{one[store]}</Dotted></code></span>)}</div>
               </td>
-              {change && <td className="end"><Go to={one.key} kind="plain">Change<span className="sr"> {one.title}</span></Go></td>}
+              {change && <td className="end"><Go to={`/app/${app.id}/purchases/${one.key}`} kind="plain">Change<span className="sr"> {one.title}</span></Go></td>}
             </tr>
           ))}
         </tbody>
@@ -269,7 +298,6 @@ type From = { data?: PurchasesOfApp; reload: () => Promise<void> };
 
 function Setting({ setup, last, reload }: { setup: Rewards; last: From; reload: () => Promise<void> }) {
   const { app, at, reload: again } = useApp();
-  const tell = useTell();
   const change = app.may.manage && app.status === "live";
   const now = setup.purchases;
   const [asked, setAsked] = useState(false);
@@ -278,13 +306,12 @@ function Setting({ setup, last, reload }: { setup: Rewards; last: From; reload: 
     await reload();
     void again(); // The page of a player asks only an app that sells.
     setAsked(false);
-    tell(on ? "Purchases are on. Name your game at a store next." : "Purchases are off.");
-  });
+  }, (_, on) => (on ? "Purchases are on. Name your game at a store next." : "Purchases are off."));
   return (
-    <Part sign="appSettings" title="Settings" id="settings">
-      {app.for_children && <p className="quiet">This app is made for children, so purchases stay off. <Link to={`/app/${app.id}/settings#children`}>Change the answer</Link></p>}
+    <Part sign="appSettings" title="Settings" alone>
+      {app.for_children && <p className="quiet">This app is made for children, so purchases stay off. <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></p>}
       <div className="turns">
-        <Turn id="on" name="Purchases" needs="purchases" on={!!now} disabled={!change || save.busy} onChange={(on) => (on ? save.act(true) : setAsked(true))} about={<>Your copy checks each purchase with Apple or Google and gives it once. <a href="/docs/purchases">How it works</a></>}>
+        <Turn id="on" name="Purchases" needs="purchases" on={!!now} disabled={!change || save.busy} onChange={(on) => (on ? save.act(true) : setAsked(true))} about={<>Each purchase is checked with Apple or Google, given once, and taken back after a refund. <a href="/docs/purchases">How to build it</a></>}>
           {!app.for_children && <CheckFirst of="purchases" />}
           {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
         </Turn>
@@ -322,11 +349,8 @@ const Facts = ({ now }: { now: Settings }) => (
   </dl>
 );
 
-const idsIn = (text: string) => [...new Set(text.split(/[\s,]+/).filter(Boolean))];
-
 function Stores({ now, reload }: { now: Settings; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [apple, setApple] = useState(now.apple.join("\n"));
   const [google, setGoogle] = useState(now.google ?? "");
   const [from, setFrom] = useState(now.from);
@@ -336,12 +360,15 @@ function Stores({ now, reload }: { now: Settings; reload: () => Promise<void> })
   const next: Settings = { apple: bundles, google: google.trim() || null, from, test };
   const wrong = bundles.length > PURCHASES.bundles ? `An app can have ${PURCHASES.bundles} bundle IDs.` : undefined;
   const same = JSON.stringify(next) === JSON.stringify({ apple: now.apple, google: now.google, from: now.from, test: now.test });
+  // Only what the person changed goes back as they typed it. The rest is read again, so that a change of somebody else stays.
   const save = useAct(async () => {
-    await api(`${at}/setup`, { method: "POST", body: { purchases: next, check: false } });
+    const fresh = (await api<Rewards>(`${at}/setup`)).purchases ?? now;
+    const changed = (Object.keys(next) as (keyof Settings)[]).filter((name) => JSON.stringify(next[name]) !== JSON.stringify(now[name]));
+    await api(`${at}/setup`, { method: "POST", body: { purchases: { ...fresh, ...Object.fromEntries(changed.map((name) => [name, next[name]])) }, check: false } });
     await reload();
     setAsked(false);
-    tell("The settings for purchases are saved.");
-  });
+  }, "The settings for purchases are saved.");
+  const undo = () => (setApple(now.apple.join("\n")), setGoogle(now.google ?? ""), setFrom(now.from), setTest(now.test), save.clear());
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (wrong || same) return;
@@ -364,7 +391,7 @@ function Stores({ now, reload }: { now: Settings; reload: () => Promise<void> })
           </fieldset>
         )}
         {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
-        <div><Button type="submit" kind="main" {...save.button} disabled={same || !!wrong}>Save the settings</Button></div>
+        <Unsaved dirty={!same} {...save.button} disabled={!!wrong} onUndo={undo}>Save the settings</Unsaved>
       </form>
       {asked && (
         <Ask title="Count test purchases in the live app?" yes="Count them" busy={save.busy} problem={save.problem} onYes={save.act} onNo={() => (setAsked(false), save.clear())}>
@@ -392,7 +419,7 @@ function Apple({ address, test }: { address: string | null; test: boolean }) {
           <p className="quiet small">It has the oldest live public key of this app in it. If you stop that key, paste the new address there, or refunds don't arrive.</p>
         </>
       ) : (
-        <p className="quiet">Apple reports refunds to an address with a public key in it. <Link to={`/app/${app.id}/keys`}>Make a public key</Link>, then the address shows here.</p>
+        <p className="quiet">Apple reports refunds to an address with a public key in it. <Link to={`/app/${app.id}/keys/public`}>Make a public key</Link>, then the address shows here.</p>
       )}
     </section>
   );
@@ -410,18 +437,17 @@ const keyWrong = (typed: string) => {
 /** Google answers only somebody with a key. It goes in here, and no page shows it again. */
 function GoogleKey({ now, name, reload, change }: { now: PurchasesOfApp["google_key"]; name: string | null; reload: () => Promise<void>; change: boolean }) {
   const { app } = useApp();
-  const tell = useTell();
   const at = `/api/studios/${encodeURIComponent(app.workspace.id)}/outside-keys`;
   const [file, setFile] = useState("");
   const [asked, setAsked] = useState(false);
   const typed = file.trim();
   const wrong = keyWrong(typed);
+  useUnsaved(!!typed);
   const add = useAct(async () => {
     await api(at, { method: "POST", body: { kind: "google_purchases", app: app.id, package: name, file: typed } });
     setFile("");
     await reload();
-    tell("The key is saved. Google hasn't been asked yet, so send a test purchase next.");
-  });
+  }, "The key is saved. Google hasn't been asked yet, so send a test purchase next.");
   const drop = useAct(async () => {
     // Its id is only for who may take it away.
     const { keys } = await api<{ keys: OutsideKeyInfo[] }>(at);
@@ -429,8 +455,7 @@ function GoogleKey({ now, name, reload, change }: { now: PurchasesOfApp["google_
     if (mine) await api(at, { method: "DELETE", body: { id: mine.id } });
     await reload();
     setAsked(false);
-    tell("The key is removed.");
-  });
+  }, "The key is removed.");
   const fits = now && (name === null || now.package === name);
   return (
     <section className="stack" aria-labelledby="google-key">
@@ -508,7 +533,6 @@ type Line = { is: "currency" | "item"; key: string; amount: string };
 function Form({ old, setup }: { old?: Product; setup: Rewards }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const names = useNames(setup.products, old, "Such as 100 gems.", "A purchase of it at the store still counts, so take it out of the store too.");
   const { currencies } = setup;
   const { items } = setup;
@@ -545,12 +569,15 @@ function Form({ old, setup }: { old?: Product; setup: Rewards }) {
   const reads = said?.products?.[0]?.reads;
   const refused = item ? wrong : undefined;
   const lacks = names.needs || (names.taken ? "Write another key." : !atApple && !atGoogle ? "Add the ID of the product at Apple or Google." : twice ? "Name each currency and each item once." : !fits ? "Say what it gives, and how much." : "One field is not right yet.");
-  const back = `/app/${app.id}/purchases`;
+  const back = `/app/${app.id}/purchases/+products`;
+  const typedNow = JSON.stringify([names.title, names.key, names.off, kind, apple, google, gives.map(({ is, key, amount }) => [is, key, amount])]);
+  const [began] = useState(typedNow);
+  const dirty = typedNow !== began;
+  useUnsaved(dirty && !old); // The row of a change says it itself.
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { products: [item], check: false } });
-    tell(`The product is ${old ? "saved" : "made"}.`);
-    go(`${back}#products`);
-  });
+    go(back);
+  }, `The product is ${old ? "saved" : "made"}.`);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (item && !refused) void save.act();
@@ -598,7 +625,15 @@ function Form({ old, setup }: { old?: Product; setup: Rewards }) {
           <h2>What this product does</h2>
           <div aria-live="polite">{refused ? <Wrong>{refused}</Wrong> : item && reads ? <Rules reads={reads} /> : !item && <p className="quiet">{lacks}</p>}</div>
           {old && <p className="quiet small">A change counts for purchases from now on. Players keep what they bought before.</p>}
-          <SaveRow save={save} disabled={!item || !!refused} back={back}>{old ? "Save the product" : "Make the product"}</SaveRow>
+          {old ? (
+            <>
+              {save.problem && <Wrong>{save.problem.message}</Wrong>}
+              <Unsaved dirty={dirty} {...save.button} disabled={!item || !!refused}>Save the product</Unsaved>
+              <div><Go to={back} kind="plain">Cancel</Go></div>
+            </>
+          ) : (
+            <SaveRow save={save} disabled={!item || !!refused} back={back}>Make the product</SaveRow>
+          )}
         </aside>
       </form>
     </Page>

@@ -28,7 +28,8 @@ export function dayLines<T extends Day>(days: T[]) {
 }
 
 /** What the state of a job says. Without a run on record it is not on time: it has not run. */
-export const jobState = ({ late, runs }: { late: boolean; runs: unknown[] }) => (late ? (["warn", "late"] as const) : runs.length ? (["good", "on time"] as const) : (["none", "has not run yet"] as const));
+export const jobState = ({ late, runs }: { late: boolean; runs: { ok?: boolean | null }[] }) =>
+  runs[0]?.ok === false ? (["bad", late ? "failed last time, and late" : "failed last time"] as const) : late ? (["warn", "late"] as const) : runs.length ? (["good", "on time"] as const) : (["none", "has not run yet"] as const);
 
 /** How much of what an app may write today is gone, from 0 to 1, by the lowest of its limits. */
 export const usedOf = ({ used }: { used: number | null }) => (used ?? 0) / 100;

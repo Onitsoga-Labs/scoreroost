@@ -554,7 +554,7 @@ describe("what our texts tell a developer to print", () => {
 describe("over the API", () => {
   it("answers with the label, and with free names where one is taken", async () => {
     vi.useRealTimers();
-    const actor: Actor = { user: "user of usernames", workspace: "usernames", role: "owner" };
+    const actor: Actor = { user: "owner of usernames", workspace: "usernames", role: "owner" };
     await madeStudio(actor.workspace);
     const app = (await createApp(env.DB, actor, "Game"))!;
     const secret = await secretFor(actor, app);

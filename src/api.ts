@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useRef, useState } from "reac
 import type { BrokenPage } from "../worker/contract";
 import { pageOf } from "../worker/page-names";
 import { REASONS } from "../worker/reasons";
+import { tell, tellFailure } from "./tell";
 
 /** What went wrong, in words for the person. `code` is ours, or "offline". */
 export type Problem = { code: string; message: string } & Record<string, unknown>;
@@ -52,16 +53,32 @@ export const isProblem = (value: unknown): value is Problem => typeof value === 
 /** Sends the person to sign in, and back to this page after it. */
 export const toSignIn = () => location.assign(`/signin?next=${encodeURIComponent(location.pathname + location.search)}`);
 
+/** The last answers, for 30 seconds and in memory only: a page that somebody comes back to shows at once, and reads again behind that. Any change empties it, because it can change every page. src/main.tsx turns it on. */
+let kept: Map<string, { data: unknown; at: number }> | undefined;
+let changes = 0;
+const KEEP = 30_000;
+export const keepAnswers = () => void (kept = new Map());
+/** Only what a page shows. An address that a form starts from is never here: an old answer in it would write over what somebody else saved since. */
+const SHOWN = /\/(stats|top|events|crashes|purchases|rooms|module-rooms|counts|overview|ops\/apps|ops\/people|ops\/studios|ops\/errors|ops\/usage|ops\/audit)(\?|$)/;
+const keptOf = (path: string | null) => {
+  const one = path === null ? undefined : kept?.get(path);
+  return one && Date.now() - one.at < KEEP ? one.data : undefined;
+};
+const changed = () => ((changes += 1), kept?.clear());
+
 /** One call to our own API. A file goes as it is, and everything else as JSON. It throws a Problem. */
 export async function api<T>(path: string, { method = "GET", body, signal }: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   let res: Response;
+  if (method !== "GET") changed(); // And once more at its end: a read in between can hold either.
   try {
     res = await fetch(path, { method, signal, headers: body === undefined || body instanceof Blob ? {} : { "Content-Type": "application/json" }, body: body === undefined || body instanceof Blob ? body : JSON.stringify(body) });
   } catch (error) {
+    if (method !== "GET") changed(); // It may have arrived.
     if (signal?.aborted) throw error;
     throw OFFLINE;
   }
   const said = await res.json().catch(() => null);
+  if (method !== "GET") changed();
   if (res.ok && said) return said as T;
   const { error, message, ...more } = said ?? {};
   const field = (more.issues as { message: string }[] | undefined)?.[0]?.message;
@@ -114,15 +131,17 @@ export function follow(read: () => void, every: number) {
 
 /** Reads one address. The old data stays on screen while it reads again. `every` reads again after so many milliseconds, while the page is in view, and less often while nobody is there. */
 export function useData<T>(path: string | null, every?: number) {
-  const [state, setState] = useState<{ path: string | null; data?: T; problem?: Problem }>({ path });
+  const [state, setState] = useState<{ path: string | null; data?: T; problem?: Problem }>(() => ({ path, data: keptOf(path) as T | undefined }));
   const [turn, setTurn] = useState(0);
   const reading = useRef(false);
   const held = useRef<string>(null); // The address whose data is on the screen.
   const waiting = useRef<(() => void)[]>([]);
+  const gone = useRef(false);
   /** Ends when the new answer is there, or when it failed. */
   const reload = useCallback(
     () =>
       new Promise<void>((done) => {
+        if (gone.current) return done();
         waiting.current.push(done);
         setTurn((n) => n + 1);
       }),
@@ -133,17 +152,29 @@ export function useData<T>(path: string | null, every?: number) {
     for (const done of waiting.current.splice(0)) done();
   };
   useEffect(() => {
-    if (!path) return settle(); // There is nothing to read any more, so whoever waits for the last read goes on.
+    if (!path) {
+      // There is nothing to read any more, so whoever waits for the last read goes on. What was read before is old when its address comes back.
+      setState((old) => (old.path === null ? old : { path: null }));
+      held.current = null;
+      return settle();
+    }
     const stop = new AbortController();
     reading.current = true;
+    const before = changes;
     api<T>(path, { signal: stop.signal })
       .then(
-        (data) => ((held.current = path), setState({ path, data })),
+        (data) => {
+          held.current = path;
+          if (kept && kept.size > 100) kept.clear();
+          if (before === changes && SHOWN.test(path)) kept?.set(path, { data, at: Date.now() });
+          setState({ path, data });
+        },
         (problem) => {
           if (stop.signal.aborted) return;
+          kept?.delete(path);
           // With nothing on the screen nothing can be lost, so the person goes to sign in at once. A press or a background read never takes a form away. /connect has its own way there.
           if (problem.code === "signed_out" && held.current !== path && !location.pathname.startsWith("/connect")) toSignIn();
-          setState((old) => ({ path, data: old.path === path ? old.data : undefined, problem }));
+          setState((old) => ({ path, data: held.current === path ? old.data : undefined, problem }));
         },
       )
       .then(() => {
@@ -152,17 +183,27 @@ export function useData<T>(path: string | null, every?: number) {
       });
     return () => stop.abort();
   }, [path, turn]);
+  // Whoever saved and left the page still gets the message.
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      settle();
+    };
+  }, []);
   useEffect(() => {
     if (!every) return;
     // A slow answer is waited for. A new read would stop it, and then none would ever arrive.
     return follow(() => document.visibilityState === "visible" && !reading.current && reload(), every);
   }, [every, reload]);
-  const now = state.path === path ? state : { path };
+  const now: typeof state = state.path === path ? state : { path, data: keptOf(path) as T | undefined };
   return { data: now.data as T | undefined, problem: now.problem as Problem | undefined, reload };
 }
 
-/** One action: it runs once at a time, and keeps its problem for the screen. Give `button` to the Button that starts it, and it shows how the try goes and ends. */
-export function useAct<A extends unknown[], T>(run: (...args: A) => Promise<T>) {
+/** What the message at the bottom says once an action went well. A function gets its result. `null`: the action says it itself, for example with an Undo, or it only reads and the page shows it. */
+export type Says<A extends unknown[], T> = string | null | ((result: T, ...args: A) => string | undefined);
+/** One action: it runs once at a time, says how it ended, and keeps its problem for the screen. Give `button` to the Button that starts it, and it shows how the try goes and ends. */
+export function useAct<A extends unknown[], T>(run: (...args: A) => Promise<T>, says: Says<A, T>) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem>();
   const going = useRef(false);
@@ -172,9 +213,14 @@ export function useAct<A extends unknown[], T>(run: (...args: A) => Promise<T>) 
     setBusy(true);
     setProblem(undefined);
     try {
-      return await run(...args);
+      const result = await run(...args);
+      const words = typeof says === "function" ? says(result, ...args) : says;
+      if (words) tell(words);
+      return result;
     } catch (error) {
-      setProblem(isProblem(error) ? error : BROKEN);
+      const problem = isProblem(error) ? error : BROKEN;
+      setProblem(problem);
+      tellFailure(problem.message);
     } finally {
       going.current = false;
       setBusy(false);

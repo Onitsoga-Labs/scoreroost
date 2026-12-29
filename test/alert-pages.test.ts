@@ -93,7 +93,7 @@ it("saves a way for each kind, and brings the defaults back with an empty body",
 
 it("says what an error means, that it came back, and that it is muted", () => {
   const open = page([error({ again: 2, muted: "solved", app: "gone", version: "7f3c2a10-94be" })]);
-  for (const text of ["A call stopped.", "<code>bun run update</code>", "came back 2 times", "no mails until it", "an app that is gone", "Change the mute", "1 open"]) expect(open, text).toContain(text);
+  for (const text of ["A call stopped.", "<code>bun run update</code>", "came back 2 times", "no mails until it", "An app that is gone", "Change the mute", "1 open"]) expect(open, text).toContain(text);
   expect(open).not.toContain("/ops/apps/gone");
   expect(open).not.toContain("Errors by the hour"); // There was none in all these hours.
   const solved = page([error({ solved: 5 })]);

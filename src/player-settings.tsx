@@ -9,31 +9,42 @@ import { FRIENDS, MB, NAME_DEFAULTS, NAME_LENGTH, NAME_WAIT, SAVES_ROOM, TEAM_SI
 import { BlockedNames, linesOf, wrongWords } from "./blocked-names";
 import { wrongNotice } from "./notice";
 import { Need } from "./privacy";
-import { Ask, Button, Check, Field, Meter, Named, Num, Part, Pick, State, Switch, When, Wrong, count, useTell, useWayTo, wrongNumber } from "./ui";
+import { SIGN } from "./signs";
+import { Ask, Button, Check, Field, Fold, Meter, Named, Num, Part, Pick, State, Switch, When, Wrong, count, useWayTo, wrongNumber } from "./ui";
+import { SaveRow } from "./unsaved";
 
-/* What players can do and see in this app: one group of the settings, with one line for each. All of it is part of the setup. */
-
+/* What players can do and see in this app, and their names. All of it is part of the setup. */
 
 type Works = { reload: () => Promise<void>; live: boolean };
 
+/** One short line for each thing. What can be set about it opens under it while it is on. */
 export function PlayerSettings({ setup, reload }: { setup: Rewards; reload: () => Promise<void> }) {
   const { app } = useApp();
   const works = { reload, live: app.status === "live" };
-  useWayTo("players", "names", "feedback", "friends", "online", "saves", "teams", "platforms", "visitors");
+  useWayTo("feedback", "friends", "online", "saves", "teams", "platforms", "visitors");
   return (
-    <Part sign="players" title="Players" id="players">
-      {app.for_children && <p className="quiet">This app is made for children, so what is not for them stays off. <Link to="#children">Change the answer</Link></p>}
-      <div className="turns">
-        <PlayerNames names={setup.names} checked={setup.checks.names} {...works} />
-        <Messages on={setup.feedback} days={setup.feedback_days} {...works} />
-        <Friends now={setup.friends} ending={setup.friends_ending} online={setup.online} social={!!setup.invites || !!setup.recent_players} {...works} />
-        <Online on={setup.online} friends={!!setup.friends} {...works} />
-        <Saves of={setup.saves} {...works} />
-        <Teams size={setup.teams?.size} {...works} />
-        <Platforms on={setup.show_platforms} {...works} />
-        <Visitors on={setup.unique_visitors} notice={setup.privacy_url} {...works} />
-      </div>
-    </Part>
+    <>
+      {app.for_children && <p className="quiet">This app is made for children, so what is not for them stays off. <Link to={`/app/${app.id}/settings/privacy#children`} state={{ view: true }}>Change the answer</Link></p>}
+      <Part sign="friends" title="Together">
+        <div className="turns">
+          <Friends now={setup.friends} ending={setup.friends_ending} online={setup.online} social={!!setup.invites || !!setup.recent_players} {...works} />
+          <Online on={setup.online} friends={!!setup.friends} {...works} />
+          <Teams size={setup.teams?.size} {...works} />
+        </div>
+      </Part>
+      <Part sign="player" title="Progress and messages">
+        <div className="turns">
+          <Saves of={setup.saves} {...works} />
+          <Messages on={setup.feedback} days={setup.feedback_days} {...works} />
+        </div>
+      </Part>
+      <Part sign="stats" title="Numbers">
+        <div className="turns">
+          <Platforms on={setup.show_platforms} {...works} />
+          <Visitors on={setup.unique_visitors} notice={setup.privacy_url} {...works} />
+        </div>
+      </Part>
+    </>
   );
 }
 
@@ -54,26 +65,28 @@ export function Turn({ id, name, about, on, needs, disabled, onChange, children 
 type Names = NonNullable<Rewards["names"]>;
 
 /** Both ways ask first: on shows names to everybody, and off deletes them. */
-function PlayerNames({ names, checked, reload, live }: Works & { names: Names | null; checked: boolean }) {
+export function PlayerNames({ names, checked, reload, live }: Works & { names: Names | null; checked: boolean }) {
   const { at, reload: again } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState<boolean>(); // What the switch should become.
   const save = useAct(async (names: boolean) => {
     await api(`${at}/setup`, { method: "POST", body: { names, check: false } });
     await reload();
     void again(); // Off also ends every report of a name.
     setAsked(undefined);
-    tell(names ? "Player names are on." : "Player names are off, and every name is deleted.");
-  });
+  }, (_, names) => (names ? "Player names are on." : "Player names are off, and every name is deleted."));
   return (
-    <Turn id="names" needs="names" name="Player names" on={!!names} disabled={!live} onChange={setAsked} about={<>Players can have a public name. We can't tell a real name from a nickname. <a href="/docs/names">How names work</a></>}>
-      {names && <NamesForm names={names} checked={checked} reload={reload} live={live} />}
-      {asked !== undefined && (
-        <Ask title={asked ? "Turn on player names?" : "Turn off player names?"} yes={asked ? "Turn on names" : "Delete every name"} calm={asked} busy={save.busy} problem={save.problem} onYes={() => save.act(asked)} onNo={() => (setAsked(undefined), save.clear())}>
-          <p>{asked ? "Anyone who can see a public board can read these names. Tell your players before you turn this on. Not for games made for children." : "This deletes every name of a player or a team now, with its number. You can't undo it. The settings for names stay."}</p>
-        </Ask>
-      )}
-    </Turn>
+    <Part sign="player" title="Player names" alone>
+      <div className="turns">
+        <Turn id="names" needs="names" name="Players have public names" on={!!names} disabled={!live} onChange={setAsked} about={<>We can't tell a real name from a nickname. <a href="/docs/names">How names work</a></>}>
+          {names && <NamesForm names={names} checked={checked} reload={reload} live={live} />}
+          {asked !== undefined && (
+            <Ask title={asked ? "Turn on player names?" : "Turn off player names?"} yes={asked ? "Turn on names" : "Delete every name"} calm={asked} busy={save.busy} problem={save.problem} onYes={() => save.act(asked)} onNo={() => (setAsked(undefined), save.clear())}>
+              <p>{asked ? "Anyone who can see a public board can read these names. Tell your players before you turn this on. Not for games made for children." : "This deletes every name of a player or a team now, with its number. You can't undo it. The settings for names stay."}</p>
+            </Ask>
+          )}
+        </Turn>
+      </div>
+    </Part>
   );
 }
 
@@ -93,10 +106,9 @@ const draftOf = ({ change_days: days, longest, allow, ...rest }: Names) => ({
   allow: allow.join("\n"),
 });
 
-/** The three choices that make up how names work, and the rest under "More". Nothing is saved before the button. */
+/** The three choices that make up how names work, then what a name may hold. Nothing is saved before the button. */
 function NamesForm({ names, checked, reload, live }: Works & { names: Names; checked: boolean }) {
-  const { at } = useApp();
-  const tell = useTell();
+  const { app, at } = useApp();
   const [draft, setDraft] = useState(() => draftOf(names));
   const kept = JSON.stringify(names);
   useEffect(() => setDraft(draftOf(names)), [kept]);
@@ -120,8 +132,7 @@ function NamesForm({ names, checked, reload, live }: Works & { names: Names; che
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { names: to, check: false } });
     await reload();
-    tell("The settings for names are saved.");
-  });
+  }, "New names go by these settings now.");
   return (
     <form className="stack wide" onSubmit={(e) => (e.preventDefault(), live && fits && !same && save.act())}>
       <div className="stack tight">
@@ -136,7 +147,7 @@ function NamesForm({ names, checked, reload, live }: Works & { names: Names; che
           ]}
         />
         {draft.from !== "server" && <p className="small">Your game needs a screen for it. A name that your server sends with an event then changes nothing. <a href="/docs/names#choose">Get the code for the screen</a></p>}
-        {draft.from === "everyone" && !checked && <p className="small"><State is="warn">New names aren't checked</State> Turn on <Link to="#checks">the AI check of names</Link> too. If somebody floods it, new names of guests wait longer.</p>}
+        {draft.from === "everyone" && !checked && <p className="small"><State is="warn">New names aren't checked</State> Turn on <Link to={`/app/${app.id}/settings/checks`} state={{ view: true }}>the AI check of names</Link> too. If somebody floods it, new names of guests wait longer.</p>}
       </div>
       <div className="stack tight">
         <Pick
@@ -174,24 +185,11 @@ function NamesForm({ names, checked, reload, live }: Works & { names: Names; che
         {draft.often === "any" && <p className="quiet small">Up to 20 times a day.</p>}
         {draft.often === "never" && <p className="quiet small">The first change is still possible. Players can always remove their name, but then get no new one.</p>}
       </div>
-      <BlockedNames
-        own={draft.refuse}
-        out={draft.unblock}
-        onChange={live ? ({ own, out }) => set({ refuse: own, unblock: out }) : undefined}
-        unsaved={!same && (
-          // It goes away with the save, so the keyboard moves to the search before that.
-          <Button type="submit" {...save.button} disabled={!live || !fits} onClick={(e) => e.currentTarget.matches(":focus-visible") && e.currentTarget.form!.querySelector<HTMLElement>("[data-find]")!.focus()}>
-            Save the settings for names
-          </Button>
-        )}
-      />
-      <Field label="Names that may pass anyway" hint="One on each line, for a good name that the defaults stop, such as Penistone. Only this exact name passes, and the word stays blocked in all others." rows={4} value={draft.allow} onChange={(allow) => set({ allow })} wrong={wrong} disabled={!live} />
-      <details open={more}>
-        <summary>More</summary>
+      <Fold title="Characters and length" open={more || !!wrongNumber(draft.longest, NAME_LENGTH.least, NAME_LENGTH.most)} side={<span className="quiet">up to {draft.longest} characters</span>}>
         <div className="stack">
           <Pick
             label="Characters in a name"
-            hint="It counts for new names, those of teams too. The names that players have stay."
+            hint="For new names of players and teams. The ones they have stay."
             value={draft.characters}
             onChange={(characters) => set({ characters })}
             options={[
@@ -200,17 +198,19 @@ function NamesForm({ names, checked, reload, live }: Works & { names: Names; che
               { value: "english", label: "Only A to Z, digits and _", about: "Such as Night_Owl7. A name like Zoë is refused.", disabled: !live },
             ]}
           />
-          <Num label="Longest name, in characters" hint="It counts for new names. The ones that players have stay." least={NAME_LENGTH.least} most={NAME_LENGTH.most} value={draft.longest} onChange={(longest) => set({ longest })} disabled={!live} />
+          <Num label="Longest name, in characters" least={NAME_LENGTH.least} most={NAME_LENGTH.most} value={draft.longest} onChange={(longest) => set({ longest })} disabled={!live} />
           <div className="field"><Check label="Allow spaces" about="Most full real names have one, so this is off at first." checked={draft.spaces} onChange={(spaces) => set({ spaces })} disabled={!live} /></div>
           <div>
             <Button kind="plain" icon="arrows-clockwise" disabled={!live || usual} onClick={() => set({ ...draftOf(NAME_DEFAULTS), refuse: draft.refuse, allow: draft.allow, unblock: draft.unblock })}>Back to the defaults</Button>
             <p className="quiet small">Your list of blocked names stays. Nothing changes until you save.</p>
           </div>
         </div>
-      </details>
-      <div className="row">
-        <Button type="submit" kind="main" {...save.button} disabled={!live || !fits || same}>Save the settings for names</Button>
-      </div>
+      </Fold>
+      <BlockedNames own={draft.refuse} out={draft.unblock} onChange={live ? ({ own, out }) => set({ refuse: own, unblock: out }) : undefined} />
+      <Fold title="Names that may pass anyway" open={!!wrong} side={<span className="quiet">{linesOf(draft.allow).length || "none"}</span>}>
+        <Field label="Names that may pass anyway" hideLabel hint="One on each line, for a good name that the defaults stop, such as Penistone. Only this exact name passes, and the word stays blocked in all others." rows={4} value={draft.allow} onChange={(allow) => set({ allow })} wrong={wrong} disabled={!live} />
+      </Fold>
+      <SaveRow dirty={!same} {...save.button} disabled={!live || !fits} onUndo={() => set(draftOf(names))}>Save the settings for names</SaveRow>
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
     </form>
   );
@@ -219,16 +219,14 @@ function NamesForm({ names, checked, reload, live }: Works & { names: Names; che
 /** On asks first, because players need a notice and a way to delete what they sent. Off deletes nothing. */
 function Messages({ on, days, reload, live }: Works & { on: boolean; days: number }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const save = useAct(async (feedback: boolean) => {
     await api(`${at}/setup`, { method: "POST", body: { feedback, check: false } });
     await reload();
     setAsked(false);
-    tell(feedback ? "Players can send you messages now." : "Players can send you nothing more. The messages that you have stay until their last day.");
-  });
+  }, (_, on) => (on ? "Players can send you messages now." : "Players can send you nothing more. The messages that you have stay until their last day."));
   return (
-    <Turn id="feedback" needs="feedback" name="Messages from players" on={on} disabled={!live || save.busy} onChange={(on) => (on ? setAsked(true) : void save.act(false))} about="Players can write to you from inside your game: a bug, an idea or something else. Only the people of your studio read it.">
+    <Turn id="feedback" needs="feedback" name="Messages from players" on={on} disabled={!live || save.busy} onChange={(on) => (on ? setAsked(true) : void save.act(false))} about="A bug, an idea or something else, sent from inside your game. Only your studio reads it.">
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       <p className="small row">
         <Link to={`/app/${app.id}/feedback`}>Read the messages{app.feedback ? ` (${count(app.feedback)} new)` : ""}</Link>
@@ -246,10 +244,10 @@ function Messages({ on, days, reload, live }: Works & { on: boolean; days: numbe
 
 const FRIENDS_OF = { off: null, codes: "codes", open: "open" } as const;
 
+const FRIENDS_ARE = { off: "off", codes: "by code only", open: "codes, requests and followers" };
 /** Three choices, so they wait for a button. Less than before deletes something for good, so that asks first. */
 function Friends({ now, ending, online, social, reload, live }: Works & { now: Rewards["friends"]; ending: boolean; online: boolean; social: boolean }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const is = now ?? "off";
   const [want, setWant] = useState<keyof typeof FRIENDS_OF>(is);
   const [asked, setAsked] = useState(false);
@@ -267,17 +265,16 @@ function Friends({ now, ending, online, social, reload, live }: Works & { now: R
     }
     await reload();
     setAsked(false);
-    tell(!friends ? "Friends are off." : now === "open" ? "Requests and followers are off. Friends stay." : friends === "open" ? "Friends are on, with requests and followers." : "Friends are on, with codes only.");
-  });
+  }, (_, friends) => (!friends ? "Friends are off." : now === "open" ? "Requests and followers are off. Friends stay." : friends === "open" ? "Friends are on, with requests and followers." : "Friends are on, with codes only."));
   const closed = !now && !!app.for_children;
   // What was there before must be gone first: worker/app-object/friends.ts, mustWait.
   const waits = { off: false, codes: ending && !now, open: ending && now !== "open" };
   const less = want === "off" || (want === "codes" && now === "open");
-  const can = live && !closed && want !== is && !waits[want];
+  const can = live && want !== is && !waits[want];
   return (
     <section className="turn" id="friends">
-      <h3>Friends</h3>
-      <p className="quiet">Players become friends and compare scores on a leaderboard of just their friends. Your game needs its own screens for it. <a href="/docs/friends">How friends work</a></p>
+      <h3 className="row apart">Friends <State is={now ? "good" : "none"}>{FRIENDS_ARE[is]}</State></h3>
+      <p className="quiet">Players become friends and compare scores on a board of just their friends. Your game needs its own screens for it. <a href="/docs/friends">How friends work</a></p>
       {!closed && <Need of="friends" />}
       <div role="status">
         {ending && (
@@ -287,33 +284,35 @@ function Friends({ now, ending, online, social, reload, live }: Works & { now: R
           </>
         )}
       </div>
-      <form className="stack" onSubmit={(e) => (e.preventDefault(), can && (less ? setAsked(true) : void save.act(FRIENDS_OF[want])))}>
-        <Pick
-          label="How players become friends"
-          value={want}
-          onChange={(to) => (setWant(to), save.clear())}
-          options={[
-            { value: "off", label: "Off", about: "Players can't add friends.", disabled: !live },
-            { value: "codes", label: "By code only", about: "One player gives a friend code, and the other one types it in.", disabled: !live || closed || waits.codes },
-            { value: "open", label: "Codes, requests and followers", about: "Players can also send requests and follow each other, once the other player allows it in your game.", disabled: !live || closed || waits.open },
-          ]}
-        />
-        {want !== "off" && (
-          <div className="stack tight">
-            <p>{want === is ? "Players can:" : "Players can then:"}</p>
-            <ul className="dots">
-              <li>become friends with a code that works once, for {FRIENDS.code_hours} hours</li>
-              {want === "open" && <li>send a request, which ends after {FRIENDS.asked_days} days</li>}
-              {want === "open" && <li>follow a player without being friends</li>}
-              <li>see a leaderboard of just their friends</li>
-              <li>remove a friend or block a player at any time</li>
-            </ul>
-            <p className="quiet small">A player can have up to {FRIENDS.friends} friends{want === "open" && ` and follow up to ${FRIENDS.following} players. A guest that your game made has to sign in before they send a request or follow anyone`}.</p>
-          </div>
-        )}
-        {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
-        {!closed && <div><Button type="submit" {...save.button} disabled={!can}>Save the choice</Button></div>}
-      </form>
+      {!closed && <Fold title={now ? "Change how players become friends" : "Turn on friends"} icon={SIGN.appSettings}>
+        <form className="stack" onSubmit={(e) => (e.preventDefault(), can && (less ? setAsked(true) : void save.act(FRIENDS_OF[want])))}>
+          <Pick
+            label="How players become friends"
+            value={want}
+            onChange={(to) => (setWant(to), save.clear())}
+            options={[
+              { value: "off", label: "Off", about: "Players can't add friends.", disabled: !live },
+              { value: "codes", label: "By code only", about: "One player gives a friend code, and the other one types it in.", disabled: !live || waits.codes },
+              { value: "open", label: "Codes, requests and followers", about: "Players can also send requests and follow each other, once the other player allows it in your game.", disabled: !live || waits.open },
+            ]}
+          />
+          {want !== "off" && (
+            <div className="stack tight">
+              <p>{want === is ? "Players can:" : "Players can then:"}</p>
+              <ul className="dots">
+                <li>become friends with a code that works once, for {FRIENDS.code_hours} hours</li>
+                {want === "open" && <li>send a request, which ends after {FRIENDS.asked_days} days</li>}
+                {want === "open" && <li>follow a player without being friends</li>}
+                <li>see a leaderboard of just their friends</li>
+                <li>remove a friend or block a player at any time</li>
+              </ul>
+              <p className="quiet small">A player can have up to {FRIENDS.friends} friends{want === "open" && ` and follow up to ${FRIENDS.following} players. A guest that your game made has to sign in before they send a request or follow anyone`}.</p>
+            </div>
+          )}
+          {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
+          <SaveRow dirty={want !== is} {...save.button} disabled={!can} onUndo={() => (setWant(is), save.clear())}>Save the choice</SaveRow>
+        </form>
+      </Fold>}
       {asked && (
         <Ask
           title={want === "off" ? "Turn off friends?" : "Turn off requests and followers?"}
@@ -337,18 +336,16 @@ function Friends({ now, ending, online, social, reload, live }: Works & { now: R
 /** On asks first, because each player has to be asked in the game. Off asks too: it takes back what each player chose. */
 function Online({ on, friends, reload, live }: Works & { on: boolean; friends: boolean }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState<boolean>(); // What the switch should become.
   const save = useAct(async (online: boolean) => {
     await api(`${at}/setup`, { method: "POST", body: { online, check: false } });
     await reload();
     setAsked(undefined);
-    tell(online ? "Online status is on. Now add the switch for players to your game." : "Online status is off.");
-  });
+  }, (_, on) => (on ? "Online status is on. Now add the switch for players to your game." : "Online status is off."));
   return (
-    <Turn id="online" needs="online" name="Online status" on={on} disabled={!live || !friends} onChange={setAsked} about={<>Two friends see when the other one is online, if both turned it on in your game. We keep no record of who was online or when. <a href="/docs/online">How to build it</a></>}>
+    <Turn id="online" needs="online" name="Online status" on={on} disabled={!live || !friends} onChange={setAsked} about={<>Friends see each other online, if both turned it on in your game. We keep no record of who was online or when. <a href="/docs/online">How to build it</a></>}>
       {!friends && !app.for_children && <p className="small"><State is="none" icon="lock-simple">Online status needs friends.</State> <Link to="#friends">Turn on friends first</Link></p>}
-      {on && <p className="small"><Link to={`/app/${app.id}/analytics#online`}>See how many are online now</Link></p>}
+      {on && <p className="small"><Link to={`/app/${app.id}/analytics/online`}>See how many are online now</Link></p>}
       {asked !== undefined && (
         <Ask title={asked ? "Turn on online status?" : "Turn off online status?"} yes={asked ? "Turn on online status" : "Turn off online status"} calm={asked} busy={save.busy} problem={save.problem} onYes={() => save.act(asked)} onNo={() => (setAsked(undefined), save.clear())}>
           {asked ? (
@@ -371,22 +368,19 @@ const inMb = (bytes: number) => (bytes && bytes < MB / 10 ? "less than 0.1" : (b
 /** Off asks first, because the saves go some time later. What is left then can still go at once. */
 function Saves({ of, reload, live }: Works & { of: SavesSetup | null }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const on = !!of?.from;
   const [asked, setAsked] = useState<"off" | "delete">();
   const turn = useAct(async (saves: { from: "server" | "game"; room_mb: number } | null) => {
     await api(`${at}/setup`, { method: "POST", body: { saves, check: false } });
     await reload();
     setAsked(undefined);
-    tell(saves ? "Game saves are on. Your server can send them now." : "Game saves are off.");
-  });
+  }, (_, saves) => (saves ? "Game saves are on. Your server can send them now." : "Game saves are off."));
   const remove = useAct(async () => {
     // One part in each call. A second try after a failure goes on where the first one ended.
     for (let more = true; more; ) more = (await api<{ more: boolean }>(`${at}/saves/delete`, { method: "POST", body: {} })).more;
     await reload();
     setAsked(undefined);
-    tell("The saves are deleted.");
-  });
+  }, "Every save is deleted.");
   const close = () => (setAsked(undefined), turn.clear(), remove.clear());
   return (
     <Turn
@@ -396,7 +390,7 @@ function Saves({ of, reload, live }: Works & { of: SavesSetup | null }) {
       on={on}
       disabled={!live || turn.busy}
       onChange={(on) => (on ? void turn.act({ from: "server", room_mb: of?.room_mb ?? SAVES_ROOM.usual }) : of?.bytes ? setAsked("off") : void turn.act(null))}
-      about={<>Keep the progress of a player, so that a game goes on after a new phone or another browser. <a href="/docs/saves">How saves work</a></>}
+      about={<>A player's progress is kept, so they can go on with a new phone or another browser. <a href="/docs/saves">How saves work</a></>}
     >
       {turn.problem && !asked && <Wrong>{turn.problem.message}</Wrong>}
       {on && <SavesForm key={`${of!.from} ${of!.room_mb}`} of={of!} reload={reload} live={live} />}
@@ -424,15 +418,14 @@ function Saves({ of, reload, live }: Works & { of: SavesSetup | null }) {
 
 function SavesForm({ of: { from, room_mb, bytes, guest_bytes }, reload, live }: Works & { of: SavesSetup }) {
   const { at } = useApp();
-  const tell = useTell();
   const [who, setWho] = useState(from!);
   const [room, setRoom] = useState(String(room_mb));
   const fits = !wrongNumber(room, SAVES_ROOM.least, SAVES_ROOM.most);
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { saves: { from: who, room_mb: Number(room) }, check: false } });
     await reload();
-    tell("The settings for saves are saved.");
-  });
+  }, () => `${who === "game" ? "Your server and the game" : "Only your server"} can save now, with room for ${count(Number(room))} MB.`);
+  const dirty = room.trim() !== String(room_mb) || who !== from;
   // Guests that games made can have half of the room, so their part can be full first.
   const [all, guests] = [bytes / (room_mb * MB), guest_bytes / ((room_mb * MB) / 2)];
   const full = Math.floor(Math.max(all, guests) * 100);
@@ -449,23 +442,23 @@ function SavesForm({ of: { from, room_mb, bytes, guest_bytes }, reload, live }: 
           </p>
         )}
       </div>
-      <form className="stack wide" onSubmit={(e) => (e.preventDefault(), fits && save.act())}>
-        <Pick
-          label="Who can save"
-          value={who}
-          onChange={setWho}
-          options={[
-            { value: "server", label: "Only your server", about: "Your server sends the save of a player who is signed in to your game.", disabled: !live },
-            { value: "game", label: "Your server and the game", about: "A game without a server can save too, for the guest that it made. A player can change what is in such a save.", disabled: !live },
-          ]}
-        />
-        <div className="ask">
-          <Num label="Room for all saves, in MB" hint="The owners get an email at 80%, if this copy can send email." least={SAVES_ROOM.least} most={SAVES_ROOM.most} value={room} onChange={setRoom} disabled={!live} />
-          <Button type="submit" {...save.button} disabled={!live || !fits || (Number(room) === room_mb && who === from)}>Save</Button>
-        </div>
-        {fits && Number(room) * MB < bytes && <p className="small"><State is="warn">Less room than the saves use now</State> Nothing is deleted, but new and larger saves are refused.</p>}
-        {save.problem && <Wrong>{save.problem.message}</Wrong>}
-      </form>
+      <Fold title="Who can save, and how much room" icon={SIGN.appSettings}>
+        <form className="stack" onSubmit={(e) => (e.preventDefault(), fits && dirty && save.act())}>
+          <Pick
+            label="Who can save"
+            value={who}
+            onChange={setWho}
+            options={[
+              { value: "server", label: "Only your server", about: "Your server sends the save of a player who is signed in to your game.", disabled: !live },
+              { value: "game", label: "Your server and the game", about: "A game without a server can save too, for the guest that it made. A player can change what is in such a save.", disabled: !live },
+            ]}
+          />
+            <Num label="Room for all saves, in MB" hint="The owners get an email at 80%, if this copy can send email." least={SAVES_ROOM.least} most={SAVES_ROOM.most} value={room} onChange={setRoom} disabled={!live} />
+          {fits && Number(room) * MB < bytes && <p className="small"><State is="warn">Less room than the saves use now</State> Nothing is deleted, but new and larger saves are refused.</p>}
+          <SaveRow dirty={dirty} {...save.button} disabled={!live || !fits} onUndo={() => (setWho(from!), setRoom(String(room_mb)), save.clear())}>Save the settings for saves</SaveRow>
+          {save.problem && <Wrong>{save.problem.message}</Wrong>}
+        </form>
+      </Fold>
     </>
   );
 }
@@ -473,7 +466,6 @@ function SavesForm({ of: { from, room_mb, bytes, guest_bytes }, reload, live }: 
 /** Off removes nothing, so neither way asks. */
 function Teams({ size, reload, live }: Works & { size?: number }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [most, setMost] = useState(String(size ?? TEAM_SIZE.usual));
   useEffect(() => setMost(String(size ?? TEAM_SIZE.usual)), [size]);
   const last = useRef(size); // The setup forgets the size with "off", and the next "on" must not shrink the teams.
@@ -482,15 +474,16 @@ function Teams({ size, reload, live }: Works & { size?: number }) {
   const save = useAct(async (teams: { size: number } | null) => {
     await api(`${at}/setup`, { method: "POST", body: { teams, check: false } });
     await reload();
-    tell(!teams ? "Teams are off. The ones you have stay." : size ? "The size of a team is saved." : "Teams are on. Your server can make them now.");
-  });
+  }, (_, teams) => (!teams ? "Teams are off. The ones you have stay." : size ? `A team can have ${count(teams.size)} members now.` : "Teams are on. Your server can make them now."));
   return (
-    <Turn id="teams" name="Teams" on={!!size} disabled={!live || save.busy} onChange={(on) => save.act(on ? { size: last.current ?? TEAM_SIZE.usual } : null)} about="Your server puts players into teams. Boards and achievements can then count for a team. When you turn this off, nothing more counts for them, and what they have stays.">
+    <Turn id="teams" name="Teams" on={!!size} disabled={!live || save.busy} onChange={(on) => save.act(on ? { size: last.current ?? TEAM_SIZE.usual } : null)} about="Your server puts players into teams, and boards and achievements can count for a team. If you turn it off, nothing more counts for them, and what they have stays.">
       {size && (
-        <form className="ask" onSubmit={(e) => (e.preventDefault(), fits && save.act({ size: Number(most) }))}>
-          <Num label="Most members of a team" hint="A larger team from before keeps its members." least={TEAM_SIZE.least} most={TEAM_SIZE.most} value={most} onChange={setMost} disabled={!live} />
-          <Button type="submit" {...save.button} disabled={!live || !fits || Number(most) === size}>Save the size</Button>
-        </form>
+        <Fold title="Size of a team" icon={SIGN.appSettings} side={<span className="quiet">up to {count(size)}</span>}>
+          <form className="stack" onSubmit={(e) => (e.preventDefault(), fits && Number(most) !== size && save.act({ size: Number(most) }))}>
+            <Num label="Most members of a team" hint="A larger team from before keeps its members." least={TEAM_SIZE.least} most={TEAM_SIZE.most} value={most} onChange={(to) => (setMost(to), save.clear())} disabled={!live} />
+            <SaveRow dirty={most.trim() !== String(size)} {...save.button} disabled={!live || !fits || Number(most) === size} onUndo={() => (setMost(String(size)), save.clear())}>Save the size</SaveRow>
+          </form>
+        </Fold>
       )}
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
       <p className="small"><Link to={`/app/${app.id}/players/teams`}>See the teams</Link></p>
@@ -501,14 +494,12 @@ function Teams({ size, reload, live }: Works & { size?: number }) {
 /** Whether players can see on which platforms the game is opened. Shares of counts, so it shows nobody and neither way asks. */
 function Platforms({ on, reload, live }: Works & { on: boolean }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const save = useAct(async (show_platforms: boolean) => {
     await api(`${at}/setup`, { method: "POST", body: { show_platforms, check: false } });
     await reload();
-    tell(show_platforms ? "Your game can show its players the platforms now." : "Players no longer see the platforms.");
-  });
+  }, (_, on) => (on ? "Your game can show its players the platforms now." : "Players no longer see the platforms."));
   return (
-    <Turn id="platforms" needs="platforms" name="Platforms, for your players" on={on} disabled={!live || save.busy} onChange={save.act} about="Your game can tell its players which platforms others play on, everywhere and in their own country, such as “62% of plays in Portugal are on iOS”. It uses your counts of opens, so nothing is stored about a player.">
+    <Turn id="platforms" needs="platforms" name="Players see the platforms" on={on} disabled={!live || save.busy} onChange={save.act} about="Your game can show which platforms others play on, everywhere and in the player's country, such as “62% of plays in Portugal are on iOS”. It uses your counts of opens, so nothing is stored about a player.">
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
       <p className="small row"><a href="/docs/stats#platforms">How to show it</a><Link to={`/app/${app.id}/analytics`}>See your own numbers</Link></p>
     </Turn>
@@ -518,7 +509,6 @@ function Platforms({ on, reload, live }: Works & { on: boolean }) {
 /** On asks first, because players have to be asked in the game. It needs the address of a notice, so the question takes one where there is none. */
 function Visitors({ on, notice, reload, live }: Works & { on: boolean; notice: string | null }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const [url, setUrl] = useState("");
   const wrong = notice === null ? wrongNotice(url) : undefined;
@@ -526,8 +516,7 @@ function Visitors({ on, notice, reload, live }: Works & { on: boolean; notice: s
     await api(`${at}/setup`, { method: "POST", body: { unique_visitors, ...(unique_visitors && notice === null && { privacy_url: url.trim() }), check: false } });
     await reload();
     setAsked(false);
-    tell(unique_visitors ? "Unique visitors are on. Now add the question to your game." : "Unique visitors are off. Set UNIQUE to false in your game too.");
-  });
+  }, (_, on) => (on ? "Unique visitors are on. Now add the question to your game." : "Unique visitors are off. Set UNIQUE to false in your game too."));
   return (
     <Turn
       id="visitors"
@@ -536,12 +525,12 @@ function Visitors({ on, notice, reload, live }: Works & { on: boolean; notice: s
       on={on}
       disabled={!live || save.busy}
       onChange={(on) => (on ? setAsked(true) : void save.act(false))}
-      about="Count how many different people open your web game. You do not need this for active players: Analytics counts those already."
+      about="How many different people open your web game. You don't need it for active players: Analytics counts those already."
     >
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       {on && (
         <>
-          <p>Only people who say yes in your game are counted. <Link to={`/app/${app.id}/analytics#code`}>Get the question and the code</Link></p>
+          <p>Only people who say yes in your game are counted. <Link to={`/app/${app.id}/analytics/opens#code`}>Get the question and the code</Link></p>
           <p className="quiet small">Before you turn it off, set <code>UNIQUE</code> to <code>false</code> in your game, so that browsers forget the day.</p>
         </>
       )}

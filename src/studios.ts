@@ -61,7 +61,7 @@ export function afterAccount({ then }: Account["studios"][number]) {
   if (!then) return "Goes on without you.";
   if (then.stays) return `Stays ${NO_OWNER_DAYS} days for its admins. Then we delete it, unless one of them becomes its owner.`;
   const others = then.people - 1;
-  return `Goes with your account: ${many(then.apps, "app")}.${others > 0 ? ` ${many(others, "other person loses", "other people lose")} it too.` : ""}`;
+  return `Goes with your account: ${then.apps ? many(then.apps, "app") : "no apps"}.${others > 0 ? ` ${many(others, "other person loses", "other people lose")} it too.` : ""}`;
 }
 /** What the deletion of a studio takes away. We know the players only from the best month of each app. */
 export const goesWith = ({ apps, players, people }: { apps: number; players: number; people: number }) => [

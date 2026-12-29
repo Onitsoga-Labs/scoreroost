@@ -188,8 +188,8 @@ console.log(JSON.stringify({ account, args: process.argv.slice(2), key, later })
 export type Nights = Record<string, { code: number; out: string; ran: string }>;
 
 /**
- * The shell part of the workflow, run by a real bash with real Git. The public repo is a folder that has the tag v9.999 and a branch of the same name with other files.
- * `curl` and `bun` are pretended: one gives the release that GitHub would, and the other says from which files it was started.
+ * The shell part of the workflow, run by a real bash with real Git. The public repo is a folder that has the tags v9.998 and v9.999, and a branch of the same name with other files.
+ * `curl` and `bun` are pretended: one gives the releases that GitHub would, and the other says from which files it was started.
  */
 async function updateNights({ script, repo }: { script: string; repo: string }): Promise<Nights> {
   const folder = await mkdtemp(join(tmpdir(), "scoreroost-"));
@@ -198,28 +198,36 @@ async function updateNights({ script, repo }: { script: string; repo: string }):
     const [source, copy, bin] = [join(folder, "source.git"), join(folder, "copy"), join(folder, "bin")];
     await Promise.all([source, copy, bin].map((one) => mkdir(one)));
     await git(source, "init", "-q", "-b", "main");
-    for (const [kind, name] of [["tag", "good"], ["branch", "evil"]] as const) {
+    for (const [kind, name, version] of [["tag", "before", "v9.998"], ["tag", "good", "v9.999"], ["branch", "evil", "v9.999"]] as const) {
       await writeFile(join(source, "which"), name);
       await git(source, "add", ".");
       await git(source, "commit", "-qm", name);
-      await git(source, kind, "v9.999");
+      await git(source, kind, version);
     }
-    await writeFile(join(copy, "wrangler.jsonc"), '{\n  "vars": {\n    "AUTO_UPDATE": "on"\n  }\n}\n');
+    const usual = '{\n  "vars": {\n    "AUTO_UPDATE": "on"\n  }\n}\n';
     await writeFile(join(bin, "curl"), '#!/bin/sh\n[ -n "$RELEASE" ] || exit 22\nprintf %s "$RELEASE"\n');
     await writeFile(join(bin, "bun"), '#!/bin/sh\necho "$1 $(cat which)" >> "$RAN"\n');
     await Promise.all(["curl", "bun"].map((name) => chmod(join(bin, name), 0o755)));
     const release = (days: number, more = {}) => JSON.stringify({ tag_name: "v9.999", immutable: true, draft: false, prerelease: false, published_at: `${new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 19)}Z`, ...more });
+    const before = release(3, { tag_name: "v9.998" });
     const nights: Nights = {};
-    for (const [name, event, given] of [
-      ["old enough", "schedule", release(3)],
-      ["too new", "schedule", release(1)],
-      ["can still move", "schedule", release(3, { immutable: false })],
-      ["a try", "schedule", release(3, { prerelease: true })],
+    // GitHub's list. Old releases stand in it too, and what is no version of ours.
+    for (const [name, event, given, settings = usual] of [
+      ["old enough", "schedule", `[${before}, ${release(3)}, ${release(9, { tag_name: "v10.0" })}, ${release(9, { tag_name: "v2.500" })}]`],
+      ["too new", "schedule", `[${release(1)}]`],
+      ["one too new", "schedule", `[${release(1)}, ${before}]`],
+      ["can still move", "schedule", `[${release(3, { immutable: false })}]`],
+      ["a try", "schedule", `[${release(3, { prerelease: true })}]`],
+      ["a draft", "schedule", `[${release(3, { draft: true, published_at: null })}]`],
       ["no release", "schedule", ""],
       ["by hand", "workflow_dispatch", ""],
+      ["with tabs", "schedule", `[${release(3)}]`, '{\n\t"vars": {\n\t\t"AUTO_UPDATE" :\t"on"\n\t}\n}\n'],
+      ["in one line", "schedule", `[${release(3)}]`, '{\n  "vars": { "MAIL_FROM": "", "AUTO_UPDATE": "on" }\n}\n'],
+      ["commented out", "schedule", `[${release(3)}]`, '{\n  "vars": {\n    // "AUTO_UPDATE": "on"\n    "AUTO_UPDATE": "off" // "on": a new version comes by itself\n  }\n}\n'],
     ] as const) {
       const temp = join(folder, `temp ${name}`);
       await mkdir(temp);
+      await writeFile(join(copy, "wrangler.jsonc"), settings);
       const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: folder, GITHUB_EVENT_NAME: event, GITHUB_WORKSPACE: copy, GITHUB_TOKEN: "made-up", RUNNER_TEMP: temp, RELEASE: given, RAN: join(temp, "ran") };
       const { code, out } = await run("bash", ["-e", "-c", script.replaceAll(`${repo}.git`, source)], { cwd: copy, env }).then(({ stdout, stderr }) => ({ code: 0, out: stdout + stderr }), ({ code, stdout, stderr }) => ({ code, out: stdout + stderr }));
       nights[name] = { code, out, ran: await readFile(env.RAN, "utf8").catch(() => "") };

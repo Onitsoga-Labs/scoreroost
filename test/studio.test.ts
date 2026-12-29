@@ -25,7 +25,7 @@ afterAll(() => void vi.useRealTimers());
 /** A message takes its number from the clock, and the test's clock stands still. */
 const tick = (ms = 1000) => vi.setSystemTime(Date.now() + ms);
 
-const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 let made = 0;
 /** A studio of its own for each test, so that no test uses up the apps of another. */
 async function studio(...names: string[]) {

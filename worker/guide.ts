@@ -4909,10 +4909,10 @@ const sent = await fetch("{api}/v1/messages", {
 - If several texts are due for a player at the same time, only one rings: a text that your server wrote in the call, or else the one that comes first in \`templates\`. So put turns and challenges at the top.
 - With a template, \`data\` in the call is for this one message, such as the code of a room. The push has it in \`data\`, together with the template's own. If a push gets too long, all of \`data\` is left out before the text is cut, so keep it short, and let the game open without it.
 - Apple and Google can read \`data\`. Never put a name, a player's id or a player's words in it.
-- For a text that only rings, \`sent\` in the answer also counts players without a device or a yes to push. \`GET {api}/v1/players/:id/push\` says who has them.
+- \`ringing\` in the answer says for how many players it rings now, or within 5 minutes. Look at it before your game says that a friend's phone rings: for a text that only rings, \`sent\` also counts players without a device or a yes to push. \`GET {api}/v1/players/:id/push\` says who has them.
 - \`at\` makes it ring later, up to 30 days from now. The message is in the inbox at once.
 - News takes \`push: {}\`, \`{ "at": ... }\` or \`{ "local": "2027-01-10T18:00" }\` for each player's own clock. With \`shown: false\` it only rings.
-- Whoever has the game open with a connection of the guide \`online\` gets a message for one player there, and it doesn't ring. So a text with only \`push\` in \`to\` isn't shown to them: add \`inbox\` if they should see it. News rings also while the game is open.
+- Whoever has the game open with a connection of the guide \`online\` gets a message for one player there, and it doesn't ring. It still counts toward \`a_day\` and toward the rest of its text. So a text with only \`push\` in \`to\` isn't shown to them: add \`inbox\` if they should see it. Close that connection when your game goes to the background: until then, or for up to ${ONLINE.late} seconds after the phone took the game off the line, it counts as open and nothing rings. News rings also while the game is open.
 - Never put anything private in a text: it shows on a locked phone, and Apple and Google get it. For a text with \`{friend}\`, set \`friend\` to words such as "A friend". Apple and Google get those words. A push in a browser is encrypted and shows the name, also on a locked screen.
 
 ## Test it
@@ -4931,7 +4931,7 @@ const test = await fetch("{api}/v1/push/test", {
 - \`no_key\`: no key of the studio is for this app any more. \`silent\`: no response came. Another reason is a word of Apple or Google, or the status. A device that they refuse is removed.
 - An app can send 20 tests an hour.
 
-\`push_stats\` shows an agent what rang, and so does \`GET {api}/v1/push/stats?days=30\` with a key that reads: for each UTC day and kind \`sent\`, \`failed\`, \`dropped\` and \`opened\`. \`wrong\` in \`push_stats\` says why Apple or Google refused a key.
+\`push_stats\` shows an agent what rang, and so does \`GET {api}/v1/push/stats?days=30\` with a key that reads: for each UTC day and kind \`sent\`, \`failed\`, \`dropped\` and \`opened\`. A message that the player saw in the open game counts as \`sent\`, although nothing rang: the numbers never say who was playing. \`wrong\` in \`push_stats\` says why Apple or Google refused a key.
 
 ## Count what was opened
 
@@ -5333,7 +5333,7 @@ const dress = (worn) => call("PUT", "/worn", { worn }, state.secret); // The who
 - ScoreRoost checks the price, the balance and what the player owns, so a changed game can't buy for less or use what isn't there. What an item then does in the game is up to your game.
 - The balance comes from \`GET /progress\` with a player token: guide \`web\`. The answer of a buy has the new one.
 - After \`price_changed\`, \`not_for_sale\` or \`item_full\`, load the shop and the list of the player again, and show them.
-- Items have their own share of what the app may write in a day. After \`share_used\`, wait as \`Retry-After\` says. Scores still count.
+- Items have their own share of what the app may write in a day. After \`share_used\`, wait as \`Retry-After\` says. Scores still count. From a game, putting items on can use half of that share. Taking them off always works.
 
 ## When a player changes the device or leaves
 
@@ -6987,7 +6987,7 @@ You, the agent, see only how many wait and how many were reported, in \`get_stat
 - One creation has up to ${CREATIONS.tags} of the ${CREATIONS.setup_tags} tags that a setup can have.
 - All creations together have \`room_mb\` of room, ${CREATIONS.room_mb.usual} by default and up to ${CREATIONS.room_mb.most}. Guests that games created can use half of it. When it is full, new ones get \`creations_full\`. At 80% the owners of the studio get an email, once an address to send from is set.
 - An app has up to ${CREATIONS.boards} boards with \`creations\`, and ${CREATIONS.entries.toLocaleString("en")} scores on them together. One player has up to ${CREATIONS.own_entries} on each.
-- Games use a part of the day that is only for creations, and it opens over the day. When it is used up, publishing, plays, likes and reports get \`share_used\`, and scores go on. Show \`contact\` when a report gets it.
+- Games use a part of the day that is only for creations, and it opens over the day. When it is used up, publishing, plays, likes and reports get \`share_used\`, and scores go on. Likes, and showing a hidden creation again, can use half of it. Show \`contact\` when a report gets it.
 
 ## When a creation ends
 

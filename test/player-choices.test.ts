@@ -549,7 +549,7 @@ describe("a player who hides from public boards", () => {
 
 describe("over the API", () => {
   beforeAll(() => madeStudio("choices"));
-  const actor: Actor = { user: "user of choices", workspace: "choices", role: "owner" };
+  const actor: Actor = { user: "owner of choices", workspace: "choices", role: "owner" };
   const GAMES = { key: "arcade", title: "Arcade", mode: "best", public: true, most: 1000, run_code: true, least_seconds: 5, unchecked: true };
   let apps = 0;
   async function newApp() {

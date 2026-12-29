@@ -6,6 +6,7 @@ import { type Hit, type Home, type Place, SECRET_REFUSED, isSecret, marked, sear
 import "./palette.css";
 import { SIGN, signOfGoal } from "./signs";
 import { Button, Icon, Logo } from "./ui";
+import { mayLeave } from "./unsaved";
 
 const KINDS = { streaks: ["Streak", SIGN.streak], currencies: ["Currency", SIGN.currency], goals: ["Achievement", SIGN.achievement], leagues: ["League", SIGN.league], counters: ["Counter", SIGN.counter], rules: ["Rule", SIGN.rule] } as const;
 /** The rewards of an app, each with the word and the sign for its kind. */
@@ -70,7 +71,10 @@ export function Palette({ places, last, app, homes, onGo, onClose }: { places: P
     onGo();
     if (place.docs) window.open(place.docs, "_blank", "noopener");
     // On that page already, a player is perhaps open: the player stays behind the #.
-    else navigate(place.job && location.pathname === place.to ? place.to + location.hash : place.to!);
+    else {
+      const to = place.job && location.pathname === place.to ? place.to + location.hash : place.to!;
+      if (mayLeave(to)) navigate(to);
+    }
   };
   const keys = (e: React.KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return;

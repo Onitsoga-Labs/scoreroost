@@ -19,7 +19,7 @@ type Calls = Record<string, (...args: any[]) => Promise<any>>;
 /** An app with what the page tells a terminal or a body to send. */
 async function app(name: string, body: object) {
   await madeStudio(`docs-${name}`);
-  const made = await liveApp({ user: `owner of ${name}`, workspace: `docs-${name}`, role: "owner" }, { name, origins: [GAME] });
+  const made = await liveApp({ user: `owner of docs-${name}`, workspace: `docs-${name}`, role: "owner" }, { name, origins: [GAME] });
   const post = async (path: string, sent: object) => (await worker(`${env.AUTH_ORIGIN}/v1${path}`, { method: "POST", headers: { Authorization: `Bearer ${made.secret}`, "Idempotency-Key": crypto.randomUUID() }, body: JSON.stringify(sent) })).json<any>();
   expect(await post("/setup", body)).toMatchObject({ saved: true });
   const fetch = (url: string, init: RequestInit) => worker(ours(url), init);

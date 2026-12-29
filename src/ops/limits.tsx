@@ -2,10 +2,13 @@ import { type ReactNode, useState } from "react";
 import { Link } from "react-router";
 import type { OpsLimits, OpsSettings } from "../../worker/contract";
 import { ALL, type CopyLimits, FULL, ON_BILL, PRODUCTS, type Plan, type Product } from "../../worker/guard-words";
-import { api, type Problem, useAct, useData } from "../api";
+import { api, useAct, useData } from "../api";
 import { WORDS, amount, isBilled, money, stepsIn, together, withPlan } from "../limit-words";
 import { HowCounted, LimitLines, type SaveLimit } from "../limits";
-import { Ask, Button, Field, Icon, Loaded, Num, Page, Part, Pick, Picks, State, Trouble, Wrong, count, numberOr, useTell, useWayTo, wrongNumber } from "../ui";
+import { tell, tellProblem } from "../tell";
+import { SaveRow, useUnsaved } from "../unsaved";
+import { Ask, Button, Field, Icon, Loaded, Num, Page, Part, Pick, Picks, State, Views, Wrong, count, numberOr, wrongNumber } from "../ui";
+import { DESK_VIEWS } from "../views";
 import "./desk.css";
 import { Risk } from "./kit";
 
@@ -14,10 +17,16 @@ type Save = (next: CopyLimits, said: string) => Promise<void>;
 type Its = { data: OpsLimits; save: Save };
 
 export function SpendingLimits() {
+  return (
+    <Page title="Spending limits" about="This copy counts what it uses at Cloudflare, and stops before it passes a limit.">
+      <Views label="Spending limits" base="/ops/limits" views={DESK_VIEWS.limits} show={{ "": () => <OfCopy />, plan: () => <PlanView />, stop: () => <StopAll /> }} />
+    </Page>
+  );
+}
+
+/** The limits as they stand, and the save of them, with its Undo. */
+function useLimits() {
   const read = useData<OpsLimits>("/api/ops/limits", 60_000);
-  const service = useData<OpsSettings>("/api/ops/settings");
-  const tell = useTell();
-  useWayTo("budget");
   const put = async (settings: CopyLimits) => {
     await api("/api/ops/limits", { method: "PUT", body: settings });
     await read.reload();
@@ -25,35 +34,48 @@ export function SpendingLimits() {
   const save: Save = async (next, said) => {
     const old = read.data!.settings;
     await put(next);
-    tell(said, { label: "Undo", run: () => void put(old).then(() => tell("The old limits are back."), (problem: Problem) => tell(problem.message)) });
+    tell(said, { label: "Undo", run: () => void put(old).then(() => tell("It is as it was before."), tellProblem) });
   };
+  return { read, save };
+}
+
+function OfCopy() {
+  const { read, save } = useLimits();
+  const service = useData<OpsSettings>("/api/ops/settings");
   return (
-    <Page title="Spending limits" about="This copy counts what it uses at Cloudflare, and stops before it passes a limit.">
-      <Loaded from={read} height="60rem">
-        {(data) => (
-          <>
-            <Silent data={data} alerts={service.data?.alerts} />
-            <div className="settings">
-              <AccountPlan key={`${data.settings.plan} ${data.settings.renews}`} data={data} save={save} />
-              <Limits data={data} save={save} />
-              <Backups key={`backups ${data.settings.backups}`} data={data} save={save} />
-              <Shares key={JSON.stringify([data.settings.strangers, data.settings.reads, data.settings.studio_share, data.settings.test_share, data.settings.warn, data.settings.quiet])} data={data} save={save} />
-              <Cloudflare />
-              <StopAll read={service} />
-            </div>
-          </>
-        )}
-      </Loaded>
-    </Page>
+    <Loaded from={read} height="60rem">
+      {(data) => (
+        <>
+          <Silent data={data} alerts={service.data?.alerts} />
+          <Limits data={data} save={save} />
+        </>
+      )}
+    </Loaded>
+  );
+}
+
+function PlanView() {
+  const { read, save } = useLimits();
+  return (
+    <Loaded from={read} height="60rem">
+      {(data) => (
+        <div className="settings">
+          <AccountPlan key={`${data.settings.plan} ${data.settings.renews}`} data={data} save={save} />
+          <Backups key={`backups ${data.settings.backups}`} data={data} save={save} />
+          <Shares key={JSON.stringify([data.settings.strangers, data.settings.reads, data.settings.studio_share, data.settings.test_share, data.settings.warn, data.settings.quiet])} data={data} save={save} />
+          <Cloudflare />
+        </div>
+      )}
+    </Loaded>
   );
 }
 
 /** Why no mail about a limit can arrive, or nothing. */
 function Silent({ data: { mail }, alerts }: { data: OpsLimits; alerts?: string }) {
   const why = !mail ? (
-    <>This copy cannot send email yet. <Link to="/ops/settings#alerts">Set up email</Link>, or look at this page from time to time.</>
+    <>This copy cannot send email yet. <Link to="/ops/settings/mail">Set up email</Link>, or look at this page from time to time.</>
   ) : alerts === "off" ? (
-    <>Alerts by email are off. <Link to="/ops/settings#alerts">Turn them on</Link>.</>
+    <>Alerts by email are off. <Link to="/ops/settings/mail">Turn them on</Link>.</>
   ) : null;
   return (
     why && (
@@ -80,14 +102,16 @@ export function PlanForm({ data: { settings }, save, onward, skip, children }: I
   const { next, back } = withPlan(settings, plan);
   const renews = plan === "paid" ? numberOr(day) : settings.renews;
   const same = plan === settings.plan && renews === settings.renews;
+  // `save` says it, with an Undo.
   const act = useAct(async () => {
     if (!same) await save({ ...next, renews }, "The plan is saved.");
     setAsked(false);
     await onward?.();
-  });
+  }, null);
+  useUnsaved(!!onward && !same); // Without `onward`, the row below says it.
   return (
     <>
-      <p className="quiet">We cannot see which plan your account has, so choose it here. This changes nothing at Cloudflare.</p>
+      <p className="quiet">Choose the plan that your Cloudflare account has. We can't see it, and this changes nothing at Cloudflare.</p>
       <form className="stack" onSubmit={(e) => (e.preventDefault(), !wrong && (!same || onward) && (back.length ? setAsked(true) : void act.act()))}>
         <Pick<Plan>
           label="Plan of the account"
@@ -102,10 +126,14 @@ export function PlanForm({ data: { settings }, save, onward, skip, children }: I
         {plan === "paid" && <Num label="Day of the month on which it renews" hint="It stands on your Cloudflare bill. Without one, a month starts on the first." least={1} most={31} optional value={day} onChange={setDay} />}
         {children?.(plan)}
         {act.problem && !asked && <Wrong>{act.problem.message}</Wrong>}
-        <div className="row">
-          <Button type="submit" kind={onward && "main"} {...act.button} disabled={!!wrong || (same && !onward)}>{onward ? "Save and go on" : "Save the plan"}</Button>
-          {skip}
-        </div>
+        {onward ? (
+          <div className="row">
+            <Button type="submit" kind="main" {...act.button} disabled={!!wrong}>Save and go on</Button>
+            {skip}
+          </div>
+        ) : (
+          <SaveRow dirty={!same} {...act.button} disabled={!!wrong} onUndo={() => (setPlan(settings.plan), setDay(String(settings.renews ?? "")))}>Save the plan</SaveRow>
+        )}
       </form>
       {asked && (
         <Ask title={plan === "paid" ? "Change to Workers Paid?" : "Change to Workers Free?"} yes="Change the plan" calm busy={act.busy} problem={act.problem} onYes={act.act} onNo={() => (setAsked(false), act.clear())}>
@@ -126,7 +154,7 @@ function Limits({ data, save }: Its) {
     return save({ ...settings, copy: n === "usual" ? others : { ...others, [product]: n } }, n === "usual" ? "The limit is back at the default." : n === null ? "The limit is off." : "The limit is saved.");
   };
   return (
-    <Part sign="limit" title="Limits of this copy" id="budget">
+    <Part sign="limit" title="Limits of this copy" alone>
       <div className="stack tight">
         <p>
           {sum.off > 0 ? (
@@ -155,6 +183,7 @@ function Limits({ data, save }: Its) {
         off={({ product }, done) => (
           <Risk
             label="Turn this limit off"
+            says={null}
             sign="stop"
             title={`Turn off the limit for ${WORDS[product].name.toLowerCase()}?`}
             yes="Turn it off"
@@ -196,7 +225,7 @@ function Backups({ data: { settings, defaults, backups }, save }: Its) {
   const act = useAct(async (to: number | null) => {
     await save({ ...settings, backups: to }, "The rule for backups is saved.");
     setAsked(false);
-  });
+  }, null);
   const submit = () => !wrong && next !== now && ((next ?? 30) < (now ?? 30) ? setAsked(true) : void act.act(next));
   const names = (list: { app: string; name: string }[]) => list.map(({ app, name }) => <li key={app}><Link to={`/ops/apps/${encodeURIComponent(app)}`}>{name}</Link></li>);
   return (
@@ -228,10 +257,12 @@ function Backups({ data: { settings, defaults, backups }, save }: Its) {
         />
         {way === "delete" && <Num label="Newest backups that always stay, for each app" hint={`From 1 to 30. The default is ${usual}.`} least={1} most={30} value={text} onChange={setText} />}
         {act.problem && !asked && <Wrong>{act.problem.message}</Wrong>}
-        <div className="row">
-          <Button type="submit" {...act.button} disabled={!!wrong || next === now}>Save the rule</Button>
-          {now !== usual && <Button kind="plain" icon="arrows-clockwise" onClick={() => (setWay("delete"), setText(String(usual)), (now ?? 30) > usual ? setAsked(true) : void act.act(usual))}>Back to the default</Button>}
-        </div>
+        <SaveRow dirty={next !== now} {...act.button} disabled={!!wrong} onUndo={() => (setWay(now === null ? "keep" : "delete"), setText(String(now ?? usual)))}>Save the rule</SaveRow>
+        {now !== usual && (
+          <div>
+            <Button kind="plain" icon="arrows-clockwise" onClick={() => (setWay("delete"), setText(String(usual)), (now ?? 30) > usual ? setAsked(true) : void act.act(usual))}>Back to the default</Button>
+          </div>
+        )}
       </form>
       {asked && (
         <Ask sign="backup" title="Keep fewer backups?" yes={`Keep ${next === 1 ? "1 backup" : `${next} backups`}`} busy={act.busy} problem={act.problem} onYes={() => act.act(next)} onNo={() => (setAsked(false), act.clear())}>
@@ -256,7 +287,8 @@ export function Shares({ data: { settings, defaults }, save }: Its) {
   const next = { strangers: Number(strangers), reads: Number(reads), studio_share: Number(studio), test_share: Number(test), warn: steps ?? [], quiet: ALL.filter((product) => quiet.includes(product)) };
   const same = JSON.stringify(next) === JSON.stringify(of(settings));
   const usual = JSON.stringify(of(settings)) === JSON.stringify(of(defaults));
-  const act = useAct((to: ReturnType<typeof of>) => save({ ...settings, ...to }, "The shares are saved."));
+  const act = useAct((to: ReturnType<typeof of>) => save({ ...settings, ...to }, "The warnings and shares are saved."), null);
+  const undo = () => (setStrangers(String(settings.strangers)), setReads(String(settings.reads)), setStudio(String(settings.studio_share)), setTest(String(settings.test_share)), setWarn(settings.warn.join(", ")), setQuiet(settings.quiet));
   return (
     <Part sign="appSettings" title="Warnings and shares">
       <p className="quiet">Nobody has to change these. A studio with a limit that you set has that one in place of its share: <Link to="/ops/studios">open a studio</Link> to set the most that it may use. Two studios can use up a day together, so set one for each studio of people you don't know.</p>
@@ -270,10 +302,12 @@ export function Shares({ data: { settings, defaults }, save }: Its) {
           <Num label="Most of a day for one studio, in percent" hint={`It counts from the second studio on. For stored data it counts once the part for players' devices is full. The default is ${defaults.studio_share}.`} least={10} most={100} value={studio} onChange={setStudio} />
           <Num label="Most of a day for a test app, in percent" hint={`The default is ${defaults.test_share}.`} least={1} most={100} value={test} onChange={setTest} />
           {act.problem && <Wrong>{act.problem.message}</Wrong>}
-          <div className="row">
-            <Button type="submit" {...act.button} disabled={wrong || same}>Save the shares</Button>
-            {!usual && <Button kind="plain" icon="arrows-clockwise" onClick={() => act.act(of(defaults))}>Back to the defaults</Button>}
-          </div>
+          <SaveRow dirty={!same} {...act.button} disabled={wrong} onUndo={undo}>Save the shares</SaveRow>
+          {!usual && (
+            <div>
+              <Button kind="plain" icon="arrows-clockwise" onClick={() => act.act(of(defaults))}>Back to the defaults</Button>
+            </div>
+          )}
         </form>
       </details>
       <p className="quiet small">Two things are fixed. The last {count(100 - FULL)}% of each day is kept for deletions, because a player has a right to them. And an app never wakes itself twice within a second, so that a bug cannot run up a bill.</p>
@@ -301,33 +335,29 @@ function Cloudflare() {
 }
 
 /** The same switch as on the settings page: `intake`. */
-function StopAll({ read }: { read: { data?: OpsSettings; problem?: Problem; reload: () => Promise<void> } }) {
-  const tell = useTell();
-  const turn = async (intake: "on" | "off", said: string) => {
+function StopAll() {
+  const read = useData<OpsSettings>("/api/ops/settings", 60_000);
+  const turn = async (intake: "on" | "off") => {
     await api("/api/ops/settings", { method: "PATCH", body: { intake } });
     await read.reload();
-    tell(said);
   };
-  const start = useAct(() => turn("on", "This copy takes new data again."));
-  const on = read.data?.intake === "on";
+  const start = useAct(() => turn("on"), "This copy takes new data again.");
   return (
-    <Part sign="stop" title="Stop all writes" side={read.data && (on ? <State is="good">data is taken</State> : <State is="bad">stopped</State>)}>
-      <p className="quiet">For an emergency, such as an attack or a bug that writes without an end. No game can save anything until you start it again. Boards can still be read, and those calls still count.</p>
-      {read.problem && !read.data ? (
-        <Trouble problem={read.problem} retry={read.reload} />
-      ) : (
-        read.data && (
+    <Part sign="stop" title="Stop all writes" alone side={read.data && (read.data.intake === "on" ? <State is="good">data is taken</State> : <State is="bad">stopped</State>)}>
+      <p>For an emergency, such as an attack or a bug that writes without an end. No game can save anything until you start it again. Boards can still be read, and those calls still count.</p>
+      <Loaded from={read} height="3rem">
+        {({ intake }) => (
           <div>
-            {on ? (
-              <Risk label="Stop all writes" sign="stop" title="Stop all writes?" yes="Stop them" run={() => turn("off", "All writes are stopped.")}>
+            {intake === "on" ? (
+              <Risk label="Stop all writes" sign="stop" title="Stop all writes?" yes="Stop them" says="All writes are stopped." run={() => turn("off")}>
                 <p>No app can save a score or a player until you start it again. Every game is affected at once.</p>
               </Risk>
             ) : (
               <Button kind="main" {...start.button} onClick={start.act}>Take new data again</Button>
             )}
           </div>
-        )
-      )}
+        )}
+      </Loaded>
       {start.problem && <Wrong>{start.problem.message}</Wrong>}
     </Part>
   );

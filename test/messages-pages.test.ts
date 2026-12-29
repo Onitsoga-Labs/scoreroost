@@ -4,7 +4,7 @@ import {
 } from "../src/message-draft";
 import { setup as setupOf } from "../worker/schemas";
 import { TRIGGER, fillText, namesInTexts } from "../worker/messages";
-import { all, mount, one, settle, words } from "./hooks";
+import { all, mount, one, settle, viewOf, words } from "./hooks";
 
 /* The pages about messages to players, pressed without a browser (test/hooks.ts), and what their forms make of what somebody types. The server is made up. */
 
@@ -22,7 +22,7 @@ vi.mock("react-router", async (original) => ({
 }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null, SendAction: () => null, Sample: () => null, useFirst: () => ({}), why: () => "" }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 vi.mock("../src/picture", () => ({ redraw: async () => ({ fill: new Blob(["x"]), shape: "wide" }) }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
@@ -229,14 +229,14 @@ describe("the page Messages", () => {
 
   it("says that the end of a draft is over", async () => {
     const view = await open(setup(), [line({ state: "draft", ends: "2020-01-02T00:00:00.000Z" })]);
-    const row = inside(one(inside(one(loaded(view.out), "NewsPart")).out, "News"));
+    const row = inside(one(inside(viewOf(loaded(view.out), "")).out, "News"));
     expect(words(row.out)).toContain("Its end is over.");
     expect(words(row.out)).toContain("Continue");
   });
 
   it("shows counts of gifts, and asks before it ends news", async () => {
     const view = await open(setup(), [line(), line({ id: 8, state: "ended" })]);
-    const part = inside(one(loaded(view.out), "NewsPart"));
+    const part = inside(viewOf(loaded(view.out), ""));
     const [live, ended] = all(part.out, ({ type }) => type?.name === "News").map(inside);
     expect(words(live!.out)).toContain("25 Coins, taken by 3 players");
     expect(all(ended!.out, ({ type }) => type?.name === "Button")).toEqual([]);
@@ -254,20 +254,43 @@ describe("the page Messages", () => {
     app.may = { boards: false, manage: false, clear: false, messages: false };
     const view = await open(setup({ templates: [text()] }), [line()]);
     const tree = loaded(view.out);
-    const parts = ["NewsPart", "TextsPart", "HowItWorks"].map((name) => inside(one(tree, name)).out);
+    const parts = ["", "+texts", "+settings"].map((at) => inside(viewOf(tree, at)).out);
     const rows = [...all(parts, ({ type }) => ["News", "Text"].includes(type?.name))].map((row) => inside(row).out);
     expect(rows.length).toBe(2);
     expect(all([view.out, ...parts, ...rows], ({ type }) => ["Button", "Go", "Switch", "Field", "Num"].includes(type?.name))).toEqual([]);
   });
 
+  it("reads the settings by no clock, and saves the days as somebody else set them", async () => {
+    vi.useFakeTimers();
+    try {
+      let days = 12;
+      answer = ({ url, method }) => (method === "POST" ? { saved: true } : url.endsWith("/messages") ? { news: [], gift_rows } : setup({ messages: { inbox_days: days } }));
+      const { Messages } = await page("messages");
+      const view = show(() => Messages());
+      await vi.advanceTimersByTimeAsync(10);
+      const part = inside(viewOf(loaded(view.out), "+settings"));
+      field(part.out, "Languages you write in").onChange("en, de");
+      days = 20; // A teammate, meanwhile.
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls.filter(({ url }) => url.endsWith("/setup"))).toHaveLength(1);
+      expect(field(part.out, "Languages you write in").value).toBe("en, de");
+      expect(one(part.out, "SaveRow").props.dirty).toBe(true);
+      submit(part.out);
+      await vi.advanceTimersByTimeAsync(10);
+      expect(posts().map(({ body }) => body)).toEqual([{ messages: { inbox_days: 20 }, languages: ["en", "de"], check: false }]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("turns a text off as it is now, and keeps the days", async () => {
     let title = "Hurry";
     const [first, rest] = [() => text({ key: "one", of: "daily", title }), text({ key: "all" })];
-    answer = ({ method }) => (method === "POST" ? { saved: true } : setup({ templates: [first(), rest] }));
+    answer = ({ url, method }) => (method === "POST" ? { saved: true } : url.endsWith("/messages") ? { news: [], gift_rows } : setup({ templates: [first(), rest] }));
     const { Messages } = await page("messages");
     const view = show(() => Messages());
     await settle();
-    const list = inside(one(loaded({ ...one(view.out, "Loaded"), props: { ...one(view.out, "Loaded").props, from: { data: { setup: setup({ templates: [first(), rest] }), news: [] } } } }), "TextsPart"));
+    const list = inside(viewOf(loaded(view.out), "+texts"));
     const row = inside(all(list.out, ({ type, props }) => type?.name === "Text" && props.one.key === "one")[0]);
     title = "Hurry up"; // A teammate, meanwhile.
     one(row.out, "Switch").props.onChange(false);
@@ -385,7 +408,7 @@ describe("the forms", () => {
   it("sends to a few players once, however often it is tried, and names who did not get it", async () => {
     let fail = true;
     const view = await form("SendMessage", setup(), "SendForm");
-    answer = () => (fail ? Response.json({ error: "over_budget", message: "" }, { status: 429 }) : { sent: 1, unknown: ["u_2"], full: [], restricted: [], off: [], duplicate: false });
+    answer = () => (fail ? Response.json({ error: "over_budget", message: "" }, { status: 429 }) : { sent: 1, ringing: 0, unknown: ["u_2"], full: [], restricted: [], off: [], duplicate: false });
     await type(view, "Player ids", "u_1\nu_2");
     await type(view, "Title", "Hi");
     await type(view, "Text", "There");
@@ -402,6 +425,30 @@ describe("the forms", () => {
     expect(first!.body.key).toMatch(/^[\w-]{36}$/);
     expect(second!.body).toEqual(first!.body);
     expect(first!.body.send).toMatchObject({ players: ["u_1", "u_2"], message: { title: "Hi", text: "There", gift: null } });
+  });
+
+  it("gives a message that was changed after a failed try a key of its own", async () => {
+    let fail = true;
+    const view = await form("SendMessage", setup(), "SendForm");
+    answer = () => (fail ? Response.json({ error: "over_budget", message: "" }, { status: 429 }) : { sent: 2, ringing: 0, unknown: [], full: [], restricted: [], off: [], duplicate: false });
+    await type(view, "Player ids", "u_1");
+    await type(view, "Title", "Hi");
+    await type(view, "Text", "There");
+    submit(view.out);
+    await settle();
+    one(view.out, "Ask").props.onYes();
+    await settle();
+    one(view.out, "Ask").props.onNo();
+    await settle();
+    fail = false;
+    await type(view, "Player ids", "u_1\nu_2");
+    submit(view.out);
+    await settle();
+    one(view.out, "Ask").props.onYes();
+    await settle();
+    const [first, second] = posts();
+    expect(second!.body.send.players).toEqual(["u_1", "u_2"]);
+    expect(second!.body.key).not.toBe(first!.body.key);
   });
 });
 
@@ -420,6 +467,19 @@ describe("the answer to a message of a player", () => {
     press(view.out.acts(written), "Answer");
     await settle();
     expect(view.out.question.props.disabled).toBe(true);
+    field(view.out.question, "Your answer").onChange(" It opens now. ");
+    await settle();
+    // Closed and opened again, what was typed is still there. For another message it begins empty.
+    const typed = async (of: object) => {
+      view.out.question.props.onNo();
+      await settle();
+      press(view.out.acts(of), "Answer");
+      await settle();
+      return field(view.out.question, "Your answer").value;
+    };
+    expect(await typed(written)).toBe(" It opens now. ");
+    expect(await typed({ ...written, id: "m2" })).toBe("");
+    expect(await typed(written)).toBe("");
     field(view.out.question, "Your answer").onChange(" It opens now. ");
     await settle();
     view.out.question.props.onYes();

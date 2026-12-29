@@ -2,7 +2,7 @@ import { PART_SHARES, USUAL_MESSAGES } from "../worker/app-object/made";
 import { needLine, noticeOf } from "../worker/consent";
 import { CANNOT } from "../worker/guide";
 import { USUAL, USUAL_PUSH } from "../worker/messages";
-import { PUSH_AT_ONCE } from "../worker/numbers";
+import { ONLINE, PUSH_AT_ONCE } from "../worker/numbers";
 import { APP } from "../worker/reference";
 import { Err, ForAdults, Ref, Stores } from "./features";
 import { Code, Json, type Page, T, sample } from "./layout";
@@ -394,6 +394,8 @@ export const push: Page = {
         <li><code>"awaited": true</code> goes out first and at once, but never in quiet hours. Everything else goes out in steps of 5 minutes. <code>at</code> makes it ring later, up to 30 days from now.</li>
         <li>With a template, <code>data</code> in the call is for this one message, such as a room code. The push has it in <code>data</code>, together with the template's own. If a push gets too long, all of <code>data</code> is left out before the text is cut, so keep it short.</li>
         <li>A text with only <code>push</code> in its <code>to</code> isn't shown to a player who has the game open. Add <code>inbox</code> if they should see it.</li>
+        <li>Nothing for one player rings while their game is connected for <a href="/docs/online">messages or online status</a>. Close that connection when your game goes to the background. If the phone cuts it off first, the game counts as open for up to {ONLINE.late} seconds more.</li>
+        <li>In the answer, <code>ringing</code> says for how many players it rings now. Look at it before you tell someone that a friend's phone is ringing: <code>sent</code> also counts players without a device or a yes to push.</li>
         <li>A newer message with the same <code>key</code> replaces the older one.</li>
         <li>If several texts are due for a player at the same time, only one rings: a text that your server wrote in the call, or else the one that comes first in <code>templates</code>. Put the most important ones at the top.</li>
         <li><code>"sound": false</code> in a message or a text rings without a sound. On Android, the notification channel in your game decides that.</li>

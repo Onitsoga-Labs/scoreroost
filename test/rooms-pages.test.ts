@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { missesOf } from "../worker/live-room/referee";
 import { ROOMS } from "../worker/numbers";
 import { ladder, moduleRoomKind, roomAnswer, roomKind } from "../worker/schemas";
-import { type Element, all, mount, one, settle, words } from "./hooks";
+import { type Element, all, mount, one, settle, viewOf, words } from "./hooks";
 
 /* The pages of the rooms, pressed without a browser (test/hooks.ts). The server is made up: each test says what it answers. */
 
@@ -20,7 +20,7 @@ vi.mock("react-router", async (original) => ({
   useSearchParams: () => [new URLSearchParams(query), () => {}],
 }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
 const PAGES = import.meta.glob<Record<string, any>>("../src/{live-rooms,room-forms,module-rooms,ratings}.tsx");
@@ -44,6 +44,8 @@ const has = (tree: unknown, name: string, says = "") => all(tree, ({ type, props
 const press = (tree: unknown, label: string) => one(tree, "Button", (props) => words(props.children).startsWith(label)).props.onClick({ currentTarget: null });
 const field = (tree: unknown, label: string) => all(tree, ({ props }) => typeof props.label === "string" && props.label.startsWith(label))[0]!.props;
 const posts = () => calls.filter(({ method }) => method === "POST");
+/** What stands in one view of the page of the rooms. */
+const shown = (view: { out: unknown }, at = "") => viewOf(loaded(view.out), at);
 
 const DUEL = { ...roomKind.parse({ key: "duel", title: "Duel", seats: { least: 2, most: 2 }, moves: "turns", turn_seconds: 30 }), reads: "A match for 2 players." };
 const MODULE = { hash: "0a1b2c3d".padEnd(64, "0"), bytes: 2000, uploaded_at: "2026-12-28T12:00:00.000Z", can: { judge: true, room: false, rules: null }, fault: null };
@@ -77,12 +79,12 @@ it("says what rooms are and what players must be told while an app has none, and
   const first = async () => {
     const view = show(() => RoomsPage());
     await settle();
-    return loaded(view.out);
+    return shown(view);
   };
   const open = await first();
   expect(one(open, "Empty").props).toMatchObject({ sign: "room", title: "No room kinds yet" });
   expect(one(open, "Need").props.of).toBe("rooms");
-  expect(one(open, "Go").props.to).toBe("+new");
+  expect(one(open, "Go").props.to).toBe("/app/a1/rooms/+new");
   app.may = { read: true };
   const read = await first();
   expect([has(read, "Go"), has(read, "p", "An owner or an admin of Night Owl")]).toEqual([false, true]);
@@ -98,7 +100,7 @@ it("turns a kind off as it is now, and offers the way back", async () => {
   answer = ({ url, method }) => (method === "POST" ? { saved: true } : url.endsWith("/setup") ? { ...EMPTY, rooms: [{ ...DUEL, title }] } : NUMBERS);
   const view = show(() => RoomsPage());
   await settle();
-  const kinds = inside(one(loaded(view.out), "Kinds"));
+  const kinds = inside(one(shown(view, "+kinds"), "Kinds"));
   const line = () => inside(one(kinds.out, "Kind"));
   title = "Quick duel"; // A teammate, or an agent.
   one(line().out, "Switch").props.onChange(false);
@@ -123,7 +125,7 @@ it("says which messages about turns a match over days has, and opens the text th
   const turns = async () => {
     const view = show(() => RoomsPage());
     await settle();
-    const [part] = all(loaded(view.out), ({ type }) => type?.name === "TurnMessages");
+    const [part] = all(shown(view, "+kinds"), ({ type }) => type?.name === "TurnMessages");
     return part && inside(part).out;
   };
   const says = (tree: unknown) => [all(tree, ({ type }) => type?.name === "State").map(({ props }) => words(props.children)), all(tree, ({ type }) => type?.name === "Go").map(({ props }) => props.to)];
@@ -198,7 +200,7 @@ it("makes a kind that the server takes, whatever was chosen before", async () =>
   one(frame.out, "form").props.onSubmit({ preventDefault() {} });
   await settle();
   expect(posts().at(-1)!.body).toEqual({ rooms: [sheet().item], check: false });
-  expect(went).toHaveBeenCalledWith("/app/a1/rooms#room-duel");
+  expect(went).toHaveBeenCalledWith("/app/a1/rooms/+kinds#room-duel");
 });
 
 const editKind = async (setup: object = EMPTY) => {
@@ -343,13 +345,13 @@ it("says whether a webhook judges the moves, and leads to it", async () => {
     return [one(tree, "State").props.is, words(tree), all(tree, ({ props }) => !!props.to)[0]!.props.to];
   };
   const hook = { id: "h1", url: "https://rules.example/moves", events: ["room.move"], off: false, failing_since: null };
-  expect(await says([{ ...hook, events: ["room.finished"] }])).toEqual(["warn", expect.stringContaining("Nothing judges the moves yet"), "/app/a1/keys#webhooks"]);
-  expect(await says([{ ...hook, off: true }])).toEqual(["warn", expect.stringContaining("is off"), "/app/a1/keys#webhooks"]);
-  expect(await says([hook])).toEqual(["good", expect.stringContaining("rules.example"), "/app/a1/keys#webhooks"]);
+  expect(await says([{ ...hook, events: ["room.finished"] }])).toEqual(["warn", expect.stringContaining("Nothing judges the moves yet"), "/app/a1/keys/webhooks"]);
+  expect(await says([{ ...hook, off: true }])).toEqual(["warn", expect.stringContaining("is off"), "/app/a1/keys/webhooks"]);
+  expect(await says([hook])).toEqual(["good", expect.stringContaining("rules.example"), "/app/a1/keys/webhooks"]);
   module = MODULE; // It takes the place of the webhook, also in a copy that can't run it.
-  expect(await says([hook])).toEqual(["good", expect.stringContaining("Your module judges"), "/app/a1/rooms#rules"]);
+  expect(await says([hook])).toEqual(["good", expect.stringContaining("Your module judges"), "/app/a1/rooms/+module"]);
   possible = false;
-  expect(await says([hook])).toEqual(["warn", expect.stringContaining("can't run your module"), "/app/a1/rooms#rules"]);
+  expect(await says([hook])).toEqual(["warn", expect.stringContaining("can't run your module"), "/app/a1/rooms/+module"]);
 });
 
 it("counts the matches that ended because the server gave no good answer, and leads to the reason", async () => {
@@ -359,7 +361,8 @@ it("counts the matches that ended because the server gave no good answer, and le
   const now = async () => {
     const view = show(() => RoomsPage());
     await settle();
-    return inside(one(loaded(one(loaded(view.out), "Loaded")), "Now")).out;
+    const [, week] = all(shown(view), ({ type }) => type?.name === "Loaded");
+    return inside(one(week!.props.children(week!.props.from.data), "LastWeek")).out;
   };
   const some = await now();
   expect([words(some).includes("No good answer from your rules4 10%"), has(some, "WhatFailed")]).toEqual([true, true]);
@@ -367,11 +370,23 @@ it("counts the matches that ended because the server gave no good answer, and le
   expect(has(await now(), "WhatFailed")).toBe(false);
   const view = await match(() => ({ ...MATCH, state: "over", outcome: { why: "rules_failed", counts: false, result: null } }));
   const link = inside(one(loaded(view.out), "WhatFailed"));
-  expect(link.out.props.to).toBe("/app/a1/keys#webhooks");
+  expect(link.out.props.to).toBe("/app/a1/keys/webhooks");
   answer = () => ({ possible: true, module: MODULE });
   const mine = inside(one(loaded(view.out), "WhatFailed"));
   await settle();
-  expect(mine.out.props.to).toBe("/app/a1/rooms#rules");
+  expect(mine.out.props.to).toBe("/app/a1/rooms/+module");
+});
+
+it("shows the rooms of a module on the first view, also when the app has no other kind", async () => {
+  const { RoomsPage } = await page("live-rooms");
+  answer = ({ url }) => (url.endsWith("/setup") ? { ...EMPTY, module_rooms: [{ key: "guess", title: "Guess", off: false, reads: "" }] } : url.endsWith("/module-rooms") ? { open: 4, results: { waiting: 2, since: null }, fault: null } : NUMBERS);
+  const view = show(() => RoomsPage());
+  await settle();
+  const first = shown(view);
+  expect([has(first, "Empty"), has(first, "Now")]).toEqual([false, false]);
+  const rooms = inside(one(first, "ModuleNow"));
+  await settle();
+  expect(all(inside(one(loaded(rooms.out), "RoomFacts")).out, ({ type }) => type?.name === "Figure").map(({ props }) => props.n)).toEqual([4, 2]);
 });
 
 /** The two parts about the developer's module, on a page that was just opened. */
@@ -379,7 +394,7 @@ const moduleParts = async () => {
   const { RoomsPage } = await page("live-rooms");
   const view = show(() => RoomsPage());
   await settle();
-  const parts = inside(one(loaded(view.out), "ModuleParts"));
+  const parts = inside(one(shown(view, "+module"), "ModuleParts"));
   await settle();
   return {
     mine: () => inside(one(parts.out, "YourModule")),
@@ -436,7 +451,7 @@ it("says what a module room is and what it needs, and offers the buttons only to
   answer = ({ url }) => (url.endsWith("/setup") ? EMPTY : url.endsWith("/rules-module") ? { possible: true, module: null } : NUMBERS);
   let rooms = await (await moduleParts()).rooms();
   expect(words(rooms.out)).toContain("a webhook with the event room.result and Cloudflare's Workers Paid plan.");
-  expect(one(rooms.out, "Go").props.to).toBe("+new?module");
+  expect(one(rooms.out, "Go").props.to).toBe("/app/a1/rooms/+new?module");
   expect(has(rooms.out, "Upload")).toBe(true);
   expect(calls.some(({ url }) => url.endsWith("/module-rooms"))).toBe(false); // Nothing to count yet.
   app.may = { read: true };
@@ -457,11 +472,11 @@ it("shows how many module rooms are open, which results wait and what failed, an
   rooms = await (await moduleParts()).rooms();
   expect([has(rooms.out, "State", "No module runs rooms yet"), has(rooms.out, "State", "No webhook takes results")]).toEqual([false, false]);
   const numbers = loaded(rooms.out);
-  expect(all(numbers, ({ type }) => (type as { name?: string }).name === "Figure").map(({ props }) => props.n)).toEqual([3, 2]);
-  expect(all(numbers, ({ type }) => (type as { name?: string }).name === "When").map(({ props }) => props.time)).toEqual(["2026-12-28T11:00:00.000Z", MODULE.uploaded_at]);
+  expect(one(numbers, "RoomFacts").props.now).toMatchObject({ open: 3, results: { waiting: 2, since: "2026-12-28T11:00:00.000Z" } });
+  expect(all(numbers, ({ type }) => (type as { name?: string }).name === "When").map(({ props }) => props.time)).toEqual([MODULE.uploaded_at]);
   expect(words(numbers)).toContain("We sent a result to your webhook. Your server answered 503.");
   const line = inside(one(rooms.out, "KindLine"));
-  expect(all(line.out, ({ props }) => !!props.to)[0]!.props.to).toBe("nest?module");
+  expect(all(line.out, ({ props }) => !!props.to)[0]!.props.to).toBe("/app/a1/rooms/nest?module");
   one(line.out, "Switch").props.onChange(false);
   await settle();
   const { reads: _, ...nest } = NEST;
@@ -503,7 +518,7 @@ it("saves a module room kind near its players only after a yes to the warning, w
   expect(item().place).toBe("near");
   field(form.out, "Noisy").onChange("12");
   await settle();
-  expect([item(), one(form.out, "RoomSheet").props.lacks]).toEqual([null, "One field under More is not right yet."]);
+  expect([item(), one(form.out, "RoomSheet").props.lacks]).toEqual([null, "One field under More settings is not right yet."]);
 });
 
 it("offers a ladder only the boards that can show ratings, and says in words why another one can't", async () => {
@@ -524,7 +539,7 @@ it("offers a ladder only the boards that can show ratings, and says in words why
   await new Promise((done) => setTimeout(done, 300)); // The check waits until nobody types.
   await settle();
   expect(words(one(frame.out, "Wrong").props.children)).toBe("This board has limits for scores that a game sends. Choose another one.");
-  expect(one(frame.out, "SaveRow").props.disabled).toBe(true);
+  expect(one(frame.out, "Button", (props) => props.type === "submit").props.disabled).toBe(true);
 
   app.may.manage = false;
   expect(one(inside(show(() => EditLadder()).out).out, "None").props.text).toContain("An owner or an admin");

@@ -7,7 +7,7 @@ import { ROLES } from "./people";
 import { useApps, useStudio } from "./shell";
 import { useTakeOff } from "./steam";
 import { afterStudio, atStudio, dayOf, goesWith } from "./studios";
-import { Ask, Button, Go, Loaded, Logo, Part, Pick, SignInAgain, State, Tag, Wrong, useTell } from "./ui";
+import { Ask, Button, Go, Loaded, Logo, Part, Pick, SignInAgain, State, Tag, Wrong } from "./ui";
 
 /* The parts of the studio settings about its owner: who it is, giving the studio to somebody else, and deleting it. */
 
@@ -20,7 +20,7 @@ export function Owner({ goes }: { goes: Goes }) {
   const people = useData<People>(may.clear ? "/api/people" : null);
   const read = { ...people, data: people.data?.workspaces.find((one) => one.id === id)?.people ?? undefined };
   return (
-    <Part sign="owner" title="Owner" id="owner">
+    <Part sign="owner" title="Owner">
       {role === "owner" ? (
         <p>You are the owner of this studio.</p>
       ) : (
@@ -39,23 +39,21 @@ function HandOver({ people, goes }: { people: Member[]; goes: Goes }) {
   const studio = useStudio().studio!;
   const { id, name, frozen, offer } = studio;
   const { reload } = useApps();
-  const tell = useTell();
   const admins = people.filter(({ role }) => role === "admin");
   const [asked, setAsked] = useState(false);
   const [picked, setPicked] = useState("");
   const to = admins.length === 1 ? admins[0] : admins.find(({ user }) => user === picked); // Of several, the person says which one.
-  const hand = useAct(async ({ user, email }: Member) => {
+  const hand = useAct(async ({ user }: Member) => {
     const { until } = await api<{ until: number }>(`${path(id)}/handover`, { method: "POST", body: { receiver: user, name } });
     await reload();
     setAsked(false);
-    tell(`${email} can say yes until ${dayOf(until)}.`);
-  });
+    return until;
+  }, (until, { email }) => `${email} can say yes until ${dayOf(until)}.`);
   const back = useAct(async () => {
     await api(`${path(id)}/handover`, { method: "DELETE" });
     await reload();
     document.getElementById("work")?.focus(); // The button went with the offer.
-    tell("The offer is taken back. You stay the owner.");
-  });
+  }, "The offer is taken back. You stay the owner.");
   if (offer) {
     const who = <b className="long">{people.find(({ user }) => user === offer.receiver)?.email ?? "an admin"}</b>;
     return offer.desk ? (
@@ -121,7 +119,6 @@ export function DeleteStudio({ goes }: { goes: Goes }) {
   const { id, name } = studio!;
   const { data, reload } = useApps();
   const leave = useNavigate();
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const uses = useData<SteamUses>(asked ? `${path(id)}/steam` : null);
   const loading = data!.apps.some((app) => app.status === "restoring" && uses.data?.uses.some((use) => use.app === app.id));
@@ -130,8 +127,7 @@ export function DeleteStudio({ goes }: { goes: Goes }) {
     await api(path(id), { method: "DELETE", body: { name, ...steam.sent } });
     leave(afterStudio(studios, id), { replace: true }); // The page goes first: this studio is gone from the next list.
     reload();
-    tell(steam.off ? `${name} is closed. We're asking Steam to remove its scores, and then we delete the rest.` : `${name} is deleted.`);
-  });
+  }, () => (steam.off ? `${name} is closed. We're asking Steam to remove its scores, and then we delete the rest.` : `${name} is deleted.`));
   const names = data!.apps.filter(({ workspace, test }) => workspace === id && !test).map((app) => app.name);
   return (
     <Part sign="delete" title="Delete this studio">

@@ -37,9 +37,9 @@
 
 /* One board. Its whole list on one wire, with the two ends in words, and the player that somebody follows. */
 .perch > header h2 { font-variant-numeric: tabular-nums; }
-.perch .days { gap: var(--s-1); }
-.perch .days p { min-width: 11rem; line-height: 1.3; }
-.perch .days p > span { display: block; }
+:is(.perch, .which) .days { gap: var(--s-1); }
+:is(.perch, .which) .days p { min-width: 11rem; line-height: 1.3; }
+:is(.perch, .which) .days p > span { display: block; }
 .perch .when { line-height: 1.3; }
 .perch .when span { display: block; }
 .edges { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: var(--s-3) var(--s-6); min-height: 4.25rem; }
@@ -63,6 +63,10 @@
 .mine .big .figure { font-family: inherit; }
 .mine .where { flex: 1 1 14rem; display: grid; min-width: 0; }
 .mine .where > p:first-child { font-size: var(--t-4); line-height: 1.3; overflow-wrap: anywhere; }
+
+/* The views of a board come in one by one, and the frame around them stays still. */
+.viewed > .view:has(.view) { animation: none; }
+.which { min-height: var(--tap); }
 
 /* The list of places. It waits while somebody is on it, and says so in a line that is always there. */
 .row.waits { min-height: var(--tap); }
@@ -91,6 +95,7 @@
 .sheet > .does { position: sticky; top: var(--s-5); display: grid; gap: var(--s-4); min-width: 0; }
 .sheet:has(> .does) { grid-template-columns: minmax(0, 34rem) minmax(18rem, 26rem); }
 .sheet > .does > .stack { gap: var(--s-3); }
+.sheet > .does > .save-row + .stack { margin-top: var(--s-4); }
 .sheet > .does .rules { font-size: var(--t-1); color: var(--ink-2); gap: var(--s-1); }
 .trial .roost { height: 6.5rem; }
 .trial ol { display: grid; gap: var(--s-1); min-height: 3.5rem; font-variant-numeric: tabular-nums; }
@@ -100,6 +105,8 @@
 .trial .now b { font: 600 var(--t-6)/1.1 var(--mono); letter-spacing: -0.03em; overflow-wrap: anywhere; }
 .trial .next { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--hair); }
 .trial .next .roost { height: 2.25rem; }
+/* What belongs to the switch above it. It starts under the words of that switch. */
+.stack.under { padding-left: calc(1.25rem + var(--s-3)); }
 details.more > summary { gap: var(--s-3); font-weight: 600; color: var(--ink); }
 details.more { border-top: 1px solid var(--line); padding-top: var(--s-2); }
 details.more > .stack { gap: var(--s-5); padding-bottom: var(--s-4); }
@@ -123,7 +130,7 @@ details.more > .stack { gap: var(--s-5); padding-bottom: var(--s-4); }
   .sheet:has(> .does) { grid-template-columns: minmax(0, 1fr); }
   .sheet > .does { display: contents; }
   .sheet > .does > .stage { order: -1; }
-  .sheet > .does > .send { order: 1; }
+  .sheet > .does > .save-row { order: 1; }
   .share { grid-template-columns: minmax(0, 1fr); }
   .share .stage { position: relative; top: 0; max-height: none; }
   .nests li { grid-template-columns: minmax(0, 1fr) minmax(0, 9rem); }
@@ -134,8 +141,8 @@ details.more > .stack { gap: var(--s-5); padding-bottom: var(--s-4); }
 }
 @media (max-width: 40rem) {
   .nests li { padding-inline: 0; }
-  .perch .days { order: -1; }
-  .perch .days p { flex: 1; min-width: 0; }
+  :is(.perch, .which) .days { order: -1; }
+  :is(.perch, .which) .days p { flex: 1; min-width: 0; }
   .follow .ask, .mine { flex-basis: 100%; }
   .follow .segment { flex: 1 1 100%; }
   .follow .ask { grid-template-columns: minmax(0, 1fr) auto; }

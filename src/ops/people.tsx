@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import type { Added, OpsPeople, OpsPerson, OpsPersonInfo } from "../../worker/contract";
 import { api, useCheck, useData } from "../api";
 import { AddPerson } from "../people";
-import { Button, Empty, Field, Id, Loaded, Page, Part, Signed, State, When, Wrong, count, useTell } from "../ui";
+import { Button, Empty, Field, Fold, Icon, Id, Loaded, Page, Part, Signed, State, When, Wrong, count } from "../ui";
 import { Alone, AppTable, AuditTable, Risk, Scroll, StudioStatus, num, useSend } from "./kit";
 
 const Frozen = ({ is, waits }: { is: boolean; waits: boolean }) => (is ? <State is="bad">frozen</State> : waits ? <State is="wait">not signed in yet</State> : <State is="good">open</State>);
@@ -113,107 +113,120 @@ export function Person() {
   const user = useParams().user!;
   const path = `/api/ops/people/${encodeURIComponent(user)}`;
   const person = useData<OpsPersonInfo>(path);
-  const tell = useTell();
   const go = useNavigate();
   const send = useSend();
   const alone = useContext(Alone);
   const freeze = async () => {
     await api(`${path}/freeze`, { method: "POST", body: { frozen: true } });
-    tell("The person is frozen.");
     person.reload();
   };
   const data = person.data;
   return (
     <Page title={data?.email ?? "Developer"}>
       <Loaded from={person}>
-        {(it) => (
-          <>
-            <dl className="facts small-facts">
-              <div><dt>State</dt><dd><Frozen is={it.frozen} waits={it.waits} /></dd></div>
-              <div><dt>Person</dt><dd><Id>{it.user}</Id></dd></div>
-              <div><dt>Added</dt><dd><When time={it.created} /></dd></div>
-              <div><dt>Last seen</dt><dd><When time={it.last_seen} /></dd></div>
-              <div><dt>Agents</dt><dd>{count(it.agents)}</dd></div>
-            </dl>
-            <div className="row">
-              {it.frozen ? (
-                <Button icon="check" {...send.button} onClick={() => send.act(`${path}/freeze`, { frozen: false }, () => (tell("The person can work again."), person.reload()))}>Unfreeze</Button>
-              ) : it.you ? null : (
-                <Risk label="Freeze" sign="stop" title="Freeze this person?" yes="Freeze it" run={freeze}>
-                  <p>They and their agents get no further from the next request, and every studio that they own stops for all its people, keys and games. Nothing is removed. When you unfreeze them, these studios open again, but for one that you stopped by itself.</p>
-                </Risk>
+        {(it) => {
+          let ended = 0; // Known once the sessions are gone, and the message says it.
+          return (
+            <>
+              {it.frozen && (
+                <div className="note bad">
+                  <Icon name="warning-circle" />
+                  <div className="stack tight">
+                    <p><b>This person is frozen.</b> They and their agents are refused, and every studio that they own is stopped.</p>
+                    <div>
+                      <Button icon="check" {...send.button} onClick={() => send.act(`${path}/freeze`, { frozen: false }, "The person can work again.", person.reload)}>Unfreeze</Button>
+                    </div>
+                  </div>
+                </div>
               )}
-              <Risk
-                label="Sign out everywhere"
-                sign="leave"
-                title={it.you ? "Sign yourself out everywhere?" : "Sign this person out everywhere?"}
-                yes={it.you ? "Sign me out" : "Sign them out"}
-                run={async () => {
-                  const { ended } = await api<{ ended: number }>(`${path}/sign-out`, { method: "POST", body: {} });
-                  if (it.you) location.assign("/signin?out"); // This browser is signed out too.
-                  else tell(ended === 1 ? "1 session ended." : `${ended} sessions ended.`);
-                }}
-              >
-                <p>{it.you ? "Every browser where you're signed in must sign in again, this one too." : "Every browser where they are signed in must sign in again."}</p>
-              </Risk>
-              {!it.you && (
-                <Risk
-                  label="Delete person"
-                  sign="delete"
-                  title="Delete this person?"
-                  yes="Delete for good"
-                  typed={it.email}
-                  run={async () => {
-                    await api(path, { method: "DELETE", body: { email: it.email } });
-                    tell("The person is deleted.");
-                    alone.look();
-                    go("/ops/developers");
-                  }}
-                >
-                  <p>This removes <b className="long">{it.email}</b>, their agents, their sessions, and each studio of theirs that nobody else can take, with its apps, boards and players. You cannot undo it.</p>
-                  <p>A studio with an admin stays 30 days, so that the admin can take it. One that you stopped goes now, and so do all when you froze this person.</p>
-                </Risk>
-              )}
-            </div>
-            {it.you && <p className="quiet">This is your own login. You run this copy, so nobody can freeze or delete it here. To delete it, go to <Link to="/app/account">your account page</Link>.</p>}
-            <Part sign="studio" title="Studios">
-              {it.studios.length ? (
-                <Scroll label="Studios of this developer">
-                  <table className="table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Studio</th>
-                        <th scope="col">Role</th>
-                        <th scope="col">State</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {it.studios.map((studio) => (
-                        <tr key={studio.id}>
-                          <td data-name="Studio"><Link className="whole long" to={`/ops/studios/${encodeURIComponent(studio.id)}`}>{studio.name}</Link></td>
-                          <td data-name="Role"><Signed of={studio.role}>{studio.role}</Signed></td>
-                          <td data-name="State"><StudioStatus of={studio} /></td>
+              <dl className="facts small-facts">
+                <div><dt>State</dt><dd><Frozen is={it.frozen} waits={it.waits} /></dd></div>
+                <div><dt>Last seen</dt><dd><When time={it.last_seen} /></dd></div>
+                <div><dt>Added</dt><dd><When time={it.created} /></dd></div>
+                <div><dt>Agents</dt><dd>{count(it.agents)}</dd></div>
+                <div><dt>User id</dt><dd><Id>{it.user}</Id></dd></div>
+              </dl>
+              <Part sign="studio" title="Studios">
+                {it.studios.length ? (
+                  <Scroll label="Studios of this developer">
+                    <table className="table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Studio</th>
+                          <th scope="col">Role</th>
+                          <th scope="col">State</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </Scroll>
-              ) : (
-                <p className="quiet">This developer is in no studio.</p>
-              )}
-            </Part>
-            <Part sign="app" title="Apps" side={<span className="small quiet">of the studios that they own</span>}>
-              {it.list.length ? (
-                <AppTable label="Apps of this developer" apps={it.list} />
-              ) : (
-                <p className="quiet">This developer has no app.</p>
-              )}
-            </Part>
-            <Part sign="audit" title="Changes" side={<Link to={`/ops/audit?person=${encodeURIComponent(it.user)}`}>Open in the audit</Link>}>
-              {it.trail.length ? <AuditTable lines={it.trail} /> : <p className="quiet">No change is on record.</p>}
-            </Part>
-          </>
-        )}
+                      </thead>
+                      <tbody>
+                        {it.studios.map((studio) => (
+                          <tr key={studio.id}>
+                            <td data-name="Studio"><Link className="whole long" to={`/ops/studios/${encodeURIComponent(studio.id)}`}>{studio.name}</Link></td>
+                            <td data-name="Role"><Signed of={studio.role}>{studio.role}</Signed></td>
+                            <td data-name="State"><StudioStatus of={studio} /></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </Scroll>
+                ) : (
+                  <p className="quiet">This developer is in no studio.</p>
+                )}
+              </Part>
+              <Part sign="app" title="Apps" side={<span className="small quiet">of the studios that they own</span>}>
+                {it.list.length ? (
+                  <AppTable label="Apps of this developer" apps={it.list} />
+                ) : (
+                  <p className="quiet">This developer has no app.</p>
+                )}
+              </Part>
+              <Fold title="Changes">
+                {it.trail.length ? <AuditTable lines={it.trail} /> : <p className="quiet">No change is on record.</p>}
+                <p className="small"><Link to={`/ops/audit?person=${encodeURIComponent(it.user)}`}>Open in the audit</Link></p>
+              </Fold>
+              <Part sign="account" title={it.you ? "Your sign-ins" : "Sign-ins and account"}>
+                {it.you && <p className="quiet">This is your own login. You run this copy, so nobody can freeze or delete it here. To delete it, go to <Link to="/app/account">your account page</Link>.</p>}
+                <div className="row">
+                  <Risk
+                    label="Sign out everywhere"
+                    sign="leave"
+                    title={it.you ? "Sign yourself out everywhere?" : "Sign this person out everywhere?"}
+                    yes={it.you ? "Sign me out" : "Sign them out"}
+                    says={() => (it.you ? undefined : ended === 1 ? "1 session ended." : `${ended} sessions ended.`)}
+                    run={async () => {
+                      ({ ended } = await api<{ ended: number }>(`${path}/sign-out`, { method: "POST", body: {} }));
+                      if (it.you) location.assign("/signin?out"); // This browser is signed out too.
+                    }}
+                  >
+                    <p>{it.you ? "Every browser where you're signed in must sign in again, this one too." : "Every browser where they are signed in must sign in again."}</p>
+                  </Risk>
+                  {!it.frozen && !it.you && (
+                    <Risk label="Freeze" sign="stop" title="Freeze this person?" yes="Freeze it" says="The person is frozen." run={freeze}>
+                      <p>They and their agents get no further from the next request, and every studio that they own stops for all its people, keys and games. Nothing is removed. When you unfreeze them, these studios open again, but for one that you stopped by itself.</p>
+                    </Risk>
+                  )}
+                  {!it.you && (
+                    <Risk
+                      label="Delete person"
+                      sign="delete"
+                      title="Delete this person?"
+                      yes="Delete for good"
+                      typed={it.email}
+                      says={`${it.email} is deleted.`}
+                      run={async () => {
+                        await api(path, { method: "DELETE", body: { email: it.email } });
+                        alone.look();
+                        go("/ops/developers");
+                      }}
+                    >
+                      <p>This removes <b className="long">{it.email}</b>, their agents, their sessions, and each studio of theirs that nobody else can take, with its apps, boards and players. You cannot undo it.</p>
+                      <p>A studio with an admin stays 30 days, so that the admin can take it. One that you stopped goes now, and so do all when you froze this person.</p>
+                    </Risk>
+                  )}
+                </div>
+              </Part>
+            </>
+          );
+        }}
       </Loaded>
     </Page>
   );

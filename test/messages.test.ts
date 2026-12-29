@@ -73,7 +73,7 @@ describe("a message", () => {
     inside("direct", async ({ store, app, score, inbox, send }) => {
       score("ann", 1);
       const sent = { message: { title: { en: "Hi", de: "Hallo" }, text: { en: "Good day", de: "Guten Tag" }, data: { open: "shop" }, icon: "flame" }, players: ["ann", "nobody"] };
-      expect(await send(sent, "one")).toMatchObject({ sent: 1, unknown: ["nobody"], full: [], restricted: [], off: [] });
+      expect(await send(sent, "one")).toMatchObject({ sent: 1, ringing: 0, unknown: ["nobody"], full: [], restricted: [], off: [] });
       expect(await send(sent, "one")).toMatchObject({ duplicate: true });
       expect(store.all("SELECT count(*) AS n FROM player")).toEqual([{ n: 1 }]);
       const { unread, messages } = inbox("ann");
@@ -449,6 +449,22 @@ describe("a text that the app sends", () => {
       expect(store.all("SELECT id FROM inbox")).toEqual([]);
       store.change(NOW, () => tell(store, line(store, { ends: NOW }), NOW));
       expect(store.all("SELECT id FROM inbox")).toEqual([]);
+    }, all.messages));
+
+  it("keeps no line that a newer one hides, so that those push nothing out", () =>
+    inside("covered", ({ store, score, inbox }) => {
+      score("ann", 1);
+      store.change(NOW, () => tell(store, line(store, { key: "first" }), NOW));
+      const of = () => store.all<{ n: number }>("SELECT count(*) AS n FROM inbox WHERE key = 'goal ten'")[0]!.n;
+      for (let i = 0; i < 100; i++) {
+        const now = NOW + i * 6 * HOUR;
+        vi.setSystemTime(now);
+        // What a player sees stays until the next one shows.
+        const seen = inbox("ann", null, now).messages.length;
+        store.change(now, () => later(store, line(store), now + 6 * HOUR, now));
+        expect([inbox("ann", null, now).messages.length, of()]).toEqual([seen, Math.min(2, i + 1)]);
+      }
+      expect(store.all("SELECT id FROM inbox WHERE key = 'first'")).toEqual([{ id: NOW }]);
     }, all.messages));
 
   it("reaches nobody who is restricted or gone, or who turned it off", () =>

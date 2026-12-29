@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { OpsDirectory, OpsListing, WholeProfile } from "../../worker/contract";
 import { CATEGORY_WORDS, PLATFORMS, PLAY_MODES, PRICES, REFUSALS, REPORTS, SHOTS, STATUSES, TYPES, languageName } from "../../worker/listing-words";
 import { api, useAct, useData } from "../api";
-import { Ask, Button, Loaded, Logo, Page, Part, Pick, Sign, State, When, Wrong, count, useTell } from "../ui";
+import { Ask, Button, Loaded, Logo, Page, Part, Pick, Sign, State, When, Wrong, count } from "../ui";
 import { Alone, Risk } from "./kit";
 
 /* The public game list (`directory` in the code): what it is, the switch for all of it, which profiles wait for a yes, and which have one. */
@@ -17,41 +17,45 @@ export function Directory() {
     // Its own sign, because the menu leaves the page out while it is off and the owner is alone.
     <Page title="Public game list" logo={<Sign of="directory" />}>
       <Loaded from={found} height="30rem">
-        {({ on, queue, shown }) => (
-          <>
-            <Whole on={on} reload={found.reload} />
-            {(on || queue.length > 0) && (
-              <Part sign="clock" title="Waiting for your answer">
-                {queue.length ? (
-                  <ul className="holds">
-                    {queue.map((one) => (
-                      <Entry key={one.app} one={one}>
-                        <Decide one={one} reload={found.reload} />
-                      </Entry>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="quiet">Nothing waits for you.</p>
-                )}
-              </Part>
-            )}
-            {(on || shown.length > 0) && (
-              <Part sign="done" title="Games you said yes to">
-                {shown.length ? (
-                  <ul className="holds">
-                    {shown.map((one) => (
-                      <Entry key={one.app} one={one} old>
-                        <Down one={one} reload={found.reload} />
-                      </Entry>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="quiet">You haven't said yes to a game yet.</p>
-                )}
-              </Part>
-            )}
-          </>
-        )}
+        {({ on, queue, shown }) => {
+          const waiting = (on || queue.length > 0) && (
+            <Part sign="clock" title="Waiting for your answer" side={queue.length > 0 && <State is="warn">{queue.length === 1 ? "1 game" : `${queue.length} games`}</State>}>
+              {queue.length ? (
+                <ul className="holds">
+                  {queue.map((one) => (
+                    <Entry key={one.app} one={one}>
+                      <Decide one={one} reload={found.reload} />
+                    </Entry>
+                  ))}
+                </ul>
+              ) : (
+                <p className="quiet">Nothing waits for you.</p>
+              )}
+            </Part>
+          );
+          return (
+            <>
+              {queue.length > 0 && waiting}
+              <Whole on={on} reload={found.reload} />
+              {!queue.length && waiting}
+              {(on || shown.length > 0) && (
+                <Part sign="done" title="Games you said yes to">
+                  {shown.length ? (
+                    <ul className="holds">
+                      {shown.map((one) => (
+                        <Entry key={one.app} one={one} old>
+                          <Down one={one} reload={found.reload} />
+                        </Entry>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="quiet">You haven't said yes to a game yet.</p>
+                  )}
+                </Part>
+              )}
+            </>
+          );
+        }}
       </Loaded>
     </Page>
   );
@@ -59,19 +63,17 @@ export function Directory() {
 
 /** What it is, and the switch. Turning it on makes pages public, so both directions ask first. */
 function Whole({ on, reload }: { on: boolean; reload: () => Promise<void> }) {
-  const tell = useTell();
   const alone = useContext(Alone);
   const [asked, setAsked] = useState(false);
   const change = async (directory: "on" | "off") => {
     await api("/api/ops/settings", { method: "PATCH", body: { directory } });
-    tell(directory === "on" ? "The public game list is on." : "The public game list is off.");
     alone.look(); // The menu shows it or leaves it out.
     await reload();
   };
   const open = useAct(async () => {
     await change("on");
     setAsked(false);
-  });
+  }, "The public game list is on.");
   const address = `${location.host}/apps`;
   return (
     <Part sign="directory" title="What it is" side={on ? <State is="good">public</State> : <State is="none">off</State>}>
@@ -91,7 +93,7 @@ function Whole({ on, reload }: { on: boolean; reload: () => Promise<void> }) {
       )}
       <div>
         {on ? (
-          <Risk label="Turn it off" sign="stop" title="Turn off the public game list?" yes="Turn it off" run={() => change("off")}>
+          <Risk label="Turn it off" sign="stop" title="Turn off the public game list?" yes="Turn it off" says="The public game list is off." run={() => change("off")}>
             <p>Within 5 minutes, every page under /apps answers “not found”. The games on the list are kept, and show again when you turn it on.</p>
           </Risk>
         ) : (
@@ -204,21 +206,19 @@ function Entry({ one, old, children }: { one: OpsListing; old?: boolean; childre
 }
 
 function Decide({ one, reload }: { one: OpsListing; reload: () => Promise<void> }) {
-  const tell = useTell();
   const [asked, setAsked] = useState(false);
   const [reason, setReason] = useState<Why>("site");
   const send = async (say: "yes" | "no", body: object) => {
     // A refusal here means that the listing moved on, so it is read again either way.
     try {
       await api(`/api/ops/directory/${encodeURIComponent(one.app)}/${say}`, { method: "POST", body });
-      tell(`You said ${say} to ${one.now.name}.`);
       setAsked(false);
     } finally {
       await reload();
     }
   };
-  const yes = useAct(() => send("yes", { changed: one.changed }));
-  const no = useAct(() => send("no", { changed: one.changed, reason }));
+  const yes = useAct(() => send("yes", { changed: one.changed }), `You said yes to ${one.now.name}.`);
+  const no = useAct(() => send("no", { changed: one.changed, reason }), `You said no to ${one.now.name}.`);
   return (
     <>
       <Button icon="check" {...yes.button} aria-label={`Yes to ${one.now.name}`} onClick={yes.act}>
@@ -238,16 +238,15 @@ function Decide({ one, reload }: { one: OpsListing; reload: () => Promise<void> 
 }
 
 function Down({ one, reload }: { one: OpsListing; reload: () => Promise<void> }) {
-  const tell = useTell();
   return (
     <Risk
       label="Take down"
       sign="stop"
       title={`Take down ${one.shown?.name ?? one.now.name}?`}
       yes="Take it down"
+      says={`${one.shown?.name ?? one.now.name} is off the public game list.`}
       run={async () => {
         await api(`/api/ops/directory/${encodeURIComponent(one.app)}/down`, { method: "POST", body: {} });
-        tell("It is off the public game list.");
         await reload();
       }}
     >

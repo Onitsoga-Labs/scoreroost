@@ -3,12 +3,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PurchasesOfApp, Rewards } from "../worker/contract";
-import { type Element, all, mount, one, settle, words } from "./hooks";
+import { type Element, all, mount, one, settle, viewOf, words } from "./hooks";
 
 /* The pages of purchases, pressed and drawn without a browser. The server is made up: each test says what it answers. */
 
 let app: any;
 let params: Record<string, string> = {};
+let view = ""; // The view of the page that is open.
 let drawn = false; // Whether React draws the page to HTML, with its own hooks. Else the hooks of test/hooks.ts run it.
 let answers: Record<string, unknown>;
 const go = vi.fn();
@@ -19,10 +20,10 @@ vi.mock("react", async (original) => {
   const both = Object.fromEntries(Object.entries(hooks).map(([name, stand]) => [name, (...given: unknown[]) => (drawn ? real[name] : (stand as (...all: unknown[]) => unknown))(...given)]));
   return { ...real, ...both };
 });
-vi.mock("react-router", async (original) => ({ ...(await original<object>()), useParams: () => params, useNavigate: () => go, useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }) }));
+vi.mock("react-router", async (original) => ({ ...(await original<object>()), useParams: () => params, useNavigate: () => go, useLocation: () => ({ hash: "", key: "one", pathname: `/app/a1/purchases${view && `/${view}`}`, search: "" }) }));
 vi.mock("../src/app", () => ({ Words: ({ children }: { children: string }) => children, useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }) }));
 vi.mock("../src/shell", () => ({ useApps: () => ({ data: { apps: [], workspaces: [{ id: "w", role: "owner" }] }, reload: async () => {} }), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 vi.mock("../src/api", async (original) => {
   const real = await original<Record<string, any>>();
   return { ...real, useData: (path: string | null, ...rest: unknown[]) => (drawn ? { reload: async () => {}, ...(path && path in answers ? { data: answers[path] } : {}) } : real.useData(path, ...rest)) };
@@ -57,7 +58,7 @@ const sent = () => calls.filter(({ method }) => method !== "GET");
 
 beforeEach(() => {
   app = { id: "a1", name: "Nest", status: "live", test_of: null, for_children: false, sells: true, workspace: { id: "w", name: "Night Owl" }, may: { boards: true, manage: true, clear: true, messages: true }, boards: [] };
-  [params, drawn, answers, calls] = [{}, false, {}, []];
+  [params, drawn, answers, calls, view] = [{}, false, {}, [], ""];
   tell.mockClear();
   go.mockClear();
   vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {}, removeEventListener: () => {}, getElementById: () => null, activeElement: null });
@@ -72,10 +73,12 @@ afterEach(() => {
   for (const view of views.splice(0)) view.end();
   vi.unstubAllGlobals();
 });
-const draw = (setup?: object, last: object = LAST, what = "Purchases") => {
-  [drawn, answers] = [true, { ...(setup && { "/api/apps/a1/setup": setup }), "/api/apps/a1/purchases": last }];
-  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(page[what]))).replaceAll("&#x27;", "'");
+const draw = (setup?: object, last: object = LAST, open = "") => {
+  [drawn, answers, view] = [true, { ...(setup && { "/api/apps/a1/setup": setup }), "/api/apps/a1/purchases": last }, open];
+  return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(page.Purchases))).replaceAll("&#x27;", "'");
 };
+/** All three views after each other: what a person can reach. */
+const whole = (setup: object, last: object = LAST) => ["", "+products", "+settings"].map((open) => draw(setup, last, open)).join("");
 
 describe("the page of purchases", () => {
   it("starts with one switch and what players must know", () => {
@@ -88,10 +91,10 @@ describe("the page of purchases", () => {
 
   it("shows a viewer everything, and nothing to change", () => {
     app.may = { boards: false, manage: false, clear: false, messages: false };
-    const html = draw(SETUP, { ...LAST, last: [{ ...BOUGHT, player: "u_1" }] });
+    const html = whole(SETUP, { ...LAST, last: [{ ...BOUGHT, player: "u_1" }] });
     for (const text of ["100 gems", "gems_100", "u_1", "refunded", "Your server", "An owner or an admin of Night Owl can"]) expect(html, text).toContain(text);
     expect(html).not.toMatch(/<form|New product|Remove|>Change/);
-    expect(html.match(/<input[^>]*role="switch"[^>]*>/)![0]).toContain("disabled");
+    expect(draw(SETUP, LAST, "+settings").match(/<input[^>]*role="switch"[^>]*>/)![0]).toContain("disabled");
   });
 
   it("says that nobody tried it, what a refund could not take, and who is gone", () => {
@@ -100,16 +103,17 @@ describe("the page of purchases", () => {
     expect(html).toMatch(/Used up, so not taken back:.*70.*Gems/);
     expect(html).toContain("deleted");
     expect(draw(SETUP)).toContain("No purchase yet");
-    expect(draw({ ...SETUP, products: [] })).toContain("No product yet");
-    expect(draw({ ...SETUP, products: [], currencies: [] })).toContain("New currency");
+    expect(draw({ ...SETUP, products: [] })).toContain("You have no product yet");
+    expect(draw({ ...SETUP, products: [] }, LAST, "+products")).toContain("No product yet");
+    expect(draw({ ...SETUP, products: [], currencies: [] }, LAST, "+products")).toContain("New currency");
   });
 
   it("names an item by its title, and offers one alone for sale", () => {
     const items = [{ key: "hat", title: "Straw hat", off: false }];
     const [product] = SETUP.products;
-    const html = draw({ ...SETUP, items, products: [{ ...product, gives: [{ item: "hat", amount: 1 }] }] }, { ...LAST, last: [{ ...BOUGHT, player: "u_1", short: [{ item: "hat", amount: 1 }] }] });
+    const html = whole({ ...SETUP, items, products: [{ ...product, gives: [{ item: "hat", amount: 1 }] }] }, { ...LAST, last: [{ ...BOUGHT, player: "u_1", short: [{ item: "hat", amount: 1 }] }] });
     expect(html.match(/Straw hat/g)).toHaveLength(2);
-    expect(draw({ ...SETUP, items, products: [], currencies: [] })).toContain("New product");
+    expect(draw({ ...SETUP, items, products: [], currencies: [] }, LAST, "+products")).toContain("New product");
   });
 
   it("keeps the products and Google's key in sight when it is off", () => {
@@ -120,10 +124,11 @@ describe("the page of purchases", () => {
   });
 
   it("sends the news of the sandbox to the test app, and real refunds to the live one", () => {
-    expect(draw(SETUP)).toMatch(/paste it for production<.*For the sandbox, paste the address of your test app/);
-    expect(draw({ ...SETUP, purchases: { ...SETUP.purchases, test: true } })).toContain("paste it for production and for the sandbox<");
+    const stores = (setup: object = SETUP) => draw(setup, LAST, "+settings");
+    expect(stores()).toMatch(/paste it for production<.*For the sandbox, paste the address of your test app/);
+    expect(stores({ ...SETUP, purchases: { ...SETUP.purchases, test: true } })).toContain("paste it for production and for the sandbox<");
     app.test_of = "a0";
-    expect(draw(SETUP)).toMatch(/paste it for the sandbox<.*Never paste this one for production/);
+    expect(stores()).toMatch(/paste it for the sandbox<.*Never paste this one for production/);
   });
 
   it("lists what is left to do, and nothing when all is there", () => {
@@ -143,10 +148,12 @@ describe("the page of purchases", () => {
 describe("the settings", () => {
   const setting = async (setup: object = SETUP, last: object = LAST) => {
     answer = ({ method, url }) => (method === "GET" ? (url.endsWith("/setup") ? setup : url.endsWith("/purchases") ? last : { keys: [{ id: "k1", kind: "google_purchases", app: "other" }, { id: "k2", kind: "google_purchases", app: "a1" }] }) : { saved: true });
-    const view = show(() => page.Purchases());
+    const open = show(() => page.Purchases());
     await settle();
-    const { from, children } = one(view.out, "Loaded").props;
-    return inside(one(children(from.data), "Setting"));
+    const { from, children } = one(open.out, "Loaded").props;
+    const tree = children(from.data);
+    // While it is on, the settings are a view of their own.
+    return inside(one(all(tree, ({ type }) => type?.name === "Views").length ? viewOf(tree, "+settings") : tree, "Setting"));
   };
 
   it("turns on at once, and off only after a question", async () => {
@@ -162,6 +169,31 @@ describe("the settings", () => {
     one(on.out, "Ask").props.onYes();
     await settle();
     expect(sent()).toMatchObject([{ body: { purchases: null, check: false } }]);
+  });
+
+  it("reads the settings by no clock, and saves only what was typed", async () => {
+    vi.useFakeTimers();
+    try {
+      let from = "server";
+      const form = async () => {
+        answer = ({ method, url }) => (method === "GET" ? (url.endsWith("/setup") ? { ...SETUP, purchases: { ...SETUP.purchases, from } } : url.endsWith("/purchases") ? LAST : { keys: [] }) : { saved: true });
+        const open = show(() => page.Purchases());
+        await vi.advanceTimersByTimeAsync(10);
+        const { from: read, children } = one(open.out, "Loaded").props;
+        return inside(one(inside(one(viewOf(children(read.data), "+settings"), "Setting")).out, "Stores"));
+      };
+      const part = await form();
+      input(part.out, "Bundle IDs at Apple").onChange("com.example.two");
+      from = "everyone"; // A teammate, meanwhile.
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(calls.filter(({ url }) => url.endsWith("/setup"))).toHaveLength(1);
+      expect(input(part.out, "Bundle IDs at Apple").value).toBe("com.example.two");
+      one(part.out, "form").props.onSubmit({ preventDefault: () => {} });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(sent()[0]!.body.purchases).toEqual({ apple: ["com.example.two"], google: "com.example.game", from: "everyone", test: false });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("asks before test purchases count in the live app", async () => {
@@ -224,7 +256,7 @@ describe("the form of a product", () => {
     await settle();
     const [product] = sent().find(({ body }) => body.check === false)!.body.products;
     expect(product).toEqual({ ...SETUP.products[0], google: null, gives: [{ currency: "gems", amount: 120 }] });
-    expect(go).toHaveBeenCalledWith("/app/a1/purchases#products");
+    expect(go).toHaveBeenCalledWith("/app/a1/purchases/+products");
   });
 
   it("offers what ends or moves only with an item that a player has once", async () => {

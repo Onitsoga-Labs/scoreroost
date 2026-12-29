@@ -25,7 +25,7 @@ const later = (days: number) => vi.setSystemTime(Date.now() + days * DAY);
 const clock = () => vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
 
 async function newApp(workspace: string) {
-  const actor: Actor = { user: `user of ${workspace}`, workspace, role: "owner" };
+  const actor: Actor = { user: `owner of ${workspace}`, workspace, role: "owner" };
   await madeStudio(workspace);
   return keysFor(actor, (await createApp(env.DB, actor, "Game"))!);
 }

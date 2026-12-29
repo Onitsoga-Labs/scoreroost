@@ -5,32 +5,24 @@
 .settings > * { min-width: 0; }
 .settings > .part, .settings > .loading { border-top: 1px solid var(--line); }
 .settings > .part { align-content: start; padding-block: var(--s-6); }
-.settings > :first-child { padding-top: var(--s-5); }
+.settings > :first-child { padding-top: 0; border-top: 0; }
 .settings > :last-child { padding-bottom: 0; }
-/* Where all links fit on one line, the way to each part stays at the top. What is reached by a link or with the keyboard stops below it. */
-.jump .button[aria-current] { color: var(--egg); box-shadow: inset 0 -2px var(--egg); }
-@media (min-width: 75rem) {
-  .jump.stays { position: sticky; top: 0; z-index: 3; gap: var(--s-1); margin-inline: calc(-1 * var(--s-2)); padding: var(--s-2); background: var(--nest); }
-  .jump.stays > .button { padding-inline: var(--s-2); }
-  html:has(.jump.stays) { scroll-padding-top: 4rem; }
-}
-@media (min-width: 75rem) and (max-width: 89.99rem) { .jump.stays .icon { display: none; } }
-/* What is dangerous stands last and apart. */
-.settings-end { margin-top: var(--s-7); }
 @media (min-width: 75rem) {
   .settings > .part { grid-template-columns: minmax(0, 14rem) minmax(0, 44rem); column-gap: var(--s-7); }
-  .settings > .part > header { grid-column: 1; grid-row: 1; align-self: start; min-height: 0; position: sticky; top: 4.75rem; } /* It stays beside a long part, below the row. */
+  .settings > .part > header { grid-column: 1; grid-row: 1; align-self: start; min-height: 0; position: sticky; top: var(--s-5); } /* It stays beside a long part. */
   .settings > .part > :not(header) { grid-column: 2; }
 }
 
 /* What can be on or off: the name and the switch on one line, which is one target, then what belongs to it. */
-.turns { display: grid; }
+.turns { display: grid; max-width: 46rem; }
 .turn { display: grid; gap: var(--s-3); min-width: 0; padding-block: var(--s-4) var(--s-5); border-top: 1px solid var(--line); scroll-margin-top: var(--s-5); }
 .turn:first-child { padding-top: 0; border-top: 0; }
 .turn:last-child { padding-bottom: 0; }
 .turn > * { min-width: 0; }
 .turn h3 .switch { display: flex; width: 100%; flex-direction: row-reverse; justify-content: space-between; font-weight: inherit; }
 .turn > p { max-width: 68ch; }
+.turn > :has(.switch) + p { margin-top: calc(-1 * var(--s-2)); }
+.turn > :empty { display: none; }
 .turn > .used { margin-top: var(--s-2); }
 .turn > .facts + form { margin-top: var(--s-3); }
 
@@ -54,13 +46,26 @@
 @media (forced-colors: active) { .drawings label:has(:checked) { outline: 2px solid; } }
 @media (max-width: 40rem) { .logo-field { grid-template-columns: minmax(0, 1fr); } }
 
-/* Those who sign players in, and the two stores, each with its ids. */
-.stack:is(.sign-in-ids, .stores) { gap: var(--s-7); }
-:is(.sign-in-ids, .stores) h3 { font-size: var(--t-4); }
-:is(.sign-in-ids, .stores) .steps { gap: var(--s-3); margin-top: var(--s-3); }
+/* The time of an invite has three units, which do not fit in half of a phone. */
+@media (max-width: 30rem) { #invites .pair { grid-template-columns: minmax(0, 1fr); } }
+
+/* The two stores, each with its ids. */
+.stack.stores { gap: var(--s-7); }
+.stores h3 { font-size: var(--t-4); }
+.stores .steps { gap: var(--s-3); margin-top: var(--s-3); }
+
+/* The makers that a studio is set up with: one line each, with how far it is, which opens to its form. */
+.providers { display: grid; max-width: 46rem; border-top: 1px solid var(--line); }
+.provider { min-width: 0; border-bottom: 1px solid var(--line); }
+.provider > .fold { max-width: none; }
+.provider > .fold > summary { width: 100%; min-height: 3.5rem; gap: var(--s-3); color: var(--ink); font-size: var(--t-3); font-weight: 600; }
+.provider > .fold > summary > span:not(.state) { margin-right: auto; }
+.provider > .fold > summary > .state { margin: 0; font-size: var(--t-1); font-weight: 400; }
+.provider > .fold > div { gap: var(--s-5); padding-block: var(--s-2) var(--s-5); }
+.provider .steps { gap: var(--s-3); margin-top: var(--s-3); }
 
 /* The spending limits: one line for each product, and its form opens in the line. */
-.limits { display: grid; border-top: 1px solid var(--line); }
+.limits { display: grid; max-width: 46rem; border-top: 1px solid var(--line); }
 .limits > li { display: grid; gap: var(--s-2); min-width: 0; padding-block: var(--s-4); border-bottom: 1px solid var(--line); }
 .limits > li > * { min-width: 0; }
 .limits > li > p:empty { display: none; }
@@ -78,7 +83,6 @@
 .names-eg .lines li { grid-template-columns: 1.5rem minmax(0, 1fr); padding-block: var(--s-2); }
 
 /* The blocked names: each word with its one button. A default that was taken out stays, struck through. */
-.blocked.stack { display: flex; flex-direction: column; } /* In a grid the line below could not stay at the foot: each row is its own room. */
 .blocked h5 { margin: 0; font-size: var(--t-2); }
 .blocked-words { display: flex; flex-wrap: wrap; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
 .blocked-word { display: inline-flex; align-items: center; max-width: 100%; min-height: 2rem; padding-inline: var(--s-3); border: 1px solid var(--edge); border-radius: var(--r-2); font-size: var(--t-1); }
@@ -87,14 +91,11 @@
 .blocked-word button { display: grid; place-items: center; align-self: stretch; min-width: 2.25rem; padding: 0; border: 0; background: none; color: var(--ink-2); cursor: pointer; }
 .blocked-word button:hover { color: var(--ink); }
 .blocked-word[data-out] { border-style: dashed; color: var(--ink-2); }
-.blocked summary { flex-wrap: wrap; gap: 0 var(--s-2); text-decoration: none; }
-.blocked summary > span:first-child { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
+.blocked details:not(.fold) > summary { flex-wrap: wrap; gap: 0 var(--s-2); text-decoration: none; }
+.blocked details:not(.fold) > summary > span:first-child { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.22em; }
 .blocked summary > .state { margin-left: 0; font-size: var(--t-1); }
 .blocked details[open] { padding-bottom: var(--s-3); }
 .blocked details > p { margin-bottom: var(--s-2); }
-/* It stays at the foot of the window while the list is in view. */
-.blocked-unsaved { position: sticky; bottom: var(--s-3); z-index: 2; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-block: var(--s-3); }
-html:has(.blocked-unsaved) { scroll-padding-bottom: calc(var(--s-8) + var(--s-6)); } /* What has the keyboard does not stop under it. */
 @media (pointer: coarse) { .blocked-word { min-height: var(--tap); } .blocked-word button { min-width: var(--tap); } }
 
 /* The wording of an AI check: closed under its switch, and a field that is not ours has ours under it. */
@@ -151,12 +152,9 @@ html:has(.blocked-unsaved) { scroll-padding-bottom: calc(var(--s-8) + var(--s-6)
 .message-body > * { min-width: 0; }
 .message-body pre, .short pre { max-height: 22rem; overflow-y: auto; }
 
-/* The public list: the form, and beside it the entry as it will stand in the list. */
-.listing { display: grid; grid-template-columns: minmax(0, 34rem) minmax(0, 30rem); grid-template-areas: "form side" "rest side"; grid-template-rows: auto 1fr; justify-content: space-between; align-items: start; gap: var(--s-6) var(--s-7); }
-.listing > form { grid-area: form; gap: var(--s-7); min-width: 0; }
-.listing-side { grid-area: side; display: grid; gap: var(--s-6); min-width: 0; position: sticky; top: var(--s-5); }
-.listing-rest { grid-area: rest; display: grid; gap: var(--s-6); min-width: 0; }
-.listing-rest iframe { display: block; width: 100%; height: 22rem; border: 1px solid var(--line); border-radius: var(--r-2); }
+/* The profile: how it looks in a list, and the form under it. */
+.profile-form { display: grid; gap: var(--s-7); min-width: 0; }
+.profile-form > * { min-width: 0; }
 .listing-state { min-height: var(--tap); }
 .entry { display: grid; gap: var(--s-4); min-width: 0; }
 .entry h3 { font-size: var(--t-4); }
@@ -183,10 +181,6 @@ html:has(.blocked-unsaved) { scroll-padding-bottom: calc(var(--s-8) + var(--s-6)
 .ticks li[data-is="done"] .tick { border-color: var(--good); }
 .tick .icon { width: 0.95rem; height: 0.95rem; stroke-width: 28; }
 
-@media (max-width: 75rem) {
-  .listing { grid-template-columns: minmax(0, 34rem); grid-template-areas: "form" "side" "rest"; grid-template-rows: none; justify-content: start; }
-  .listing-side { position: static; }
-}
 @media (max-width: 40rem) {
   .shots > li { grid-template-columns: minmax(0, 1fr); }
   .shot { justify-items: start; height: auto; }
@@ -197,10 +191,6 @@ html:has(.blocked-unsaved) { scroll-padding-bottom: calc(var(--s-8) + var(--s-6)
   .messages summary > :last-child { grid-column: 3; grid-row: 1; }
 }
 
-/* What a feature needs towards players: quiet, and under its switch. */
-.need { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 var(--s-2); max-width: 68ch; }
-.need > .icon { margin-top: 0.15em; color: var(--ink-2); }
-.need details[open] { padding-bottom: var(--s-2); }
 /* What is on now, one line each, which opens to the reason. */
 .uses { display: grid; border-top: 1px solid var(--line); }
 .uses > li { min-width: 0; }
@@ -208,7 +198,6 @@ html:has(.blocked-unsaved) { scroll-padding-bottom: calc(var(--s-8) + var(--s-6)
 .uses summary { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); width: 100%; padding-block: var(--s-2); color: var(--ink); text-decoration: none; }
 .uses summary:hover { background: var(--raised); }
 .uses summary > .icon:first-child { margin-right: 0; color: var(--ink-2); }
-.uses summary > span { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--s-4); }
 .uses details > p { max-width: 68ch; padding-left: calc(1.25em + var(--s-3)); }
 .uses details[open] > p:last-child { padding-block: var(--s-2) var(--s-4); }
 .also { display: grid; gap: var(--s-2); }

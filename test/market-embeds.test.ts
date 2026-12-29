@@ -15,7 +15,7 @@ const ask = async (path: string, init: RequestInit = {}) => {
   const res = await exports.default.fetch(`${SITE}${path}`, init);
   return { status: res.status, text: await res.text() };
 };
-const actor: Actor = { user: "user of embeds", workspace: "market-embeds", role: "owner" };
+const actor: Actor = { user: "owner of market-embeds", workspace: "market-embeds", role: "owner" };
 let app: NonNullable<Awaited<ReturnType<typeof createApp>>>;
 let key: string;
 beforeAll(async () => {

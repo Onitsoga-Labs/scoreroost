@@ -8,7 +8,7 @@ import { madeStudio } from "./agent";
 import { appObject } from "../worker/app-object";
 import { limitRows } from "./room";
 
-const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 const newKey = () => `sr_sk_${randomBytes(32).toString("base64url")}`;
 const call = async (key: string | null, method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
   const res = await exports.default.fetch(`https://scoreroost.test/v1${path}`, {
@@ -130,7 +130,7 @@ describe("keys", () => {
     const { results } = await env.DB.prepare("SELECT * FROM api_key").all();
     expect(JSON.stringify(results)).not.toContain(key.slice(PREFIX));
     const { results: trail } = await env.DB.prepare("SELECT app, who, what FROM trail WHERE workspace = 'many'").all();
-    expect(trail).toEqual([{ app: app.id, who: "user of many", what: "app.create" }, ...Array(5).fill({ app: app.id, who: "user of many", what: "key.add full" })]);
+    expect(trail).toEqual([{ app: app.id, who: "owner of many", what: "app.create" }, ...Array(5).fill({ app: app.id, who: "owner of many", what: "key.add full" })]);
   });
 
   describe("rotated", () => {

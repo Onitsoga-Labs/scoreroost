@@ -174,7 +174,7 @@ export function Pages({ children }: { children: ReactNode }) {
   const wanted = useRef(next);
   useLayoutEffect(() => {
     if (wanted.current === next) return;
-    const other = wanted.current.pathname !== next.pathname;
+    const other = wanted.current.pathname !== next.pathname && !next.state?.view; // From view to view only the view moves (views.css).
     wanted.current = next;
     const show = () => setHere(wanted.current); // The last address wins, also when two came fast.
     if (other) turnPage(show);

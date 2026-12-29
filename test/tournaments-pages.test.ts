@@ -17,7 +17,7 @@ vi.mock("react-router", async (original) => ({
   useSearchParams: () => [new URLSearchParams(), () => {}],
 }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
 const PAGES = import.meta.glob<Record<string, any>>("../src/{tournaments,tournament-form}.tsx");
@@ -264,7 +264,7 @@ it("makes each kind as the server takes it, and says what is missing", async () 
   await settle();
   const form = inside(one(loaded(edit.out), "Form"));
   const type = async (label: string, value: unknown) => (field(form.out, label).onChange(value), await settle());
-  const save = () => one(form.out, "SaveRow").props;
+  const save = () => one(form.out, "Button", (props) => props.type === "submit").props;
   expect(save().disabled).toBe(true);
   const names = all(form.out, ({ props }) => props.label === "Title")[0]!;
   names.props.onChange("Friday cup");
@@ -311,10 +311,37 @@ it("opens a tournament with what it has, and sends it back unchanged", async () 
   await settle();
   const form = inside(one(loaded(edit.out), "Form"));
   expect(has(form.out, "p", "more levels than this form shows")).toBe(true);
+  expect(one(form.out, "SaveRow").props.dirty).toBe(false);
   one(form.out, "form").props.onSubmit({ preventDefault: () => {} });
   await settle();
   const { reads: _, ...sent } = old;
   expect(posts().at(-1)!.body).toEqual({ tournaments: [sent], check: false });
+});
+
+it("reads a match again only while its tournament still goes on", async () => {
+  const { CupMatchPage } = await page("tournaments");
+  params = { id: ID, match: "1-2" };
+  let state = "done";
+  answer = ({ url }) => (url.includes("/rooms?") ? { kind: "final", rooms: [] } : { ...RUNS, state });
+  const after = async (minutes: number) => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      const view = show(() => CupMatchPage());
+      await settle();
+      inside(one(loaded(view.out), "RoomsOf"));
+      await settle();
+      const before = calls.length;
+      await vi.advanceTimersByTimeAsync(minutes * 60_000);
+      await settle();
+      view.end();
+      return calls.length - before;
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+  expect(await after(5)).toBe(0);
+  state = "running";
+  expect(await after(1)).toBeGreaterThan(0);
 });
 
 it("shows the tournaments of one player, and nothing while there are none", async () => {

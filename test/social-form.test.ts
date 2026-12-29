@@ -15,7 +15,7 @@ vi.mock("react-dom", async (original) => ({ ...(await original<object>()), flush
 vi.mock("react-router", async (original) => ({ ...(await original<object>()), useLocation: () => ({ hash: "", key: "one", pathname: "/app/a1", search: "" }) }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }), Words: () => null }));
 vi.mock("../src/shell", () => ({ useApps: () => ({}), useStudio: () => ({}), useMe: () => ({}) }));
-vi.mock("../src/ui", async (original) => ({ ...(await original<object>()), useTell: () => tell }));
+vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tell }));
 const social = (await Object.values(import.meta.glob<Record<string, any>>("../src/social.tsx"))[0]!());
 
 const PLAIN = { friends: "codes", invites: null, invite_links: null, groups: [], groups_ending: false, player_cards: null, recent_players: null, privacy_url: null, streaks: [], currencies: [], goals: [], counters: [], rules: [], leagues: [], segments: [] };
@@ -41,6 +41,8 @@ const inner = (tree: unknown, name: string) => {
   return show(() => found.type(found.props));
 };
 const button = (tree: unknown, label: string) => one(tree, "Button", (props) => words(props.children).startsWith(label)).props;
+/** The foot of a form that changes something which is stored. */
+const row = (tree: unknown, label: string) => one(tree, "SaveRow", (props) => words(props.children) === label).props;
 const submit = (tree: unknown) => one(tree, "form").props.onSubmit({ preventDefault() {} });
 const sent = () => calls.filter(({ body }) => body).map(({ body }) => body);
 
@@ -167,7 +169,7 @@ describe("the settings", () => {
     calls = [];
     const view = turn("Recent", { recent_players: { players: 20, days: 7 } });
     const type = (label: string, to: string) => all(view.out, ({ type }) => type.name === "Num").find(({ props }) => props.label === label)!.props.onChange(to);
-    const button = () => all(view.out, ({ type }) => type.name === "Button").find(({ props }) => words(props.children) === "Save the list")!.props.disabled;
+    const button = () => row(view.out, "Save the list").disabled;
     const send = () => all(view.out, ({ type }) => type === "form")[0]!.props.onSubmit({ preventDefault() {} });
     expect(button()).toBe(true);
     type("Days they stay", "91");
@@ -195,13 +197,13 @@ describe("the settings", () => {
   it("show the time of an invite in its largest unit, and save it in minutes", async () => {
     for (const [minutes, time, unit] of [[10_080, "7", "days"], [120, "2", "hours"], [90, "90", "minutes"]] as const) {
       const { out } = turn("Invites", { invites: { minutes } });
-      expect([one(out, "Num").props.value, one(out, "Pick").props.value, button(out, "Save the time").disabled]).toEqual([time, unit, true]);
+      expect([one(out, "Num").props.value, one(out, "Pick").props.value, row(out, "Save the time").disabled]).toEqual([time, unit, true]);
     }
     const view = turn("Invites", { invites: { minutes: 10 } });
     one(view.out, "Num").props.onChange("8");
     one(view.out, "Pick").props.onChange("days");
     await settle();
-    expect([one(view.out, "Num").props.most, button(view.out, "Save the time").disabled]).toEqual([7, true]); // 8 days are too long.
+    expect([one(view.out, "Num").props.most, row(view.out, "Save the time").disabled]).toEqual([7, true]); // 8 days are too long.
     one(view.out, "Num").props.onChange("3");
     await settle();
     submit(view.out);
@@ -251,7 +253,8 @@ describe("the settings", () => {
     answer = () => ({ profile: null });
     const bare = page({ days: 14 });
     await settle();
-    expect(words(bare.out)).toMatch(/Your code.*The page has no button yet/);
+    expect(words(bare.out)).toMatch(/Your code.*Add a store address/);
+    expect(words(one(bare.out, "Fold").props.side)).toBe("no button yet"); // Seen while the preview is shut.
     expect(one(bare.out, "Pick").props.options).toHaveLength(3);
   });
 });
@@ -328,7 +331,7 @@ describe("the groups", () => {
     button(view.out, "Change").onClick();
     await settle();
     const form = inner(view.out, "GroupForm");
-    expect(button(form.out, "Save the group").disabled).toBe(true); // Nothing changed.
+    expect(row(form.out, "Save the group").disabled).toBe(true); // Nothing changed.
     one(form.out, "Check").props.onChange(true);
     await settle();
     submit(form.out);
@@ -353,6 +356,21 @@ describe("the groups", () => {
     submit(made.out);
     await settle();
     expect(sent()).toEqual([{ groups: [{ key: "my-school", title: "My School", from: "player", values: ["north", "south"], least: 10, open: false, forget_days: null, off: false }], check: false }]);
+  });
+});
+
+describe("the buttons that turn a group on", () => {
+  it("show the press on the one that was pressed, and no other", async () => {
+    const view = turn("Groups", { groups: [{ ...CITY, off: true }, { ...CITY, key: "school", title: "School", off: true }] });
+    const buttons = () => all(view.out, ({ type }) => type.name === "Button").filter(({ props }) => words(props.children).startsWith("Turn on")).map(({ props }) => [props.busy, props.failed, props.disabled]);
+    let refuse!: () => void;
+    vi.stubGlobal("fetch", () => new Promise((done) => (refuse = () => done(Response.json({ error: "internal", message: "No." }, { status: 500 })))));
+    all(view.out, ({ type }) => type.name === "Button").find(({ props }) => words(props.children).startsWith("Turn on"))!.props.onClick();
+    await settle();
+    expect(buttons()).toEqual([[true, false, false], [false, false, true]]);
+    refuse();
+    await settle();
+    expect(buttons()).toEqual([[false, true, false], [false, false, false]]);
   });
 });
 

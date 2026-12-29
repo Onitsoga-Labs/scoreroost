@@ -6,6 +6,6 @@ self.addEventListener("push", (event) => {
 });
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  // An open tab of the game comes to the front. Without one, a new one opens.
-  event.waitUntil(self.clients.matchAll({ type: "window" }).then(([open]) => (open ? open.focus() : self.clients.openWindow(event.notification.data.navigate ?? "/"))));
+  // An open tab of the game comes to the front, also the one that registered this file and was not loaded again since. Without one, a new one opens.
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(([open]) => (open ? open.focus() : self.clients.openWindow(event.notification.data.navigate ?? "/"))));
 });

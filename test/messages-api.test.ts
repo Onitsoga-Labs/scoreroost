@@ -88,7 +88,7 @@ describe("a whole app from one setup file", () => {
 
     // What the server sends. The same call again sends nothing.
     const letter = { players: ["u_ann", "u_nobody"], template: "welcome", values: { city: "Porto" } };
-    expect((await ask("POST", "/messages", secret, letter, "welcome-1")).body).toEqual({ sent: 1, unknown: ["u_nobody"], full: [], restricted: [], off: [], duplicate: false });
+    expect((await ask("POST", "/messages", secret, letter, "welcome-1")).body).toEqual({ sent: 1, ringing: 0, unknown: ["u_nobody"], full: [], restricted: [], off: [], duplicate: false });
     expect((await ask("POST", "/messages", secret, letter, "welcome-1")).body).toEqual({ duplicate: true });
     await tell(made, ["u_ann"], { gift: COINS });
     const seen = await inbox(made, "u_ann");
@@ -333,7 +333,7 @@ describe("the pages", () => {
     await role("member");
     expect((await page(bob, "POST", at, { key: "one", send })).body.error).toBe("not_allowed");
     await env.DB.prepare("DELETE FROM member WHERE user = (SELECT id FROM user WHERE email = ?) AND role = 'member'").bind(bob.email).run();
-    expect(await page(ann, "POST", at, { key: "one", send })).toEqual({ status: 200, body: { sent: 1, unknown: ["u_none"], full: [], restricted: [], off: [], duplicate: false } });
+    expect(await page(ann, "POST", at, { key: "one", send })).toEqual({ status: 200, body: { sent: 1, ringing: 0, unknown: ["u_none"], full: [], restricted: [], off: [], duplicate: false } });
     expect((await page(ann, "POST", at, { key: "one", send })).body.duplicate).toBe(true);
     expect((await inbox(made, "u_1")).messages.filter(({ kind }: { kind: string }) => kind === "direct")).toMatchObject([{ title: HELLO.title, gift: COINS }]);
     for (const wrong of [{ send }, { key: "two", send: { ...send, app: "x" } }, { key: "two", send: { players: [], message: HELLO } }]) expect((await page(ann, "POST", at, wrong)).status).toBe(400);

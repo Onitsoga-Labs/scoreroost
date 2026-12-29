@@ -6,13 +6,13 @@ import { STEAM_GONE_DAYS } from "../worker/end-dates";
 import { type Problem, api, useAct, useData } from "./api";
 import { useApp } from "./app";
 import { Turn } from "./player-settings";
-import { Ask, Button, Field, Loaded, Part, Pick, State, Suggest, When, Wrong, count, useTell, useWayTo } from "./ui";
+import { Ask, Button, Field, Loaded, Part, Pick, State, Suggest, When, Wrong, count } from "./ui";
 
 /* Scores and achievements on Steam: the part of an app's settings, the fields of a board and of a goal, and the question before all of it ends. */
 
 type Now = { data?: SteamSync; problem?: Problem; reload: () => Promise<void> };
 const many = (n: number, one: string, more = `${one}s`) => `${count(n)} ${n === 1 ? one : more}`;
-const toStudio = (id: string) => `/app/s/${encodeURIComponent(id)}/settings#sign-in`;
+const toStudio = (id: string) => `/app/s/${encodeURIComponent(id)}/settings/sign-in#steam`;
 
 /* ---- The question before it ends ---- */
 
@@ -63,13 +63,12 @@ export function useTakeOff<T>(from: { data?: T; problem?: Problem }, open: boole
 /** `goals`: not there for somebody who may only take things away. */
 export function SteamPart({ from, goals }: { from: Now; goals?: GoalLine[] }) {
   const { app } = useApp();
-  useWayTo("steam");
   return (
-    <Part sign="steam" title="Steam" id="steam">
+    <Part sign="steam" title="Steam" alone>
       <p className="quiet">Your players' scores and achievements can show up on Steam too. <a href="/docs/steam">How it works</a></p>
-      {app.for_children && <p className="quiet">This app is made for children, so nothing can go to Steam. <Link to="#children">Change the answer</Link></p>}
+      {app.for_children && <p className="quiet">This app is made for children, so nothing can go to Steam. <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></p>}
       {app.test_of ? (
-        <p className="quiet">This is a test app, so it can't send made-up scores to Steam. Connect the live app. <Link to={`/app/${app.test_of.id}/settings#steam`}>Open the live app</Link></p>
+        <p className="quiet">This is a test app, so it can't send made-up scores to Steam. Connect the live app. <Link to={`/app/${app.test_of.id}/settings/steam`}>Open the live app</Link></p>
       ) : (
         <Loaded from={from} height="14rem">{(now) => <div className="turns"><Sync now={now} goals={goals} reload={from.reload} /></div>}</Loaded>
       )}
@@ -79,7 +78,6 @@ export function SteamPart({ from, goals }: { from: Now; goals?: GoalLine[] }) {
 
 function Sync({ now, goals, reload }: { now: SteamSync; goals?: GoalLine[]; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const { choices, state, linked, removing } = now;
   const on = state === "on" || state === "paused";
   const live = app.status === "live";
@@ -93,8 +91,8 @@ function Sync({ now, goals, reload }: { now: SteamSync; goals?: GoalLine[]; relo
     const said = await api<SteamSync>(`${at}/steam`, on ? { method: "PUT", body: { app_id: to } } : { method: "DELETE", body: takeOff ? { take_off: true } : {} });
     await reload();
     close();
-    tell(on ? "The app is connected. Now pick what goes to Steam." : said.state === "leaving" ? "We're asking Steam to remove the scores." : "The app is disconnected from Steam.");
-  });
+    return said;
+  }, (said, on, _takeOff?: boolean) => (on ? "The app is connected. Now pick what goes to Steam." : said.state === "leaving" ? "We're asking Steam to remove the scores." : "The app is disconnected from Steam."));
   return (
     <Turn id="steam-sync" needs={state === "leaving" ? undefined : "steam_sync"} name="Send scores to Steam" on={on} disabled={on ? !app.may.clear : !live || !app.may.manage || state === "leaving" || !choices.length} onChange={setAsked} about="A new score goes to the leaderboard that you pick on Steam, and an achievement unlocks there. Only for players who said yes in your game.">
       {state === "off" && !app.for_children && !choices.length && (
@@ -125,7 +123,7 @@ function Sync({ now, goals, reload }: { now: SteamSync; goals?: GoalLine[]; relo
 }
 
 const Again = ({ reload }: { reload: () => Promise<void> }) => {
-  const read = useAct(reload);
+  const read = useAct(reload, null); // It only reads.
   return <Button kind="plain" busy={read.busy} onClick={() => read.act()}>Read the numbers again</Button>;
 };
 
@@ -145,14 +143,12 @@ function Leaving({ now: { app_id, linked, removing, until }, busy, onEnd, reload
 /** What goes to Steam now, whether it arrives, and what to do when it does not. */
 function Works({ now, goals, reload }: { now: SteamSync; goals?: GoalLine[]; reload: () => Promise<void> }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const { app_id, state, why, until, linked, waiting, failed, too_large, removing, not_removed, calls_today } = now;
   const live = app.status === "live";
   const again = useAct(async () => {
     await api(`${at}/steam/again`, { method: "POST" });
     await reload();
-    tell("Everything goes to Steam again. With many players that takes a while.");
-  });
+  }, "Everything goes to Steam again. With many players that takes a while.");
   const goes = [
     ...app.boards.filter(({ steam }) => steam).map(({ key, title, steam }) => ({ to: `/app/${app.id}/boards/${key}/edit`, title, at: String(steam) })),
     ...(goals ?? []).filter(({ steam }) => steam?.length).map(({ key, title, steam }) => ({ to: `/app/${app.id}/rewards/goals/${key}`, title, at: steam!.join(", ") })),
@@ -229,7 +225,7 @@ function NotNow({ has }: { has: Has }) {
   const { app } = useApp();
   if (app.test_of) return <p className="quiet">A test app sends nothing to Steam.</p>;
   if (has.on || !has.known) return null;
-  return <p><State is="none">Not sent now</State> This app isn't connected with Steam. <Link to={`/app/${app.id}/settings#steam`}>Connect it in the settings</Link></p>;
+  return <p><State is="none">Not sent now</State> This app isn't connected with Steam. <Link to={`/app/${app.id}/settings/steam`}>Connect it in the settings</Link></p>;
 }
 
 export function BoardSteam({ value, onChange, wrong, resets, game, has }: { value: string; onChange: (value: string) => void; wrong?: string; resets: boolean; game: boolean; has: Has }) {

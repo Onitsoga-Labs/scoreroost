@@ -19,7 +19,7 @@ const KINDS = ["first", "best", "total"] as const;
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-22T23:30:00Z"));
-  const actor: Actor = { user: "market", workspace: "market", role: "owner" };
+  const actor: Actor = { user: "owner of market", workspace: "market", role: "owner" };
   await madeStudio("market");
   const app = (await createApp(env.DB, actor, "Why page"))!;
   await addKey(env.DB, actor, app, { name: "server", prefix: secret.slice(0, 12), hash: hashOfKey(secret) });

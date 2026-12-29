@@ -1,0 +1,49 @@
+/* The views of one page: a row of links under its head, and one view at a time below it. */
+.viewed { min-width: 0; }
+/* The row stays at the top, so nobody has to scroll up to go to the next one. */
+.views { position: sticky; z-index: 3; top: 0; background: var(--nest); display: flex; gap: var(--s-1); min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; box-shadow: inset 0 -1px var(--line); }
+.views::-webkit-scrollbar { display: none; }
+.views a { flex: none; display: inline-flex; align-items: center; gap: var(--s-2); min-height: var(--tap); padding: 0 var(--s-3); border-radius: var(--r-2) var(--r-2) 0 0; color: var(--ink-2); font-weight: 500; text-decoration: none; white-space: nowrap; transition: color var(--touch), background-color var(--touch); }
+.views a:hover { background: var(--raised); color: var(--ink); }
+.views a:active { background: var(--hover); }
+.views a:focus-visible { outline-offset: -2px; animation: none; }
+.views a[aria-current] { color: var(--ink); }
+.views a .icon { color: var(--ink-3); transition: color var(--touch); }
+.views a[aria-current] .icon { color: var(--egg); }
+.views .much { margin-left: auto; padding-left: var(--s-1); color: var(--ink-3); font: 500 var(--t-1)/1.25 var(--mono); }
+/* The line under the open one. Its front edge goes first, as in a row of choices. */
+.views-at { --go-left: var(--left, 0px); --come-left: var(--left, 0px); --go-right: var(--right, 0px); --come-right: var(--right, 0px);
+  position: absolute; bottom: 0; left: min(var(--go-left), var(--come-left)); width: calc(max(var(--go-right), var(--come-right)) - min(var(--go-left), var(--come-left))); border-bottom: 2px solid var(--egg); pointer-events: none; transition: --go-left var(--move), --come-left var(--trail), --go-right var(--move), --come-right var(--trail); }
+/* A view comes from the side on which its link stands. The head and the links stay still. */
+.views + .view { margin-top: var(--s-6); }
+.view { display: grid; gap: var(--s-7); align-content: start; min-width: 0; animation: view-in var(--turn); }
+.view > * { min-width: 0; }
+@keyframes view-in { from { opacity: 0; translate: calc(var(--way, 1) * 0.75rem * var(--far)) 0; } }
+
+/* A page with many views has them beside the content. */
+@media (min-width: 75rem) {
+  .viewed.side { display: grid; grid-template-columns: 13rem minmax(0, 46rem); column-gap: var(--s-7); align-items: start; }
+  .viewed.side:not(:has(> .views)) { grid-template-columns: minmax(0, 46rem); }
+  .views.side + .view { margin-top: 0; }
+  .views.side { top: var(--s-5); background: none; flex-direction: column; gap: 2px; overflow: visible; box-shadow: none; }
+  .views.side a { border-radius: var(--r-2); white-space: normal; }
+  .views.side a[aria-current] { background: var(--raised); font-weight: 600; }
+  .views.side .views-at { --go-top: var(--top, 0px); --come-top: var(--top, 0px); --go-bottom: var(--bottom, 0px); --come-bottom: var(--bottom, 0px);
+    left: calc(-1 * var(--s-2)); bottom: auto; top: calc(min(var(--go-top), var(--come-top)) + 0.625rem); width: 3px; height: max(0px, max(var(--go-bottom), var(--come-bottom)) - min(var(--go-top), var(--come-top)) - 1.25rem); border: 0; border-radius: var(--r-1); background: var(--egg); transition: --go-top var(--move), --come-top var(--trail), --go-bottom var(--move), --come-bottom var(--trail); }
+}
+html:has(.shell .views) { scroll-padding-top: calc(var(--tap) + var(--s-3)); }
+@media (max-width: 60rem) {
+  .views { top: calc(var(--tap) + 2 * var(--s-2)); } /* Under the bar with the menu. */
+  html:has(.shell .views) { scroll-padding-top: calc(2 * var(--tap) + 4 * var(--s-2)); }
+}
+@media (max-width: 40rem) { .views { margin-inline: calc(-1 * var(--s-4)); padding-inline: var(--s-4); } } /* To the edges of the screen, so that a name that is cut says: there is more. */
+@media (min-width: 75rem) and (pointer: fine) { .views.side a { min-height: 2.5rem; } }
+@media (forced-colors: active) { .views a[aria-current] { outline: 2px solid; outline-offset: -2px; } }
+
+/* The foot of a form. While something is not saved it stays at the bottom of the window. */
+.save-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.save-row[data-unsaved] { position: sticky; z-index: 2; bottom: var(--s-3); margin-inline: calc(-1 * var(--s-3)); padding: var(--s-2) var(--s-3); border: 1px solid var(--edge); border-radius: var(--r-3); background: var(--raised); box-shadow: inset 0 1px 0 var(--lit), var(--lift); animation: fade var(--turn); }
+html:has(.save-row[data-unsaved]) { scroll-padding-bottom: calc(var(--tap) + 2 * var(--s-5)); } /* The field with the keyboard never hides under it. */
+@media (max-width: 40rem) { html:has(.save-row[data-unsaved]) { scroll-padding-bottom: calc(2 * var(--tap) + 2 * var(--s-5)); } } /* There it takes two lines. */
+.save-row > [role="status"] { display: inline-flex; align-items: center; gap: var(--s-2); }
+.save-row > [role="status"] .icon { color: var(--warn); }

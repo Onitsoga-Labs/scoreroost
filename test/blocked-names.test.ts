@@ -1,7 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Element, all, mount, one, settle, words } from "./hooks";
+import { type Element, all, mount, one, settle, viewOf, words } from "./hooks";
 import list from "./name-test.json";
 import { appObject } from "../worker/app-object";
 import { isDoubted, nameSettings, readName } from "../worker/app-object/player";
@@ -153,8 +153,8 @@ describe("the page", () => {
   const button = (tree: unknown, label: string) => one(tree, "Button", (props) => words(props.children).startsWith(label)).props;
 
   async function page(first: { own?: string[]; out?: string[] } = {}, reads = false) {
-    const { BlockedNames } = await FILES["../src/blocked-names.tsx"]!();
     let now = { own: first.own ?? [], out: first.out ?? [] };
+    const { BlockedNames } = await FILES["../src/blocked-names.tsx"]!();
     const view = show<any>(() => BlockedNames({ ...now, onChange: reads ? undefined : (next: typeof now) => (now = next) }));
     const type = async (text: string) => (one(view.out, "Field").props.onChange(text), await settle());
     return { view, type, now: () => now, draw: () => view.draw() };
@@ -273,27 +273,25 @@ describe("the page", () => {
   });
 
   it("saves with the form of the names", async () => {
-    const { PlayerSettings } = await FILES["../src/player-settings.tsx"]!();
+    const { PlayerNames } = await FILES["../src/player-settings.tsx"]!();
     const calls: unknown[] = [];
     vi.stubGlobal("fetch", async (_: string, init: { body: string }) => (calls.push(JSON.parse(init.body)), Response.json({ saved: true })));
     const names = { from: "server", number: "shared", longest: 20, spaces: false, characters: "plain", change_days: 7, refuse: [], allow: [], unblock: ["staff"] };
-    const { BlockedNames } = await FILES["../src/blocked-names.tsx"]!();
-    const settings = show<any>(() => PlayerSettings({ setup: { names, saves: null, checks: {} }, reload: async () => {} }));
+    const settings = show<any>(() => PlayerNames({ names, checked: false, live: true, reload: async () => {} }));
     const inside = (element: Element) => show<any>(() => element.type(element.props));
-    const form = inside(one(inside(one(settings.out, "PlayerNames")).out, "NamesForm"));
+    const form = inside(one(settings.out, "NamesForm"));
     const block = () => one(form.out, "BlockedNames").props;
-    expect(block().unsaved).toBe(false);
+    const save = () => one(form.out, "SaveRow").props;
+    expect(save().dirty).toBe(false);
     block().onChange({ own: ["nox"], out: ["staff", "shit"] });
     await settle();
     expect(calls).toEqual([]);
-    // While it differs, the list says so, with the form's own button beside it.
-    const said = show<any>(() => BlockedNames(block()));
-    expect(words(one(said.out, "State", (props) => props.is === "warn"))).toBe("Not saved yet");
-    expect(one(said.out, "Button", (props) => props.type === "submit").props.disabled).toBe(false);
-    const field = vi.fn();
-    const press = (keyboard: boolean) => block().unsaved.props.onClick({ currentTarget: { matches: () => keyboard, form: { querySelector: () => ({ focus: field }) } } });
-    press(false), expect(field).not.toHaveBeenCalled();
-    press(true), expect(field).toHaveBeenCalledOnce();
+    expect([save().dirty, save().disabled]).toEqual([true, false]);
+    save().onUndo();
+    await settle();
+    expect([save().dirty, block().out]).toEqual([false, ["staff"]]);
+    block().onChange({ own: ["nox"], out: ["staff", "shit"] });
+    await settle();
     one(form.out, "form").props.onSubmit({ preventDefault() {} });
     await settle();
     expect(calls).toEqual([{ names: { ...names, refuse: ["nox"], unblock: ["staff", "shit"] }, check: false }]);
@@ -304,12 +302,13 @@ describe("the page", () => {
     const { NamesSeen } = await FILES["../src/blocked-names.tsx"]!();
     Object.assign(may, { manage: false, clear: false, own: false }); // A member and a viewer.
     const page = show<any>(() => Settings());
+    const drawn = viewOf(page.out);
+    expect(words(show<any>(() => drawn.type(drawn.props)).out)).toContain("You can see its limits, its blocked names,");
+    expect(viewOf(page.out, "names").type).toBe(NamesSeen);
     Object.assign(may, { manage: true, clear: true, own: true });
-    expect(words(page.out)).toContain("You can see its limits, its blocked names,");
-    one(page.out, "NamesSeen");
     vi.stubGlobal("fetch", async () => new Promise<Response>(() => {}));
     const part = show<any>(() => NamesSeen()).out.props.children({ names: { refuse: ["nox"], unblock: [] } });
     expect(one(part, "BlockedNames").props).toEqual({ own: ["nox"], out: [] });
-    expect(words(show<any>(() => NamesSeen()).out.props.children({ names: null }))).toBe("Player names are off.");
+    expect(words(show<any>(() => NamesSeen()).out.props.children({ names: null }))).toBe("Player names are off");
   });
 });

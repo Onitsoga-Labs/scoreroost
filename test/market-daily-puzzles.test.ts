@@ -24,7 +24,7 @@ const boards = [DAILY, WEEKLY];
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   clockTo("2026-12-15T12:00:00Z");
-  const actor: Actor = { user: "puzzle", workspace: "puzzle", role: "owner" };
+  const actor: Actor = { user: "owner of puzzle", workspace: "puzzle", role: "owner" };
   await madeStudio("puzzle");
   const app = (await createApp(env.DB, actor, "Puzzle"))!;
   await addKey(env.DB, actor, app, { name: "server", prefix: secret.slice(0, 12), hash: hashOfKey(secret) });

@@ -7,7 +7,7 @@ Parameters
 
 Licensor: Onitsoga Labs, Inc.
 
-Licensed Work: ScoreRoost v1.274, (c) 2026 Onitsoga Labs, Inc.
+Licensed Work: ScoreRoost v1.275, (c) 2026 Onitsoga Labs, Inc.
 The Licensed Work does not include files that carry a license of their own, or
 the work that THIRD-PARTY.md names. That work stays under its own terms. Each
 published version is a separate Licensed Work.
@@ -192,7 +192,8 @@ for people who only use the Licensed Work, and limits none of their rights.
 "Contribution" means any code, text, translation, picture, report, idea or
 other work that a person or legal entity (the "Contributor") sends to the
 Licensor on purpose for use in the Licensed Work, such as in a pull request,
-an issue or a message.
+an issue or a message. Help with the project, such as testing, answering
+questions or moderating, counts as sending a Contribution too.
 
 By sending a Contribution, the Contributor agrees to these terms:
 

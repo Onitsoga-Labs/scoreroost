@@ -8,7 +8,7 @@ import { api } from "./api";
 import { useHashId } from "./boards";
 import { SECRET_REFUSED } from "./find";
 import { teamAt } from "./player-place";
-import { PublicName } from "./players";
+import { Beside, PublicName } from "./players";
 import { usePaged, usePost } from "./shared";
 import { Empty, Figure, Go, Id, Loaded, Named, Page, Part, Stage, State, Trouble, When, Wrong, count } from "./ui";
 
@@ -69,10 +69,10 @@ export function Teams() {
     <Page
       title="Teams"
       about={!id && "Your server makes the teams and says who is in one."}
-      action={<Go to={id ? `/app/${app.id}/players/teams` : `/app/${app.id}/players`} icon="arrow-left">{id ? "All teams" : "Players"}</Go>}
+      action={id && <Go to={`/app/${app.id}/players/teams`} icon="arrow-left">All teams</Go>}
     >
       {refused && <Wrong>{SECRET_REFUSED}</Wrong>}
-      {id ? <Team key={id} id={id} /> : <Every />}
+      {id ? <Team key={id} id={id} /> : <Beside now="teams"><Every /></Beside>}
     </Page>
   );
 }
@@ -87,7 +87,7 @@ function Every() {
         if (!teams.length)
           return (
             <Empty sign="team" title="No team yet">
-              <p className="quiet">Turn teams on in the <Link to={`/app/${app.id}/settings`}>settings</Link>. Then your server makes the first one with a call.</p>
+              <p className="quiet">Turn teams on in the <Link to={`/app/${app.id}/settings/players#teams`}>settings</Link>. Then your server makes the first one with a call.</p>
               <p><a href="/docs/teams">How teams work</a></p>
             </Empty>
           );
@@ -116,7 +116,7 @@ function Team({ id }: { id: string }) {
   const { app, at } = useApp();
   const find = usePost(() => api<TeamInfo>(`${at}/teams/find`, { method: "POST", body: { team: id } }));
   const team = find.data;
-  if (find.problem?.code === "no_team") return <Empty title="No team has this id"><p className="quiet">Check the letters: ids tell capitals apart. A team without members goes after {EMPTY_TEAM_DAYS} days.</p></Empty>;
+  if (find.problem?.code === "no_team") return <Empty title="No team has this ID"><p className="quiet">Check the letters: capital letters count. A team without members goes after {EMPTY_TEAM_DAYS} days.</p></Empty>;
   if (!team) return <Loaded from={find} height="18rem">{() => null}</Loaded>;
   return (
     <>

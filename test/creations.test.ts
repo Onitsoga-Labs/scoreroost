@@ -8,7 +8,8 @@ import { type Who, creationsLife, firstUnseen, fullCreations, openCreation, sett
 import { copyOf } from "../worker/app-object/person";
 import { noPauses } from "../worker/app-object/name-check";
 import { addSigningKey, signedText } from "../worker/app-object/waiting";
-import { DAY, dateOf } from "../worker/app-object/day";
+import { DAY, dateOf, openBy } from "../worker/app-object/day";
+import { PART_SHARES } from "../worker/app-object/made";
 import type { Store } from "../worker/app-object/store";
 import { type Actor, type App, createApp, createTestApp } from "../worker/apps";
 import { CREATIONS } from "../worker/numbers";
@@ -80,6 +81,24 @@ const sweep = (store: Store) => {
   for (let i = 0; i < 50 && creationsLife.due!(store, Date.now()) !== null; i++) creationsLife.work!(store, Date.now(), LOTS);
   expect(store.all("SELECT * FROM creation_left")).toEqual([]);
 };
+
+it("keeps half of a game's share for publishing, however often one player likes or hides", () =>
+  inside("repeated", async ({ store, object, make }) => {
+    const [ann, eve] = [await guest(object), await guest(object)];
+    const { code } = await make(ann);
+    const small = room(1000);
+    const like = (who: Who, on = true) => object.likeCreation(who, code, on, small) as Promise<any>;
+    const hide = (who: Who, hidden: boolean) => object.hideCreation(who, code, hidden, small) as Promise<any>;
+    expect(await like(eve)).toEqual({ likes: 1, liked: true });
+    await hide(ann, true);
+    expect(await hide(ann, false)).toMatchObject({ code });
+    store.change(NOW, () => store.all("UPDATE usage_day SET open_creations = ?", Math.ceil(openBy((small.strangers * PART_SHARES.creations.guest) / 100, NOW) / 2)));
+    expect(await like(eve, false)).toEqual({ likes: 0, liked: false });
+    expect(await like(eve)).toMatchObject({ refused: "share_used", part: "creations" });
+    expect(await hide(ann, true)).toMatchObject({ code });
+    expect(await hide(ann, false)).toMatchObject({ refused: "share_used", part: "creations" });
+    expect(await object.publishCreation(ann, s.newCreation.parse({ title: "Sea cave", content: "water" }), "sea", small)).not.toHaveProperty("refused");
+  }));
 
 describe("while they are off", () => {
   it("refuses each call, and the setup and a board stay as before", () =>

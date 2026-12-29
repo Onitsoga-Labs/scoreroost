@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { KINDS, type Kind, WORDS, WORDS_NOW } from "../../site/list-words";
 import { LIST, WEBSITE } from "../../worker/website";
 import { SAID, type Said, WORKING, checkInFrame, joinList, wrongIn } from "../join-list";
+import { useUnsaved } from "../unsaved";
 import { Button, Check, Field, Icon, Wrong, focusIt } from "../ui";
 
 /* The mailing list of ScoreRoost, for the owner of a copy: a step of the first setup, and a part of the page License. Only while LIST.open. The copy stores nothing about it. */
@@ -22,6 +23,7 @@ export function JoinList({ skip, onward }: { skip?: ReactNode; onward?: ReactNod
   const box = useRef<HTMLDivElement>(null);
   const going = useRef<AbortController>(undefined);
   useEffect(() => () => going.current?.abort(), []); // Whoever leaves the page or skips the step takes the press back.
+  useUnsaved(said !== "sent" && !!(email || game || link || kinds.length));
   const asked = { email, game, link, kinds };
   const wrong = wrongIn(asked);
   const on = (field: "email" | "link") => (tried && wrong === field ? SAID[field] : undefined);

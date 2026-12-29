@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import type { Source } from "../worker/contract";
 import { PLATFORMS, STORES, partsOf } from "../worker/listing-words";
 import type { SignedInBy, Way } from "../worker/schemas";
-import { type Problem, api, useAct, useData } from "./api";
+import { BROKEN, type Problem, api, isProblem, useAct, useData } from "./api";
 import { light, useRows } from "./motion";
 import type { Thing } from "./signs";
 import { Button, Field, Go, Page, Pick, Signed, Trouble, Wrong, addTo, keepAtTop } from "./ui";
@@ -55,7 +55,6 @@ export const SourcePick = ({ sources, least, value, onChange }: { sources: Sourc
   sources.length < least && !value ? null : (
     <Pick
       label="Where they play"
-      hideLabel
       value={value}
       onChange={onChange}
       options={[{ value: "", label: "Everything" }, ...sources, ...(value && !sources.some(({ source }) => source === value) ? [partsOf(value)] : [])].map((one) => ("source" in one ? { value: one.source, label: sourceName(one) } : one))}
@@ -76,16 +75,15 @@ function useLast<T>(list?: T[]) {
 export const WAYS: Record<Way, [name: string, sign: Thing]> = { google: ["Google", "google"], apple: ["Apple", "apple"], game_center: ["Game Center", "apple"], play_games: ["Google Play", "google"], steam: ["Steam", "steam"], email: ["email", "email"], other: ["your own login", "signIn"] };
 /** "Not signed in", or "Signed in with Google Play", with all of them in one. */
 export const SignedIn = ({ ways = [] }: { ways?: Way[] }) => (ways.length ? <Signed of={WAYS[ways[0]!][1]}>Signed in with {new Intl.ListFormat("en-GB").format(ways.map((way) => WAYS[way][0]))}</Signed> : <Signed of="guest">Not signed in</Signed>);
-/** The filter for who signed in, and how. An empty value is everybody. Without anybody who did, it has nothing to tell apart. */
+/** The filter for who signed in, and how. An empty value is everyone. Without anybody who did, it has nothing to tell apart. */
 export const SignedInPick = ({ ways, value, onChange }: { ways: Way[]; value: SignedInBy | ""; onChange: (value: SignedInBy | "") => void }) =>
   !ways.length && !value ? null : (
     <Pick<SignedInBy | "">
       label="Who signed in"
-      hideLabel
       value={value}
       onChange={onChange}
       options={[
-        { value: "", label: "Everybody" },
+        { value: "", label: "Everyone" },
         { value: "no", label: "Not signed in" },
         { value: "yes", label: "Signed in" },
         ...[...ways, ...(value && value !== "yes" && value !== "no" && !ways.includes(value) ? [value] : [])].map((way) => ({ value: way, label: `With ${WAYS[way][0]}` })),
@@ -120,7 +118,7 @@ export function usePaged<P extends { next: string | null }, L, E extends HTMLEle
   const next = useAct(async (from: string) => {
     const page = await api<P>(path(from));
     addTo(rows.current, () => setMore((old) => ({ of, lines: [...(old?.of === of ? old.lines : []), ...linesOf(page)], next: page.next })));
-  });
+  }, null);
   /** After a change. It can be about a line of a further page, so as many of those are read again. */
   const again = async () => {
     await first.reload();
@@ -164,24 +162,26 @@ export function usePost<T>(read: () => Promise<T>) {
   newest.current = read;
   const asked = useRef(false);
   const going = useRef<Promise<void>>(undefined);
-  const run = useAct(async () => {
+  const [problem, setProblem] = useState<Problem>(); // The page shows it where the answer would be, so no message says it a second time.
+  const run = async () => {
+    setProblem(undefined);
     do {
       asked.current = false;
       try {
         setData(await newest.current());
-      } catch (problem) {
-        if (!asked.current) throw problem; // Else the read that follows says how it goes.
+      } catch (error) {
+        if (!asked.current) setProblem(isProblem(error) ? error : BROKEN); // Else the read that follows says how it goes.
       }
     } while (asked.current);
-  });
-  const reload = () => ((asked.current = true), (going.current ??= run.act().finally(() => (going.current = undefined))));
+  };
+  const reload = () => ((asked.current = true), (going.current ??= run().finally(() => (going.current = undefined))));
   /** A change that the page knows without asking. A read that is under way may be older, so one more follows it. */
   const change = (to: (old: T) => T) => {
     setData((old) => old && to(old));
     if (going.current) asked.current = true;
   };
   useEffect(() => void (going.current ?? reload()), []);
-  return { data, problem: run.problem, reload, change };
+  return { data, problem, reload, change };
 }
 
 /** The way here that was already gone. A test app's clock draws the page anew, and that must not take the person away from the clock. */

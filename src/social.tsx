@@ -14,7 +14,8 @@ import { CheckFirst, Need } from "./privacy";
 import { actionsOf } from "./setup-form";
 import { usePost } from "./shared";
 import { type GroupDraft, type LinksDraft, canOpen, cardChoices, endsSooner, groupDraft, linksDraft, opensMore, readGroup, readLinks, valuesOf, wrongAction, wrongPlace, wrongValues } from "./social-form";
-import { Ask, Button, Check, type Choice, Field, Loaded, Logo, Named, Num, Part, Pick, State, Suggest, Trouble, Wrong, count, takeOut, useTell, useWayTo, wrongNumber } from "./ui";
+import { Ask, Button, Check, type Choice, Field, Fold, Loaded, Logo, Named, Num, Part, Pick, State, Suggest, Trouble, Wrong, count, takeOut, wrongNumber } from "./ui";
+import { SaveRow, useUnsaved } from "./unsaved";
 import "./settings.css";
 
 /* Invites to play, recent players, invite links, groups and player cards: the part of an app's settings, and what the page of one player shows of it. */
@@ -46,9 +47,8 @@ export function SocialPart({ setup, reload: again }: { setup: Rewards; reload: (
   // A save changes what is counted too, such as the players in a group that went off.
   const reload = async () => void (await Promise.all([again(), numbers.reload()]));
   const works = { setup, numbers, reload, live: app.status === "live" };
-  useWayTo("social", "invites", "recent", "invite-links", "groups", "cards");
   return (
-    <Part sign="invite" title={TITLE} id="social">
+    <Part sign="invite" title={TITLE} alone>
       <div className="turns">
         <Invites {...works} />
         <Recent {...works} />
@@ -72,7 +72,7 @@ function Seen({ setup }: { setup: Rewards }) {
   const groups = setup.groups.filter(({ off }) => !off);
   const some = invites || invite_links || player_cards || recent_players || groups.length > 0;
   return (
-    <Part sign="invite" title={TITLE} id="social">
+    <Part sign="invite" title={TITLE} alone>
       {!some && <p className="quiet">All of it is off: invites to play, recent players, invite links, groups and player cards.</p>}
       {some && (
         <ul className="dots">
@@ -104,9 +104,8 @@ function Figures({ of: { invites, invite_links }, numbers: { data, problem, relo
 /** Saves one thing of this part. `asked`: what the switch should become, while a question is open. */
 function useSetting(reload: () => Promise<void>) {
   const { at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState<boolean>();
-  const save = useAct(async (some: { [name in keyof SocialSetup]?: SocialSetup[name] }, said: string) => {
+  const save = useAct(async (some: { [name in keyof SocialSetup]?: SocialSetup[name] }, _said: string) => {
     try {
       await api(`${at}/setup`, { method: "POST", body: { ...some, check: false } });
     } catch (problem) {
@@ -115,9 +114,8 @@ function useSetting(reload: () => Promise<void>) {
     }
     await reload();
     setAsked(undefined);
-    tell(said);
     return true;
-  });
+  }, (_, __, said) => said);
   return { save, asked, setAsked, close: () => (setAsked(undefined), save.clear()) };
 }
 type Setting = ReturnType<typeof useSetting>;
@@ -138,8 +136,10 @@ const BeforeOff = ({ title, setting: { save, close }, onYes, children }: { title
   </Ask>
 );
 
-const NeedsFriends = ({ what }: { what: string }) =>
-  useApp().app.for_children ? null : <p className="small"><State is="none" icon="lock-simple">{what} need friends.</State> <Link to="#friends">Turn on friends first</Link></p>;
+function NeedsFriends({ what }: { what: string }) {
+  const { app } = useApp();
+  return app.for_children ? null : <p className="small"><State is="none" icon="lock-simple">{what} need friends.</State> <Link to={`/app/${app.id}/settings/players#friends`}>Turn on friends first</Link></p>;
+}
 
 /** Off ends nothing that lasts, so only on asks. */
 function Invites({ setup: { invites, friends }, numbers, reload, live }: Works) {
@@ -152,7 +152,9 @@ function Invites({ setup: { invites, friends }, numbers, reload, live }: Works) 
   useEffect(() => (setUnit(unitOf(kept)), setTime(String(kept / MINUTES_IN[unitOf(kept)]))), [kept]);
   const most = Math.floor(INVITES.minutes.most / MINUTES_IN[unit]);
   const minutes = Number(time) * MINUTES_IN[unit];
-  const can = live && !wrongNumber(time, INVITES.minutes.least, most) && minutes !== invites?.minutes;
+  const dirty = !!invites && minutes !== invites.minutes;
+  const can = live && !wrongNumber(time, INVITES.minutes.least, most) && dirty;
+  const undo = () => (save.clear(), setUnit(unitOf(kept)), setTime(String(kept / MINUTES_IN[unitOf(kept)])));
   return (
     <Turn
       id="invites"
@@ -167,7 +169,7 @@ function Invites({ setup: { invites, friends }, numbers, reload, live }: Works) 
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       {invites && (
         <>
-          <form className="stack" onSubmit={(e) => (e.preventDefault(), can && save.act({ invites: { minutes } }, "The time of an invite is saved."))}>
+          <form className="stack" onSubmit={(e) => (e.preventDefault(), can && save.act({ invites: { minutes } }, `An invite now ends after ${lasts(minutes)}.`))}>
             <div className="pair">
               <Num label="An invite ends after" least={INVITES.minutes.least} most={most} value={time} onChange={(to) => (save.clear(), setTime(to))} disabled={!live} />
               <Pick
@@ -177,10 +179,10 @@ function Invites({ setup: { invites, friends }, numbers, reload, live }: Works) 
                 options={[{ value: "minutes", label: "Minutes", disabled: !live }, { value: "hours", label: "Hours", disabled: !live }, { value: "days", label: "Days", disabled: !live }]}
               />
             </div>
-            <p className="hint">Minutes are enough for a round that starts now. For a match over days, give your friend some days, {lasts(INVITES.minutes.most)} at most. It counts for new invites.</p>
-            <div className="row"><Button type="submit" {...save.button} disabled={!can}>Save the time</Button></div>
+            <p className="hint">Minutes for a round that starts now, days for a match over days, up to {lasts(INVITES.minutes.most)}. It counts for new invites.</p>
+            <SaveRow dirty={dirty} {...save.button} disabled={!can} onUndo={undo}>Save the time</SaveRow>
           </form>
-          <p className="quiet small">A friend sees the invite when your game asks for the list. To put it into their inbox too, add a text for <code>invite</code> under <Link to={`/app/${app.id}/messages`}>Messages</Link>.</p>
+          <p className="quiet small">Your game asks for the list of invites. For the inbox too, add a text for <code>invite</code> under <Link to={`/app/${app.id}/messages`}>Messages</Link>.</p>
           <Figures of={{ invites, invite_links: null }} numbers={numbers} />
         </>
       )}
@@ -202,7 +204,8 @@ function Recent({ setup: { recent_players: now, friends }, reload, live }: Works
   const [days, setDays] = useState(String(is.days));
   useEffect(() => (setPlayers(String(is.players)), setDays(String(is.days))), [is.players, is.days]);
   const fits = !wrongNumber(players, RECENT.players.least, RECENT.players.most) && !wrongNumber(days, RECENT.days.least, RECENT.days.most);
-  const can = live && fits && (Number(players) !== is.players || Number(days) !== is.days);
+  const dirty = !!now && (Number(players) !== is.players || Number(days) !== is.days);
+  const can = live && fits && dirty;
   return (
     <Turn
       id="recent"
@@ -216,13 +219,13 @@ function Recent({ setup: { recent_players: now, friends }, reload, live }: Works
       {!friends && <NeedsFriends what="Recent players" />}
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       {now && (
-        <form className="stack" onSubmit={(e) => (e.preventDefault(), can && save.act({ recent_players: { players: Number(players), days: Number(days) } }, "The list is saved."))}>
+        <form className="stack" onSubmit={(e) => (e.preventDefault(), can && save.act({ recent_players: { players: Number(players), days: Number(days) } }, `Players now see ${listWords({ players: Number(players), days: Number(days) })}.`))}>
           <div className="pair">
             <Num label="People in the list" least={RECENT.players.least} most={RECENT.players.most} value={players} onChange={(to) => (save.clear(), setPlayers(to))} disabled={!live} />
             <Num label="Days they stay" least={RECENT.days.least} most={RECENT.days.most} value={days} onChange={(to) => (save.clear(), setDays(to))} disabled={!live} />
           </div>
           <p className="hint">Say the same number of days in your privacy notice. A longer time also counts for the people who are in a list now.</p>
-          <div className="row"><Button type="submit" {...save.button} disabled={!can}>Save the list</Button></div>
+          <SaveRow dirty={dirty} {...save.button} disabled={!can} onUndo={() => (save.clear(), setPlayers(String(is.players)), setDays(String(is.days)))}>Save the list</SaveRow>
         </form>
       )}
       {asked && (
@@ -276,7 +279,7 @@ function LinksForm({ now, setup, save, live }: { now: NonNullable<SocialSetup["i
   useEffect(() => setDraft(linksDraft(now)), [kept]);
   const set = (some: Partial<LinksDraft>) => (save.clear(), setDraft((old) => ({ ...old, ...some })));
   const to = readLinks(draft);
-  const same = !!to && JSON.stringify(readLinks(linksDraft(now))) === JSON.stringify(to);
+  const same = JSON.stringify(draft) === JSON.stringify(linksDraft(now)) || (!!to && JSON.stringify(readLinks(linksDraft(now))) === JSON.stringify(to));
   const actions = actionsOf(setup);
   const choices = actions.map((value) => ({ value }));
   const gives = draft.counts_as.trim();
@@ -313,7 +316,7 @@ function LinksForm({ now, setup, save, live }: { now: NonNullable<SocialSetup["i
         )}
       </div>
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
-      <div className="row"><Button type="submit" kind="main" {...save.button} disabled={!live || !to || same}>Save the settings for links</Button></div>
+      <SaveRow dirty={!same} {...save.button} disabled={!live || !to} onUndo={() => (save.clear(), setDraft(linksDraft(now)))}>Save the settings for links</SaveRow>
     </form>
   );
 }
@@ -346,10 +349,13 @@ function Behind({ draft, notice }: { draft: LinksDraft; notice: string | null })
   ];
   const first = !open && !own; // Then the code comes before the buttons.
   const code = <div className="behind-code"><b>{LINK_WORDS.code}</b><p className="mono">{MADE_UP}</p><p className="quiet small">{LINK_WORDS.how}</p></div>;
+  const bare = !page.problem && !!page.data && !stores.length;
   return (
     <div className="stack tight">
+      <Fold title="See what people see behind a link" icon="browser" side={bare && !buttons.length && <State is="warn">no button yet</State>}>
       <Pick
         label="What people see behind a link"
+        hideLabel
         hint="With a made-up code. The buttons do nothing here."
         value={state}
         onChange={setPicked}
@@ -379,8 +385,9 @@ function Behind({ draft, notice }: { draft: LinksDraft; notice: string | null })
       {page.problem ? (
         <p className="quiet small">We couldn't read the profile of the app, so the buttons for its stores are missing here.</p>
       ) : (
-        page.data && !stores.length && <p className="small">{!buttons.length && <><State is="warn">The page has no button yet.</State> </>}<Link to={`/app/${app.test_of?.id ?? app.id}/settings/profile`}>Add a store address to the profile</Link>, so that the page can lead there.</p>
+        bare && <p className="small"><Link to={`/app/${app.test_of?.id ?? app.id}/settings/profile`}>Add a store address to the profile</Link>, so that the page can lead there.</p>
       )}
+      </Fold>
     </div>
   );
 }
@@ -396,12 +403,14 @@ function Groups({ setup: { groups, groups_ending: ending }, numbers, reload, liv
   const { save } = setting;
   const [edits, setEdits] = useState<string>(); // The key of one, or "" for a new one.
   const [gone, setGone] = useState<GroupLine>();
+  const [pressed, setPressed] = useState(""); // The group whose "Turn on" shows how the press goes.
   const closed = !!app.for_children;
   useEffect(() => {
     if (!ending) return;
     return follow(() => document.visibilityState === "visible" && void reload(), 20_000);
   }, [ending]);
   const turnOff = async (group: GroupLine) => {
+    setPressed("");
     if (await save.act({ groups: [{ ...group, off: true }] }, `${group.title} is off. Who was in which one is being deleted.`)) setGone(undefined);
   };
   /** The form goes with the button that had the keyboard. It goes on at the group, or at the button for a new one. */
@@ -443,10 +452,10 @@ function Groups({ setup: { groups, groups_ending: ending }, numbers, reload, liv
                     </div>
                     <div className="row">
                       {group.off ? (
-                        <Button {...save.button} disabled={!live || closed || ending} onClick={() => save.act({ groups: [{ ...group, off: false }] }, `${group.title} is on. Everyone starts without a group.`)}>Turn on<span className="sr"> {group.title}</span></Button>
+                        <Button busy={save.busy && pressed === group.key} failed={!!save.problem && pressed === group.key} disabled={!live || closed || ending || (save.busy && pressed !== group.key)} onClick={() => (setPressed(group.key), save.act({ groups: [{ ...group, off: false }] }, `${group.title} is on. Everyone starts without a group.`))}>Turn on<span className="sr"> {group.title}</span></Button>
                       ) : (
                         <>
-                          <Button disabled={!live} onClick={() => (save.clear(), setEdits(group.key))}>Change<span className="sr"> {group.title}</span></Button>
+                          <Button disabled={!live} onClick={() => (save.clear(), setPressed(""), setEdits(group.key))}>Change<span className="sr"> {group.title}</span></Button>
                           <Button kind="danger" disabled={!live} onClick={() => (save.clear(), setGone(group))}>Turn off<span className="sr"> {group.title}</span></Button>
                         </>
                       )}
@@ -459,7 +468,7 @@ function Groups({ setup: { groups, groups_ending: ending }, numbers, reload, liv
         </ul>
       )}
       {edits === "" && <GroupForm groups={groups} setting={setting} live={live} onDone={close} />}
-      {edits !== "" && !closed && (groups.length < GROUPS.kinds ? <div><Button icon="plus" data-add="" disabled={!live} onClick={() => (save.clear(), setEdits(""))}>Add a kind of group</Button></div> : <p className="quiet small">An app can have {GROUPS.kinds} kinds of groups. One that is off counts too, and you can turn it on again.</p>)}
+      {edits !== "" && !closed && (groups.length < GROUPS.kinds ? <div><Button icon="plus" data-add="" disabled={!live} onClick={() => (save.clear(), setPressed(""), setEdits(""))}>Add a kind of group</Button></div> : <p className="quiet small">An app can have {GROUPS.kinds} kinds of groups. One that is off counts too, and you can turn it on again.</p>)}
       {gone && (
         <Ask title={`Turn off ${gone.title}?`} yes="Turn off and delete" busy={save.busy} problem={save.problem} onYes={() => turnOff(gone)} onNo={() => (setGone(undefined), save.clear())}>
           <p>This deletes which group each player is in{numbers.data?.groups?.[gone.key] ? `, for ${many(numbers.data.groups[gone.key]!, "player")}` : ""}. You can't undo it. Scores stay on the boards.</p>
@@ -483,6 +492,9 @@ function GroupForm({ old, members = 0, groups, setting: { save }, live, onDone }
   const send = async () => {
     if (await save.act({ groups: [to!] }, `${to!.title} is ${old ? "saved" : "on"}.`)) onDone(to!.key);
   };
+  const dirty = JSON.stringify(draft) !== JSON.stringify(groupDraft(old));
+  useUnsaved(!old && dirty); // A change of one that is there says it in its `SaveRow`.
+  const cancel = <Button kind="plain" onClick={() => (save.clear(), onDone(old?.key))}>Cancel</Button>;
   return (
     <>
       <form className="stack wide group-form" aria-label={old ? `Change ${old.title}` : "New kind of group"} onSubmit={(e) => (e.preventDefault(), live && to && !same && (opensMore(old, to) ? setAsked(true) : void send()))}>
@@ -520,10 +532,17 @@ function GroupForm({ old, members = 0, groups, setting: { save }, live, onDone }
           {draft.open && canOpen(draft) && <Need of="open_groups" />}
         </div>
         {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
-        <div className="row">
-          <Button type="submit" kind="main" {...save.button} disabled={!live || !to || same}>{old ? "Save the group" : "Add the group"}</Button>
-          <Button kind="plain" onClick={() => (save.clear(), onDone(old?.key))}>Cancel</Button>
-        </div>
+        {old ? (
+          <>
+            <SaveRow dirty={dirty} {...save.button} disabled={!live || !to || same}>Save the group</SaveRow>
+            <div>{cancel}</div>
+          </>
+        ) : (
+          <div className="row">
+            <Button type="submit" kind="main" {...save.button} disabled={!live || !to}>Add the group</Button>
+            {cancel}
+          </div>
+        )}
       </form>
       {asked && to && (
         <Ask title={`Open ${to.title} to anyone?`} yes="Open it" busy={save.busy} problem={save.problem} onYes={send} onNo={() => (setAsked(false), save.clear())}>
@@ -612,7 +631,7 @@ function CardForm({ now, from, save, live }: { now: Card; from: ReturnType<typeo
         </div>
       </div>
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
-      <div className="row"><Button type="submit" kind="main" {...save.button} disabled={!live || same}>Save the card</Button></div>
+      <SaveRow dirty={!same} {...save.button} disabled={!live} onUndo={() => (save.clear(), setDraft(now))}>Save the card</SaveRow>
     </form>
   );
 }
@@ -661,15 +680,14 @@ function OnCard({ what, title, hint, most, choices, value, onChange, live }: { w
 /** Where this player is, and what they said no to. Whom they invited is in no page. Nothing shows for a player who has nothing here. */
 export function SocialOf({ player }: { player: string }) {
   const { app, at } = useApp();
-  const tell = useTell();
   const [asked, setAsked] = useState<"links" | "groups">();
   const found = usePost(() => api<PlayerSocial>(`${at}/players/social`, { method: "POST", body: { player } }));
   const end = useAct(async (what: "links" | "groups") => {
     const said = await api<{ ended?: number; left?: number }>(`${at}/players/${what}`, { method: "POST", body: { player } });
     await found.reload();
     setAsked(undefined);
-    tell(what === "links" ? `${many(said.ended ?? 0, "link")} ended.` : `The player left ${many(said.left ?? 0, "group")}.`);
-  });
+    return said;
+  }, (said, what) => (what === "links" ? `${many(said.ended ?? 0, "link")} ended.` : `The player left ${many(said.left ?? 0, "group")}.`));
   const has = found.data;
   if (!has) return found.problem && found.problem.code !== "no_player" ? <Part sign="invite" title={TITLE}><Trouble problem={found.problem} retry={found.reload} /></Part> : null;
   const groups = Object.entries(has.groups);
@@ -677,7 +695,7 @@ export function SocialOf({ player }: { player: string }) {
   if (!groups.length && !has.open_links && !has.referred && !noes.length) return null;
   return (
     <Part sign="invite" title={TITLE}>
-      <p className="quiet">We don't show who invited whom.{app.may.clear && " This player's links are in the copy of the player's data, below."}</p>
+      <p className="quiet">We don't show who invited whom.{app.may.clear && " This player's links are in the copy of the player's data, under “Data”."}</p>
       <dl className="facts">
         {groups.map(([kind, value]) => <div key={kind}><dt>Group <code>{kind}</code></dt><dd className="long">{value}</dd></div>)}
         {has.open_links > 0 && <div><dt>Links that work now</dt><dd>{count(has.open_links)}</dd></div>}

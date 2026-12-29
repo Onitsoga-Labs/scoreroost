@@ -2,12 +2,13 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { AppLimits, LimitLine, Stop, StudioLimits } from "../worker/contract";
 import { FULL, type Plan, type Product, dollarMore } from "../worker/guard-words";
-import { api, type Problem, useAct, useData } from "./api";
+import { api, useAct, useData } from "./api";
 import { FIRST, NOW, PER, WORDS, amount, costs, fullWords, means, numberIn, share, textOf, wrongLimit } from "./limit-words";
 import "./settings.css";
 import { useMe, useStudio } from "./shell";
 import { atStudio } from "./studios";
-import { Button, Field, Loaded, Meter, Part, Pick, State, Wrong, useTell } from "./ui";
+import { tell, tellProblem } from "./tell";
+import { Button, Field, Fold, Loaded, Meter, Part, Pick, State, Wrong } from "./ui";
 
 /* The spending limits, one form in three places: the settings of an app, those of a studio, and the desk (src/ops/limits.tsx). */
 
@@ -76,7 +77,7 @@ function Line({ line, at, save, off, about, bare }: LineProps) {
             )}
           </p>
           {of !== null && <Meter at={of} />}
-          <p className="quiet small">{[used !== null && known === "counted" && "Counted.", other, !open && limit !== null && product === "rows_written" && means(product, limit, per, at.rows_per_score, at.strangers)].filter(Boolean).join(" ")}</p>
+          <p className="quiet small">{[other, !open && limit !== null && product === "rows_written" && means(product, limit, per, at.rows_per_score, at.strangers)].filter(Boolean).join(" ")}</p>
         </>
       )}
       {full ? (
@@ -102,7 +103,7 @@ function Edit({ line, at, save, off, close }: { line: LimitLine; at: LimitsAt; s
   const act = useAct(async (n: number | null | "usual") => {
     await save(product, n);
     close();
-  });
+  }, null); // Each `save` says it itself, with an Undo.
   const n = numberIn(product, text);
   const wrong = text.trim() ? wrongLimit(product, text, most) : undefined;
   const says = Number.isNaN(n) || wrong ? [] : [means(product, n, per, at.rows_per_score, at.strangers), at.plan && product !== "worker_requests" ? costs(product, at.plan, n) : undefined, used !== null && per !== "stored" && n < used ? `More than that is used${PER[per] === " a day" ? " today" : " this month"} already.` : undefined].filter(Boolean);
@@ -139,7 +140,12 @@ function Edit({ line, at, save, off, close }: { line: LimitLine; at: LimitsAt; s
 }
 
 /** Two words that stand beside the numbers, once for all lines. */
-export const HowCounted = () => <p className="quiet small">“About” means that we measure some of the calls and multiply. A day starts at midnight UTC. Everything stops at {FULL}% of a limit, so that a player can still be deleted. Calls that only read can stop a little sooner, so that scores still count.</p>;
+export const HowCounted = () => (
+  <Fold title="How the numbers are counted">
+    <p className="quiet small">A number with “about” is an estimate: we measure some of the calls and multiply. The others are counted one by one. A day starts at midnight UTC.</p>
+    <p className="quiet small">Everything stops at {FULL}% of a limit, so that a player can still be deleted. Calls that only read can stop a little sooner, so that scores still count.</p>
+  </Fold>
+);
 
 type Numbers = Partial<Record<Product, number>>;
 const numbersOf = ({ lines }: AppLimits) => Object.fromEntries(lines.flatMap(({ product, limit }) => (limit === null ? [] : [[product, limit]]))) as Numbers;
@@ -148,7 +154,7 @@ type Shared = "shared" | "own";
 export function SpendingLimits({ level, path, live, onSaved }: { level: "app" | "studio"; path: string; live: boolean; onSaved?: () => unknown }) {
   const read = useData<AppLimits | StudioLimits>(`${path}/limits`);
   return (
-    <Part sign="limit" title="Spending limits" id="limits">
+    <Part sign="limit" title="Spending limits" alone>
       <Loaded from={read} height="24rem">
         {(data) => <Choice level={level} path={path} live={live} data={data} reload={() => Promise.all([read.reload(), onSaved?.()])} />}
       </Loaded>
@@ -159,7 +165,6 @@ export function SpendingLimits({ level, path, live, onSaved }: { level: "app" | 
 function Choice({ level, path, live, data, reload }: { level: "app" | "studio"; path: string; live: boolean; data: AppLimits; reload: () => Promise<unknown> }) {
   const { ops } = useMe();
   const { studio } = useStudio();
-  const tell = useTell();
   const { own, may, lines, ends, rows_per_score } = data;
   const [wants, setWants] = useState(own); // "Set our own" saves nothing yet. The first number does.
   useEffect(() => setWants((now) => now || own), [own]);
@@ -175,13 +180,13 @@ function Choice({ level, path, live, data, reload }: { level: "app" | "studio"; 
   /** Easy to undo, so it saves at once and the message offers the old numbers. */
   const change = async (run: () => Promise<void>, undo: () => Promise<void>, said: string) => {
     await run();
-    tell(said, { label: "Undo", run: () => void undo().then(() => tell("The old limits are back."), (problem: Problem) => tell(problem.message)) });
+    tell(said, { label: "Undo", run: () => void undo().then(() => tell("The old limits are back."), tellProblem) });
   };
   const back = useAct(async () => {
     const old = numbersOf(data);
     await change(() => put({}), () => put(old), level === "app" ? "The app uses the studio's limits." : "The studio uses the limits of the whole copy.");
     setWants(false);
-  });
+  }, null); // `change` says it, with an Undo.
   const choose = (to: Shared) => (to === "own" ? setWants(true) : own ? void back.act() : setWants(false));
   const save: SaveLimit = (product, to) => {
     const n = typeof to === "number" ? to : null;
@@ -192,7 +197,7 @@ function Choice({ level, path, live, data, reload }: { level: "app" | "studio"; 
   const above = level === "app" ? "the studio's limits" : "the limits of the whole copy";
   return (
     <>
-      <p className="quiet">A limit stops a bug or a flood of calls before it costs money. {level === "app" ? "Most apps need none of their own." : "Most studios need none of their own."}</p>
+      <p className="quiet">A limit stops a bug or a flood of calls before it costs money. Most {level === "app" ? "apps" : "studios"} need none of their own.</p>
       {open ? (
         <Pick<Shared>
           label={level === "app" ? "Limits of this app" : "Limits of this studio"}
@@ -220,7 +225,7 @@ function Choice({ level, path, live, data, reload }: { level: "app" | "studio"; 
       {back.problem && <Wrong>{back.problem.message}</Wrong>}
       {!wants && (level === "app" || ops) && (
         <p className="small">
-          {level === "app" && studio && <Link to={`${atStudio(studio.id)}/settings#limits`}>See the studio's limits</Link>}
+          {level === "app" && studio && <Link to={`${atStudio(studio.id)}/settings/limits`}>See the studio's limits</Link>}
           {level === "app" && studio && ops && " or "}
           {ops && <Link to="/ops/limits">{level === "app" ? "change those of the whole copy" : "Change the limits of the whole copy"}</Link>}
         </p>

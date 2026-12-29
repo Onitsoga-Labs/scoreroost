@@ -136,7 +136,7 @@ function BySetup({ state, next, title, then, onOpen, back: usual, onBack }: { st
     await leave("oauth_query" in question() ? url : next);
     setThrough(false);
     onOpen(0);
-  });
+  }, null); // The box says "You are in".
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (enter.busy) return;
@@ -218,14 +218,14 @@ function ByEmail({ mails, next, title, about, then, onOpen, onBack, onSetup }: {
     } finally {
       setParts(0);
     }
-  });
+  }, null); // The page says where the code went.
   // The code comes as an argument: the eighth letter sends it before the page is drawn again.
   const check = useAct(async (code: string) => {
     const { url } = await api<{ url: string }>("/auth/code/check", { method: "POST", body: { email: sent!.to, code, ...question() } });
     setThrough(true); // The door opens while the browser is on its way. Nothing waits for it.
     await leave("oauth_query" in question() ? url : next);
     setThrough(false);
-  });
+  }, null); // The box says "You are in".
   /** Says what is wrong with the form, and puts the keyboard there. */
   const refuse = (wrong: string | false, form: HTMLFormElement | null) => {
     setMissing(wrong || undefined);
@@ -429,7 +429,7 @@ export function Connect() {
       if ((problem as { code?: string }).code === "signed_out") return toSignIn();
       throw problem;
     }
-  });
+  }, null); // The page says whether the agent is in.
 
   return (
     <Gate open={answered === "yes" ? OPEN : answered === "no" ? SHUT : 0} long={!!client && !!target}>

@@ -2075,7 +2075,7 @@ const stats: Page = {
 
       <h2 id="platforms">Show players which platforms others play on</h2>
       <p>
-        If your game runs on more than one platform, you can let players see that: “62% of plays in Portugal are on iOS”, even to someone on Android. An owner or an admin turns it on in the app's settings, under “Platforms, for your players”. These counts are only from players who said yes, so name the shares in your question too. <Ref id="public-platforms">One call with the public key</Ref> returns the shares, everywhere and in the player's own country:
+        If your game runs on more than one platform, you can let players see that: “62% of plays in Portugal are on iOS”, even to someone on Android. An owner or an admin turns it on in the app's settings, under “What players can do”, with the switch “Players see the platforms”. These counts are only from players who said yes, so name the shares in your question too. <Ref id="public-platforms">One call with the public key</Ref> returns the shares, everywhere and in the player's own country:
       </p>
       <Code what="Your game">{sample("stats", 3)}</Code>
       <p>

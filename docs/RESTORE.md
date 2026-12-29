@@ -76,7 +76,7 @@ What the restore does for you:
 - Groups and invite links are as they are now too, so a link that was taken back stays gone. Who came by a link and how many counted come from the copy, as the progress that they earned, so a reward that the restore took back can come again. Invites to play and recent players come from nowhere: they start empty.
 - It pays the prizes of each period that was open in the copy and has closed since. The ledger dates them to when they were due. No second `period.closed` goes out, and no `level.up` for these prizes.
 - It pays only when everything is loaded. Players on the deleted list get nothing. A period that was paid in the copy is not paid again.
-- A board comes back public only if it is public now. A board that was closed after the copy stays closed.
+- A board comes back public only if it is public now. A board that was closed after the copy stays closed. The board's own page stays off when it is off now.
 - A counter that all players share comes back public only if it is public and on now. Its number comes from the copy.
 - A league comes back public only if it is public and on now.
 - A board for the last 24 hours or 7 days comes back with the scores that are still inside that time. What left the list since the copy stays out. So after a restore of last night's copy, a 24-hour board can be almost empty until players play again.

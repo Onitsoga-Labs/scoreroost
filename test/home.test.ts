@@ -25,7 +25,7 @@ const results = (body: any) => Object.fromEntries(body.scores.map(({ board, resu
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   at("2026-12-22T21:14:06Z");
-  const actor: Actor = { user: "home", workspace: "home", role: "owner" };
+  const actor: Actor = { user: "owner of home", workspace: "home", role: "owner" };
   await madeStudio("home");
   const app = (await createApp(env.DB, actor, "Home page"))!;
   await addKey(env.DB, actor, app, { name: "server", prefix: secret.slice(0, 12), hash: hashOfKey(secret) });

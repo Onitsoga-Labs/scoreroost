@@ -3,6 +3,7 @@ import { routePath } from "hono/route";
 import { PROTOCOL } from "../app-object";
 import type { ModuleRooms } from "../contract";
 import { moduleRoom } from "../live";
+import { appNow } from "../live-room";
 import { ENTER, type Enter } from "../module-room-shapes";
 import { asksOurs, sealTicket, ticketIn } from "../module-ticket";
 import { report } from "../report";
@@ -28,6 +29,11 @@ serverModuleRooms.post("/module-rooms", upTo(256 * 1024), async (c) => {
   const { key, players } = body.ok;
   const said = await object(c).openModuleRoom(body.ok, c.var.app.room);
   if ("refused" in said) return answer(c, said);
+  // The app may have been stopped since the gate looked, and whoever stopped it ended the rooms that had a row by then. This one goes too, and the next call hears why.
+  if ((await appNow(c.env, c.var.app)) === "closed") {
+    await object(c).endModuleRoom(key);
+    return refuse(c, "closed_for_now");
+  }
   const { place, over, who, duplicate } = said;
   const tickets = players.map(({ player, data, rules = null, origins }) => [player, sealTicket({ app: c.var.app.id, place, who: who[player]!, data, rules, origins, over, at })]);
   return c.json({ room: key, duplicate, tickets: Object.fromEntries(tickets), connect: `${c.env.AUTH_ORIGIN.replace(/^http/, "ws")}/v1/module-rooms/connect` });
@@ -84,7 +90,7 @@ const [NOT_ALLOWED, BROKEN, LATER] = [1008, 1011, 1013];
 
 /**
  * The connection of a player. It asks neither D1 nor the app, which can be far away: the ticket says who comes and where the room is, and the room says whether both still count.
- * An app that was stopped has ended its rooms, so its tickets lead nowhere.
+ * An app that was stopped has ended its rooms, also one that opened at that moment, so its tickets lead nowhere.
  */
 export async function connectModuleRoom(c: Context<Api>) {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") {

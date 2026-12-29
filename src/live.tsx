@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { DAY, HOUR, MINUTE } from "../worker/app-object/day";
 import type { EventLine } from "../worker/contract";
 import { useApp } from "./app";
-import { Did, codesOf, nobodyOf, partsOf, sentByGame } from "./events";
+import { Did, codesOf, nobodyOf, partsOf } from "./events";
 import "./live.css";
 import { still } from "./motion";
 import { Button, Go, Named, Stage, State, When, lastCame, since } from "./ui";
@@ -325,7 +325,10 @@ export function Live({ events, held, onHold, pick, onPick, waiting, ready, child
       title={<span role={waited ? "status" : undefined}>{title}</span>}
       side={!waiting && <Button kind="plain" icon={held ? "arrows-clockwise" : "minus-circle"} onClick={() => onHold(!held)}>{held ? "Go on" : "Hold still"}</Button>}
     >
-      <p className="small quiet">One egg is one event{sent.length < on.length && ", or another call that counts, such as an import or a new look"}. An outline under the wire was refused{long ? `. The wire goes back ${says === "24 hours" ? "24 hours" : `${says === "hour" || says === "minute" ? "one " : ""}${says}`}` : ""}.{!waiting && sentByGame(app.boards) && " The wire has events from your server only. Scores and actions that the game sends itself are not on it."}</p>
+      <p className="small quiet">
+        {alone && !codesOf(first).length ? "Your call works. The next ones show here by themselves." : waiting ? "One egg is one event." : `One egg is one event${on.some((event) => codesOf(event).length) ? ", and an outline under the wire was refused" : ""}.`}
+        {long && ` The wire goes back ${says === "24 hours" ? "24 hours" : `${says === "hour" || says === "minute" ? "one " : ""}${says}`}.`}
+      </p>
       {children}
       <div className="scene">
         <canvas

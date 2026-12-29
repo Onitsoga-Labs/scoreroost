@@ -84,6 +84,8 @@ export const parsed = <Value>(text: string | null) => (text === null ? null : (J
  * One that shows later leaves the line that players see now: a line that goes away would say when something happened. The read shows the newest of one key only.
  */
 function put(store: Store, player: number, line: Line, from: number, now: number): number | null {
+  // Those of its key that the one of now hides. Nobody sees them again, and they would push out what players do see.
+  if (line.key !== null) store.all("DELETE FROM inbox WHERE player = ?1 AND key = ?2 AND id < (SELECT max(id) FROM inbox WHERE player = ?1 AND key = ?2 AND id <= ?3 AND ends > ?3)", player, line.key, now);
   const all = store.all<{ id: number; key: string | null; ends: number; open: number }>("SELECT id, key, ends, gift_json IS NOT NULL AND taken IS NULL AS open FROM inbox WHERE player = ? ORDER BY id", player);
   const old = line.key === null ? undefined : all.find(({ id, key }) => key === line.key && (from <= now || id > now));
   const drop = old ?? (all.length < MOST_LINES ? undefined : (all.find(({ ends }) => ends <= now) ?? all.find(({ open }) => !open)));
@@ -299,7 +301,8 @@ export function removeMessage(store: Store, who: InboxOf, id: number, now: numbe
   const [row] = store.all<{ key: string | null }>("SELECT key FROM inbox WHERE player = ? AND id = ? AND id <= ? AND ends > ?", player, id, now, now);
   if (!row) return { removed: false };
   return store.change(now, () => {
-    store.all("DELETE FROM push WHERE player = ? AND line = ?", player, id);
+    // Its push goes quietly at its turn, and counts as if it had rung (push.ts). The numbers would tell the developer's server otherwise who had the game open.
+    store.all("UPDATE push SET values_json = json_remove(json_set(ifnull(values_json, '{}'), '$.here', json('true')), '$.values') WHERE player = ? AND line = ?", player, id);
     // With the older ones of its key, which it hides.
     store.all("DELETE FROM inbox WHERE player = ?1 AND (id = ?2 OR (key = ?3 AND id < ?2))", player, id, row.key);
     return { removed: true };
@@ -392,7 +395,7 @@ export function sendMessages(store: Store, sent: MessageSend, key: string, pictu
       if (ends <= now || ends > now + INBOX_DAYS * DAY) return bad("ends", `Send a moment from now on, up to ${INBOX_DAYS} days away.`);
       const [inbox, push] = [!template?.to || template.to.includes("inbox"), sent.push || template?.to?.includes("push")];
       if (at < now || at >= ends || at > now + 30 * DAY) return bad("at", "Send a moment from now on, up to 30 days away and before the message ends.");
-      const done: MessagesSent = { sent: 0, unknown: [], full: [], restricted: [], off: [] };
+      const done: MessagesSent = { sent: 0, ringing: 0, unknown: [], full: [], restricted: [], off: [] };
       for (const id of sent.players) {
         const [who] = store.all<{ number: number; restricted: number | null; off_json: string | null }>("SELECT number, restricted, off_json FROM player LEFT JOIN told ON told.player = number WHERE external_id = ?", id);
         if (!who) done.unknown.push(id);
@@ -407,7 +410,7 @@ export function sendMessages(store: Store, sent: MessageSend, key: string, pictu
           }
           done.sent++;
           if (line !== null) sayLine(store, who.number, line, now);
-          if (push) planPush(store, { player: who.number, kind: template ? "server" : "direct", key: own ?? String(line ?? template!.key), template: template?.key ?? null, line, values: template && values, data, ends, awaited }, at, now);
+          if (push && planPush(store, { player: who.number, kind: template ? "server" : "direct", key: own ?? String(line ?? template!.key), template: template?.key ?? null, line, values: template && values, data, ends, awaited }, at, now)) done.ringing++;
         }
       }
       return done;

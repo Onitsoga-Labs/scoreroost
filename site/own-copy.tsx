@@ -318,7 +318,7 @@ export const ownCopyBody = (button: string) => (
     <h2 id="email">Use your own domain and send email</h2>
     <p>Without a domain, your copy gets an address on <code>workers.dev</code>. To use your own domain, it has to be on Cloudflare in the same account.</p>
     <p>
-      Your copy emails you when <a href="/docs/cost#mails">a spending limit is close or reached</a> and when something fails. For that it needs a domain on Cloudflare, whichever way people sign in. You set it up on the owner's page, <code>/ops</code>: in the first steps of a new copy, or later under Settings.
+      Your copy emails you when <a href="/docs/cost#mails">a spending limit is close or reached</a> and when something fails. For that it needs a domain on Cloudflare, whichever way people sign in. You set it up on the owner's page, <code>/ops</code>: in the first steps of a new copy, or later under Settings, “Email and alerts”.
     </p>
     <ol className="steps">
       <li>

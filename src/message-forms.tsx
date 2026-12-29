@@ -20,7 +20,8 @@ import "./messages.css";
 import { Reach, Sound, useNewsPush, useTextPush } from "./push-fields";
 import { wrongName } from "./reward-kit";
 import { Gone } from "./shared";
-import { Ask, Button, Check, Field, Go, Icon, Loaded, Num, Page, Pick, Sign, Wrong, count, useTell, wrongNumber } from "./ui";
+import { SaveRow, useUnsaved } from "./unsaved";
+import { Ask, Button, Check, Field, Go, Icon, Loaded, Num, Page, Pick, Sign, Wrong, count, wrongNumber } from "./ui";
 
 /* The forms for what players read: news, a text that the app sends by itself, and a message to a few players. Beside each is what a player reads, in the language that the person looks at. */
 
@@ -64,6 +65,8 @@ function useWriting(languages: string[], old?: Old) {
     fill: (ready: { title: string; text: string }) => (setLanguage(all[0]!), setWritten((now) => ({ ...now, [all[0]!]: { title: ready.title, text: ready.text } }))),
     texts: () => textsOf(written),
     looks: { icon: icon.value, picture: picture.value },
+    /** All that was typed or chosen here, to tell if something is not saved. */
+    now: [written, icon.value, picture.value, !!icon.file, !!picture.file],
     withPictures: async () => ({ icon: await upload("icon", icon), picture: await upload("banner", picture) }),
     fields: (hint: ReactNode, wrong?: string) => (
       <>
@@ -125,6 +128,7 @@ function useGift(goods: Goods, old?: MessageGift[] | null) {
   const gift = readGifts(goods, drafts) as MessageGift[] | null; // The form offers no achievement.
   return {
     gift,
+    drafts,
     wrong: drafts.length > 0 && !gift,
     fields: <Gifts label="Gift" hint={`Optional, up to ${MESSAGE_LIMITS.gifts} things. The player takes it in the message, and each player gets it once.`} goods={goods} kinds={["currency", "item"]} bundles most={MESSAGE_LIMITS.gifts} drafts={drafts} onChange={setDrafts} />,
   };
@@ -169,7 +173,6 @@ const WEEK = 7 * 86_400_000;
 function NewsForm({ old, setup, rows }: { old?: NewsLine; setup: Rewards; rows: NewsList["gift_rows"] }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   const now = Date.now() + (app.ahead ?? 0);
   const live = old?.state === "live";
   const begun = live && Date.parse(old.starts) <= now ? Date.parse(old.starts) : undefined;
@@ -187,15 +190,19 @@ function NewsForm({ old, setup, rows }: { old?: NewsLine; setup: Rewards; rows: 
   const segments = setup.segments.filter(({ key, off }) => !off || key === segment);
   const mayPublish = (!gift && !push.rings) || app.may.manage; // As for points: who may not give those writes a draft. A push rings on every device.
 
+  const typed = JSON.stringify([writing.now, gifts.drafts, segment, from, starts, ends, push.sent]);
+  const [began] = useState(typed);
+  const dirty = typed !== began;
+  useUnsaved(dirty && !live); // The row of a live one says it itself.
+
   const send = async (draft: boolean) => {
     const message = { ...writing.texts(), data: old?.message.data ?? null, group: old?.message.group ?? null, ...push.look, ...(await writing.withPictures()), gift };
     const news = { message, ...push.sent, segment: segment || null, from, ...(begun === undefined && starts && { starts: new Date(starts).toISOString() }), ends: new Date(ends).toISOString() };
     const { id } = await api<{ id: number }>(`${at}/news${draft ? "/save" : ""}`, { method: "POST", body: { ...(old && { id: old.id }), news } });
-    tell(draft ? "The draft is saved. No player sees it." : live ? "The news is saved." : starts ? "The news is set. It starts by itself." : "The news is published.");
     go(`${back(app.id)}#news-${id}`);
   };
-  const publish = useAct(() => send(false));
-  const keep = useAct(() => send(true));
+  const publish = useAct(() => send(false), live ? "The news is saved." : starts ? "The news is set. It starts by itself." : "The news is published.");
+  const keep = useAct(() => send(true), "The draft is saved. No player sees it.");
   const problem: Problem | undefined = asked ? undefined : (publish.problem ?? keep.problem);
   const at_ = (text: string) => (text ? `This is ${inUtc(new Date(text).getTime())}.` : "In your time zone.");
 
@@ -220,11 +227,18 @@ function NewsForm({ old, setup, rows }: { old?: NewsLine; setup: Rewards; rows: 
           <p className="quiet small">Your game draws the message itself, so it can look different there.</p>
           <p role="status">{lacks ?? (!mayPublish && `Only an owner or an admin of ${app.workspace.name} can ${live ? "change" : "publish"} news ${gift ? "with a gift" : "that rings"}.${live ? "" : " You can save it as a draft."}`)}</p>
           {problem && <Wrong>{problem.message}</Wrong>}
-          <div className="row">
-            <Button type="submit" kind="main" {...(live ? publish.button : {})} disabled={!!lacks || !mayPublish || keep.busy}>{live ? "Save the news" : "Publish"}</Button>
-            {!live && <Button {...keep.button} disabled={!!lacks || publish.busy} onClick={() => keep.act()}>Save as a draft</Button>}
-            <Go to={back(app.id)} kind="plain">Cancel</Go>
-          </div>
+          {live ? (
+            <>
+              <SaveRow dirty={dirty} {...publish.button} disabled={!!lacks || !mayPublish}>Save the news</SaveRow>
+              <div><Go to={back(app.id)} kind="plain">Cancel</Go></div>
+            </>
+          ) : (
+            <div className="row">
+              <Button type="submit" kind="main" disabled={!!lacks || !mayPublish || keep.busy}>Publish</Button>
+              <Button {...keep.button} disabled={!!lacks || publish.busy} onClick={() => keep.act()}>Save as a draft</Button>
+              <Go to={back(app.id)} kind="plain">Cancel</Go>
+            </div>
+          )}
         </>
       }
     >
@@ -296,7 +310,6 @@ function freeKey(on: Moment, taken: { key: string }[]) {
 function TextForm({ old, setup }: { old?: TemplateLine; setup: Rewards }) {
   const { app, at } = useApp();
   const go = useNavigate();
-  const tell = useTell();
   // Another page can link to a new text for one moment, such as the rooms.
   const [query] = useSearchParams();
   const asked = query.get("on") ?? "";
@@ -329,13 +342,16 @@ function TextForm({ old, setup }: { old?: TemplateLine; setup: Rewards }) {
   const { said, wrong: refused } = useCheck<SavedRewards>(`${at}/setup`, lacks ? "" : JSON.stringify({ messages: { inbox_days, templates: [item(writing.looks)] }, check: true }));
   const no = lacks ? undefined : refused;
   const reads = said?.templates?.[0]?.reads ?? old?.reads;
+  const typed = JSON.stringify([writing.now, on, of, own, top, before, gone, off, push.sent]);
+  const [began] = useState(typed);
+  const dirty = typed !== began;
+  useUnsaved(dirty && !old);
   const save = useAct(async () => {
     const sent = item(await writing.withPictures());
     const now = await api<Rewards>(`${at}/setup`); // Somebody may have changed another text of this kind since.
     await api(`${at}/setup`, { method: "POST", body: { messages: { inbox_days: now.messages?.inbox_days ?? inbox_days, templates: withText(now.templates, sent) }, check: false } });
-    tell(`The text is ${old ? "saved" : "made"}.`);
-    go(`${back(app.id)}#text-${key}`);
-  });
+    go(`${back(app.id)}/+texts#text-${key}`);
+  }, `The text is ${old ? "saved" : "made"}.`);
   const values = { ...EXAMPLE, title: typeof TRIGGER[on].of !== "string" ? EXAMPLE.title! : things.find((one) => one.key === of)?.title ?? things[0]?.title ?? EXAMPLE.title! };
   return (
     <Sheet
@@ -349,10 +365,17 @@ function TextForm({ old, setup }: { old?: TemplateLine; setup: Rewards }) {
           <div aria-live="polite">{no ? <Wrong>{no}</Wrong> : reads && !lacks && <Rules reads={reads} />}</div>
           <p role="status">{lacks}</p>
           {save.problem && <Wrong>{save.problem.message}</Wrong>}
-          <div className="row">
-            <Button type="submit" kind="main" {...save.button} disabled={!!lacks || !!no}>{old ? "Save the text" : "Make the text"}</Button>
-            <Go to={back(app.id)} kind="plain">Cancel</Go>
-          </div>
+          {old ? (
+            <>
+              <SaveRow dirty={dirty} {...save.button} disabled={!!lacks || !!no}>Save the text</SaveRow>
+              <div><Go to={`${back(app.id)}/+texts`} kind="plain">Cancel</Go></div>
+            </>
+          ) : (
+            <div className="row">
+              <Button type="submit" kind="main" {...save.button} disabled={!!lacks || !!no}>Make the text</Button>
+              <Go to={`${back(app.id)}/+texts`} kind="plain">Cancel</Go>
+            </div>
+          )}
         </>
       }
     >
@@ -406,7 +429,7 @@ export function SendMessage() {
 }
 
 const PLAYER = idForm(128);
-type Sent = MessagesSent | { duplicate: true; sent?: undefined };
+type Sent = MessagesSent | { duplicate: true; sent?: undefined; ringing?: undefined };
 const LEFT = { unknown: "This app doesn't know them", full: "Their inbox is full of gifts that they haven't taken", restricted: "You restricted them, so nothing is sent", off: "They turned this text off" } as const;
 
 function SendForm({ setup, again }: { setup: Rewards; again: () => void }) {
@@ -419,7 +442,7 @@ function SendForm({ setup, again }: { setup: Rewards; again: () => void }) {
   const [ring, setRing] = useState(false);
   const [sound, setSound] = useState(true);
   const [sent, setSent] = useState<Sent>();
-  const key = useRef<string>(undefined); // The same for every try, so that a lost answer sends nothing twice.
+  const last = useRef<{ about: string; key: string }>(undefined);
   const writing = useWriting(setup.languages);
   const gifts = useGift(setup);
   const ids = idsIn(people);
@@ -429,12 +452,20 @@ function SendForm({ setup, again }: { setup: Rewards; again: () => void }) {
   const names = chosen ? namesInTexts(chosen.title, chosen.text) : [];
   const filled = Object.fromEntries(names.map((name) => [name, (values[name] ?? "").trim()]));
   const lacks = !ids.length ? "Add a player." : wrong ? "One of the ids is not right." : chosen ? (names.some((name) => !filled[name]) ? "Fill in every name of the text." : undefined) : (writing.lacks ?? (gifts.wrong ? "One part of the gift is not right yet." : undefined));
+  const typed = JSON.stringify([writing.now, gifts.drafts, people, template, values, ring, sound]);
+  const [began] = useState(typed);
+  useUnsaved(typed !== began && !sent);
   const send = useAct(async () => {
     const what = chosen ? { template, ...(names.length && { values: filled }) } : { message: { ...writing.texts(), ...(await writing.withPictures()), gift: gifts.gift, ...(ring && !sound && { sound: false }) }, ...(ring && { push: true }) };
-    const said = await api<Sent>(`${at}/messages`, { method: "POST", body: { key: (key.current ??= crypto.randomUUID()), send: { players: ids, ...what } } });
+    const sending = { players: ids, ...what };
+    // The same key for every try of one message, so that a lost answer sends nothing twice. A changed message gets a key of its own, or nobody would get it.
+    const about = JSON.stringify(sending);
+    if (last.current?.about !== about) last.current = { about, key: crypto.randomUUID() };
+    const said = await api<Sent>(`${at}/messages`, { method: "POST", body: { key: last.current.key, send: sending } });
     setAsked(false);
     setSent(said);
-  });
+    return said;
+  }, (said) => (said.sent === undefined ? "It was sent already." : said.sent ? `Sent to ${count(said.sent)} ${said.sent === 1 ? "player" : "players"}.` : "Nobody got it."));
   if (sent) return <WasSent sent={sent} again={again} />;
   const many = `${count(ids.length)} ${ids.length === 1 ? "player" : "players"}`;
   return (
@@ -494,6 +525,7 @@ function WasSent({ sent, again }: { sent: Sent; again: () => void }) {
     <Page logo={<Sign of="message" />} title={many === undefined ? "It was sent already" : many === 0 ? "Nobody got it" : `Sent to ${count(many)} ${many === 1 ? "player" : "players"}`}>
       <div className="stack wide">
         {many === undefined && <p className="quiet">An earlier try had reached the app, so nobody got it twice.</p>}
+        {!!sent.ringing && <p className="quiet">It rings for {count(sent.ringing)} of them now.</p>}
         {left.length > 0 && (
           <div className="ids-lists">
             <h2>Who did not get it</h2>

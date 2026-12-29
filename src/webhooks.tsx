@@ -7,40 +7,47 @@ import { type Problem, api, useAct, useData } from "./api";
 import { useRows } from "./motion";
 import { Need } from "./privacy";
 import "./settings.css";
-import { Ask, Button, Check, Code, Empty, Field, Icon, Loaded, Part, Sign, State, Switch, When, Wrong, useTell } from "./ui";
+import { tell } from "./tell";
+import { Ask, Button, Check, Code, Empty, Field, Fold, Icon, Loaded, Part, Sign, State, Switch, When, Wrong } from "./ui";
 import { type Health, advice, healthOf } from "./webhook-health";
 import { whatFailed } from "./what-failed";
 
-/** What we tell a developer's server of, in words. A kind without words here is a type error. */
-const KINDS: Record<(typeof WEBHOOK_EVENTS)[number], string> = {
-  "period.closed": "A board's period closed",
-  "streak.at_risk": "A streak is about to end",
-  "goal.done": "An achievement or a quest was reached",
-  "level.up": "A player reached a level",
-  "league.moved": "A player went up or down a league",
-  "rule.tell": "A rule of yours tells your server",
-  "feedback.sent": "A player sent you a message",
-  "message.gift_taken": "A player took a gift from a message",
-  "score.waiting": "A score waits for your server",
-  "room.finished": "A match ended",
-  "room.move": "Judge the moves of a match",
-  "room.result": "A module room has a result",
-  "player.deleted": "A player was deleted",
-  "gift_code.redeemed": "A player redeemed a gift code",
-  "purchase.counted": "A purchase counted",
-  "purchase.refunded": "A purchase was refunded",
-  "invite.sent": "A player invited a friend to play",
-  "referral.done": "A new player from an invite link was confirmed",
-  "crash.opened": "The game reported a new crash",
-  "experiment.ended": "An A/B test ended",
-  "creation.waiting": "A creation waits for a person",
-  "creation.reported": "A creation was reported",
-  "creation.decided": "A creation was kept or taken down",
-  "tournament.round": "A round of a tournament started",
-  "tournament.ended": "A tournament ended",
+const PLAY = "Scores and rewards";
+const PEOPLE = "Players";
+const MATCHES = "Matches and tournaments";
+const BUYS = "Items and purchases";
+const BUILT = "What players build";
+const GAME = "Crashes and tests";
+/** What we tell a developer's server of, in words, and the group in which the form offers it. A kind without words here is a type error. */
+const KINDS: Record<(typeof WEBHOOK_EVENTS)[number], [words: string, group?: string]> = {
+  "period.closed": ["A board's period closed", PLAY],
+  "streak.at_risk": ["A streak is about to end", PLAY],
+  "goal.done": ["An achievement or a quest was reached", PLAY],
+  "level.up": ["A player reached a level", PLAY],
+  "league.moved": ["A player went up or down a league", PLAY],
+  "rule.tell": ["A rule of yours tells your server", PLAY],
+  "score.waiting": ["A score waits for your server", PLAY],
+  "feedback.sent": ["A player sent you a message", PEOPLE],
+  "message.gift_taken": ["A player took a gift from a message", PEOPLE],
+  "player.deleted": ["A player was deleted", PEOPLE],
+  "invite.sent": ["A player invited a friend to play", PEOPLE],
+  "referral.done": ["A new player from an invite link was confirmed", PEOPLE],
+  "room.finished": ["A match ended", MATCHES],
+  "room.move": ["Judge the moves of a match"], // Not told: it is asked.
+  "room.result": ["A module room has a result", MATCHES],
+  "tournament.round": ["A round of a tournament started", MATCHES],
+  "tournament.ended": ["A tournament ended", MATCHES],
+  "gift_code.redeemed": ["A player redeemed a gift code", BUYS],
+  "purchase.counted": ["A purchase counted", BUYS],
+  "purchase.refunded": ["A purchase was refunded", BUYS],
+  "creation.waiting": ["A creation waits for a person", BUILT],
+  "creation.reported": ["A creation was reported", BUILT],
+  "creation.decided": ["A creation was kept or taken down", BUILT],
+  "crash.opened": ["The game reported a new crash", GAME],
+  "experiment.ended": ["An A/B test ended", GAME],
 };
 /** A line from the server names its kind as text. */
-const wordsFor = (kind: string) => (kind === "test" ? "A test from here or your server" : ((KINDS as Record<string, string>)[kind] ?? kind));
+const wordsFor = (kind: string) => (kind === "test" ? "A test from here or your server" : ((KINDS as Record<string, [string, string?]>)[kind]?.[0] ?? kind));
 const JUDGES = "room.move"; // The one event that is a question. It never waits in the list of messages.
 const RESULTS = "room.result"; // Module rooms send these by themselves, so none is in the list of messages.
 const MOST = 3;
@@ -61,8 +68,8 @@ const HEALTH: Record<Health, [is: "good" | "warn" | "bad" | "none" | "wait", wor
 
 /** The events that only one webhook can have, by the refusal for a second one. The server names them by their codes. */
 const ONE: Record<string, string> = {
-  one_rules_webhook: `Another webhook judges the moves already, and only one can. Take “${KINDS[JUDGES]}” from that one first.`,
-  one_result_webhook: `Another webhook takes the results of module rooms already, and only one can. Take “${KINDS[RESULTS]}” from that one first.`,
+  one_rules_webhook: `Another webhook judges the moves already, and only one can. Take “${wordsFor(JUDGES)}” from that one first.`,
+  one_result_webhook: `Another webhook takes the results of module rooms already, and only one can. Take “${wordsFor(RESULTS)}” from that one first.`,
 };
 const taken = (problem?: Problem) => !!problem && Object.hasOwn(ONE, problem.code);
 /** The refusal in the words of this page. */
@@ -71,13 +78,22 @@ const inWords = (problem?: Problem) => (taken(problem) ? { ...problem!, message:
 /** The address and the kinds, for a new webhook and for a change. `judge` and `results`: another webhook that judges the moves, or takes the results of module rooms. */
 function HookFields({ url, events, onUrl, onEvents, wrong, judge, results }: { url: string; events: string[]; onUrl: (url: string) => void; onEvents: (events: string[]) => void; wrong?: string; judge?: WebhookLine; results?: WebhookLine }) {
   const box = (kind: string, about: string, disabled?: boolean) => <Check key={kind} label={wordsFor(kind)} about={about} disabled={disabled} checked={events.includes(kind)} onChange={(checked) => onEvents(checked ? [...events, kind] : events.filter((one) => one !== kind))} />;
+  const [before] = useState(events); // A group with a choice in it starts open. It stays as it is while the person picks.
   return (
     <>
       <Field label="Address on your server" hint="An https address with a domain name." className="mono" inputMode="url" value={url} onChange={onUrl} maxLength={500} autoComplete="off" spellCheck={false} placeholder="https://game.example/hooks/scoreroost" wrong={wrong} />
       <Need of="webhooks" />
       <fieldset className="field">
         <legend>Tell it when</legend>
-        <div>{Object.keys(KINDS).map((kind) => kind !== JUDGES && (kind === RESULTS && results && !events.includes(RESULTS) ? box(kind, `${kind}. ${hostOf(results.url)} gets these already, and only one webhook can.`, true) : box(kind, kind)))}</div>
+        {[PLAY, PEOPLE, MATCHES, BUYS, BUILT, GAME].map((group) => {
+          const kinds = Object.entries(KINDS).filter(([, [, in_]]) => in_ === group).map(([kind]) => kind);
+          const chosen = kinds.filter((kind) => events.includes(kind)).length;
+          return (
+            <Fold key={group} title={group} open={kinds.some((kind) => before.includes(kind))} side={chosen > 0 && <span className="quiet small">{chosen} chosen</span>}>
+              <div>{kinds.map((kind) => (kind === RESULTS && results && !events.includes(RESULTS) ? box(kind, `${kind}. ${hostOf(results.url)} gets these already, and only one webhook can.`, true) : box(kind, kind)))}</div>
+            </Fold>
+          );
+        })}
       </fieldset>
       <fieldset className="field">
         <legend>Ask it to</legend>
@@ -87,8 +103,7 @@ function HookFields({ url, events, onUrl, onEvents, wrong, judge, results }: { u
   );
 }
 
-/** `onRead` hears what each read says, for the line at the top of the page. */
-export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => void }) {
+export function Webhooks() {
   const { app, at } = useApp();
   const manage = app.may.manage;
   const live = app.status === "live";
@@ -98,8 +113,6 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
   // While a test is on its way the page asks more often.
   const waiting = !!data.data?.messages.some((one) => one.state === "waiting" && !one.tries && Object.values(tests).includes(one.number));
   if (waiting !== fast) setFast(waiting);
-  useEffect(() => void (data.data && onRead?.(data.data.webhooks)), [data.data]);
-  const tell = useTell();
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [asked, setAsked] = useState<{ hook: WebhookLine; what: "change" | "secret" | "remove" }>();
   const [changed, setChanged] = useState({ url: "", events: [] as string[] });
@@ -114,15 +127,14 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
     }
     await data.reload();
     setAsked(undefined);
-    tell(what === "change" ? "The webhook is saved." : what === "remove" ? "The webhook is removed." : "The new secret is shown under the webhook.");
-  });
+  }, (_, { hook, what }) => (what === "change" ? `The webhook to ${hostOf(changed.url.trim())} is saved.` : what === "remove" ? `The webhook to ${hostOf(hook.url)} is removed.` : "The new secret is made. It shows under the webhook."));
   const close = () => (setAsked(undefined), act.clear());
   const judge = data.data?.webhooks.find(({ events }) => events.includes(JUDGES));
   const results = data.data?.webhooks.find(({ events }) => events.includes(RESULTS));
 
   return (
-    <Part sign="webhook" title="Webhooks" side={<a href="/docs/webhooks#check">How to check the signature</a>}>
-      <p className="quiet">We send a signed message to your server when something happens that it did not ask about.</p>
+    <Part alone sign="webhook" title="Webhooks">
+      <p className="quiet">We send a signed message to your server when something happens that it did not ask about. <a href="/docs/webhooks#check">How to check the signature</a></p>
       <Loaded from={data} height="16rem">
         {({ webhooks, messages }) => (
           <>
@@ -153,10 +165,9 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
               (webhooks.length >= MOST ? (
                 <p className="quiet small">An app has {MOST} webhooks at most.</p>
               ) : webhooks.length ? (
-                <details>
-                  <summary>Add another webhook</summary>
+                <Fold icon="plus" title="Add another webhook">
                   <NewHook judge={judge} results={results} reload={data.reload} />
-                </details>
+                </Fold>
               ) : (
                 <NewHook judge={judge} results={results} reload={data.reload} />
               ))}
@@ -189,7 +200,6 @@ export function Webhooks({ onRead }: { onRead?: (webhooks: WebhookLine[]) => voi
 
 function NewHook({ judge, results, reload }: { judge?: WebhookLine; results?: WebhookLine; reload: () => Promise<void> }) {
   const { at } = useApp();
-  const tell = useTell();
   const [url, setUrl] = useState("");
   const [events, setEvents] = useState<string[]>([]);
   const make = useAct(async () => {
@@ -197,12 +207,11 @@ function NewHook({ judge, results, reload }: { judge?: WebhookLine; results?: We
     setUrl("");
     setEvents([]);
     await reload();
-    tell("The webhook is added. Its secret is behind “Show the secret”.");
-  });
+  }, "The webhook is added. Its secret is behind “Show the secret”.");
   const second = taken(make.problem); // Every other refusal is about the address.
   return (
     <form className="stack" onSubmit={(e) => (e.preventDefault(), url.trim() && events.length && make.act())}>
-      <HookFields url={url} events={events} onUrl={setUrl} onEvents={setEvents} judge={judge} results={results} wrong={second ? undefined : make.problem?.message} />
+      <HookFields url={url} events={events} onUrl={(url) => (make.clear(), setUrl(url))} onEvents={(events) => (make.clear(), setEvents(events))} judge={judge} results={results} wrong={second ? undefined : make.problem?.message} />
       {second && <Wrong>{inWords(make.problem)!.message}</Wrong>}
       <div>
         <Button type="submit" icon="plus" {...make.button} disabled={!url.trim() || !events.length}>
@@ -229,13 +238,12 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
   const { app, at } = useApp();
   const manage = app.may.manage;
   const live = app.status === "live";
-  const tell = useTell();
   const post = <T,>(path: string, body: object) => api<T>(`${at}/webhooks${path}`, { method: "POST", body });
-  const show = useAct(async () => onSecret((await post<{ secret: string }>("/secret", { id: hook.id })).secret));
+  const show = useAct(async () => onSecret((await post<{ secret: string }>("/secret", { id: hook.id })).secret), null);
   const send = useAct(async () => {
     onTest((await post<{ number: number }>("/test", { id: hook.id })).number);
     await reload();
-  });
+  }, `A test is on its way to ${hostOf(hook.url)}.`);
   // The switch moves at once. It goes back when the server says no.
   const [wanted, setWanted] = useState<boolean>();
   const turn = useAct(async (off: boolean, back: boolean) => {
@@ -243,7 +251,7 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
     await post("", { id, url, events, off });
     await reload();
     tell(off ? "The webhook is off." : "The webhook is on again.", back ? undefined : { label: "Undo", run: () => void change(off, true) });
-  });
+  }, null);
   const change = async (on: boolean, back = false) => {
     setWanted(on);
     await turn.act(!on, back);
@@ -317,7 +325,7 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
         </div>
       )}
       {problem && <Wrong>{problem.message}</Wrong>}
-      {told.length > 0 && <p className="quiet small">Told when: {told.map(wordsFor).join(", ")}.</p>}
+      {told.length > 0 && <p className="quiet small">Told when: {told.map((event) => wordsFor(event).replace(/^./, (first) => first.toLowerCase())).join(", ")}.</p>}
     </li>
   );
 }
@@ -327,7 +335,10 @@ function Judge({ hook: { off, rules_fault: fault } }: { hook: WebhookLine }) {
   return (
     <div className="stack tight">
       <p><b>Judges the moves of matches</b></p>
-      <p className="quiet small">We ask it during a match and wait for the answer. If players can leave a team behind for others, we also ask it before the game saves one. These questions never show under “Last messages”, and only one webhook can get them. <a href="/docs/match-rules">How your server judges a match</a></p>
+      <p className="quiet small">We ask it during a match and wait for the answer. <a href="/docs/match-rules">How your server judges a match</a></p>
+      <Fold title="How this differs from a message">
+        <p className="quiet small">If players can leave a team behind for others, we also ask it before the game saves one. These questions never show under “Last messages”, and only one webhook can get them.</p>
+      </Fold>
       {off && <p>While it's off, no new match of these room kinds can start. A match that is being played stands still at the next move. It ends without counting {RULES.silent.usual} seconds later, or {RULES.silent.days / 86_400} days later in a match over days.</p>}
       {fault && (
         <div className="stack tight tested">
@@ -371,8 +382,11 @@ function Messages({ messages, webhooks, reload }: { messages: MessageLine[]; web
     <div className="stack">
       <div className="stack tight">
         <h3><Sign of="email" />Last messages</h3>
-        <p className="quiet small">The last 50. We keep one for 7 days after it arrived, a warning about a streak for 1 day, and for 30 days when it did not arrive. Open one to see what it says.</p>
+        <p className="quiet small">The last 50. Open one to see what it says.</p>
       </div>
+      <Fold title="How long we keep a message">
+        <p className="quiet small">We keep one for 7 days after it arrived, a warning about a streak for 1 day, and for 30 days when it did not arrive.</p>
+      </Fold>
       <ul className="messages" ref={rows}>
         {(all ? messages : messages.slice(0, SHOWN)).map((message) => (
           <Message key={message.number} message={message} hook={hooks.get(message.webhook)} reload={reload} />
@@ -393,13 +407,11 @@ function Messages({ messages, webhooks, reload }: { messages: MessageLine[]; web
 function Message({ message, hook, reload }: { message: MessageLine; hook?: WebhookLine; reload: () => Promise<void> }) {
   const { app, at } = useApp();
   const manage = app.may.manage;
-  const tell = useTell();
   const [opened, setOpened] = useState(false); // What it says is read when a person first opens it, and then kept.
   const again = useAct(async () => {
     await api(`${at}/webhooks/send-again`, { method: "POST", body: { number: message.number } });
     await reload();
-    tell("It is on its way again.");
-  });
+  }, "The message is on its way again.");
   const may = manage && app.status === "live" && message.state !== "waiting" && hook && !hook.off;
   const send = may && (
     <Button {...again.button} aria-label={`Send the message about “${wordsFor(message.type)}” number ${message.number} again`} onClick={again.act}>
@@ -446,7 +458,7 @@ function WasSent({ number }: { number: number }) {
   const read = useAct(async () => {
     const { sent } = await api<{ sent: string }>(`${at}/webhooks/message`, { method: "POST", body: { number } });
     setText(JSON.stringify(JSON.parse(sent), null, 2));
-  });
+  }, null);
   useEffect(() => void read.act(), []);
   return (
     <Loaded from={{ data: text, problem: read.problem, reload: () => void read.act() }} height="9rem">

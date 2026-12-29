@@ -266,8 +266,8 @@ export const newsReach = (store: Store) =>
 /* ---- Planning: what waits for one player. ---- */
 
 export type Plan = { player: number; kind: On | "direct"; of?: string; key: string; template: string | null; line: number | null; values?: Record<string, string | number>; data?: object | null; about?: number; ends: number; awaited?: boolean };
-/** What a line has beside its columns. `awaited` and `news`: which limit and which yes it goes by. The index push_awaited reads `awaited`. */
-type More = { values?: Record<string, string | number>; data?: object; awaited?: true; news?: true };
+/** What a line has beside its columns. `awaited` and `news`: which limit and which yes it goes by. `here`: the player had the game open, so it is said there and never rings. The index push_awaited reads `awaited`. */
+type More = { values?: Record<string, string | number>; data?: object; awaited?: true; news?: true; here?: true };
 type Waiting = { player: number; kind: string; key: string; template: string | null; line: number | null; values_json: string | null; about: number | null; due: number; ends: number; tries: number };
 const WAITING = "player, kind, key, template, line, values_json, about, due, ends, tries";
 
@@ -278,33 +278,39 @@ const saidLately = (said_json: string | null, template: Template | undefined, aw
 
 /** Whether something of this key still waits to ring for the player. */
 export const isWaiting = (store: Store, player: number, kind: Plan["kind"], key: string) => store.all("SELECT 1 FROM push WHERE player = ? AND kind = ? AND key = ?", player, kind, key).length > 0;
-/** Notes that something may ring at `due`, by the app's clock. Whoever is in the game sees it there. It writes nothing for a player who did not say yes, or has no device. Call it only inside `store.under`. */
-export function planPush(store: Store, plan: Plan, due: number, now: number) {
+/**
+ * Notes that something may ring at `due`, by the app's clock. Whoever is in the game sees it there. It writes nothing for a player who did not say yes, or has no device. Call it only inside `store.under`.
+ * True: it rings now, as far as we know before Apple or Google is asked. Who is in the game counts as well, and it waits, ends and uses up the limits for them as for all others. Otherwise this answer or a later one would say who is online.
+ */
+export function planPush(store: Store, plan: Plan, due: number, now: number): boolean {
   const setting = pushOf(store);
-  if (!setting) return;
+  if (!setting) return false;
   const { player, kind, of, key, template, line, values, data, about } = plan;
   const news = kind !== "direct" && needsNews(kind, of);
   const awaited = !!plan.awaited || (kind !== "direct" && isAwaited(kind, of));
-  const [who] = store.all<{ handle: string; zone: string; off_json: string | null; said_json: string | null }>(
-    `SELECT handle, zone, off_json, said_json FROM told JOIN player ON number = told.player
+  const [who] = store.all<{ handle: string; zone: string; off_json: string | null; said_json: string | null; day: string | null; sent: number; awaited: number }>(
+    `SELECT handle, zone, off_json, said_json, day, sent, awaited FROM told JOIN player ON number = told.player
      WHERE told.player = ? AND push = 1 AND (news = 1 OR ?) AND restricted IS NULL AND EXISTS (SELECT 1 FROM receiver WHERE receiver.player = told.player)`,
     player, Number(!news),
   );
-  if (!who || (due <= now && store.isHere(who.handle)) || offOf(who).includes(template ?? "direct")) return;
+  if (!who || offOf(who).includes(template ?? "direct")) return false;
   const [ours, ends] = [due - store.offset, plan.ends - store.offset];
   const step = Math.ceil(ours / STEP) * STEP;
   const next = awaited || step >= ends ? ours : step; // A step never takes it past its end.
   const at = quietEnd(setting.quiet, who.zone, next) ?? next;
-  if (at >= ends) return; // Worth nothing any more by then.
-  if (!isWaiting(store, player, kind, key) && saidLately(who.said_json, templatesOf(store).find((one) => one.key === template), awaited, at)) return;
+  if (at >= ends) return false; // Worth nothing any more by then.
+  if (!isWaiting(store, player, kind, key) && saidLately(who.said_json, templatesOf(store).find((one) => one.key === template), awaited, at)) return false;
+  const full = who.day === dateOf(localOf(who.zone, at)) && (awaited ? who.awaited >= setting.awaited_a_day : who.sent >= setting.a_day);
+  const rings = due <= now && at <= now - store.offset + STEP && !full && reachable(store, player).length > 0;
   // What the server sends rings when it says, also when a newer one with the key rings later. A trigger that comes again never puts it off.
   const moves = kind === "direct" || kind === "server";
-  const more: More = { ...(values && Object.keys(values).length && { values }), ...(data && { data }), ...(awaited && { awaited }), ...(news && { news }) };
+  const more: More = { ...(values && Object.keys(values).length && { values }), ...(data && { data }), ...(awaited && { awaited }), ...(news && { news }), ...(due <= now && store.isHere(who.handle) && { here: true }) };
   store.all(
     `INSERT INTO push (${WAITING}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
      ON CONFLICT DO UPDATE SET template = excluded.template, line = excluded.line, values_json = excluded.values_json, about = excluded.about, due = ${moves ? "excluded.due" : "min(due, excluded.due)"}, ends = excluded.ends, tries = 0`,
     player, kind, key, template, line, Object.keys(more).length ? JSON.stringify(more) : null, about ?? null, at, ends,
   );
+  return rings;
 }
 
 /** When something has to be said so that it still rings for the player: at `at`, or half an hour before quiet hours that last until it is too late. All by our clock. */
@@ -372,16 +378,19 @@ export function pushDue(store: Store, now: number): number | null {
   return Math.min(Math.max(awaited ?? Infinity, all), Math.max(line ?? Infinity, usual), Math.max(news ?? Infinity, usual, rests.news ?? 0));
 }
 
-/** One text for one player, on all their devices. A line leaves its table before the first call, so that nothing rings twice. `news`: the one that it belongs to. */
-type Job = { row: Waiting; handle: string; news?: number; calls: Call[] };
+/** One text for one player, on all their devices. A line leaves its table before the first call, so that nothing rings twice. `news`: the one that it belongs to. `kind`: under which kind it counts. */
+type Job = { row: Waiting; kind: string; handle: string; news?: number; calls: Call[] };
 /** What a round can use. `taken`: the calls so far, with one for each sign-in at Google. */
 type Round = { store: Store; keys: PushKey[]; rests: Rests; now: number; most: number; taken: number; google: Set<string>; jobs: Job[]; tally: Tally };
 
-/** The devices that can ring: those with a key that works, and until when the first of the others rests. Null when no key is there for any. */
-function readyFor({ store, keys, rests, now }: Round, player: number, since = store.kv.get<number>(SINCE) ?? 0) {
-  // A browser stays stored while browsers are off, and is no failure then.
+/** The devices of a player that are still in use. A browser stays stored while browsers are off, and is no failure then. */
+function reachable(store: Store, player: number, since = store.kv.get<number>(SINCE) ?? 0) {
   const web = !!pushOf(store)?.web;
-  const all = devicesOf(store, player).filter(({ seen, channel }) => seen >= since && (web || channel !== "web")).map((device) => ({ device, key: keyOf(keys, device) }));
+  return devicesOf(store, player).filter(({ seen, channel }) => seen >= since && (web || channel !== "web"));
+}
+/** The devices that can ring: those with a key that works, and until when the first of the others rests. Null when no key is there for any. */
+function readyFor({ store, keys, rests, now }: Round, player: number) {
+  const all = reachable(store, player).map((device) => ({ device, key: keyOf(keys, device) }));
   const withKey = all.filter((one): one is { device: Device & { seen: number }; key: PushKey } => !!one.key);
   const until = ({ device, key }: (typeof withKey)[number]) => ({ key: rests.key[key.id]?.until ?? 0, waits: !!rests.key[key.id]?.slow, host: rests.host[hostOf(device)]?.until ?? 0 });
   const waits = withKey.map((one) => ({ one, ...until(one) }));
@@ -396,7 +405,7 @@ function readyFor({ store, keys, rests, now }: Round, player: number, since = st
 const costOf = ({ google }: Round, ready: { key: PushKey }[]) => ready.length + new Set(ready.filter(({ key }) => key.channel === "fcm" && !google.has(key.id)).map(({ key }) => key.id)).size;
 
 /** Puts the calls for one text together. */
-function addJob(round: Round, row: Waiting, handle: string, ready: { device: Device; key: PushKey }[], what: { look: Look; values: Record<string, string | number>; friend: [name: string, instead: Texts] | null; data: object | null; badge: number | null; language: string | null; news?: number }) {
+function addJob(round: Round, row: Waiting, kind: string, handle: string, ready: { device: Device; key: PushKey }[], what: { look: Look; values: Record<string, string | number>; friend: [name: string, instead: Texts] | null; data: object | null; badge: number | null; language: string | null; news?: number }) {
   const { store, jobs, google } = round;
   const { look, values, friend, data, badge, language, news } = what;
   const opens = pushOf(store)?.web_open ?? null;
@@ -412,7 +421,7 @@ function addJob(round: Round, row: Waiting, handle: string, ready: { device: Dev
   };
   round.taken += costOf(round, ready);
   for (const { key } of ready) if (key.channel === "fcm") google.add(key.id);
-  jobs.push({ row, handle, news, calls: ready.map(({ device, key }) => ({ device, key, ring: ringFor(device.channel === "web") })) });
+  jobs.push({ row, kind, handle, news, calls: ready.map(({ device, key }) => ({ device, key, ring: ringFor(device.channel === "web") })) });
 }
 
 type Who = { handle: string; restricted: number; zone: string; push: number | null; news: number | null; off_json: string | null; language: string | null; day: string | null; sent: number; awaited: number; said_json: string | null; read_to: number };
@@ -427,13 +436,11 @@ function planPlayer(round: Round, player: number, usual: boolean): boolean {
   const { store, now, tally } = round;
   const setting = pushOf(store)!;
   const rows = store.all<Waiting>(`SELECT ${WAITING} FROM push WHERE player = ? AND due <= ?${usual ? "" : " AND values_json ->> '$.awaited' = 1"}`, player, now); // Else a usual one could ring in the place of a challenge.
-  const drop = (row: Waiting) => {
-    store.all("DELETE FROM push WHERE player = ? AND kind = ? AND key = ?", player, row.kind, row.key);
-    tally.add(row.kind, "dropped");
-  };
+  const take = (row: Waiting) => store.all("DELETE FROM push WHERE player = ? AND kind = ? AND key = ?", player, row.kind, row.key);
+  const drop = (row: Waiting) => (take(row), tally.add(row.kind, "dropped"));
   const move = (row: Waiting, due: number) => (due < row.ends ? void store.all("UPDATE push SET due = ? WHERE player = ? AND kind = ? AND key = ?", due, player, row.kind, row.key) : drop(row));
   const who = whoIs(store, player);
-  if (!who || who.restricted || who.push !== 1 || store.isHere(who.handle)) return rows.forEach(drop), true;
+  if (!who || who.restricted || who.push !== 1) return rows.forEach(drop), true;
   const day = dateOf(localOf(who.zone, now));
   const [sent, awaited] = who.day === day ? [who.sent, who.awaited] : [0, 0];
   const quiet = quietEnd(setting.quiet, who.zone, now);
@@ -452,20 +459,27 @@ function planPlayer(round: Round, player: number, usual: boolean): boolean {
     return [{ row, ...found }];
   });
   if (!fits.length) return true;
-  if (round.taken && round.taken + costOf(round, ready) > round.most) return false;
-  const [best, ...others] = fits.sort((a, b) => a.rank - b.rank || a.row.due - b.row.due);
+  const here = store.isHere(who.handle);
+  // The open game shows it, or they read it. Then it goes quietly. News ring also in an open game.
+  const rings = fits.sort((a, b) => a.rank - b.rank || a.row.due - b.row.due).find((one) => one.news !== undefined || !(here || one.seen));
+  if (rings && round.taken && round.taken + costOf(round, ready) > round.most) return false;
+  // The first one counts, whether it rings, another one does or none. The numbers would tell the developer's server otherwise who had the game open.
+  const [{ row, template, awaited: waited }, ...others] = fits as [(typeof fits)[number], ...typeof fits];
+  take(row);
   others.forEach(({ row }) => drop(row));
-  const { row, template, ...what } = best!;
-  store.all("DELETE FROM push WHERE player = ? AND kind = ? AND key = ?", player, row.kind, row.key);
-  addJob(round, row, who.handle, ready.slice(0, round.most), { ...what, language: who.language, badge: what.news === undefined ? unreadOf(store, player, store.now()) : null });
+  const devices = ready.slice(0, round.most);
+  if (rings) addJob(round, rings.row, row.kind, who.handle, devices, { ...rings, language: who.language, badge: rings.news === undefined ? unreadOf(store, player, store.now()) : null });
+  else tally.add(row.kind, "sent", devices.length);
   if (!row.tries && row.kind !== "news") {
     const said = Object.fromEntries(Object.entries(parsed<Record<string, number>>(who.said_json) ?? {}).filter(([, at]) => at > now - LONGEST_AWAY));
-    if (template && restOf(template, what.awaited)) said[template.key] = row.due;
-    store.all("UPDATE told SET day = ?, sent = ?, awaited = ?, said_json = ? WHERE player = ?", day, sent + Number(!what.awaited), awaited + Number(what.awaited), Object.keys(said).length ? JSON.stringify(said) : null, player);
+    if (template && restOf(template, waited)) said[template.key] = row.due;
+    store.all("UPDATE told SET day = ?, sent = ?, awaited = ?, said_json = ? WHERE player = ?", day, sent + Number(!waited), awaited + Number(waited), Object.keys(said).length ? JSON.stringify(said) : null, player);
   }
   return true;
 }
 
+/** Stands in for a text that is gone, because it never rings. */
+const UNSEEN: Look = { title: null, text: {}, picture: null, icon: null, group: null };
 /** What a line says, looked at again at the last moment, or null when it is worth nothing any more. `full`: the counter is not full yet, and will be then. */
 function contentOf(store: Store, who: Who, row: Waiting, now: number) {
   const app = now + store.offset;
@@ -474,15 +488,13 @@ function contentOf(store: Store, who: Who, row: Waiting, now: number) {
   const awaited = !!more.awaited;
   if (row.kind === "news") {
     const [news] = store.all<NewsRow>(`${NEWS} AND id = ? AND ends > ?`, Number(row.key), app);
-    return news && who.news === 1 && !off.includes("news") && isFor(store, row.player, news, app) ? { ...newsContent(news), awaited, rank: Infinity, template: undefined, full: undefined } : null;
+    return news && who.news === 1 && !off.includes("news") && isFor(store, row.player, news, app) ? { ...newsContent(news), awaited, seen: false, rank: Infinity, template: undefined, full: undefined } : null;
   }
   if ((more.news && who.news !== 1) || off.includes(row.template ?? "direct")) return null;
-  if (row.line !== null && row.line <= who.read_to) return null; // They read it since.
-  // The player may have deleted the line, or a newer one took its place.
   const [line] = row.line === null ? [] : store.all<{ texts_json: string | null }>("SELECT texts_json FROM inbox WHERE player = ? AND id = ?", row.player, row.line);
-  if (row.line !== null && !line) return null;
+  const seen = !!more.here || (row.line !== null && (row.line <= who.read_to || !line)); // They had the game open, or they read or deleted it since.
   const template = templatesOf(store).find(({ key, off, to }) => key === row.template && !off && to?.includes("push"));
-  const look = row.template === null ? parsed<Look>(line?.texts_json ?? null) : template && lookOf(template);
+  const look = row.template === null ? (parsed<Look>(line?.texts_json ?? null) ?? (seen ? UNSEEN : null)) : template && lookOf(template);
   if (!look) return null;
   const person = row.about === null ? null : aboutPerson(store, row.player, row.about, row.kind, app);
   if (row.about !== null && !person) return null;
@@ -493,11 +505,11 @@ function contentOf(store: Store, who: Who, row: Waiting, now: number) {
   if (row.kind === "counter.full") {
     const full = fullAgain(store, String(data.counter), row.player, app);
     if (full === null) return null;
-    if (full > app) return { full: full - store.offset, awaited, rank: 0 };
+    if (full > app) return { full: full - store.offset, awaited, seen: false, rank: 0 };
   }
   // What was sent along with an invite, a match, a tournament or a creation stays in the game.
   const open = { ...template?.data, ...(!["invite", "room", "tournament", "creation"].includes(row.kind) && more.data) };
-  return { look, values: more.values ?? {}, friend: person && ([person.label, template?.friend ?? person.label] as [string, Texts]), data: Object.keys(open).length ? open : null, awaited, template, rank: rankOf(store, row.template), news: undefined, full: undefined };
+  return { look, values: more.values ?? {}, friend: person && ([person.label, template?.friend ?? person.label] as [string, Texts]), data: Object.keys(open).length ? open : null, awaited, seen, template, rank: rankOf(store, row.template), news: undefined, full: undefined };
 }
 
 /** The next players of the news that are due. Says how many it looked at, with the zones that moved. */
@@ -546,7 +558,7 @@ function planNews(round: Round) {
         looked++;
         wave[2] = who.player;
         failed += all - ready.length;
-        if (ready.length) addJob(round, { player: who.player, kind: "news", key: String(news.id), template: null, line: null, values_json: null, about: null, due: now, ends, tries: 0 }, who.handle, ready.slice(0, most), { ...newsContent(news), language: who.language });
+        if (ready.length) addJob(round, { player: who.player, kind: "news", key: String(news.id), template: null, line: null, values_json: null, about: null, due: now, ends, tries: 0 }, "news", who.handle, ready.slice(0, most), { ...newsContent(news), language: who.language });
       }
       if (stopped) {
         if (wave[1] <= now) break; // This round is full.
@@ -587,7 +599,7 @@ export function settleRound(store: Store, jobs: Job[], said: Said[], ms: number,
   const down: { channel: string; reason: string }[] = [];
   const hosts = new Map<string, Said[]>();
   let at = 0;
-  for (const { row, handle, news, calls } of jobs) {
+  for (const { row, kind, handle, news, calls } of jobs) {
     const answers = calls.map(({ device, key }) => {
       const answer = said[at++]!;
       if (answer.is === "gone" || answer.is === "refused") store.all("DELETE FROM receiver WHERE player = ? AND id = ?", device.player, device.id);
@@ -611,7 +623,6 @@ export function settleRound(store: Store, jobs: Job[], said: Said[], ms: number,
       if (tries <= AGAIN.length && due < row.ends) waitAgain(store, { ...row, due, tries: Math.max(1, tries) }, handle);
       else failed += later.length;
     } else failed += later.length;
-    const kind = news === undefined ? row.kind : "news";
     if (sent) tally.add(kind, "sent", sent);
     if (failed) tally.add(kind, "failed", failed);
     if (news !== undefined && sent + failed) store.all("UPDATE news SET sent = sent + ?, failed = failed + ? WHERE id = ?", sent, failed, news);

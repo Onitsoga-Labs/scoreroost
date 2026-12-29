@@ -51,7 +51,7 @@ beforeEach(() => {
 afterEach(() => void vi.restoreAllMocks());
 afterAll(() => void vi.useRealTimers());
 
-const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 
 async function withKey(app: App) {
   const key = await secretFor(actor(app.workspace), app);

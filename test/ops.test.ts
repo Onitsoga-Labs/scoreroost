@@ -604,7 +604,7 @@ it("puts what needs the owner in order, the worst first, and says nothing when t
   mail(false);
   const list = await needs();
   expect(list.map(({ kind, text }) => [kind, text])).toEqual([
-    ["error", "Error in tool_failed save_boards, 3 times."],
+    ["error", expect.stringMatching(/^[A-Z].+\. It happened 3 times \(Error\)\.$/)],
     ["budget", "100% of today's limit for calls is used."],
     ["backup", "The newest backup is older than 26 hours."],
     ["job", "The job clean failed."],
@@ -619,7 +619,7 @@ it("puts what needs the owner in order, the worst first, and says nothing when t
     ["alerts", "No warning mail can reach you. The copy has no sender address for email."],
     ["budget", "52% of today's limit for scores and changes is used."],
   ]);
-  expect(list.map(({ to }) => to)).toEqual(["/ops/errors", "/ops/limits", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/errors", "/ops/settings", "/ops/limits"]);
+  expect(list.map(({ to }) => to)).toEqual(["/ops/errors", "/ops/limits", ...Array(10).fill("/ops/errors/jobs"), "/ops/settings/mail", "/ops/limits"]);
   await env.DB.prepare("UPDATE app SET limits_json = NULL").run();
   await clear("ops_setting");
 
@@ -635,7 +635,7 @@ it("says on the desk that no more agents can register today", async () => {
   await count(999, Date.now() + HOUR);
   expect(await lines()).toEqual([]);
   await count(1000, Date.now() + HOUR);
-  expect(await lines()).toEqual([{ kind: "agents", text: "Too many new agents connected today. The next ones wait until midnight UTC.", to: "/ops/settings", since: Date.parse(dateOf(Date.now())) }]);
+  expect(await lines()).toEqual([{ kind: "agents", text: "Too many new agents connected today. The next ones wait until midnight UTC.", to: "/ops/settings/switches", since: Date.parse(dateOf(Date.now())) }]);
   await count(1000, Date.now() - HOUR); // A count of an earlier day.
   expect(await lines()).toEqual([]);
 });

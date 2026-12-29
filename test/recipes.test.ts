@@ -26,7 +26,7 @@ const later = (seconds: number) => vi.setSystemTime(Date.now() + 1000 * seconds)
 
 /** An app with the boards that the terminal command of the page sends. */
 async function newApp(page: string, test = false, name = page) {
-  const actor: Actor = { user: `user of ${name}`, workspace: `recipe-${name}`, role: "owner" };
+  const actor: Actor = { user: `owner of recipe-${name}`, workspace: `recipe-${name}`, role: "owner" };
   await madeStudio(actor.workspace);
   const live = (await createApp(env.DB, actor, page))!;
   const app = test ? ((await createTestApp(env, actor, live)) as typeof live) : live;

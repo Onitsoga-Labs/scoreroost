@@ -1,14 +1,14 @@
 # Help with ScoreRoost
 
-Bug reports and ideas are welcome. Open an issue and tell us what you did, what you expected and what happened.
+Bug reports and ideas are welcome. [Open an issue](https://github.com/Onitsoga-Labs/scoreroost/issues/new/choose), and the form asks for what we need. For a question, use the [contact form](https://scoreroost.com/contact). The [code of conduct](CODE_OF_CONDUCT.md) counts for everyone here.
 
 **Steam testers help most.** The sign-in with Steam, and the scores and achievements that go there, were never tried against Steam itself. If your game is on Steam, connect a test app and tell us what worked. Leave keys, SteamIDs and players' names out of the issue.
 
 ## Nobody gets paid for a contribution
 
-Whatever you send us, such as code, a translation, a test, a bug report, a security report or an idea, is a gift to the project. We don't pay for it, now or later, even if ScoreRoost earns money with it. You keep your own work, and you give us the right to use it in every version and under every license, including one that we sell.
+Whatever you give us, such as code, a translation, a test, a bug report, a security report, an idea or your help with other people's issues, is a gift to the project. We don't pay for it or for what it cost you, now or later, even if ScoreRoost earns money with it. You keep your own work, and you give us the right to use it in every version and under every license, including one that we sell.
 
-Section 8 of the [license](LICENSE) has the exact terms, and you agree to them when you send something. Only an agreement that we signed before the work started can change that. A bounty that somebody else puts on an issue isn't from us.
+Section 8 of the [license](LICENSE) has the exact terms, and you agree to them when you send something or help out. Only an agreement that we signed before the work started can change that. A bounty that somebody else puts on an issue isn't from us.
 
 As far as the law allows, we also owe you no money for anything that goes wrong while you try ScoreRoost or work on it. That's in section 9.
 

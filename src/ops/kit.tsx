@@ -1,16 +1,19 @@
 import { type ReactNode, createContext, useContext, useState } from "react";
 import { Link } from "react-router";
 import type { AuditLine, OpsApp } from "../../worker/contract";
-import { api, type Problem, useAct } from "../api";
+import { api, useAct } from "../api";
+import { Words } from "../app";
+import { wordsOf } from "../changes";
 import { SIGN, type Thing } from "../signs";
-import { Ask, Button, Copy, Id, State, When, count, useTell } from "../ui";
+import { tellProblem } from "../tell";
+import { Ask, Button, Copy, Id, State, When, count } from "../ui";
 import { studioState } from "./normal";
 
 /* What several pages of the desk use. */
 
 const DOLLARS = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 /** Money on the desk is always an estimate, and says so. */
-export const about = (cost: number) => (cost > 0 && cost < 0.01 ? "under $0.01" : `about ${DOLLARS.format(cost)}`);
+export const about = (cost: number) => (!cost ? "$0" : cost < 0.01 ? "under $0.01" : `about ${DOLLARS.format(cost)}`);
 
 export const bytes = (n: number) => {
   const step = n < 1e3 ? 0 : n < 1e6 ? 1 : n < 1e9 ? 2 : 3;
@@ -49,7 +52,7 @@ export const AppTable = ({ label, apps }: { label: string; apps: OpsApp[] }) => 
           <th scope="col">State</th>
           <th scope="col" className="n">Events today</th>
           <th scope="col" className="n">Players this month</th>
-          <th scope="col" className="n">Cost</th>
+          <th scope="col" className="n">Cost today</th>
         </tr>
       </thead>
       <tbody>
@@ -59,7 +62,7 @@ export const AppTable = ({ label, apps }: { label: string; apps: OpsApp[] }) => 
             <td data-name="State"><Status is={app.status} /></td>
             {num("Events today", app.events)}
             {num("Players this month", app.month_players)}
-            <td className="n" data-name="Cost">{about(app.cost)}</td>
+            <td className="n" data-name="Cost today">{about(app.cost)}</td>
           </tr>
         ))}
       </tbody>
@@ -67,18 +70,34 @@ export const AppTable = ({ label, apps }: { label: string; apps: OpsApp[] }) => 
   </Scroll>
 );
 
-/** One POST that needs no question. It says what happened, or why it did not. */
+type Said = string | ((answer: unknown) => string | undefined) | null;
+type Send = [path: string, body: object, said: Said, then?: (answer: unknown) => void, method?: "POST" | "PATCH" | "PUT" | "DELETE"];
+/** One change that needs no question. `said` is the message once it went well. `null`: `then` says it, with an Undo. */
 export function useSend() {
-  const tell = useTell();
-  return useAct(async (path: string, body: object, then: (answer: unknown) => void, method: "POST" | "PATCH" | "PUT" | "DELETE" = "POST") => {
-    try {
-      then(await api(path, { method, body }));
-    } catch (problem) {
-      tell((problem as Problem).message);
-      throw problem; // So that the button says it did not happen.
-    }
-  });
+  return useAct<Send, unknown>(
+    async (path, body, _said, then, method = "POST") => {
+      const answer = await api<unknown>(path, { method, body });
+      then?.(answer);
+      return answer;
+    },
+    (answer, _path, _body, said) => (typeof said === "function" ? said(answer) : (said ?? undefined)),
+  );
 }
+
+/** What each job is called, and how often it runs. Its name in the code stands beside it. */
+export const JOBS: Record<string, [name: string, when: string]> = {
+  clean: ["Daily clean-up", "every night"],
+  logins: ["Unused logins", "every night"],
+  finish_deletions: ["Finishing deletions", "every night"],
+  studios: ["Moving studios", "every night"],
+  steam_deleted: ["Accounts deleted on Steam", "every night"],
+  backup: ["Backups", "every night"],
+  watch: ["Warnings", "every hour"],
+  restores: ["Restores that stopped half way", "every hour"],
+  goodbyes: ["Removals from Steam", "every hour"],
+  voided: ["Refunds from Google", "every hour"],
+};
+export const jobName = (job: string) => JOBS[job]?.[0] ?? job;
 
 /** Reads the number of open errors on the menu again (src/ops.tsx). */
 export const CountAgain = createContext<() => void>(() => {});
@@ -88,24 +107,30 @@ export const Alone = createContext<{ is: boolean; look: () => void }>({ is: fals
 
 /** The two things that a line of the desk can fix, for the overview and the page of errors and jobs. Each button has its own, so only the pressed one shows that it runs. */
 export function useFix(read: () => void) {
-  const tell = useTell();
   const send = useSend();
   const again = useContext(CountAgain);
   const reload = () => (read(), again());
+  const ran = (answer: unknown) => (answer as { ok: boolean }).ok;
   return {
     button: send.button,
-    solve: (cause: string) => send.act(`/api/ops/errors/${encodeURIComponent(cause)}/solve`, {}, () => (tell("Marked as solved. It opens again if it happens again."), reload())),
-    run: (job: string) => send.act(`/api/ops/jobs/${encodeURIComponent(job)}/run`, {}, (answer) => (tell((answer as { ok: boolean }).ok ? `${job} ran.` : `${job} failed. Its last run says why.`), reload())),
+    solve: (cause: string) => send.act(`/api/ops/errors/${encodeURIComponent(cause)}/solve`, {}, "Marked as solved. It opens again if it happens again.", reload),
+    run: (job: string) =>
+      send.act(
+        `/api/ops/jobs/${encodeURIComponent(job)}/run`,
+        {},
+        (answer) => (ran(answer) ? `The job “${jobName(job)}” ran.` : undefined),
+        (answer) => (ran(answer) || tellProblem({ message: `The job “${jobName(job)}” failed. Its last run says why.` }), reload()),
+      ),
   };
 }
 
-/** A button, and the question before what it does. It stays open with the reason when the server refuses. `calm`: nothing goes away. `disabled`: a field in the question is not right yet. `of`: which one, for a screen reader, where a list has the same button on each line. */
-export function Risk({ label, of, sign, title, yes, typed, calm, disabled, run, children }: { label: string; of?: string; sign?: Thing; title: string; yes: string; typed?: string; calm?: boolean; disabled?: boolean; run: () => Promise<unknown>; children: ReactNode }) {
+/** A button, and the question before what it does. It stays open with the reason when the server refuses. `says`: the message once it is done, or `null` when `run` offers an Undo. `calm`: nothing goes away. `disabled`: a field in the question is not right yet. `of`: which one, for a screen reader, where a list has the same button on each line. */
+export function Risk({ label, of, sign, title, yes, typed, calm, disabled, says, run, children }: { label: string; of?: string; sign?: Thing; title: string; yes: string; typed?: string; calm?: boolean; disabled?: boolean; says: string | (() => string | undefined) | null; run: () => Promise<unknown>; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const act = useAct(async () => {
     await run();
     setOpen(false);
-  });
+  }, says);
   return (
     <>
       <Button kind={calm ? undefined : "danger"} icon={sign && SIGN[sign]} aria-label={of && `${label}: ${of}`} onClick={() => setOpen(true)}>{label}</Button>
@@ -118,6 +143,69 @@ export function Risk({ label, of, sign, title, yes, typed, calm, disabled, run, 
   );
 }
 
+/** What the owner and ScoreRoost did, in words. What developers, agents and keys did has its words in src/changes.tsx. */
+const DID: Record<string, string> = {
+  "person.add": "Added a person.",
+  "person.freeze": "Froze or unfroze a person.",
+  "person.sign_out": "Signed a person out everywhere.",
+  "person.delete": "Deleted a person.",
+  "person.left": "Deleted their own account.",
+  "person.unused": "Deleted a login that nobody used.",
+  "person.quiet": "Deleted a login that nobody used.",
+  "workspace.offer": "Offered a studio to a new owner, or took the offer back.",
+  "workspace.owner": "Gave a studio an owner.",
+  "workspace.delete": "Deleted a studio.",
+  "workspace.player_mail": "Changed whether a studio sends codes to players.",
+  "workspace.limits": "Changed the exceptions or limits of a studio.",
+  "workspace.freeze": "Stopped or opened a studio.",
+  "studio.warn": "Warned a studio by mail.",
+  "studio.wait": "Could not warn a studio, so it waits.",
+  "session.start": "Signed in.",
+  "app.status": "Suspended or resumed an app.",
+  "app.restore": "Restored an app from a backup.",
+  "app.minute": "Restored an app to a chosen minute.",
+  "key.revoke": "Revoked a key.",
+  "picture.take_down": "Took a picture down.",
+  "error.solve": "Marked an error as solved.",
+  "error.mute": "Muted or unmuted an error.",
+  "job.run": "Ran a job by hand.",
+  "mail.test": "Sent a test mail.",
+  "license.save": "Saved a license.",
+  "license.remove": "Removed the license.",
+  "service.last_day": "Changed the last day of the service.",
+  "directory.yes": "Said yes to a game for the public game list.",
+  "directory.no": "Said no to a game for the public game list.",
+  "directory.down": "Took a game off the public game list.",
+  "setting.limits": "Changed the spending limits of the copy.",
+  "setting.alert_rules": "Changed which alerts come by mail.",
+  "setting.alert_to": "Changed where alerts go.",
+  "setting.player_mail_from": "Changed the sender of codes to players.",
+  "setting.upload_wording": "Changed the wording of the picture check.",
+};
+const didWhat = ({ what }: AuditLine) => {
+  const [code = "", ...rest] = what.split(" ");
+  if (DID[code]) return DID[code];
+  if (code.startsWith("setting.")) return "Changed a setting.";
+  // The desk has ids only, and an id says nothing in a sentence.
+  const on = code.startsWith("member.") ? "a person" : code.startsWith("agent.") || !rest.length ? null : rest.join(" ");
+  return wordsOf({ what: code, on });
+};
+
+/** A save of many things at once is one line that opens, or one line of the audit fills the page. */
+function Did({ line }: { line: AuditLine }) {
+  const code = <code className="long">{line.what}{line.detail && `: ${line.detail}`}</code>;
+  const words = <span className="long"><Words>{didWhat(line)}</Words></span>;
+  if (line.what.split(" ").length <= 6) return <div>{words}{code}</div>;
+  return (
+    <details>
+      <summary>Changed many things at once.</summary>
+      <div>{words}{code}</div>
+    </details>
+  );
+}
+
+const WHO: Record<AuditLine["by"], string> = { owner: "You", scoreroost: "ScoreRoost", developer: "A developer", agent: "An agent", key: "A key" };
+
 export function AuditTable({ lines }: { lines: AuditLine[] }) {
   return (
     <Scroll label="Changes">
@@ -128,7 +216,6 @@ export function AuditTable({ lines }: { lines: AuditLine[] }) {
             <th scope="col">By</th>
             <th scope="col">What</th>
             <th scope="col">On</th>
-            <th scope="col">Detail</th>
           </tr>
         </thead>
         <tbody>
@@ -136,11 +223,10 @@ export function AuditTable({ lines }: { lines: AuditLine[] }) {
             <tr key={i}>
               <td data-name="When"><When time={line.time} /></td>
               <td data-name="By">
-                {line.by === "scoreroost" ? "ScoreRoost" : line.who && line.by !== "owner" && line.by !== "key" ? <Link to={`/ops/developers/${encodeURIComponent(line.who)}`}>{line.by}</Link> : line.by}
+                {line.who && line.by !== "owner" && line.by !== "key" && line.by !== "scoreroost" ? <Link to={`/ops/developers/${encodeURIComponent(line.who)}`}>{WHO[line.by]}</Link> : WHO[line.by]}
               </td>
-              <td data-name="What"><code className="long">{line.what}</code></td>
-              <td data-name="On">{line.target ? line.studio ? <StudioId>{line.target}</StudioId> : <Id>{line.target}</Id> : <span className="quiet">nothing</span>}</td>
-              <td data-name="Detail">{line.detail && <span className="long">{line.detail}</span>}</td>
+              <td data-name="What" className="desk-did"><Did line={line} /></td>
+              <td data-name="On">{line.target ? line.studio ? <StudioId>{line.target}</StudioId> : <Id>{line.target}</Id> : <span className="quiet">the whole copy</span>}</td>
             </tr>
           ))}
         </tbody>

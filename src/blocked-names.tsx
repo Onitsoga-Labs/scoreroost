@@ -1,10 +1,10 @@
-import { type ReactNode, useState } from "react";
+import { useState } from "react";
 import type { Rewards } from "../worker/contract";
 import { NAME_WORDS } from "../worker/numbers";
 import { BLOCKED, DEFAULTS_COUNT, checkName, isDefault, plainOf } from "../worker/player-name";
 import { useApp } from "./app";
 import { useData } from "./api";
-import { Button, Field, Icon, Loaded, Part, State, count, takeOut } from "./ui";
+import { Button, Field, Fold, Icon, Loaded, Part, State, count, takeOut } from "./ui";
 
 /* The names that nobody can choose: our defaults and the developer's own words in one list. The words are ugly, so each group is closed until somebody opens it or searches. */
 
@@ -40,8 +40,8 @@ function Word({ word, own, out, onPress }: { word: string; own?: boolean; out?: 
 /** A default that is refused only as a whole word or name, and that would count anywhere as an own word, which takes 4 letters. */
 const countsMore = (word: string) => word.length > 3 && "name" in checkName(`qq${word}qq`, { longest: 60 });
 
-/** Without `onChange` it only reads. The search works all the same. `unsaved`: the save button, while the form differs from what is saved. */
-export function BlockedNames({ own, out, onChange, unsaved }: Lists & { onChange?: (next: Lists) => void; unsaved?: ReactNode }) {
+/** Without `onChange` it only reads. The search works all the same. */
+export function BlockedNames({ own, out, onChange }: Lists & { onChange?: (next: Lists) => void }) {
   const [typed, setTyped] = useState("");
   const put = (next: Partial<Lists>) => onChange?.({ own, out, ...next });
 
@@ -81,9 +81,7 @@ export function BlockedNames({ own, out, onChange, unsaved }: Lists & { onChange
     <div className="stack blocked">
       <div className="stack tight">
         <h4>Blocked names</h4>
-        <p className="quiet small">
-          Nobody can choose a name with one of these words. Take out what is fine in your game, and add what isn't. New names go by the list, and names that players have stay.
-        </p>
+        <p className="quiet small">Nobody can choose a name with one of these words. {onChange && "Take out what is fine in your game, and add what isn't. "}Names that players have already stay.</p>
         <p className="small" aria-live="polite">
           <b>{count(DEFAULTS_COUNT - out.length + own.length)} blocked:</b> {out.length ? `${count(DEFAULTS_COUNT - out.length)} of our ${count(DEFAULTS_COUNT)} defaults` : `all ${count(DEFAULTS_COUNT)} defaults`} and {many(own.length, "word")} of your own
         </p>
@@ -114,11 +112,9 @@ export function BlockedNames({ own, out, onChange, unsaved }: Lists & { onChange
           <div className="stack tight">
             <h5>Your own words</h5>
             {own.length ? <ul className="blocked-words">{own.map(ownWord)}</ul> : <p className="quiet small">You added none yet.</p>}
-            <p className="quiet small">They count for names that players choose, and not for a name that your server sets itself. A word of 4 letters or more counts anywhere in a name, and a shorter one only as a whole word. You can add up to {NAME_WORDS}.</p>
           </div>
-          <div className="stack tight">
+          <div>
             <h5>Our defaults</h5>
-            <p className="quiet small">They count for every name of a player or a team, even with digits or underscores in the word. The groups are closed because many of the words are ugly.</p>
             {BLOCKED.map(({ key, title, whole, words }) => {
               const gone = words.filter((word) => out.includes(word)).length;
               return (
@@ -131,20 +127,18 @@ export function BlockedNames({ own, out, onChange, unsaved }: Lists & { onChange
                 </details>
               );
             })}
-            <p className="quiet small">Codes of hate groups, such as 1488, are always blocked. You can't take them out.</p>
             {onChange && out.length > 0 && (
               <div>
                 <Button kind="plain" icon="arrows-clockwise" onClick={(e) => takeOut(e.currentTarget, () => put({ out: [] }), "[data-find]")}>Put all defaults back</Button>
               </div>
             )}
           </div>
+          <Fold title="How the list works">
+            <p className="quiet small">Your own words count for names that players choose, and not for a name that your server sets itself. A word of 4 letters or more counts anywhere in a name, and a shorter one only as a whole word. You can add up to {NAME_WORDS}.</p>
+            <p className="quiet small">Our defaults count for every name of a player or a team, even with digits or underscores in the word. The groups are closed because many of the words are ugly.</p>
+            <p className="quiet small">Codes of hate groups, such as 1488, are always blocked. You can't take them out.</p>
+          </Fold>
         </>
-      )}
-      {onChange && (
-        <div className={unsaved ? "note blocked-unsaved" : "sr"}>
-          <p role="status">{unsaved && <State is="warn">Not saved yet</State>}</p>
-          {unsaved}
-        </div>
       )}
     </div>
   );
@@ -156,7 +150,7 @@ export function NamesSeen() {
   const setup = useData<Rewards>(`${at}/setup`);
   return (
     <Loaded from={setup} height="12rem">
-      {({ names }) => <Part sign="players" title="Player names" id="names">{names ? <BlockedNames own={names.refuse} out={names.unblock} /> : <p className="quiet">Player names are off.</p>}</Part>}
+      {({ names }) => <Part sign="player" title="Player names" alone>{names ? <BlockedNames own={names.refuse} out={names.unblock} /> : <p><State is="none">Player names are off</State></p>}</Part>}
     </Loaded>
   );
 }

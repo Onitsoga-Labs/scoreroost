@@ -214,7 +214,7 @@ export const creations: Page = {
           <>A player can have {CREATIONS.each} levels, publish or change {CREATIONS.day} times a day and report {CREATIONS.reports} times a day. A guest that your game created can have {CREATIONS.guest} levels.</>,
           <>A level has up to {CREATIONS.bytes / 1024} KB of text, and its title {CREATIONS.title.least} to {CREATIONS.title.most} characters.</>,
           <>All boards with a list for each level hold {count(CREATIONS.entries)} scores together, with up to {CREATIONS.own_entries} per player and board.</>,
-          <>Games use a part of the day that is only for levels. When it's used up, publishing, plays, likes and reports stop with <code>share_used</code>, and scores go on. Show the <code>contact</code> address if that happens to a report.</>,
+          <>Games use a part of the day that is only for levels. When it's used up, publishing, plays, likes and reports stop with <code>share_used</code>, and scores go on. Likes, and showing a hidden level again, can use half of it. Show the <code>contact</code> address if that happens to a report.</>,
           <>On Cloudflare's free plan, that part is enough for about {count(FREE_PLAYS)} first plays a day by guests, and about twice as many by players who signed in. It opens over the day. If your server counts the plays, it has a larger part.</>,
         ]}
         cannot={CANNOT.creations.map((line) => <T>{line}</T>)}

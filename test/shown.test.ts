@@ -18,7 +18,7 @@ const DAY = 86_400_000;
 /** A title that would be a tag and break out of an attribute, if a page did not escape it. */
 const TITLE = `<img src=x onerror=alert(1)> "Q" & 'A'`;
 
-const actor = (workspace: string): Actor => ({ user: `user of ${workspace}`, workspace, role: "owner" });
+const actor = (workspace: string): Actor => ({ user: `owner of ${workspace}`, workspace, role: "owner" });
 const ask = async (path: string, init: RequestInit = {}, base = SITE) => {
   const res = await exports.default.fetch(path.startsWith("https://") ? path : `${base}${path}`, init);
   return { status: res.status, headers: res.headers, text: await res.text() };

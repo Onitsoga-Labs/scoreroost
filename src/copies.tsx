@@ -4,7 +4,7 @@ import { COPIES_A_DAY, MOST_COPY_KEYS } from "../worker/plan-words";
 import { api, useAct, useData } from "./api";
 import { KeyHint, makeKey } from "./make-key";
 import { useStudio } from "./shell";
-import { Ask, Button, Code, Fresh, Loaded, Part, SignInAgain, When, Wrong, useTell, useWayTo } from "./ui";
+import { Ask, Button, Code, Fresh, Loaded, Part, SignInAgain, When, Wrong } from "./ui";
 
 /** A download that asks for the sign-in first. A file with every player needs a sign-in of the last 10 minutes, so the server refuses an older one. The file comes as a download, so a refusal leaves the app open. */
 export function ExportButton({ href, children }: { href: string; children: ReactNode }) {
@@ -14,7 +14,8 @@ export function ExportButton({ href, children }: { href: string; children: React
     setOld(!fresh);
     if (fresh && href.endsWith("/export")) await api(`${href}?check=1`); // Any other refusal shows here too, and not in a file.
     if (fresh) Object.assign(document.createElement("a"), { href, download: "" }).click();
-  });
+    return fresh;
+  }, (started) => (started ? "Your export is downloading." : undefined));
   if (old) return <div className="stack tight" role="alert"><SignInAgain /></div>;
   return (
     <>
@@ -26,11 +27,10 @@ export function ExportButton({ href, children }: { href: string; children: React
 
 /** Everything in the studio as one file, and the keys that fetch it without a person. */
 export function TakeWithYou({ at }: { at: string }) {
-  useWayTo("export"); // From the strip about the end of the service.
   return (
     <>
-      <Part sign="export" title="Take your data with you" id="export">
-        <p className="quiet">One file with every app of the studio, its boards, players and entries. Each line is JSON. It holds your player ids, so keep it safe.</p>
+      <Part sign="export" title="Take your data with you">
+        <p className="quiet">One file with every app of the studio, its boards, players and entries, as lines of JSON. It holds your player ids, so keep it safe.</p>
         <div className="row">
           <ExportButton href={`${at}/export`}>Export the studio</ExportButton>
           <a href="/docs/your-data">What is in the file</a>
@@ -44,7 +44,6 @@ export function TakeWithYou({ at }: { at: string }) {
 function CopyKeys({ at }: { at: string }) {
   const { may } = useStudio().studio!;
   const from = useData<{ keys: CopyKeyLine[] }>(`${at}/copy-keys`);
-  const tell = useTell();
   const [made, setMade] = useState<string>(); // Only here, and only until the person has it.
   const [asked, setAsked] = useState<CopyKeyLine>();
   const make = useAct(async () => {
@@ -52,16 +51,15 @@ function CopyKeys({ at }: { at: string }) {
     await api(`${at}/copy-keys`, { method: "POST", body: { prefix, hash } });
     setMade(key);
     from.reload();
-  });
+  }, "The copy key is made. Copy it now, because we can't show it again.");
   const stop = useAct(async ({ prefix }: CopyKeyLine) => {
     await api(`${at}/copy-keys/revoke`, { method: "POST", body: { prefix } });
     await from.reload();
     setAsked(undefined);
-    tell("The copy key is stopped.");
-  });
+  }, "The copy key is stopped. Whatever used it is refused now.");
   return (
     <Part sign="key" title="Copy keys">
-      <p className="quiet">With a copy key, a computer of yours fetches the same file on its own, {COPIES_A_DAY} times a day at most. It opens nothing else. It stops when the studio gets another owner.</p>
+      <p className="quiet">With a copy key, a computer of yours fetches the same file on its own, up to {COPIES_A_DAY} times a day. It opens nothing else, and stops when the studio gets another owner.</p>
       {made && (
         <Fresh title="Copy the copy key now" onDone={() => setMade(undefined)}>
           <p>We keep its first 12 characters and a hash, so nobody can show it again. Whoever has it can fetch all your players, so keep it like a password.</p>

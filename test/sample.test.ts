@@ -26,7 +26,7 @@ afterAll(() => vi.useRealTimers());
 
 /** `studio`: another one for tests that need many keys, because a person makes only so many in an hour. */
 async function newApp(studio = "sample") {
-  const actor: Actor = { user: `user of ${studio}`, workspace: studio, role: "owner" };
+  const actor: Actor = { user: `owner of ${studio}`, workspace: studio, role: "owner" };
   await madeStudio(studio);
   const app = (await createApp(env.DB, actor, "sample"))!;
   const secret = await secretFor(actor, app);
@@ -231,7 +231,7 @@ describe("what the guide says beside the sample", () => {
 
   it("refuses a browser when the key has no website, and lets a phone game pass", async () => {
     const { app, key } = await newApp();
-    const { key: bare } = (await addPublicKey(env.DB, { user: "user of sample", workspace: "sample", role: "owner" }, app, { name: "phone", origins: [] })) as { key: string };
+    const { key: bare } = (await addPublicKey(env.DB, { user: "owner of sample", workspace: "sample", role: "owner" }, app, { name: "phone", origins: [] })) as { key: string };
     const read = async (which: string, headers = {}) => (await worker(`${SITE}/v1/public/${which}/boards/arcade/top`, { headers })).status;
     expect([await read(bare), await read(bare, { Origin: GAME }), await read(key, { Origin: "http://localhost:5173" }), await read(key, { Origin: GAME })]).toEqual([200, 403, 403, 200]);
     expect((await worker(`${SITE}/embed/${bare}/arcade`)).headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");

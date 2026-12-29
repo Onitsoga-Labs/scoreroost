@@ -40,6 +40,9 @@ export async function noteChange<T extends object>(db: D1Database, who: Omit<Act
 }
 
 const PAGE = 50;
+/** What a line says that it did. Two of them begin with the name of a table of ours, and no page says one. */
+export const shownAs = (what: string) => what.replace(/^copy_key\./, "copy.").replace(/^outside_key\./, "outside.");
+
 /** How our mails about a closing studio went is our own work, and no change to the studio. */
 const OURS = ["studio.wait", "studio.warn"].map((what) => `what NOT GLOB '${what}*'`).join(" AND ");
 
@@ -80,7 +83,7 @@ export async function changesOf(db: D1Database, { user, workspace }: Actor, { ap
         who: by === "scoreroost" ? null : by === "key" ? (key!.get(`${app} ${who.slice(KEY.length)}`) ?? (who.startsWith(`${KEY}sr_ck_`) ? who.slice(KEY.length) : null)) : (person!.get(who) ?? null),
         you: who === user,
         agent: via && agentName(via),
-        what: what.replace("copy_key.", "copy.").replace("outside_key.", "outside."), // The first ones are names of tables of ours, and no page says one.
+        what: shownAs(what),
         on: rest === null ? null : what === "agent.stop" || what === "agent.key" ? agentName(first!) : what.startsWith("member.") ? (person!.get(first!) ?? null) : rest,
       };
     }),

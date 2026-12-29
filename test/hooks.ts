@@ -30,6 +30,12 @@ function useEffect(effect: () => void | (() => void), deps?: unknown[]) {
   now.effects.push(() => (own.cleanup?.(), (own.cleanup = effect())));
 }
 
+function useSyncExternalStore<T>(watch: (look: () => void) => () => void, read: () => T) {
+  const [, draw] = useState({});
+  useEffect(() => watch(() => draw({})), []);
+  return read();
+}
+
 export const hooks = {
   useState,
   useRef,
@@ -44,6 +50,7 @@ export const hooks = {
   useDeferredValue: <T>(value: T) => value,
   useContext: (context: { _currentValue: unknown }) => context._currentValue,
   useId: () => "id",
+  useSyncExternalStore,
 };
 
 /** Calls `run` as React would, and again after each change of its state. `out` is what it gave last. `draw` calls it again, for a change from outside. `end` stops its timers and calls. */
@@ -92,3 +99,5 @@ export function words(node: unknown): string {
   if (Array.isArray(node)) return node.map(words).join("");
   return isElement(node) ? words(node.props.children) : "";
 }
+/** What stands in one view of a page (`Views` in src/ui.tsx), by the end of its address. */
+export const viewOf = (tree: unknown, at = "") => one(tree, "Views").props.show[at]();

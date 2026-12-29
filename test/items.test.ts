@@ -6,6 +6,8 @@ import { balanceOf } from "../worker/app-object/currency";
 import { exportPart } from "../worker/app-object/export";
 import { listFriends, relate } from "../worker/app-object/friends";
 import { type Caller, canBeBought, giveAll } from "../worker/app-object/items";
+import { openBy } from "../worker/app-object/day";
+import { PART_SHARES } from "../worker/app-object/made";
 import { mergePlayers } from "../worker/app-object/merge";
 import { copyOf } from "../worker/app-object/person";
 import { rulesOf, saveRule } from "../worker/app-object/setup";
@@ -249,6 +251,30 @@ it("lets a game do what the setting allows, in its own share of the day", () =>
     store.change(NOW, () => store.all("UPDATE usage_day SET open_items = 5000"));
     expect(await object.consumeItem(guest, { item: "hat", amount: 1 }, "late", small)).toMatchObject({ refused: "share_used", part: "items" });
     expect(await object.consumeItem({ id: player }, { item: "hat", amount: 1 }, "late", small)).toMatchObject({ duplicate: false });
+  }));
+
+it("keeps half of a game's share for buying, however often one player changes what they wear", () =>
+  inside(async (store, object) => {
+    await save(object, { item_use: { from: "everyone" } });
+    const { player } = (await object.startGuest(LOTS)) as { player: string };
+    const guest: Caller = { holder: player };
+    for (const item of ["hat", "cap"]) await change(object, item, 1, {}, player);
+    await object.points(player, { ...COINS(100), to_zero: false, reason: "start" }, "g", LOTS);
+    await wear(object, "head", "hat", guest);
+    const small = room(1000);
+    const most = openBy((small.strangers * PART_SHARES.items.guest) / 100, NOW);
+    const used = (n: number) => store.change(NOW, () => store.all("UPDATE usage_day SET open_items = ?", n));
+    used(Math.floor(most / 2) - 1);
+    expect(await outfit(object, { head: "cap" }, guest, small)).toEqual({ worn: { head: "cap" } });
+    used(Math.ceil(most / 2));
+    for (const said of [await outfit(object, { head: "hat" }, guest, small), await object.wearItem(guest, "head", "hat", small)]) expect(said).toMatchObject({ refused: "share_used", part: "items" });
+    expect(await object.buyItem(guest, itemBuy.parse({ item: "potion", amount: 2, price: COINS(5) }), "b", small)).toMatchObject({ duplicate: false });
+    expect(await object.consumeItem(guest, { item: "potion", amount: 1 }, "u", small)).toMatchObject({ amount: 1 });
+    expect(await object.wearItem(guest, "head", null, small)).toEqual({ worn: {} });
+    expect(await object.wearItem({ id: player }, "head", "hat", small)).toEqual({ worn: { head: "hat" } });
+    // A full day is still the reason that comes first.
+    store.change(NOW, () => store.all("UPDATE usage_day SET rows_written = ?", small.rows));
+    expect(await object.wearItem(guest, "head", "cap", small)).toMatchObject({ refused: "over_budget" });
   }));
 
 it("gives items from achievements, rules and prizes", () =>
