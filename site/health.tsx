@@ -137,6 +137,9 @@ export const health: Page = {
         The response is empty when the report was fine, counted or not, so don't send one again. <Err of="part_off" /> means that crash reports are off, and <Err of="bad_request" /> names the field that is wrong. The code above ignores both, so look at the first response in a <a href="/docs/test-app">test app</a>.
       </p>
       <p>
+        The list shows the name up to its first space, the top line of the stack trace, and the message below them. For an error of your own, choose a name that says what broke, such as <code>ShopPricesFailed</code>. In the message, say what the game was doing, why it failed and what the player saw: “Loading the shop: the store returned no price. The player saw an empty shop.”
+      </p>
+      <p>
         <code>version</code> has one to three numbers, such as <code>1.4.0</code>. Write a fourth one as <code>1.2.3+4</code>, because <code>1.2.3.4</code> and <code>v1.0.0.5</code> look like an IP address and are refused.
       </p>
       <p>

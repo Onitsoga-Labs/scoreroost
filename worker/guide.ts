@@ -6714,6 +6714,7 @@ addEventListener("unhandledrejection", (event) => saidYes() && reportCrash(event
 
 \`saidYes()\` is yours: it reads the answer that the player gave. Any other engine sends the same request with its own HTTP client. This was never tried in a real game.
 
+- The list shows the name up to its first space, the top line of the stack, and below them the message. So give your own errors a name that says what broke, such as \`ShopPricesFailed\`, and a message that says what the game was doing, why it failed and what the player saw.
 - Send the same error once, and at most 3 reports in one run, as the code above does. Each one is a call, also over a limit.
 - The response is 204 without a body when the report was fine, also when it was not counted. Don't send it again.
 - \`409 part_off\` means that crash reports are off. \`400 bad_request\` names the field that is wrong. The code above ignores both, so look at the first response in a test app.

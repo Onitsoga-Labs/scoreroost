@@ -130,22 +130,22 @@ function drop(store: Store, ids: string[]) {
 
 /* ---- What a person or the developer's server does ---- */
 
-/** One crash in the list. `about`: from 100 a day on the count is an estimate. */
-export type CrashLine = { crash: string; kind: string; title: string | null; state: State; fixed_in: string | null; again: number; first_at: string; last_day: string; count: number; about: boolean };
+/** One crash in the list. `about`: from 100 a day on the count is an estimate. `message`: read from the newest report each time, never stored in the title, and gone with that report. */
+export type CrashLine = { crash: string; kind: string; title: string | null; message: string | null; state: State; fixed_in: string | null; again: number; first_at: string; last_day: string; count: number; about: boolean };
 const from = (now: number) => dateOf(now - (SHOWN_DAYS - 1) * DAY);
 function lines(store: Store, now: number, where: string, value: string): CrashLine[] {
   return store
     .all<Omit<Row, "days"> & { message: string | null; count: number; most: number }>(
       // Joined, so that each count is read once.
       `SELECT c.id, kind, title, created, c.day, state, fixed_in, again,
-         iif(title IS NULL, (SELECT message FROM crash_sample WHERE crash = c.id ORDER BY at DESC, version DESC LIMIT 1), NULL) AS message,
+         (SELECT message FROM crash_sample WHERE crash = c.id ORDER BY at DESC, version DESC LIMIT 1) AS message,
          ifnull(sum(d.count), 0) AS count, ifnull(max(d.count), 0) AS most
        FROM crash c LEFT JOIN crash_day d ON d.crash = c.id AND d.day >= ?1 WHERE ${where} GROUP BY c.id ORDER BY c.day DESC, count DESC, c.id`,
       from(now),
       value,
     )
-    // Without a title there was only a message. It is read from the last report and goes with it.
-    .map(({ id, title, message, created, day, count, most, ...one }) => ({ crash: id, ...one, title: title ?? message, first_at: iso(created), last_day: day, count, about: most >= 100 }));
+    // Without a title there was only a message.
+    .map(({ id, title, message, created, day, count, most, ...one }) => ({ crash: id, ...one, title: title ?? message, message, first_at: iso(created), last_day: day, count, about: most >= 100 }));
 }
 
 /** All of them, the newest day first: there are few. */

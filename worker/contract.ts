@@ -805,8 +805,8 @@ export type CupSaid = { duplicate: boolean; match: string; wins: number[]; winne
 /** `fee`: what they paid. `paid`: the prize came, or the fee went back. */
 export type CupOfPlayer = { id: string; tournament: string; title: string; starts_at: string; state: CupState; place: number | null; out: number | null; fee: number; paid: boolean; score?: number | null; points?: number };
 /* Health. */
-/** One crash. `count` is of the last 30 days, and with `about` an estimate. `title`: null when nothing says what it was. `crash` is `other` for all that found no room. */
-export type CrashLine = { crash: string; kind: string; title: string | null; state: "open" | "fixed" | "ignored"; fixed_in: string | null; again: number; first_at: string; last_day: string; count: number; about: boolean };
+/** One crash. `count` is of the last 30 days, and with `about` an estimate. `title`: null when nothing says what it was. `message`: what the newest report says, the same as `title` when there is nothing else, and null once the text of that report is gone. `crash` is `other` for all that found no room. */
+export type CrashLine = { crash: string; kind: string; title: string | null; message: string | null; state: "open" | "fixed" | "ignored"; fixed_in: string | null; again: number; first_at: string; last_day: string; count: number; about: boolean };
 /** GET /api/apps/:app/crashes?state= `open` (the default), `fixed`, `ignored` or `all`. The newest day first, and all of them. */
 export type Crashes = { crashes: CrashLine[] };
 /**

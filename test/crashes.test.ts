@@ -52,6 +52,21 @@ it("counts the same crash on one line, and tells the server once and without a t
     expect(readCrash(store, "none", NOW)).toEqual({ refused: "no_crash" });
   }));
 
+it("says in the list what the newest report says, and keeps that out of the title, the crash and the webhook", () =>
+  inside("newest message", async (store, app) => {
+    on(store);
+    await hook(app);
+    const price = (message: string, version: string) => crash("", { name: "price", message, version, stack: "at Shop.load (shop.js:3)\nat Game.start (game.js:9)" });
+    addCrash(store, price("The store returned no price", "1.0.0"), true, LOTS, NOW);
+    addCrash(store, price("The store never answered", "1.1.0"), true, LOTS, NOW + 1000);
+    const [line, ...more] = all(store);
+    expect([more, line]).toMatchObject([[], { title: "price: at Shop.load (shop.js:3)", message: "The store never answered", count: 2 }]);
+    expect(readCrash(store, line!.crash, NOW)).toMatchObject({ message: "The store never answered" });
+    expect(JSON.stringify([store.all("SELECT * FROM crash"), told(store)])).not.toContain("The store");
+    while (clean(store, NOW + 32 * DAY));
+    expect(listCrashes(store, "all", NOW + 32 * DAY).crashes).toMatchObject([{ title: "price: at Shop.load (shop.js:3)", message: null }]);
+  }));
+
 it("keeps what people read after it is turned off", () =>
   inside("turned off", (store) => {
     on(store);

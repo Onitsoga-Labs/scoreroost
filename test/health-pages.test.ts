@@ -47,7 +47,7 @@ const written = () => calls.filter(({ url, method, body }) => method === "POST" 
 const VIEWER = { boards: false, manage: false, clear: false, messages: false };
 const CONFIG = [{ key: "speed", value: 5, note: null, for: null }];
 const SETUP = { crashes: false, config: CONFIG, goals: [], streaks: [], currencies: [], counters: [], rules: [], leagues: [], segments: [], experiments: [], game_versions: null, languages: [] };
-const CRASH = { crash: "9f2c41d07ab35e18", kind: "crash", title: "NullReferenceException", state: "open", fixed_in: null, again: 0, count: 3, about: false, first_at: "2026-12-20T09:00:00Z", last_day: "2026-12-22" };
+const CRASH = { crash: "9f2c41d07ab35e18", kind: "crash", title: "NullReferenceException", message: "Object reference not set", state: "open", fixed_in: null, again: 0, count: 3, about: false, first_at: "2026-12-20T09:00:00Z", last_day: "2026-12-22" };
 const TEST = {
   experiment: "slower", title: "Slower", starts: "2026-12-01", until: "2026-12-15", ended_at: "2026-12-15T00:00:00Z", share: 100, goal: { action: "win" }, by_game: true, state: "ended", stopped: false, waiting: 0,
   variants: [{ variant: "a", values: { speed: 5 }, seen: 400, did: 60 }, { variant: "b", values: { speed: 3 }, seen: 400, did: 90 }],
@@ -105,6 +105,9 @@ describe("the crashes", () => {
     expect(all(await list({ crashes: true }, []), ({ type }) => type?.name === "None")).toHaveLength(1);
     const rows = deep(one(await list({ crashes: true }, [CRASH, { ...CRASH, crash: "other", title: null }]), "Lines"));
     expect(all(rows, ({ props }) => typeof props.to === "string").map((link) => [words(link), link.props.to])).toEqual([["NullReferenceException", "/app/a1/crashes/9f2c41d07ab35e18"], ["Everything else", "/app/a1/crashes/other"]]);
+    // The message stands below, unless it is the title already.
+    const said = async (more: object) => all(deep(one(await list({ crashes: true }, [{ ...CRASH, ...more }]), "Lines")), ({ type }) => type?.name === "Says").map(({ type, props }) => words(type(props)));
+    expect([await said({}), await said({ title: "It broke", message: "It broke" }), await said({ message: null })]).toEqual([["Object reference not set"], [""], [""]]);
   });
 
   it("ask before many go, and need the name of the app for all", async () => {

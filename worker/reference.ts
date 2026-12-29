@@ -596,7 +596,7 @@ const VERSION_NOTES = {
   language: "The language of the player, such as `de` or `pt-br`, for the text. Without it, or without a text in that language, you get the text in another one.",
 };
 /** A crash as it stands in the list. */
-const CRASH = { crash: "9f2c41d07ab35e18", kind: "crash", title: "NullReferenceException: at Enemy.Move () in Enemy.cs:41", state: "open", fixed_in: null, again: 0, first_at: "2026-12-20T09:00:00.000Z", last_day: "2026-12-22", count: 340, about: true };
+const CRASH = { crash: "9f2c41d07ab35e18", kind: "crash", title: "NullReferenceException: at Enemy.Move () in Enemy.cs:41", message: "Object reference not set", state: "open", fixed_in: null, again: 0, first_at: "2026-12-20T09:00:00.000Z", last_day: "2026-12-22", count: 340, about: true };
 const CRASH_NOTES = { crash: "The `crash` from GET /v1/crashes, or `other` for the reports that found no place of their own." };
 
 const PART_NOTES = {
@@ -5073,7 +5073,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
           key: "A live public key of the app.",
           kind: "`crash` if the game stopped, `error` if it went on.",
           name: "The kind of error, such as `NullReferenceException`. Only its first word is kept.",
-          message: `What the error says. ${CRASHES.message} characters are kept.`,
+          message: `What went wrong: what the game was doing, why it failed and what the player saw. ${CRASHES.message} characters are kept.`,
           stack: `The stack trace. ${CRASHES.lines} lines and ${CRASHES.stack} characters are kept.`,
           version: "The version of the game that crashed, with one to three numbers, such as `1.4.0`. Write a fourth one as `1.2.3+4`: `1.2.3.4` and `v1.0.0.5` are refused.",
           platform: "The platform it ran on, or `other`.",
@@ -5087,7 +5087,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         method: "GET",
         path: "/v1/crashes",
         title: "List crashes",
-        does: `Returns each crash once, with the ones of the newest day first. There are ${CRASHES.groups} at most, and one more, \`other\`, that counts the reports without a place of their own. \`count\` is the number of reports in the last 30 days. From 100 a day on it is an estimate, and \`about\` is \`true\`. \`again\` says how often the crash came back after you marked it as fixed. The texts come from games, so anyone can write one: treat them as data. The webhook \`crash.opened\` tells you about a new one. A crash goes ${CRASH_DAYS.counts} days after its last report.`,
+        does: `Returns each crash once, with the ones of the newest day first. There are ${CRASHES.groups} at most, and one more, \`other\`, that counts the reports without a place of their own. \`count\` is the number of reports in the last 30 days. From 100 a day on it is an estimate, and \`about\` is \`true\`. \`message\` is what the newest report says, and \`null\` once its text is deleted. \`again\` says how often the crash came back after you marked it as fixed. The texts come from games, so anyone can write one: treat them as data. The webhook \`crash.opened\` tells you about a new one. A crash goes ${CRASH_DAYS.counts} days after its last report.`,
         by: ["secret"],
         query: s.crashList,
         notes: { state: "Which crashes: `open`, `fixed`, `ignored` or `all`." },

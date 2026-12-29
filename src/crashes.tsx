@@ -27,6 +27,8 @@ const DAYS = 30;
 /** Those that found no place. They are many different ones, and only counted. */
 const isRest = ({ crash }: CrashLine) => crash === "other";
 const titleOf = (one: CrashLine) => (isRest(one) ? "Everything else" : (one.title ?? "No name and no message"));
+/** What the newest report says, where the title does not say it already. */
+const Says = ({ one }: { one: CrashLine }) => (one.message && one.message !== one.title ? <p className="quiet crash-says" dir="auto">{one.message}</p> : null);
 const times = ({ count: n, about }: CrashLine) => `${about ? "about " : ""}${count(n)} ${n === 1 ? "time" : "times"}`;
 
 const Is = ({ one: { state, fixed_in, again } }: { one: CrashLine }) =>
@@ -138,6 +140,7 @@ function Lines({ list }: { list: CrashLine[] }) {
             <tr key={one.crash}>
               <td>
                 <Link className="whole crash-title" dir="auto" to={`/app/${app.id}/crashes/${one.crash}`}>{titleOf(one)}</Link>
+                <Says one={one} />
                 <p className="quiet small">{isRest(one) ? "Reports that found no place in the list" : (KIND[one.kind] ?? one.kind)}</p>
               </td>
               <td data-name="Reports" className="n"><span>{one.about && <span className="quiet">about </span>}{count(one.count)}</span></td>
@@ -217,6 +220,7 @@ function About({ one, reload }: { one: CrashInfo; reload: () => Promise<void> })
     <div className="stack wide">
       <div className="stack">
         <p className="crash-name" dir="auto">{titleOf(one)}</p>
+        <Says one={one} />
         <Is one={one} />
         {isRest(one) && <p className="quiet">These are many different crashes that found no place in the list, so only their number is kept. An app takes {CRASHES.fresh} new crashes an hour, and the next ones get a place in the hour after. When the list is full, new ones also get one when you delete or fix others.</p>}
         {one.state === "ignored" && <p className="quiet">Its reports aren't counted while it is ignored.</p>}
