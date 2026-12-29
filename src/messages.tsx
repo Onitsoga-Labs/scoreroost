@@ -35,7 +35,7 @@ export function Messages() {
   return (
     <Page
       title="Messages"
-      about="What you write to players. They read it in an inbox inside your game."
+      about={<>What players read in an inbox inside your game: news for everyone or a segment, texts that the app sends by itself, and messages to a few players. What they write to you is under <Link to={`/app/${app.id}/feedback`}>Feedback</Link>.</>}
       action={
         on && live && app.may.boards && (
           <div className="row">
@@ -49,17 +49,28 @@ export function Messages() {
         {({ setup: data, news: lines }) => {
           const open = lines.filter(({ state }) => state === "live");
           return data.messages ? (
-            <Views
-              label="Messages"
-              base={base}
-              views={APP_VIEWS.messages}
-              of={{ "": lines.filter(({ state }) => state !== "ended").length || undefined, "+texts": data.templates.length || undefined }}
-              show={{
-                "": () => <NewsPart lines={lines} setup={data} reload={news.reload} />,
-                "+texts": () => <TextsPart setup={data} reload={setup.reload} />,
-                "+settings": () => <HowItWorks key={`${data.messages!.inbox_days} ${data.languages}`} setup={data} reload={setup.reload} />,
-              }}
-            />
+            <div className="stack wide">
+              {!app.for_children && (
+                <p className="quiet">
+                  {data.messages.push ? (
+                    <>Messages can also ring on phones and in browsers. <Link to={`/app/${app.id}/push`}>See what rang</Link></>
+                  ) : (
+                    <>Messages wait in the inbox until a player opens the game. To make them ring on a phone or in a browser, <Link to={`/app/${app.id}/push`}>turn on push</Link>.</>
+                  )}
+                </p>
+              )}
+              <Views
+                label="Messages"
+                base={base}
+                views={APP_VIEWS.messages}
+                of={{ "": lines.filter(({ state }) => state !== "ended").length || undefined, "+texts": data.templates.length || undefined }}
+                show={{
+                  "": () => <NewsPart lines={lines} setup={data} reload={news.reload} />,
+                  "+texts": () => <TextsPart setup={data} reload={setup.reload} />,
+                  "+settings": () => <HowItWorks key={`${data.messages!.inbox_days} ${data.languages}`} setup={data} reload={setup.reload} />,
+                }}
+              />
+            </div>
           ) : (
             <div className="stack wide">
               <Off texts={data.templates.filter(({ off }) => !off).length} drafts={lines.filter(({ state }) => state === "draft").length} live={open.length} reload={setup.reload} />
@@ -119,8 +130,8 @@ function NewsPart({ lines, setup, reload }: { lines: NewsLine[]; setup: Setup; r
       ) : lines.length > 0 ? (
         <p className="quiet">No news is live now.</p>
       ) : (
-        <Empty sign="message" title="Nothing sent yet">
-          <p className="quiet">News is what every player finds in the inbox, such as an event this weekend. The app can also <Link to={`/app/${app.id}/messages/+texts`}>send a text by itself</Link>.</p>
+        <Empty sign="message" title="No news yet">
+          <p className="quiet">News is what every player finds in the inbox, such as an event this weekend. The app can also <Link to={`/app/${app.id}/messages/+texts`}>send a text by itself</Link>. Messages to a few players aren't listed here.</p>
           {!change && <p className="quiet">{app.may.boards ? "This app takes no change now." : `A member, an admin or an owner of ${app.workspace.name} can write it.`}</p>}
         </Empty>
       )}

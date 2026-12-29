@@ -73,9 +73,9 @@ export function Analytics() {
               {
                 about: (
                   <>
-                    <p className="quiet">Players are counted from the events you send. Active means that the player sent an event or played a match on that day. Someone who only signed in, chose a name or was imported isn't counted here, but is on the <Link to={`/app/${app.id}/players`}>Players page</Link>.</p>
-                    <p className="quiet">A player is new on the day of their first event. Imported players and merged guests are left out of the new ones. A returning player counts once for each day they played.</p>
-                    {(sources?.length ?? 0) > 0 && <p className="quiet">On their first day in your game, players are new on the platform where they started, and neither new nor returning on the others. In the list by source, new, returning and opens are of the days that you picked. A platform without a store is for what your game sent without one.</p>}
+                    <p className="quiet">Players are counted from the events you send. Active means that the player sent an event or played a match on that day. A week starts on Monday and a month on the 1st. Someone who only signed in, chose a name or was imported isn't counted here, but is on the <Link to={`/app/${app.id}/players`}>Players page</Link>.</p>
+                    <p className="quiet">A player is new on the day their first event arrives. The Players page and “Coming back” use the time in the event, so they can differ when you send old results. Imported players and merged guests are left out of the new ones. Return visits count a player once for each day they came back, so there can be more of them than players.</p>
+                    {(sources?.length ?? 0) > 0 && <p className="quiet">On their first day in your game, players are new on the platform where they started, and neither new nor returning on the others. In the list by source, new players, return visits and opens are of the days that you picked. A platform without a store is for what your game sent without one.</p>}
                   </>
                 ),
               },
@@ -97,6 +97,9 @@ export function Analytics() {
                 <>
                   <OpensOf data={data} days={days} />
                   {whole && <VisitorsByDay data={whole} days={days} />}
+                  {app.may.manage && app.status === "live" && !app.for_children && setup.data && !setup.data.unique_visitors && (
+                    <p className="quiet small">To count different people in a web game, <Link to={`/app/${app.id}/settings/players#visitors`}>turn on unique visitors</Link>.</p>
+                  )}
                 </>
               ),
               {
@@ -133,11 +136,12 @@ const Tally = ({ name, now, children }: { name: string; now: number | null; chil
   <div>
     <dt>{name}</dt>
     <dd className="now">{now === null ? <span className="quiet small">{NOT_YET}</span> : <Figure n={now} />}</dd>
-    <dd>{children}</dd>
+    <dd className="stack tight">{children}</dd>
   </div>
 );
 
 function Tallies({ data, days }: { data: Stats | SourceStats; days: Span }) {
+  const { app } = useApp();
   const { active, span, before, new_from, opens_from, days: list } = data;
   const visitors_month = "visitors_month" in data ? data.visitors_month : null;
   const then = `in the ${days} days before`;
@@ -147,13 +151,16 @@ function Tallies({ data, days }: { data: Stats | SourceStats; days: Span }) {
       <Says>{!active.week && !active.today ? "Nobody has played this week yet." : active.week === null ? `${players(active.today)} played today so far.` : `${players(active.week)} played this week${than(active.week, active.week_before, "by this day last week")}.`}</Says>
       <dl className="tallies">
         <Tally name="Active today, so far" now={active.today}><span className="quiet small">{count(active.yesterday)} on all of yesterday</span></Tally>
-        <Tally name="Active this week" now={active.week}><Against now={active.week} was={active.week_before} when="by this day last week" /></Tally>
-        <Tally name="Active this month" now={active.month}><Against now={active.month} was={active.month_before} when="by this day last month" /></Tally>
+        <Tally name="Active since Monday" now={active.week}><Against now={active.week} was={active.week_before} when="by this day last week" /></Tally>
+        <Tally name="Active since the 1st" now={active.month}><Against now={active.month} was={active.month_before} when="by this day last month" /></Tally>
         <Tally name={`New in ${days} days`} now={span.new}>{(span.new !== null && from(new_from)) || <Against now={span.new} was={before.new} when={then} />}</Tally>
-        <Tally name={`Returning in ${days} days`} now={span.returning}>
+        <Tally name={`Return visits in ${days} days`} now={span.returning}>
           {(span.returning !== null && from(new_from)) || <Against now={span.returning} was={before.returning} when={then} />}
+          <span className="quiet small">One a day for each player</span>
         </Tally>
-        <Tally name={`Opens in ${days} days`} now={span.opens}>{from(opens_from) || <Against now={span.opens} was={before.opens} when={then} />}</Tally>
+        <Tally name={`Opens in ${days} days`} now={span.opens}>
+          {opens_from === null && "goals" in data ? <Link className="small" to={`/app/${app.id}/analytics/opens`}>Add the code that counts them</Link> : from(opens_from) || <Against now={span.opens} was={before.opens} when={then} />}
+        </Tally>
         {visitors_month !== null && <Tally name="Unique visitors this month" now={visitors_month}><span className="quiet small">Only those who said yes</span></Tally>}
       </dl>
     </Part>
@@ -168,7 +175,7 @@ function BySource({ sources, days }: { sources: SourceLine[]; days: Span }) {
     ["This week", ({ active }) => active.week],
     ["This month", ({ active }) => active.month],
     ["New", (line) => line.new],
-    ["Returning", ({ returning }) => returning],
+    ["Return visits", ({ returning }) => returning],
     ...(sources.some(({ opens }) => opens !== null) ? [["Opens", ({ opens }: SourceLine) => opens ?? 0] as [string, (line: SourceLine) => number]] : []),
   ];
   return (
@@ -189,7 +196,7 @@ function BySource({ sources, days }: { sources: SourceLine[]; days: Span }) {
           ))}
         </tbody>
       </table>
-      <p className="quiet small">Someone who plays on two of these counts in both, and once in the total.</p>
+      <p className="quiet small">Someone who plays on two of these counts in both, and once in the total. Return visits count each player once a day.</p>
     </Part>
   );
 }

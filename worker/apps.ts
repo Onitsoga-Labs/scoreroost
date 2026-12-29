@@ -14,6 +14,7 @@ import { FOR_CHILDREN } from "./profile";
 import { PART_LISTS, PART_SETTINGS, type PartList, type Setup, type SignInSettings, setup } from "./schemas";
 import { type OwnWords, ownAfter } from "./clef-words";
 import { GOES_ON, LAST_DAY, isEnding } from "./settings";
+import { MOST_KEYS } from "./numbers";
 import type { SecretKind } from "./which-key";
 
 export type App = { id: string; workspace: string; name: string; jurisdiction: DurableObjectJurisdiction; children?: boolean; status: "live" | "suspended" | "restoring"; room: Room; created: number; test_of: string | null; key?: string; key_kind?: SecretKind }; // `children`: the profile says that it is made for them. Only the gates of both APIs read that. `key`: the first characters of the secret key that asked, when one did, and `key_kind` what it may do.
@@ -39,7 +40,6 @@ export const isLive = async (db: D1Database, app: string) => (await db.prepare("
 /** Why an app takes nothing now, or null when it does. While we load a backup, the game's server must try again, and not give up. */
 export const shut = ({ status }: App) => (status === "live" ? null : status === "restoring" ? "closed_for_now" : "suspended");
 
-const MOST_KEYS = 5;
 const OVERLAP = DAY; // How long the old key works beside the new one, when a rotation asks for that.
 
 /** Whether a key opens anything, with the time of now as its number. `revoked` is when a key stops: that can be ahead, after a rotation. */

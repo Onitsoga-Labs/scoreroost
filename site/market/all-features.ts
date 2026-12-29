@@ -110,7 +110,7 @@ export const GROUPS: [id: string, title: string, sign: Thing, says: string, ones
       ["Player names", "Until you turn them on, players show up as something like Wise Hoopoe 79. Then your server sends nicknames or players pick their own, and a second Ann shows as Ann#7310.", "/docs/names"],
       ["One player in several games", "Use the same player ID everywhere. If the player agrees, what they do in one game can count in another.", "/docs/studio"],
       ["Game saves", "A copy of each player's progress, in up to 5 slots of 64 KB. Save it from your server or from the game.", "/docs/saves"],
-      ["Messages from players", "Bug reports and ideas sent from inside your game. Your studio can answer each one once, in the player's inbox. It isn't a chat.", "/docs/feedback"],
+      ["Feedback from players", "Bug reports and ideas sent from inside your game. Your studio can answer each one once, in the player's inbox. It isn't a chat.", "/docs/feedback"],
       ["Player segments", "Groups such as players who've been away for 14 days, for rules, news and live config. A player can say no.", "/docs/rules#segments"],
     ],
   ],

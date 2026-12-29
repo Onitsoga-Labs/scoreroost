@@ -5,6 +5,7 @@ import { FEEDBACK_DAYS } from "../worker/end-dates";
 import { MESSAGE_LIMITS } from "../worker/messages";
 import { useApp } from "./app";
 import { api, useAct, useData } from "./api";
+import { useStudio } from "./shell";
 import { usePaged } from "./shared";
 import { tell, tellProblem } from "./tell";
 import { Ask, Button, Empty, Field, Fold, Go, Icon, Loaded, Page, Part, Pick, State, Switch, When, Wrong, count } from "./ui";
@@ -71,7 +72,7 @@ export function useMessages(after: () => Promise<unknown>, answers: boolean) {
   const stop = useAct(async (player: string, no: boolean) => {
     await api(`${at}/players/feedback`, { method: "POST", body: { player, stop: no } });
     await after();
-    tell(no ? "This player can send you nothing more." : "This player can send you messages again.", { label: "Undo", run: () => void stop.act(player, !no) });
+    tell(no ? "This player can send you no more feedback." : "This player can send you feedback again.", { label: "Undo", run: () => void stop.act(player, !no) });
   }, null);
   const long = text.trim().length > MESSAGE_LIMITS.text;
   const answer = useAct(async (id: string) => {
@@ -135,7 +136,7 @@ export function Feedback() {
     return (
       <Page title="Feedback" about="What players write to the developer from inside the game.">
         <Empty sign="feedback" title={app.feedback ? `${count(app.feedback)} new ${app.feedback === 1 ? "message" : "messages"}` : "No new message"}>
-          <p className="quiet">You see the number only. An owner or an admin of {app.workspace.name} can let viewers read messages, in the studio's settings.</p>
+          <p className="quiet">You see the number only. An owner or an admin of {app.workspace.name} can let viewers read what players write, in the studio's settings.</p>
         </Empty>
       </Page>
     );
@@ -153,6 +154,7 @@ export function Feedback() {
 
 function Messages({ state, kind, clean, setup }: { state: State; kind?: FeedbackKind; clean: boolean; setup?: Rewards }) {
   const { app, at } = useApp();
+  const { studio } = useStudio();
   const path = (from?: string) => `${at}/feedback?${new URLSearchParams({ state, ...(kind && { kind }), ...(clean && { marked: "hide" }), ...(from && { from }) })}`;
   const pages = usePaged(path, ({ list }: FeedbackList) => list, ({ id }) => id, 30_000);
   const { rows } = pages;
@@ -178,9 +180,9 @@ function Messages({ state, kind, clean, setup }: { state: State; kind?: Feedback
           );
         if (!list.length)
           return off ? (
-            <Empty sign="feedback" title="Messages from players are off">
-              <p className="quiet">Build a form into your game, and a list where players see and delete what they sent. Then turn messages on.</p>
-              {app.may.manage ? <div><Go to={`/app/${app.id}/settings/players#feedback`} kind="main">Open the settings</Go></div> : <p className="quiet">An owner or an admin of {app.workspace.name} can turn them on.</p>}
+            <Empty sign="feedback" title="Feedback is off">
+              <p className="quiet">Build a form into your game, and a list where players see and delete what they sent. Then turn feedback on.</p>
+              {app.may.manage ? <div><Go to={`/app/${app.id}/settings/players#feedback`} kind="main">Open the settings</Go></div> : <p className="quiet">An owner or an admin of {app.workspace.name} can turn it on.</p>}
               <p><a href="/docs/feedback">How to build it</a></p>
             </Empty>
           ) : (
@@ -194,7 +196,7 @@ function Messages({ state, kind, clean, setup }: { state: State; kind?: Feedback
             {off && (
               <div className="note">
                 <Icon name="prohibit" />
-                <p>Messages are off, so no new one arrives. These stay until their last day.{app.may.manage && <> <Link to={`/app/${app.id}/settings/players#feedback`}>Turn them on again</Link></>}</p>
+                <p>Feedback is off, so nothing new arrives. These stay until their last day.{app.may.manage && <> <Link to={`/app/${app.id}/settings/players#feedback`}>Turn it on again</Link></>}</p>
               </div>
             )}
             {setup && !setup.messages && app.may.boards && <p className="quiet small">To answer players, turn on <Link to={`/app/${app.id}/messages`}>messages to players</Link> first.</p>}
@@ -203,14 +205,20 @@ function Messages({ state, kind, clean, setup }: { state: State; kind?: Feedback
             <ul className="msgs" ref={rows} onClickCapture={(e) => (place.current = [...rows.current!.children].findIndex((line) => line.contains(e.target as Node)))}>
               {list.map((one) => (
                 <Message key={one.id} one={one} who={<From one={one} />}>
-                  {messages.acts(one, app.may.manage && live && <Button kind="plain" icon={one.stopped ? undefined : "prohibit"} disabled={messages.stop.busy} onClick={() => messages.stop.act(one.player, !one.stopped)}>{one.stopped ? "Allow messages" : "Stop this player"}<span className="sr">: {one.player}</span></Button>)}
+                  {messages.acts(one, app.may.manage && live && <Button kind="plain" icon={one.stopped ? undefined : "prohibit"} disabled={messages.stop.busy} onClick={() => messages.stop.act(one.player, !one.stopped)}>{one.stopped ? "Allow feedback" : "Stop this player"}<span className="sr">: {one.player}</span></Button>)}
                 </Message>
               ))}
             </ul>
             {pages.foot(data)}
             <Fold title="Who reads these, and how long they stay">
-              <p className="quiet">Only the people of {app.workspace.name} read them.{setup?.messages && " You can answer each message once."}</p>
+              <p className="quiet">{studio?.viewer_messages ? `Everyone in ${app.workspace.name} reads these, viewers too.` : `The owner, admins and members of ${app.workspace.name} read these. Viewers see only how many are new.`}{setup?.messages && " You can answer each message once."}</p>
               <p className="quiet">A message is deleted {setup?.feedback_days ?? FEEDBACK_DAYS.sent} days after it was sent, and a done one after {FEEDBACK_DAYS.done} days at most.</p>
+              {app.may.manage && (
+                <p className="quiet">
+                  Change it: {!off && <><Link to={`/app/${app.id}/settings/players#feedback`}>turn feedback off</Link>, </>}
+                  <Link to={`/app/${app.id}/settings/privacy`}>how long it stays</Link>, <Link to={`/app/${app.id}/settings/checks`}>mark rude messages</Link>, <Link to={`/app/s/${encodeURIComponent(app.workspace.id)}/settings`}>what viewers can read</Link>.
+                </p>
+              )}
             </Fold>
             {app.may.clear && <Clear guests={data.empty_guests} after={pages.again} />}
             {messages.question}
@@ -226,7 +234,7 @@ const From = ({ one }: { one: FeedbackLine }) => {
   return (
     <>
       <Link className="whole mono long" to={`/app/${app.id}/players#${encodeURIComponent(one.player)}`}>{one.player}</Link>
-      {one.stopped && <State is="none" icon="prohibit">messages stopped</State>}
+      {one.stopped && <State is="none" icon="prohibit">feedback stopped</State>}
     </>
   );
 };
@@ -275,10 +283,10 @@ export function MessagesOf({ player, after }: { player: PlayerInfo; after: () =>
   const messages = useMessages(after, !!setup?.messages);
   if (!feedback.length && !no_feedback) return null;
   return (
-    <Part sign="feedback" title="Messages to you">
+    <Part sign="feedback" title="Feedback from this player">
       {feedback.length > 0 && <ul className="msgs">{feedback.map((one) => <Message key={one.id} one={one}>{(app.may.clear || (app.may.boards && app.status === "live")) && messages.acts(one)}</Message>)}</ul>}
-      {no_feedback && <p className="quiet">You stopped messages of this player.{feedback.length > 0 && " Those that are here stay until their last day."}</p>}
-      {app.may.manage && app.status === "live" && <div><Button {...messages.stop.button} onClick={() => messages.stop.act(player.player, !no_feedback)}>{no_feedback ? "Allow messages" : "Stop messages of this player"}</Button></div>}
+      {no_feedback && <p className="quiet">You stopped feedback from this player.{feedback.length > 0 && " What is here stays until its last day."}</p>}
+      {app.may.manage && app.status === "live" && <div><Button {...messages.stop.button} onClick={() => messages.stop.act(player.player, !no_feedback)}>{no_feedback ? "Allow feedback" : "Stop feedback from this player"}</Button></div>}
       {messages.problem && <Wrong>{messages.problem.message}</Wrong>}
       {messages.question}
     </Part>

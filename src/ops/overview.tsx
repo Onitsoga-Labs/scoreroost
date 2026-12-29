@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 import type { Need, OpsDay, OpsEnding, OpsOverview } from "../../worker/contract";
 import { useData } from "../api";
 import { Bars } from "../chart";
+import { WORDS } from "../limit-words";
 import { SIGN } from "../signs";
 import { Button, Figure, Fold, Go, Icon, Loaded, Page, Part, Stage, State, When, count } from "../ui";
 import "./desk.css";
@@ -21,8 +22,8 @@ const TODAY: [Exclude<keyof OpsDay, "day">, string, string][] = [
   ["apps", "Active apps", "apps"],
   ["events", "Events", "usage"],
   ["players", "Players", "usage"],
-  ["refused", "Refused", "apps"],
-  ["rows", "Rows written", "usage"],
+  ["refused", "Refused", "apps?sort=refused"],
+  ["rows", WORDS.rows_written.name, "usage"],
   ["errors", "Errors", "errors"],
 ];
 
@@ -67,12 +68,12 @@ export function Overview() {
                   <p className="desk-calm">{may_delete && left?.studios ? "Only the studios above." : "Nothing needs you now."}</p>
                 )}
               </Stage>
-              <Part sign="cost" title="What it costs">
+              <Part sign="cost" title="Estimated cost of the apps">
                 <div className="stack tight desk-cost">
                   <p>
                     <b>{about(month)}</b> in the last 30 days, {about(today.cost)} of it today.
                   </p>
-                  <p className="quiet small">An estimate from the counts here. Your Cloudflare bill has the real number. <Link to="/ops/usage">See the cost of each app</Link></p>
+                  <p className="quiet small">At Cloudflare's list prices, without subtracting what your plan includes. Your Cloudflare bill has the real number. <Link to="/ops/usage">See the cost of each app</Link></p>
                 </div>
               </Part>
               <Part title="Today so far" side={<span className="small quiet">in UTC</span>}>
@@ -90,8 +91,9 @@ export function Overview() {
                     );
                   })}
                 </dl>
+                <p className="quiet small">Refused counts what apps turned down, such as a score that breaks a rule of its board. Open an app to see the reasons.</p>
                 <p className="quiet">
-                  In all: {!alone && <><Link to="/ops/developers">{count(people)} {people === 1 ? "developer" : "developers"}</Link> and </>}<Link to="/ops/apps">{count(apps)} {apps === 1 ? "app" : "apps"}</Link>.
+                  In all: {!alone && <><Link to="/ops/developers">{count(people)} {people === 1 ? "person" : "people"}</Link> and </>}<Link to="/ops/apps">{count(apps)} {apps === 1 ? "app" : "apps"}</Link>.
                 </p>
                 {many_players !== null && (
                   <p className="quiet">

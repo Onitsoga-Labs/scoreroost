@@ -402,11 +402,11 @@ function TextForm({ old, setup }: { old?: TemplateLine; setup: Rewards }) {
       {push.fields}
       <Num label="Hours until it is deleted" hint={`Optional, from 1 to 720. Empty means after ${inbox_days} ${inbox_days === 1 ? "day" : "days"}, as in the settings.`} least={1} most={720} optional value={gone} onChange={setGone} />
       {writing.more}
-      {!old && <Field label="Key" hint="Your server and ours name it with this. It cannot change later." className="mono" value={key} onChange={setOwn} maxLength={32} autoComplete="off" spellCheck={false} wrong={taken ? "This app has one with that key." : wrongName(key)} />}
+      {!old && <Field label="Key" hint="Its short name in your code and in the API. You can't change it later." className="mono" value={key} onChange={setOwn} maxLength={32} autoComplete="off" spellCheck={false} wrong={taken ? "This app has one with that key." : wrongName(key)} />}
       {old && (
         <fieldset className="field">
           <legend>On or off</legend>
-          <Check label="Turned off" about="Nothing new is sent with it. Players keep the messages they have, and see your changes in them." checked={off} onChange={setOff} />
+          <Check label="On" about="While it's off, nothing new is sent with it. Players keep the messages they have, and see your changes in them." checked={!off} onChange={(on) => setOff(!on)} />
         </fieldset>
       )}
     </Sheet>
@@ -537,8 +537,9 @@ function WasSent({ sent, again }: { sent: Sent; again: () => void }) {
             ))}
           </div>
         )}
+        {many !== 0 && <p className="quiet small">Messages to a few players aren't listed on the page Messages.</p>}
         <div className="row">
-          <Go to={back(app.id)}>See the messages</Go>
+          <Go to={back(app.id)}>Back to Messages</Go>
           <Button onClick={again}>Write another one</Button>
         </div>
       </div>

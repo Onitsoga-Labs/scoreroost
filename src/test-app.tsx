@@ -208,7 +208,7 @@ export function TestPart() {
   if (app.test_of) return null;
   return (
     <Part sign="testApp" title="Test app">
-      <p className="quiet">A copy with the same boards and rewards, and no players. Move its clock forward to see a streak break or a week close, and simulate players on its rewards. It has its own keys, and may use only a part of the day.</p>
+      <p className="quiet">A copy of this app with the same boards and rewards, and no players. Move its clock forward to see a streak break or a week close, and simulate players on its rewards. Each app can have one. It has its own keys, and can use only a part of what your copy of ScoreRoost may use in a day.</p>
       <div>
         {app.test_app ? (
           <Go to={`/app/${app.test_app}`}>Open the test app</Go>

@@ -323,7 +323,7 @@ export function Live({ events, held, onHold, pick, onPick, waiting, ready, child
     <Stage
       className={`live ${waiting ? "unplayed" : ""}`}
       title={<span role={waited ? "status" : undefined}>{title}</span>}
-      side={!waiting && <Button kind="plain" icon={held ? "arrows-clockwise" : "minus-circle"} onClick={() => onHold(!held)}>{held ? "Go on" : "Hold still"}</Button>}
+      side={!waiting && <Button kind="plain" icon={held ? "arrows-clockwise" : "minus-circle"} onClick={() => onHold(!held)}>{held ? "Resume" : "Pause the view"}</Button>}
     >
       <p className="small quiet">
         {alone && !codesOf(first).length ? "Your call works. The next ones show here by themselves." : waiting ? "One egg is one event." : `One egg is one event${on.some((event) => codesOf(event).length) ? ", and an outline under the wire was refused" : ""}.`}

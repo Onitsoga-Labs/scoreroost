@@ -1,7 +1,7 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, Fragment, useState } from "react";
 import { Link, useLocation, useParams, useSearchParams } from "react-router";
 import { listed, nth } from "../worker/app-object/format";
-import type { LadderLine, Rewards, RoomKindLine, RoomLine, RoomList, RoomPage, RoomState, Rooms, RulesModule } from "../worker/contract";
+import type { LadderLine, Rewards, RoomKindLine, RoomLine, RoomList, RoomPage, RoomState, Rooms, RulesModule, Webhooks } from "../worker/contract";
 import { USUAL, needsOwn } from "../worker/messages";
 import { LADDER, ROOMS } from "../worker/numbers";
 import { Words, useApp } from "./app";
@@ -39,12 +39,13 @@ export function RoomsPage() {
         {(data) => {
           const { rooms, ladders, module_rooms } = data;
           const titles = Object.fromEntries(rooms.map(({ key, title }) => [key, title]));
+          const modules = module_rooms.filter(({ off }) => !off).length;
           return (
             <Views label="Rooms" base={base} views={APP_VIEWS.rooms} show={{
               "": () =>
                 rooms.length || ladders.length || module_rooms.length ? (
                   <>
-                    {module_rooms.length > 0 && <ModuleNow />}
+                    {module_rooms.length > 0 && <ModuleNow others={rooms.length > 0 || ladders.length > 0} />}
                     {(rooms.length > 0 || ladders.length > 0) && (
                       <>
                         <Loaded from={numbers} height="8rem">{(now) => <Now now={now} />}</Loaded>
@@ -63,11 +64,11 @@ export function RoomsPage() {
                 ),
               "+kinds": () => (
                 <>
-                  <Kinds list={rooms} now={numbers.data} reload={setup.reload} />
+                  <Kinds list={rooms} modules={modules} now={numbers.data} reload={setup.reload} />
                   {rooms.some((one) => isLong(one) || leavesTeams(one)) && <TurnMessages setup={data} />}
                 </>
               ),
-              "+ladders": () => <Ladders list={ladders} now={numbers.data} reload={setup.reload} />,
+              "+ladders": () => <Ladders list={ladders} kinds={rooms} modules={modules} now={numbers.data} reload={setup.reload} />,
               "+module": () => <ModuleParts setup={data} reload={setup.reload} />,
             }} />
           );
@@ -158,17 +159,32 @@ export function useNamed(id: string) {
   return { id, ref: named ? (row: HTMLElement | null) => arrive(row, place.key) : undefined, tabIndex: named ? -1 : undefined };
 }
 
-function Kinds({ list, now, reload }: { list: RoomKindLine[]; now?: Rooms; reload: () => Promise<void> }) {
+/** Why no match of a kind with rules can start: nothing judges its moves, or the module that does can't run here. As `lacksRules` in worker/app-object/rooms.ts has it. */
+function useStuck(list: RoomKindLine[]) {
+  const { at } = useApp();
+  const judged = list.some(({ referee, off }) => referee === "rules" && !off);
+  const hooks = useData<Webhooks>(judged ? `${at}/webhooks` : null);
+  const own = useData<RulesModule>(judged ? `${at}/rules-module` : null);
+  if (!own.data) return;
+  if (own.data.module?.can.judge) return own.data.possible ? undefined : "module";
+  return hooks.data && !hooks.data.webhooks.some(({ events, off }) => !off && events.includes("room.move")) ? "nothing" : undefined;
+}
+
+/** `modules`: the kinds of module rooms that are on. They have a list of their own. */
+function Kinds({ list, modules, now, reload }: { list: RoomKindLine[]; modules: number; now?: Rooms; reload: () => Promise<void> }) {
   const { app } = useApp();
+  const stuck = useStuck(list);
   const may = mayRooms(app);
   const beside = useOnOff("rooms", reload);
   const add = may && <Go to={`/app/${app.id}/rooms/+new`} icon="plus">New room kind</Go>;
+  const under = <>See {modules === 1 ? "it" : "them"} under <Link to={`/app/${app.id}/rooms/+module`} state={{ view: true }}>Your module</Link>.</>;
   return (
     <Part alone sign="room" title="Room kinds" side={list.length > 0 && list.length < ROOMS.kinds && add}>
-      <p className="quiet">A room kind says how many play, who moves when and who says how it ended.</p>
+      <p className="quiet">A room kind is a type of match, such as Duel. It says how many play, who moves when and who says how it ended. Many matches of one kind can run at once.</p>
       {list.length ? (
         <>
-          <ul className="holds">{list.map((one) => <Kind key={one.key} one={one} now={now?.kinds[one.key]} beside={may ? beside(one) : undefined} />)}</ul>
+          <ul className="holds">{list.map((one) => <Kind key={one.key} one={one} now={now?.kinds[one.key]} stuck={one.referee === "rules" && !one.off ? stuck : undefined} beside={may ? beside(one) : undefined} />)}</ul>
+          {modules > 0 && <p className="small">Your module runs {modules} more {modules === 1 ? "kind" : "kinds"}. {under}</p>}
           <Need of="rooms" />
           <CheckFirst of="rooms" />
           <Fold title="What a room does">
@@ -178,7 +194,7 @@ function Kinds({ list, now, reload }: { list: RoomKindLine[]; now?: Rooms; reloa
         </>
       ) : (
         <>
-          <p className="quiet">No room kind yet, so no one can play. {!may && whyNoRooms(app)}</p>
+          <p className="quiet">{modules ? <>No room kind here. Your module runs {modules} {modules === 1 ? "kind" : "kinds"}. {under}</> : "No room kind yet, so no one can play."} {!may && whyNoRooms(app)}</p>
           {may && <div><Go to={`/app/${app.id}/rooms/+new`} kind="main" icon="plus">New room kind</Go></div>}
         </>
       )}
@@ -187,7 +203,7 @@ function Kinds({ list, now, reload }: { list: RoomKindLine[]; now?: Rooms; reloa
 }
 
 type Beside = ReturnType<ReturnType<typeof useOnOff>>;
-function Kind({ one, now, beside }: { one: RoomKindLine; now?: Rooms["kinds"][string]; beside?: Beside }) {
+function Kind({ one, now, stuck, beside }: { one: RoomKindLine; now?: Rooms["kinds"][string]; stuck?: "nothing" | "module"; beside?: Beside }) {
   const { app } = useApp();
   return (
     <li {...useNamed(`room-${one.key}`)}>
@@ -195,6 +211,18 @@ function Kind({ one, now, beside }: { one: RoomKindLine; now?: Rooms["kinds"][st
         <h3 className="long">{one.title} <code className="quiet">{one.key}</code></h3>
         <p className="quiet small long"><Words>{one.reads}</Words></p>
         {!beside && one.off && <State is="none" icon="minus-circle">off</State>}
+        {stuck && (
+          <>
+            <p><State is="warn">No match can start</State></p>
+            <p className="quiet small">
+              {stuck === "nothing" ? (
+                <>Nothing judges the moves. Give a <Link to={`/app/${app.id}/keys/webhooks`}>webhook</Link> the event “Judge the moves of a match”, or upload a <Link to={`/app/${app.id}/rooms/+module`} state={{ view: true }}>module</Link>.</>
+              ) : (
+                <>This copy can't run your module. <Link to={`/app/${app.id}/rooms/+module`} state={{ view: true }}>See the module</Link></>
+              )}
+            </p>
+          </>
+        )}
         {!one.off && now && <p className="small">{count(now.running)} being played, {count(now.open)} waiting for players, {count(now.ended_7d)} ended in 7 days</p>}
         {beside?.wrong}
       </div>
@@ -246,22 +274,37 @@ function TurnMessages({ setup: { messages, templates, rooms } }: { setup: Reward
   );
 }
 
-function Ladders({ list, now, reload }: { list: LadderLine[]; now?: Rooms; reload: () => Promise<void> }) {
+function Ladders({ list, kinds, modules, now, reload }: { list: LadderLine[]; kinds: RoomKindLine[]; modules: number; now?: Rooms; reload: () => Promise<void> }) {
   const { app } = useApp();
   const may = mayRooms(app);
   const beside = useOnOff("ladders", reload);
   return (
     <Part alone sign="ladder" title="Ladders">
-      <p className="quiet">A ladder gives each player a rating from their matches. It starts at {count(LADDER.start)}, and beating a stronger player moves it more. A board of your app shows the ratings.</p>
-      {list.length > 0 && <ul className="holds">{list.map((one) => <Ladder key={one.key} one={one} steps={now?.ladders.find(({ ladder }) => ladder === one.key)?.steps} beside={may ? beside(one) : undefined} />)}</ul>}
+      <p className="quiet">A ladder gives each player a rating, like Elo in chess. Everyone starts at {count(LADDER.start)}, and beating a stronger player moves it more. You choose the ladder in a room kind. Matches with a code {modules > 0 && "and module rooms "}never move ratings.</p>
+      {list.length > 0 && <ul className="holds">{list.map((one) => <Ladder key={one.key} one={one} kinds={kinds} steps={now?.ladders.find(({ ladder }) => ladder === one.key)?.steps} beside={may ? beside(one) : undefined} />)}</ul>}
       {may && list.length < ROOMS.ladders && <div><Go to={`/app/${app.id}/rooms/ladders/+new`} icon="plus">New ladder</Go></div>}
       {!may && !list.length && <p className="quiet">No ladder yet.</p>}
+      {list.length > 0 && <p className="quiet small">{list.length} of {ROOMS.ladders} ladders. A ladder can't be deleted, only turned off.</p>}
     </Part>
   );
 }
 
-function Ladder({ one, steps, beside }: { one: LadderLine; steps?: Rooms["ladders"][number]["steps"]; beside?: Beside }) {
+/** The titles of some room kinds, each a link to its line. */
+function KindLinks({ kinds }: { kinds: RoomKindLine[] }) {
   const { app } = useApp();
+  return kinds.map(({ key, title }, i) => (
+    <Fragment key={key}>
+      {i > 0 && (i === kinds.length - 1 ? " and " : ", ")}
+      <Link to={`/app/${app.id}/rooms/+kinds#room-${key}`}>{title}</Link>
+    </Fragment>
+  ));
+}
+
+function Ladder({ one, kinds, steps, beside }: { one: LadderLine; kinds: RoomKindLine[]; steps?: Rooms["ladders"][number]["steps"]; beside?: Beside }) {
+  const { app } = useApp();
+  const uses = one.off ? [] : kinds.filter(({ off, ladder }) => !off && ladder === one.key);
+  const [moved, finds] = [uses.filter(({ rated }) => rated !== false), uses.filter(({ rated }) => rated === false)];
+  const unused = !one.off && !uses.length;
   const sum = steps?.reduce((all, { players }) => all + players, 0) ?? 0;
   const top = Math.max(1, ...(steps ?? []).map(({ players }) => players));
   return (
@@ -271,6 +314,14 @@ function Ladder({ one, steps, beside }: { one: LadderLine; steps?: Rooms["ladder
         <p className="quiet small long"><Words>{one.reads}</Words> <Link to={`/app/${app.id}/boards/${one.board}`}>Open the board</Link></p>
         {!beside && one.off && <State is="none" icon="minus-circle">off</State>}
         {beside?.wrong}
+        {moved.length > 0 && <p className="small">Moved by <KindLinks kinds={moved} /></p>}
+        {finds.length > 0 && <p className="small">Finds opponents for <KindLinks kinds={finds} /></p>}
+        {unused && (
+          <>
+            <p><State is="warn">No room kind uses it</State></p>
+            <p className="quiet small">Choose it in a <Link to={`/app/${app.id}/rooms/+kinds`} state={{ view: true }}>room kind</Link>, and matches move its ratings.</p>
+          </>
+        )}
         {steps &&
           (sum ? (
             <details className="spread">
@@ -296,7 +347,7 @@ function Ladder({ one, steps, beside }: { one: LadderLine; steps?: Rooms["ladder
               </table>
             </details>
           ) : (
-            <p className="small quiet">No one has a rating yet.</p>
+            !unused && <p className="small quiet">No one has a rating yet.</p>
           ))}
       </div>
       {beside && <div className="row">{beside.turn}<Go to={`/app/${app.id}/rooms/ladders/${one.key}`}>Change<span className="sr"> {one.title}</span></Go></div>}

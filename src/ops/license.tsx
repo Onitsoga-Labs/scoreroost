@@ -19,7 +19,7 @@ const Form = ({ children, button }: { children: string; button?: boolean }) => <
 function says({ state, license, hides_name, name_until }: OpsLicense, now: number): [is: Parameters<typeof State>[0]["is"], short: string, long: string] {
   if (!license)
     return state === "none"
-      ? ["none", "no license", "This copy has no license key. Everything works, and players see our name on frames, score cards and board pages."]
+      ? ["none", "no license key", `This copy has no license key. If your studio earned less than ${FREE_UNDER} in the last 12 months, you don't need one. Everything works, and players see our name on frames, score cards and board pages.`]
       : state === "unknown_key"
         ? ["bad", "not known", "This version does not know who signed the saved license. Everything works, and players see our name."]
         : ["bad", "does not work", "The saved key cannot be read. Everything works, and players see our name. Paste the key again."];
@@ -123,8 +123,8 @@ function Paste({ saved, reload }: { saved: boolean; reload: () => Promise<void> 
     save.clear();
   }, "The license is saved.");
   return (
-    <Part sign="add" title={saved ? "Another key" : "Paste a key"}>
-      <p className="quiet">No key yet? <Form>Tell us about your studio</Form> on our website, and we'll write back by email. <a href="/docs/license">About the license</a></p>
+    <Part sign="add" title={saved ? "Another key" : "Add a license key"}>
+      <p className="quiet">A key comes with a commercial license, and it takes our name off what players see. Did your studio earn {FREE_UNDER} or more? <Form>Tell us about your studio</Form>, and we'll write back by email. <a href="/docs/license">About the license</a></p>
       <form className="stack" onSubmit={(e) => (e.preventDefault(), key.trim() ? save.act() : setWrong("Paste the key first."))}>
         <Field className="mono" label="License key" hint="It starts with srl1. Line breaks do no harm." rows={5} value={key} onChange={(text) => (setKey(text), setWrong(""))} wrong={wrong} />
         <div className="row">

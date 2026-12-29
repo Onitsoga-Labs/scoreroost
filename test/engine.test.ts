@@ -454,6 +454,8 @@ describe("months and seasons", () => {
     const [starts, ends] = ["2027-01-30T18:00:00.000Z", "2027-01-31T01:30:00.000Z"];
     const once = rules({ mode: "best", period: "once", starts: "2027-01-30T19:00:00+01:00", ends });
     expect(once).toMatchObject({ starts, ends });
+    const paid = inWords({ ...once, opens_before: 0, closes_after: 0, prizes: [{ to: 1, currency: "coins", amount: 5 }] } as Parameters<typeof inWords>[0]);
+    expect(paid).toContain("When the board ends, place 1 gets 5 `coins`. Prizes are paid once, 5 minutes after the board stops taking scores.");
     // It is the same list before, in and after the event.
     for (const time of [0, at(starts), at(ends) + 400 * DAY]) expect(periodOf(once, undefined, time)).toBe("2027-01-30");
     expect(periodOf(once, "2027-01-30", 0)).toBe("2027-01-30");

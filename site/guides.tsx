@@ -1006,7 +1006,7 @@ const teams: Page = {
   ),
 };
 
-/* ---- Messages from players ---- */
+/* ---- Feedback from players ---- */
 
 const feedback: Page = {
   path: "/docs/feedback",
@@ -1021,7 +1021,7 @@ const feedback: Page = {
 
       <h2 id="on">Turn it on</h2>
       <p>
-        It's off by default. Build the form and the player's own list first, then turn it on under “Messages from players” in your app's settings, or with <Ref id="save-setup">the setup</Ref>. A coding agent can do it too, if it works for an owner or an admin of the studio.
+        It's off by default. Build the form and the player's own list first, then turn it on under “Feedback from players” in your app's settings, or with <Ref id="save-setup">the setup</Ref>. A coding agent can do it too, if it works for an owner or an admin of the studio.
       </p>
       <Json what="In the body of POST /v1/setup">{JSON.parse(sample("feedback", 0, "json"))}</Json>
 
@@ -1109,7 +1109,7 @@ const checks: Page = {
           <b>Names of players and teams.</b> A new name usually waits for the check. <a href="/docs/names#checks">How the check of names works</a>. It can also <a href="/docs/names#country">ask what a name means in the player's country</a>.
         </li>
         <li>
-          <b>Messages from players.</b> Rude messages and spam get a mark.
+          <b>Feedback from players.</b> Rude messages and spam get a mark.
         </li>
         <li>
           <b>Texts and pictures from your game,</b> such as profile texts and avatars. Your server sends them and gets a result.
@@ -2075,7 +2075,7 @@ const stats: Page = {
 
       <h2 id="platforms">Show players which platforms others play on</h2>
       <p>
-        If your game runs on more than one platform, you can let players see that: “62% of plays in Portugal are on iOS”, even to someone on Android. An owner or an admin turns it on in the app's settings, under “What players can do”, with the switch “Players see the platforms”. These counts are only from players who said yes, so name the shares in your question too. <Ref id="public-platforms">One call with the public key</Ref> returns the shares, everywhere and in the player's own country:
+        If your game runs on more than one platform, you can let players see that: “62% of plays in Portugal are on iOS”, even to someone on Android. An owner or an admin turns it on in the app's settings, under “Friends, teams and saves”, with the switch “Players see the platforms”. These counts are only from players who said yes, so name the shares in your question too. <Ref id="public-platforms">One call with the public key</Ref> returns the shares, everywhere and in the player's own country:
       </p>
       <Code what="Your game">{sample("stats", 3)}</Code>
       <p>
@@ -2585,7 +2585,7 @@ const LIMIT_LINES: [string, [string, string][]][] = [
       ["Live secret keys in an app", `${LIMITS.secretKeys}`],
       ["Live public keys in an app", `${LIMITS.publicKeys}`],
       ["Signing keys that work at once in an app", `${SIGNING_KEYS}`],
-      ["Live copy keys in a studio", `${LIMITS.copyKeys}`],
+      ["Live export keys in a studio", `${LIMITS.copyKeys}`],
       ["Webhooks in an app", `${MOST_WEBHOOKS}`],
       ["Test apps", "1 per app. It can use only a part of what your copy may use in a day."],
       ["Websites on one public key", `${jsonOf(s.origins).maxItems}`],
@@ -2600,7 +2600,7 @@ const LIMIT_LINES: [string, [string, string][]][] = [
       ["Reads without a token", `${LIMITS.visitorReadsAMinute} a minute for each visitor, meaning one IP address or one home network`],
       ["Reads with a player token", `${LIMITS.playerReadsAMinute} a minute for each player, ${LIMITS.visitorReadsAMinute} for each IP address or home network, and ${count(LIMITS.playerCallsAMinute)} for all players of one app, counted separately in each part of the world`],
       ["Scores, run codes and tokens that games send", `${LIMITS.playerReadsAMinute} a minute for each player, ${LIMITS.visitorReadsAMinute} for each IP address or home network, and ${count(LIMITS.playerCallsAMinute)} for all players of one app, counted separately in each part of the world`],
-      ["Studio exports with a copy key", `${LIMITS.copiesADay} a day, until midnight UTC`],
+      ["Studio exports with an export key", `${LIMITS.copiesADay} a day, until midnight UTC`],
       ["Calls from a connected coding agent", `${LIMITS.agentCallsAMinute} a minute for each connection`],
       ["Attempts to use a move code", `${LIMITS.moveTriesAMinute} a minute for each app, counted separately in each part of the world`],
       ["Sign-ins with a passkey", `${count(LIMITS.publicReadsAMinute)} a minute for each app, and the same number of calls for passkey options, counted separately in each part of the world`],

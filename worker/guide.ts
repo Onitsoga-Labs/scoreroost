@@ -2452,7 +2452,7 @@ What it does not do
 ${bullets(CANNOT.names)}
 `;
 
-const feedback = `# Messages from players
+const feedback = `# Feedback from players
 
 > ${needLine("feedback")} See the guide \`privacy\`.
 
@@ -2460,7 +2460,7 @@ Players can send you a bug, an idea or another short message from the game. You 
 
 1. Ask the person. A message is free text, so a player can write private things in it, and the studio then holds them.
 2. Build the form with the notice below, and a screen where players see and delete their own messages. Do both before you turn it on.
-3. Turn it on: \`save_setup\` with \`"feedback": true\`, \`POST {api}/v1/setup\` from the server, or “Messages from players” in the app's settings. In the app and through your agent it needs an owner or an admin of the studio.
+3. Turn it on: \`save_setup\` with \`"feedback": true\`, \`POST {api}/v1/setup\` from the server, or “Feedback from players” in the app's settings. In the app and through your agent it needs an owner or an admin of the studio.
 
 \`\`\`json
 { "feedback": true }
@@ -2569,7 +2569,7 @@ An AI model on Cloudflare can look at what players write or upload. It makes mis
 1. Ask the person which checks they want. Each one sends what players wrote or uploaded to Cloudflare.
 2. Add the sentence for the privacy notice, below. Then turn the check on with \`save_setup\` or \`POST {api}/v1/setup\`.
 
-## Messages from players
+## Feedback from players
 
 > ${needLine("feedback_checks")} See the guide \`privacy\`.
 
@@ -5905,7 +5905,7 @@ export const rules = "1"; // A page sends the same value when it asks for a tick
 const TURN = 20_000;
 
 export function room(event, state, now) {
-  // The first word to a room. data is what your server made it with.
+  // The first word to a room. data is what your server made it with. event.kind is the kind of room, for a file that runs several.
   if (event.is === "open") {
     const [first, second] = event.data.players;
     return { state: { players: [first, second], here: [], wins: { [first]: 0, [second]: 0 }, rounds: 0, secret: null, turn: 0, guesses: [], again: [] } };
@@ -6035,7 +6035,7 @@ ${SIGNED}`;
 export const MODULE_ROOMS_SETUP = { module_rooms: [{ key: "guess", title: "Guess a number" }] } as const;
 /** Each event that the function gets: what it also has, and when it comes. The guide and the docs page show the same lines. */
 export const MODULE_ROOM_EVENTS: [is: string, has: string, when: string][] = [
-  ["open", "`data`", "The room is made. `data` is what your server made it with, and `state` is `null`."],
+  ["open", "`kind`, `data`", "The room is made. `kind` is the key of its kind, `data` is what your server made it with, and `state` is `null`. Only this event has the kind, so keep it in `state` if you need it later."],
   ["join", "`who`, `data`", "A player's line is open. `data` is what their ticket has."],
   ["says", "`who`, `what`", "A line sent a message. `what` is its JSON."],
   ["away", "`who`", "The line closed, or the ticket was taken back."],
@@ -6090,7 +6090,7 @@ In a module room, one function of the developer's decides everything that happen
 ${JSON.stringify(MODULE_ROOMS_SETUP)}
 \`\`\`
 
-A kind has \`key\`, \`title\`, \`off\`, \`place\` (\`eu\`, or \`near\`), \`close\` with the codes \`moved\`, \`over\`, \`noisy\` and \`old\`, \`messages\` (of one player in ${MODULE_ROOMS.messages.seconds} seconds, ${MODULE_ROOMS.messages.usual} by default and ${MODULE_ROOMS.messages.most} at most) and \`message_bytes\` (${MODULE_ROOMS.message_bytes} at most). An app has up to ${MODULE_ROOMS.kinds} kinds.
+A kind has \`key\`, \`title\`, \`off\`, \`place\` (\`eu\`, or \`near\`), \`close\` with the codes \`moved\`, \`over\`, \`noisy\` and \`old\`, \`messages\` (of one player in ${MODULE_ROOMS.messages.seconds} seconds, ${MODULE_ROOMS.messages.usual} by default and ${MODULE_ROOMS.messages.most} at most) and \`message_bytes\` (${MODULE_ROOMS.message_bytes} at most). An app has one module and up to ${MODULE_ROOMS.kinds} kinds. The same file runs all of them, and \`open\` tells it the \`kind\`.
 
 ## The function
 
@@ -7058,7 +7058,7 @@ No tool does these. Send the person to the page.
 
 - Invite or remove people and change their roles: People, in the studio.
 - Let an agent in, or make an agent key: Agents.
-- Make a copy key, fetch a copy of everything, hand over or delete the studio: Studio settings.
+- Make an export key, download the export of everything, hand over or delete the studio: Studio settings.
 - Delete an app, or fetch a copy of it: the settings of the app.
 - Everything about one player: Players. What players wrote or built: Feedback, Crashes and Creations. Scores that wait or are marked: the page of the board.
 - Ring a test push on a device: Push.

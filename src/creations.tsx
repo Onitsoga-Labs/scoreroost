@@ -26,7 +26,7 @@ const REASON: Record<CreationReason, string> = { illegal: "Against the law", sex
 const REASONS = Object.keys(REASON) as CreationReason[];
 const LISTS = {
   waiting: { label: "Waiting", none: "Nothing is waiting", says: "Only the maker sees these until you let them show. The oldest is first." },
-  reported: { label: "Reported", none: "Nothing is reported", says: "Players reported these since you last decided. The oldest is first." },
+  reported: { label: "Reported", none: "Nothing is reported", says: "Players reported these since you last decided. Those that are held are here too. The oldest is first." },
   held: { label: "Held", none: "Nothing is held", says: "Enough players reported these, so nobody but the maker sees them until you decide. The oldest is first." },
   shown: { label: "Shown", none: "Nothing is shown yet", says: "Others can open these, but for those with a mark that says why not. The newest is first." },
   down: { label: "Taken down", none: "Nothing is taken down", says: `Only the maker sees these. Each one is deleted ${CREATIONS.down} days after it was taken down. The newest is first.` },
@@ -172,9 +172,9 @@ function Now({ counts, words, show, after }: { counts: CreationCounts; words: bo
         <div><dt>Shown to everyone</dt><dd>{count(counts.shown)}</dd></div>
         {!words && NAMES.filter((name) => many[name] !== undefined).map((name) => <div key={name}><dt>{LISTS[name].label}</dt><dd>{count(many[name]!)}</dd></div>)}
         <div><dt>Oldest one waiting</dt><dd>{counts.oldest_waiting_at === null ? "none" : <When time={counts.oldest_waiting_at} ahead={app.ahead} />}</dd></div>
-        <div><dt>Room used</dt><dd>{counts.room_percent}%</dd></div>
+        <div><dt>Storage used</dt><dd>{counts.room_percent}%</dd></div>
       </dl>
-      {counts.room_percent >= 80 && <p><State is={counts.room_percent >= 100 ? "bad" : "warn"}>{counts.room_percent >= 100 ? "The room is full" : "The room is almost full"}</State> <span className="small">{counts.room_percent >= 100 ? "New and larger creations are refused." : "When it is full, new and larger creations are refused."} An owner or an admin can give it more in the settings.</span></p>}
+      {counts.room_percent >= 80 && <p><State is={counts.room_percent >= 100 ? "bad" : "warn"}>{counts.room_percent >= 100 ? "The storage is full" : "The storage is almost full"}</State> <span className="small">{counts.room_percent >= 100 ? "New and larger creations are refused." : "When it is full, new and larger creations are refused."} An owner or an admin can give it more in the settings.</span></p>}
       {words ? (
         <div className="stack wide">
           <Pick label="Which creations" hideLabel value={asked} onChange={(state) => setQuery({ state }, { replace: true })} options={NAMES.map((value) => ({ value, label: many[value] ? `${LISTS[value].label} ${count(many[value])}` : LISTS[value].label }))} />
@@ -461,7 +461,7 @@ function SettingsForm({ of, live, reload }: { of: CreationsSetup; live: boolean;
       <Field label="Where someone can write to you about a creation" hint="Your game shows it beside the report button." className="mono" type="url" inputMode="url" autoComplete="off" spellCheck={false} disabled={!live} value={contact} wrong={wrongContact(contact)} onChange={setContact} />
       <Num label="Reports that hold a creation" hint={`From ${CREATIONS.hold.least} to ${CREATIONS.hold.most}, each by another player who signed in. It is then out of sight until you decide. After you kept a version, reports no longer hold it.`} least={CREATIONS.hold.least} most={CREATIONS.hold.most} value={reports} onChange={setReports} disabled={!live} />
       <Field label="Tags" hint={`One on each line, as hard: Hard levels. Your game sends the part before the colon. A creation can have up to ${CREATIONS.tags}.`} className="mono" rows={4} disabled={!live} value={tags} wrong={read.wrong} onChange={setTags} />
-      <Num label="Room for all creations, in MB" hint={`From ${CREATIONS.room_mb.least} to ${count(CREATIONS.room_mb.most)}. Guests that your game made can use half of it.`} least={CREATIONS.room_mb.least} most={CREATIONS.room_mb.most} value={room} onChange={setRoom} disabled={!live} />
+      <Num label="Storage for all creations, in MB" hint={`From ${CREATIONS.room_mb.least} to ${count(CREATIONS.room_mb.most)}. Guests that your game made can use half of it.`} least={CREATIONS.room_mb.least} most={CREATIONS.room_mb.most} value={room} onChange={setRoom} disabled={!live} />
       <SaveRow dirty={!same} {...save.button} disabled={!live || wrong}>Save the settings</SaveRow>
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
     </form>

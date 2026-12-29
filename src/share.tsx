@@ -56,7 +56,7 @@ export function Share() {
     );
   return (
     <Page title={`Share ${board.title}`} about="Put the board, its teams or a player’s own progress on your website. Visitors see public or made-up names, and no player IDs." action={<Go to={back} icon="arrow-left">Back to the board</Go>}>
-      {board.page && (
+      {board.page ? (
         <Part sign="browser" title="A page with a link">
           <p className="quiet">Anyone with this link can open the board. It works until you turn “A page with a link” off in the settings of the board.</p>
           <Code what="the link" wrap>{`${location.origin}/b/${app.id}/${board.key}`}</Code>
@@ -66,7 +66,17 @@ export function Share() {
             </a>
           </p>
         </Part>
+      ) : (
+        <Part sign="browser" title="A page with a link">
+          <p className="quiet">This board can have its own page, with a link you can send to anyone. You need no website and no public key for it. It's off now.</p>
+          {app.may.boards && app.may.manage ? (
+            <div><Go to={`${back}/edit`}>Turn it on in the board's settings</Go></div>
+          ) : (
+            <p className="quiet">An owner or an admin of {app.workspace.name} can turn it on.</p>
+          )}
+        </Part>
       )}
+      <h2>Put it on your own website</h2>
       <Loaded from={keys} height="24rem">
         {({ keys }) => {
           const live = keys.filter(({ revoked }) => revoked === null);
@@ -175,7 +185,7 @@ function Lines({ board, keys }: { board: { key: string; title: string; banner: s
 
   return (
     <>
-      <Pick label="Which frame" value={frame} onChange={setFrame} options={FRAMES.filter(({ value }) => value !== "teams" || board.teams)} />
+      <Pick label="What to embed" value={frame} onChange={setFrame} options={FRAMES.filter(({ value }) => value !== "teams" || board.teams)} />
       <div className="share">
         <Stage
           sign="viewer"

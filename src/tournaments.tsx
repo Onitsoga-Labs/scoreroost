@@ -26,7 +26,7 @@ export const whyNoCups = ({ status, for_children, workspace }: App) =>
 
 const SOON = 15_000; // The shortest pause between two reads of an edition that runs.
 const STATE: Record<CupState, { label: string; is: "good" | "wait" | "none" | "bad" }> = {
-  open: { label: "sign-up", is: "wait" },
+  open: { label: "sign-up open", is: "wait" },
   running: { label: "running", is: "good" },
   done: { label: "done", is: "none" },
   cancelled: { label: "cancelled", is: "bad" },
@@ -63,7 +63,7 @@ export function TournamentsPage() {
   return (
     <Page
       title="Tournaments"
-      about={<>Players sign up, play at a set time and win prizes from your game. <a href="/docs/tournaments">How tournaments work</a></>}
+      about={<>Players sign up, play at a set time and win prizes from your game. A tournament can run once, every day or every week. <a href="/docs/tournaments">How tournaments work</a></>}
       action={may && list.length > 0 && list.length < TOURNAMENTS.set_up && <Go to="+new" icon="plus">New tournament</Go>}
     >
       <Loaded from={setup} height="24rem">
@@ -137,7 +137,11 @@ export function nextSignUp({ starts, repeats, sign_up_minutes }: TournamentLine,
   if (editions.filter(({ state }) => state === "running").length >= TOURNAMENTS.open) return "full";
   const first = Date.parse(starts);
   const every = { never: 0, day: 1440, week: 10_080 }[repeats] * 60_000;
-  const start = first > now || !every ? first : first + (Math.floor((now - first) / every) + 1) * every;
+  // A start that had a run gets no second one, also when that run was cancelled before it.
+  const had = new Set(editions.map(({ starts_at }) => Date.parse(starts_at)));
+  let start = first > now || !every ? first : first + (Math.floor((now - first) / every) + 1) * every;
+  if (!every && had.has(start)) return null;
+  while (every && had.has(start)) start += every;
   return start > now ? start - sign_up_minutes * 60_000 : null;
 }
 
@@ -146,7 +150,8 @@ function Lines({ list, all, reload }: { list: TournamentLine[]; all?: Listed[]; 
   const may = mayCups(app);
   const beside = useOnOff("tournaments", reload);
   return (
-    <Part sign="appSettings" title="Set up">
+    <Part sign="appSettings" title="Your tournaments">
+      <p className="quiet">Each one opens its own sign-up at the times you set. Its runs are listed above.</p>
       <ul className="holds">{list.map((one) => <Line key={one.key} one={one} editions={all?.find(({ tournament }) => tournament === one.key)?.editions} beside={may ? beside(one) : undefined} />)}</ul>
       <Need of="tournaments" />
       <CheckFirst of="tournaments" />
@@ -222,7 +227,7 @@ export function EditionPage() {
   const pages = usePaged<Read, CupEntrant, HTMLTableSectionElement>((from) => `${path}${from ? `?from=${from}` : ""}`, ({ players_list }) => players_list ?? [], (one) => one.player ?? one.handle, every);
   const state = pages.first.data?.state;
   useEffect(() => setEvery(state === "running" ? SOON : state === "open" ? 60_000 : undefined), [state]);
-  const goods = useData<Goods>(`${at}/setup`); // For the names of the fee and the prizes.
+  const goods = useData<Rewards>(`${at}/setup`); // For the names of the fee and the prizes, and whether the tournament repeats.
   const [stopping, setStopping] = useState(false);
   const [leaving, setLeaving] = useState<CupEntrant>();
   const stop = useAct(async () => {
@@ -230,7 +235,7 @@ export function EditionPage() {
     await pages.again();
     setStopping(false);
     return given_back;
-  }, (given_back) => (given_back ? `The tournament is cancelled. ${count(given_back)} ${given_back === 1 ? "player gets" : "players get"} the fee back.` : "The tournament is cancelled."));
+  }, (given_back) => (given_back ? `This run is cancelled. ${count(given_back)} ${given_back === 1 ? "player gets" : "players get"} the fee back.` : "This run is cancelled."));
   const remove = useAct(async ({ player, label }: CupEntrant) => {
     await api(`${path}/remove`, { method: "POST", body: { player } });
     await pages.again();
@@ -242,6 +247,7 @@ export function EditionPage() {
       <Loaded from={pages.first} height="32rem">
         {(cup) => {
           const goes = cup.state === "open" || cup.state === "running";
+          const later = goods.data?.tournaments.some(({ key, repeats, off }) => key === cup.tournament && repeats !== "never" && !off);
           return (
             <>
               <About cup={cup} goods={goods} />
@@ -250,10 +256,11 @@ export function EditionPage() {
               <Entrants cup={cup} list={pages.list(cup as Read)} rows={pages.rows} onRemove={goes && app.may.clear ? setLeaving : undefined} />
               {pages.foot(cup as Read)}
               {cup.prizes.length > 0 && <Prizes cup={cup} goods={goods} />}
-              {goes && app.may.clear && <div><Button kind="danger" icon={SIGN.stop} onClick={() => setStopping(true)}>Cancel the tournament</Button></div>}
+              {goes && app.may.clear && <div><Button kind="danger" icon={SIGN.stop} onClick={() => setStopping(true)}>Cancel this run</Button></div>}
               {stopping && (
-                <Ask title="Cancel this tournament?" yes="Cancel the tournament" busy={stop.busy} problem={stop.problem} onYes={stop.act} onNo={() => (setStopping(false), stop.clear())}>
-                  <p>It ends now, for all {count(cup.players)} players, and nobody gets a prize. {cup.fee && "The fees go back. "}You can't undo it.</p>
+                <Ask title={`Cancel the run of ${clockWords(cup.starts_at)}?`} yes="Cancel this run" busy={stop.busy} problem={stop.problem} onYes={stop.act} onNo={() => (setStopping(false), stop.clear())}>
+                  <p>{cup.players ? `It ends now for ${cup.players === 1 ? "its 1 player" : `all ${count(cup.players)} players`}, and nobody gets a prize. ` : "It ends now. Nobody has signed up. "}{cup.fee && cup.players ? "The fees go back. " : ""}You can't undo it.</p>
+                  {later && <p>Later runs still go ahead. To stop those too, turn the tournament off on the Tournaments page.</p>}
                 </Ask>
               )}
               {leaving && (

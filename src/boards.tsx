@@ -1,8 +1,8 @@
 import { type FormEvent, Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
-import type { BoardInput, BoardLine, Buckets, Found, Periods, PlaceLine, Rewards, Saved, Top } from "../worker/contract";
+import type { BoardInput, BoardLine, Buckets, Found, LadderLine, Periods, PlaceLine, Rewards, Saved, Top } from "../worker/contract";
 import { iconPath } from "../worker/looks";
-import { KEEP_PERIODS, PROOFS, SEASON_DAYS, UNUSUAL } from "../worker/numbers";
+import { BOARDS, KEEP_PERIODS, PROOFS, SEASON_DAYS, UNUSUAL } from "../worker/numbers";
 import { DAY, MOST as FAR, dateOf, hasPeriods, isDay, windowOf } from "../worker/app-object/day";
 import { formatScore, nth } from "../worker/app-object/format";
 import { beginOf, endOf, startOf } from "../worker/app-object/period";
@@ -33,7 +33,7 @@ import { WaitingScores } from "./waiting";
 const KEEPS = { first: "the first try", best: "the best score", latest: "the latest result", total: "the total of all results" };
 /** What a board keeps, in half a sentence. */
 const keeps = ({ mode, period, one_period }: BoardLine) => (one_period ? `${KEEPS[mode]}, one entry in all` : `${KEEPS[mode]} ${EACH[period]}`);
-const EACH = { all: "for all time", day: "for each day", week: "for each week", month: "for each month", season: "for each season", once: "of one event", last_24_hours: "of the last 24 hours", last_7_days: "of the last 7 days" };
+const EACH = { all: "for all time", day: "for each day", week: "for each week", month: "for each month", season: "for each season", once: "between its two dates", last_24_hours: "of the last 24 hours", last_7_days: "of the last 7 days" };
 
 const MANY = 40; // Eggs on a wire of the list.
 /** The period of a read. On a board with one entry for each player, a person who played yesterday is still in the game today. */
@@ -46,7 +46,7 @@ export function Boards() {
   return (
     <Page
       title="Boards"
-      about={app.boards.some(({ archived }) => !archived) && `Each wire is a board, and each egg is a player on it now, with the best on the right. A wire shows the first ${MANY}.`}
+      about={app.boards.length > 0 && `Each board ranks your players by one rule, such as the best score of the week. You have ${count(app.boards.length)} of up to ${BOARDS}. The best player is on the right, and a picture shows the first ${MANY}.`}
       action={app.boards.length > 0 && may.boards && <Go to="+new" kind="main" icon="plus">New board</Go>}
     >
       {app.boards.length ? (
@@ -55,7 +55,7 @@ export function Boards() {
         </ul>
       ) : (
         <Empty sign="board" title="No board yet">
-          <p className="quiet">A board is one list of places. One event can update up to 10 boards at once.</p>
+          <p className="quiet">A board is a leaderboard: it ranks your players by one rule, such as the best score of the week. An app can have up to {BOARDS}, and one event can update 10 of them at once.</p>
           {may.boards && <Go to="+new" kind="main" icon="plus">New board</Go>}
         </Empty>
       )}
@@ -321,13 +321,13 @@ function BoardForm({ old }: { old?: BoardLine }) {
                 ] as const).filter(({ value }) => !moves || staysOnMoving(value))}
               />
               <Pick label="Which score is better" value={draft.order} onChange={(order) => set({ order })} options={[{ value: "high", label: "More" }, { value: "low", label: "Less" }]} />
-              <Pick label="What time the list covers" hint={once ? "An event runs one time. Its list stays when it is over." : timed ? "Each period starts at midnight UTC, and a week starts on Monday." : moves ? "Old scores leave as time passes. The board keeps the best score or the total." : undefined} value={draft.period} onChange={(period) => set({ period, ...(windowOf({ period }) && !staysOnMoving(draft.mode) && { mode: "best" }) })} options={[{ value: "all", label: "All time" }, { value: "day", label: "Each day" }, { value: "week", label: "Each week" }, { value: "month", label: "Each month" }, { value: "season", label: "Each season" }, { value: "once", label: "One event" }, { value: "last_24_hours", label: "Last 24 hours" }, { value: "last_7_days", label: "Last 7 days" }]} />
+              <Pick label="What time the list covers" hint={once ? "The board runs once, between two dates that you set. You can still read it after it ends." : timed ? "Each period starts at midnight UTC, and a week starts on Monday." : moves ? "Old scores leave as time passes. The board keeps the best score or the total." : undefined} value={draft.period} onChange={(period) => set({ period, ...(windowOf({ period }) && !staysOnMoving(draft.mode) && { mode: "best" }) })} options={[{ value: "all", label: "All time" }, { value: "day", label: "Each day" }, { value: "week", label: "Each week" }, { value: "month", label: "Each month" }, { value: "season", label: "Each season" }, { value: "once", label: "Fixed dates" }, { value: "last_24_hours", label: "Last 24 hours" }, { value: "last_7_days", label: "Last 7 days" }]} />
               {draft.period === "all" && mark && <Check label="A list for each creation" about="For levels that players build. Each one has a list of its own, and your code names it with each score. An app can have 3 such boards." checked={lists} onChange={(creations) => set({ creations })} />}
               {once && (
                 <>
-                  <Moment label="The event starts, in UTC" value={draft.starts} onChange={(starts) => set({ starts })} />
-                  <Moment label="The event ends, in UTC" value={draft.ends} onChange={(ends) => set({ ends })} />
-                  {from1 && until1 && wrongOnce && <Wrong>{from1 < until1 ? `An event lasts ${SEASON_DAYS.most} days at most.` : "The end must be after the start."}</Wrong>}
+                  <Moment label="The board starts, in UTC" value={draft.starts} onChange={(starts) => set({ starts })} />
+                  <Moment label="The board ends, in UTC" value={draft.ends} onChange={(ends) => set({ ends })} />
+                  {from1 && until1 && wrongOnce && <Wrong>{from1 < until1 ? `A board with fixed dates runs for up to ${SEASON_DAYS.most} days.` : "The end must be after the start."}</Wrong>}
                 </>
               )}
               {season && (
@@ -351,7 +351,7 @@ function BoardForm({ old }: { old?: BoardLine }) {
               {game && (
                 <div className="stack under apart">
                   <Num label={best === "most" ? "Highest possible score" : "Lowest possible score"} hint={`This board needs it. We refuse a score ${best === "most" ? "above" : "below"} it.`} least={-FAR} most={FAR} value={draft[best]} onChange={(end) => set({ [best]: end })} />
-                  <Num label="Shortest run, in seconds" hint="This board needs it. The game asks for a run code at the start, and we refuse a score that comes sooner than this." least={1} most={86_400} value={draft.least_seconds} onChange={(least_seconds) => set({ least_seconds })} />
+                  <Num label="Shortest possible round, in seconds" hint="This board needs it. The game asks for a run code when a round starts, and we refuse a score that comes sooner than this." least={1} most={86_400} value={draft.least_seconds} onChange={(least_seconds) => set({ least_seconds })} />
                   <Check label="Scores need a signature" about="Stops edited requests. Somebody who takes your game apart can still find the key." checked={!!draft.signed} onChange={(signed) => set({ signed })} />
                   {draft.signed && !old?.signed && <p className="quiet small">The signing key is under “Keys and webhooks”. If there is none yet, this save makes one. Release the build that signs first: a build that doesn't can't send scores here any more.</p>}
                   {!lists && <Check label="Scores wait for your server" about={`A score counts only after your server says yes. Without an answer it's deleted after ${PROOFS.days} days.`} checked={!!draft.proof} disabled={!!app.for_children && !draft.proof} onChange={(proof) => set({ proof })} />}
@@ -363,12 +363,17 @@ function BoardForm({ old }: { old?: BoardLine }) {
             </fieldset>
           )}
           <fieldset className="field">
-            <legend>{old ? "Open or closed" : "Who can read it"}</legend>
-                        <Check label="Public" about="Anyone with a public key of this app can read its scores and the small values that you send with them. They see public or made-up names, and no player IDs." checked={!!draft.public} onChange={(open) => set({ public: open, page: open && !!draft.page })} />
+            <legend>Who can read it</legend>
+            <Check label="Public" about="Anyone with a public key of this app can read its scores and the small values that you send with them. They see public or made-up names, and no player IDs." checked={!!draft.public} onChange={(open) => set({ public: open, page: open && !!draft.page })} />
             {draft.public && <Need of="boards" />}
             {draft.public && !lists && (app.may.manage || old?.page) && <Check label="A page with a link" about="The board gets a page with the name and logo of your app. Anyone with the link can open it. Only the owner and admins can turn it on." checked={!!draft.page} onChange={(page) => set({ page })} />}
-            {old && <Check label="Archived" about={moves ? "It takes no new results, so its list becomes empty as time passes. You can open it again." : "It takes no new results. Its list can still be read, and you can open it again."} checked={!!draft.archived} onChange={(archived) => set({ archived })} />}
           </fieldset>
+          {old && (
+            <fieldset className="field">
+              <legend>New scores</legend>
+              <Check label="Archived" about={moves ? "It takes no new results, so its list becomes empty as time passes. You can open it again." : "It takes no new results. Its list can still be read, and you can open it again."} checked={!!draft.archived} onChange={(archived) => set({ archived })} />
+            </fieldset>
+          )}
           <div>
             <More title="Description, icon and banner" start={false}>
               <div className="stack" onChange={(e) => (e.target as Partial<HTMLInputElement>).type === "file" && setChosen(true)}>{looks.fields}</div>
@@ -386,14 +391,15 @@ function BoardForm({ old }: { old?: BoardLine }) {
                 <fieldset className="field">
                   <legend>More</legend>
                   {timed && !once && draft.mode !== "total" && <Check label="One entry for each player on the whole board" about="A new entry replaces the last one, whatever its day. For days in a row." checked={draft.one_period} onChange={(one_period) => set({ one_period })} />}
-                  {takesTeams(draft) && !lists && (!game || draft.teams) && <Check label="Rank teams too" about="Teams get a list of their own beside the players. Turn teams on in the settings of the app first." checked={!!draft.teams} onChange={(teams) => set({ teams })} />}
-                  {!lists && <Check label="Rank each segment by itself too" about="A segment is a group that a result names, such as a country." checked={draft.segment} onChange={(segment) => set({ segment })} />}
+                  {takesTeams(draft) && !lists && (!game || draft.teams) && <Check label="Rank teams too" about={`Teams get their own ranking. A team's score is ${draft.mode === "total" ? "the sum of what its members add" : "the best one of any member"}.`} checked={!!draft.teams} onChange={(teams) => set({ teams })} />}
+                  {takesTeams(draft) && !lists && !!draft.teams && <p className="quiet small">Teams must be on in the <Link to={`/app/${app.id}/settings/players#teams`}>settings of the app</Link>.</p>}
+                  {!lists && <Check label="Rank by country or another group too" about="Send the group with the score as “segment”, such as DE. Each group gets its own ranking beside the full one. These aren't the segments under Players, or the groups that players choose in the settings." checked={draft.segment} onChange={(segment) => set({ segment })} />}
                   <Check label="Show how many players have each score" about="For a small range of scores, such as 1 to 100. From 10,000 up, scores with the same first 3 digits count together." checked={draft.buckets} onChange={(buckets) => set({ buckets })} />
                 </fieldset>
               </More>
             )}
             <ShownFields shown={draft.shown} onChange={(shown) => set({ shown })} />
-            {pays(draft) && <PrizeFields wrong={wrongPrizes} prizes={draft.prizes} period={once ? "event" : (draft.period as "day" | "week" | "month" | "season")} onChange={(prizes) => set({ prizes })} />}
+            {pays(draft) && <PrizeFields wrong={wrongPrizes} prizes={draft.prizes} period={once ? "board" : (draft.period as "day" | "week" | "month" | "season")} onChange={(prizes) => set({ prizes })} />}
             {startsAgain(draft) && (
               <More title={`Old ${period}s`} wrong={wrongKeep} start={draft.keep_periods !== null}>
                 <Check label={`Delete old ${period}s`} about={`Without this, every ${period} is kept. Deleted results are gone for good.${app.may.manage ? "" : " Only an owner or an admin can change it."}`} checked={draft.keep_periods !== null} disabled={!app.may.manage} onChange={(on) => set({ keep_periods: on ? String(KEEP_PERIODS.usual) : null })} />
@@ -406,16 +412,17 @@ function BoardForm({ old }: { old?: BoardLine }) {
             )}
             <More title="Limits and fair play" wrong={wrongFrom || wrongFair} start={!!old && !!(from || draft[best === "most" ? "least" : "most"] || draft.most_each_second || draft.unusual !== null || (!game && (draft[best] || draft.run_code)))}>
               <p className="hint">{game ? "These are off until you set them." : "All of it is off until you set it."} You can change it at any time.</p>
-              <Field label={draft.order === "high" ? "Lowest score that gets a place" : "Highest score that gets a place"} hint="Leave it empty to rank everyone." className="mono" value={draft.list_from} wrong={wrongFrom ? "Write a whole number with digits only, such as 1500." : undefined} inputMode="numeric" autoComplete="off" onChange={(list_from) => set({ list_from })} />
+              <Field label={draft.order === "high" ? "Lowest score that gets a place" : "Highest score that gets a place"} hint="Other scores are kept, but get no rank. Leave it empty to rank everyone." className="mono" value={draft.list_from} wrong={wrongFrom ? "Write a whole number with digits only, such as 1500." : undefined} inputMode="numeric" autoComplete="off" onChange={(list_from) => set({ list_from })} />
               <div className="pair">
-                {!(game && best === "least") && <Num label="Lowest score that counts" optional least={-FAR} most={FAR} value={draft.least} onChange={(least) => set({ least })} />}
-                {!(game && best === "most") && <Num label="Highest score that counts" optional least={-FAR} most={FAR} value={draft.most} onChange={(most) => set({ most })} />}
+                {!(game && best === "least") && <Num label="Refuse scores below" optional least={-FAR} most={FAR} value={draft.least} onChange={(least) => set({ least })} />}
+                {!(game && best === "most") && <Num label="Refuse scores above" optional least={-FAR} most={FAR} value={draft.most} onChange={(most) => set({ most })} />}
               </div>
-              {!game && <Check label="Each result needs a run code" about="Your server asks for a code when a player starts, and sends it with the score. A code works once, for 24 hours." checked={!!draft.run_code} onChange={(run_code) => set({ run_code })} />}
+              <p className="hint">A refused score doesn't count on this board. Use this for scores that can't happen in your game.</p>
+              {!game && <Check label="Each score needs a run code" about="Your server asks for one with POST /v1/runs when a round starts, and sends it with the score as “run”. A code works once, for 24 hours." checked={!!draft.run_code} onChange={(run_code) => set({ run_code })} />}
               {needsCode(draft) && (
                 <div className="pair">
-                  {!game && <Num label="Shortest run, in seconds" optional least={1} most={86_400} value={draft.least_seconds} onChange={(least_seconds) => set({ least_seconds })} />}
-                  <Num label="Most score for each second" optional least={1} most={FAR} value={draft.most_each_second} onChange={(most_each_second) => set({ most_each_second })} />
+                  {!game && <Num label="Shortest possible round, in seconds" optional least={1} most={86_400} value={draft.least_seconds} onChange={(least_seconds) => set({ least_seconds })} />}
+                  <Num label="Highest possible score per second" hint="We refuse a score that rose faster than this." optional least={1} most={FAR} value={draft.most_each_second} onChange={(most_each_second) => set({ most_each_second })} />
                 </div>
               )}
               {!lists && <Check label="Mark unusual scores" about="A score far better than usual gets a mark, and you decide what to do. It still counts, and we don't tell the player." checked={draft.unusual !== null} disabled={!!app.for_children && draft.unusual === null} onChange={(on) => set({ unusual: on ? String(UNUSUAL.usual) : null })} />}
@@ -433,7 +440,7 @@ function BoardForm({ old }: { old?: BoardLine }) {
         <aside className="does">
           {open && <Trial moves={moves} mode={draft.mode} order={draft.order} shown={draft.shown} next={timed && !once && !(draft.one_period && draft.mode !== "total") ? names[draft.period as keyof typeof names] : undefined} />}
           {barred && <p className="quiet small">Only an owner or an admin of {app.workspace.name} can change this board.</p>}
-          {open && once && !(from1 && until1) && <p className="quiet small">An event needs a start and an end.</p>}
+          {open && once && !(from1 && until1) && <p className="quiet small">A board with fixed dates needs a start and an end.</p>}
           {wrongGame && <p className="quiet small">Under “Who sends the scores”, two numbers are needed first.</p>}
           {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
           {old ? <SaveRow dirty={dirty} {...save.button} disabled={stops}>Save the board</SaveRow> : <div className="save-row"><Button type="submit" kind="main" {...save.button} disabled={stops}>Make the board</Button></div>}
@@ -548,12 +555,12 @@ function wrongPrize(prizes: PrizeDraft[], i: number) {
   return wrongNumber(to, 1, 100) ?? (i && Number(to) <= Number(prizes[i - 1]!.to) ? "Use a higher place than the prize before." : undefined);
 }
 
-function PrizeFields({ prizes, period, wrong, onChange }: { wrong: boolean; prizes: PrizeDraft[]; period: "day" | "week" | "month" | "season" | "event"; onChange: (prizes: PrizeDraft[]) => void }) {
+function PrizeFields({ prizes, period, wrong, onChange }: { wrong: boolean; prizes: PrizeDraft[]; period: "day" | "week" | "month" | "season" | "board"; onChange: (prizes: PrizeDraft[]) => void }) {
   const { at } = useApp();
   const setup = useData<Rewards>(`${at}/setup`);
   const change = (at: number, part: Partial<PrizeDraft>) => onChange(prizes.map((one, i) => (i === at ? { ...one, ...part } : one)));
   return (
-    <More title={`Prizes when ${period === "event" ? "an" : "a"} ${period} ends`} wrong={wrong} start={prizes.length > 0}>
+    <More title={`Prizes when ${period === "board" ? "the" : "a"} ${period} ends`} wrong={wrong} start={prizes.length > 0}>
         <Loaded from={setup} height="6rem">
           {(goods) => {
             const [first] = kindsIn(goods, ["currency", "item"], true);
@@ -561,7 +568,7 @@ function PrizeFields({ prizes, period, wrong, onChange }: { wrong: boolean; priz
             const last = prizes.at(-1);
             return (
               <div className="stack">
-                <p className="hint">The top places get points or an item, once, when the {period} is over.</p>
+                <p className="hint">The top places get points or an item, once, when the {period} {period === "board" ? "ends" : "is over"}.</p>
                 {prizes.map((prize, i) => (
                   <div key={keyOf(prize)} className="stack group" role="group" aria-label={`Prize ${i + 1}`}>
                     <Num label="Up to place" hint={i ? `From place ${Number(prizes[i - 1]!.to) + 1 || "?"}.` : "From place 1."} least={1} most={100} value={prize.to} onChange={(to) => change(i, { to })} />
@@ -643,7 +650,7 @@ const VIEWS: View[] = [
 ];
 
 export function BoardPage() {
-  const { app } = useApp();
+  const { app, at } = useApp();
   const { board: key } = useParams();
   const { hash } = useLocation();
   const [query] = useSearchParams();
@@ -652,7 +659,10 @@ export function BoardPage() {
   const [turn, setTurn] = useState(0); // A yes can mark a score, and then the list of marks is read again.
   const { may } = app;
   const board = app.boards.find((one) => one.key === key);
+  // Only such a board can show the ratings of a ladder. Undefined while that is not known.
+  const setup = useData<Rewards>(board?.mode === "latest" ? `${at}/setup` : null);
   if (!board) return <NoBoard />;
+  const ladder = board.mode !== "latest" ? null : setup.data && (setup.data.ladders.find((one) => one.board === board.key) ?? null);
   const change = may.boards && (!board.unchecked || may.manage);
   const waiting = board.unchecked && !board.archived; // Another board may open here, and the count of the last one stays in `waits`.
   const there: Record<string, boolean | undefined> = { "": true, rules: true, teams: board.teams, spread: board.buckets, past: hasPeriods(board) && board.period !== "once", waiting: waiting && (board.proof || waits.of > 0), unusual: !!board.unusual };
@@ -682,6 +692,12 @@ export function BoardPage() {
           <p>This board is archived. It takes no new results, {windowOf(board) ? "so its list becomes empty as time passes" : "and its list can still be read"}.{board.proof && " Scores that wait for your server can't be answered while it's closed."}{change && <> <Link to="edit">Open it again</Link></>}</p>
         </div>
       )}
+      {ladder && (
+        <div className="note">
+          <Icon name={SIGN.ladder} />
+          <p>This board shows the ratings of the ladder {ladder.title}. Only results of matches change it. <Link to={`/app/${app.id}/rooms/+ladders#ladder-${ladder.key}`}>Open the ladder</Link></p>
+        </div>
+      )}
       {board.unchecked && (
         <div className="note">
           <Icon name="warning-circle" />
@@ -697,7 +713,7 @@ export function BoardPage() {
       <div className="viewed">
         <ViewLinks label="About this board" views={views} now={view} to={to} of={{ waiting: waits.of || undefined, unusual: marked || undefined }} />
         <div className="view">
-          {view !== "waiting" && view !== "unusual" && view !== "rules" && (board.creations ? <PlacesOfCreation key={board.key} board={board} view={view} back={to("")} /> : <Places key={board.key} board={board} view={view} back={to("")} />)}
+          {view !== "waiting" && view !== "unusual" && view !== "rules" && (board.creations ? <PlacesOfCreation key={board.key} board={board} view={view} back={to("")} /> : <Places key={board.key} board={board} view={view} back={to("")} ladder={ladder} />)}
           {/* These two are there from the start, because the numbers beside their links come from them. */}
           {waiting && <div hidden={view !== "waiting"}><div className="view"><WaitingScores key={`waiting ${board.key}`} board={board} named={(period) => named(board, period)} onCount={setWaits} onMark={() => setTurn((n) => n + 1)} /></div></div>}
           {!!board.unusual && <div hidden={view !== "unusual"}><div className="view"><UnusualScores key={`unusual ${board.key} ${turn}`} board={board} named={(period) => named(board, period)} onCount={setMarked} /></div></div>}
@@ -798,7 +814,7 @@ function PlacesOfCreation({ board, view, back }: InView) {
   );
 }
 
-function Places({ board, view, back, creation }: InView & { creation?: string }) {
+function Places({ board, view, back, creation, ladder }: InView & { creation?: string; ladder?: LadderLine | null }) {
   const { app, at } = useApp();
   const now = Date.now() + (app.ahead ?? 0); // A test app has a clock of its own.
   const present = periodAt(board, now);
@@ -903,7 +919,7 @@ function Places({ board, view, back, creation }: InView & { creation?: string })
   if (view)
     return (
       <div className="view" key={view}>
-        {view !== "past" && which && <div className="row which">{which}{segment && view === "spread" && <span className="quiet small">Only the segment <span className="mono">{segment}</span></span>}</div>}
+        {view !== "past" && which && <div className="row which">{which}{segment && view === "spread" && <span className="quiet small">Only the group <span className="mono">{segment}</span></span>}</div>}
         {view === "teams" && <TeamsOfBoard key={period} board={board} base={base} period={period} />}
         {view === "spread" && <Spread base={base} query={query} step={board.order === "high" ? -1 : 1} shown={board.shown} every={closed ? undefined : 30_000} />}
         {view === "past" && <Past board={board} base={base} before={present} open={day} onOpen={(period) => (open(period), (opened.current = true), go(back, { state: { view: true } }))} />}
@@ -925,7 +941,7 @@ function Places({ board, view, back, creation }: InView & { creation?: string })
         segment={
           board.segment && (
             <form className="segment" onSubmit={(e) => (e.preventDefault(), wrongSegment || setSegment(typed))}>
-              <Field label="Segment" className="mono" placeholder="everyone" autoComplete="off" spellCheck={false} value={typed} wrong={wrongSegment ? "Letters, numbers, _ and - only." : undefined} onChange={setTyped} onBlur={() => wrongSegment || setSegment(typed)} />
+              <Field label="Only one group" hint={<>The <code>segment</code> sent with the scores, such as DE. Leave it empty to see everyone.</>} className="mono" autoComplete="off" spellCheck={false} value={typed} wrong={wrongSegment ? "Letters, numbers, _ and - only." : undefined} onChange={setTyped} onBlur={() => wrongSegment || setSegment(typed)} />
             </form>
           )
         }
@@ -942,11 +958,15 @@ function Places({ board, view, back, creation }: InView & { creation?: string })
                 <p className="quiet">The list fills when your server says yes to a score that your game sent.</p>
               ) : board.unchecked ? (
                 <p className="quiet">The list fills as your game sends scores with a <Link to={`/app/${app.id}/keys/public`}>public key</Link>.</p>
+              ) : ladder ? (
+                <p className="quiet">The list fills when a match of the ladder {ladder.title} ends with a result. Your server can't send scores here.</p>
               ) : (
-                <>
-                  <p className="quiet">The list fills as your server sends results. This call sends one, and it counts.</p>
-                  <Sample board={board} />
-                </>
+                (ladder === null || board.mode !== "latest") && (
+                  <>
+                    <p className="quiet">The list fills as your server sends results. This call sends one, and it counts.</p>
+                    <Sample board={board} />
+                  </>
+                )
               )}
             </Empty>
           ) : (

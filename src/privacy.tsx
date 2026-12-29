@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { listed } from "../worker/app-object/format";
-import { childrenInWords, featureWords } from "../worker/children";
+import { featureWords, notForChildren } from "../worker/children";
 import { FEATURES, type Feature, NEED_WORDS, lineOf, needsOf, onIn } from "../worker/consent";
 import type { CreationCounts, ProfilePage, ProfileWords, Rewards, SignInWays, SteamSync } from "../worker/contract";
 import { QUIET_PLAYER_DAYS, TIMES, type Time, TIME_NAMES } from "../worker/end-dates";
@@ -9,6 +9,7 @@ import { PROOFS } from "../worker/numbers";
 import { CHECK_FIRST, STORES_CHANGE, STORE_RULES } from "../worker/store-rules";
 import { Words, useApp } from "./app";
 import { type Problem, api, useAct, useData } from "./api";
+import { addressOf, placeOf } from "./features";
 import { readyText, wrongNotice } from "./notice";
 import { FOR_CHILDREN, NOTHING, asSaid, isSaid } from "./profile";
 import { SIGN } from "./signs";
@@ -56,7 +57,9 @@ export const CheckFirst = ({ of }: { of: keyof typeof CHECK_FIRST }) => {
 
 /** One line of the list of what is on. It opens to the reason and to what to do. */
 const Line = ({ of }: { of: Feature }) => {
+  const { app } = useApp();
   const { name, needs, why } = lineOf(of);
+  const at = placeOf(of);
   return (
     <li>
       <details>
@@ -66,6 +69,7 @@ const Line = ({ of }: { of: Feature }) => {
         </summary>
         <p className="small"><Words>{why}</Words></p>
         <Todo of={of} />
+        {at && <p className="small"><Link to={addressOf(at, app)}>Open its settings<span className="sr">: {name}</span></Link></p>}
       </details>
     </li>
   );
@@ -194,7 +198,10 @@ function ForChildren() {
             {save.problem && <Wrong>{stops ? `First turn off ${featureWords(stops).replace(/ or (?=[^,]*$)/, " and ")}.` : save.problem.message}</Wrong>}
             {(said !== now || save.busy) && <SaveRow dirty={said !== now} {...save.button} disabled={!live} onUndo={() => (setSaid(now), save.clear())}>Save the answer</SaveRow>}
           </form>
-          <Fold title="What an app for children can't use" open={said === "yes" && now !== "yes"}><p className="quiet small">{childrenInWords()}</p></Fold>
+          <Fold title="What an app for children can't use" open={said === "yes" && now !== "yes"}>
+            <p className="quiet small">If one of these is on, turn it off before you answer yes. We name what is still on when you save.</p>
+            <ul className="dots small quiet">{notForChildren.map((one) => <li key={one}>{one[0]!.toUpperCase() + one.slice(1)}</li>)}</ul>
+          </Fold>
           {page.problem && <Trouble problem={page.problem} retry={page.reload} />}
           {left && (
             <p className="small">
@@ -213,7 +220,7 @@ function ForChildren() {
 
 const TIME_WORDS: Record<Time, { label: string; hint: string; goes: (days: number) => string }> = {
   quiet_days: { label: "Inactive players, in days", hint: "Without a sign of the player, such as an event, a save or a message, for this long, a player is deleted with all their data. A guest never stays longer.", goes: (days) => `Every player who was away for more than ${days} days goes, with all their results.` },
-  feedback_days: { label: "Messages from players, in days", hint: "Counted from the day a message was sent.", goes: (days) => `Every message older than ${days} days goes.` },
+  feedback_days: { label: "Feedback from players, in days", hint: "Counted from the day it was sent.", goes: (days) => `All feedback older than ${days} days goes.` },
   ledger_days: { label: "History of points and items, in days", hint: "The lines that explain a balance, and how a player got their items. Balances and items stay.", goes: (days) => `The history of points and items before the last ${days} days goes. Balances and items stay.` },
   log_days: { label: "Events in the log, in days", hint: "What an event counted stays.", goes: (days) => `Events older than ${days} ${days === 1 ? "day" : "days"} leave the log. What they counted stays.` },
 };
@@ -241,7 +248,8 @@ function Times({ setup, reload }: { setup: Rewards; reload: () => Promise<void> 
     <Part sign="clock" title="How long data stays">
       <dl className="asks">
         <div><dt>Inactive players</dt><dd>{inDays(setup.quiet_days)}</dd></div>
-        <div><dt>Messages</dt><dd>{inDays(setup.feedback_days)}</dd></div>
+        <div><dt>Inactive guests</dt><dd>{inDays(Math.min(setup.guest_days, setup.quiet_days))} <Link to={`/app/${app.id}/settings/names`} state={{ view: true }}>Change it<span className="sr">: inactive guests</span></Link></dd></div>
+        <div><dt>Feedback</dt><dd>{inDays(setup.feedback_days)}</dd></div>
         <div><dt>History of points and items</dt><dd>{inDays(setup.ledger_days)}</dd></div>
         <div><dt>Events in the log</dt><dd>{inDays(setup.log_days)}</dd></div>
       </dl>

@@ -10,10 +10,11 @@ const view = (at: string, label: string, sign: Thing, also: string): View => ({ 
 export const APP_VIEWS = {
   settings: [
     view("", "General", "app", "name rename logo banner id test app"),
-    view("profile", "Public profile", "profile", "public page directory screenshots categories platforms store links"),
+    view("features", "All features", "appSettings", "features list what is on off turn on enable switches"),
+    view("profile", "Game profile", "profile", "public profile public page game list directory screenshots categories platforms store links"),
     view("names", "Names and guests", "player", "nickname username blocked words quiet guests"),
-    view("players", "What players can do", "players", "scores without a server friends online status feedback saves messages switches"),
-    view("social", "Invites and groups", "invite", "invite links groups cards recent players"),
+    view("players", "Friends, teams and saves", "players", "what players can do scores without a server friends online status teams saves feedback switches platforms unique visitors other games"),
+    view("social", "Invites, groups and cards", "invite", "invite links groups player cards recent players"),
     view("accounts", "Player accounts", "signIn", "sign-in page login email code google apple redirect return address"),
     view("steam", "Steam", "steam", "steamworks sync scores achievements"),
     view("checks", "AI checks", "check", "moderation names pictures texts wording"),
@@ -34,7 +35,7 @@ export const APP_VIEWS = {
   analytics: [
     view("", "At a glance", "stats", "active new returning"),
     view("coming-back", "Coming back", "players", "retention new returning"),
-    view("actions", "What players do", "event", "actions goals funnel stop quit"),
+    view("actions", "Actions and goals", "event", "what players do actions goals funnel stop quit"),
     view("opens", "Opens", "browser", "how often opened unique visitors countries platforms code"),
     view("online", "Online now", "online", "online status"),
   ],
@@ -48,7 +49,7 @@ export const APP_VIEWS = {
     view("", "Matches", "room", "live now last 7 days"),
     view("+kinds", "Room kinds", "appSettings", "referee players"),
     view("+ladders", "Ladders", "ladder", "rating elo"),
-    view("+module", "Your module", "rulesModule", "javascript rules file module rooms"),
+    view("+module", "Your module", "rulesModule", "javascript rules file module rooms kinds"),
   ],
   purchases: [
     view("", "Purchases", "purchase", "last bought refunded"),
@@ -61,7 +62,7 @@ export const APP_VIEWS = {
     view("+settings", "Settings", "appSettings", "on off languages"),
   ],
   push: [
-    view("", "Last 30 days", "stats", "rang sent failed"),
+    view("", "Overview", "stats", "last 30 days rang sent failed"),
     view("test", "Try it", "testApp", "ring your own device"),
     view("settings", "Settings", "appSettings", "on off quiet hours"),
   ],
@@ -78,7 +79,7 @@ export const STUDIO_VIEWS = {
     view("sign-in", "Players sign in with", "signIn", "google apple game center play games steam client id"),
     view("push", "Push keys", "push", "apns firebase fcm browser"),
     view("limits", "Spending limits", "limit", "cost money"),
-    view("data", "Your data", "export", "export download copy key"),
+    view("data", "Your data", "export", "export download export key"),
     view("owner", "Owner and deletion", "owner", "hand over leave delete"),
   ],
 } satisfies Record<string, View[]>;
@@ -88,13 +89,13 @@ export const DESK_VIEWS = {
   settings: [
     view("", "This copy", "studio", "your name contact who gets in"),
     view("mail", "Email and alerts", "email", "sender alerts address test mail"),
-    view("switches", "Switches", "appSettings", "new data agents pictures studios game list"),
+    view("switches", "Switches", "appSettings", "new data writes agents pictures studios without an owner game list"),
     view("end", "End of the service", "clock", "last day"),
   ],
   limits: [
     view("", "Limits", "limit", "budget this copy"),
     view("plan", "Plan and warnings", "cost", "cloudflare plan free paid shares backups"),
-    view("stop", "Stop everything", "stop", "writes emergency"),
+    view("stop", "Stop all writes", "stop", "stop everything emergency new data intake"),
   ],
   errors: [
     view("", "Errors", "errors", "by cause by the hour"),

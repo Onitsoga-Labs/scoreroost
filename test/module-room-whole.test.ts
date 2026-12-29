@@ -150,6 +150,15 @@ async function duel(game: Game, key: string, players: [string, string]) {
   return { tickets, lines, last, wins, again };
 }
 
+it("one module runs several kinds, and hears of which kind each room is", async () => {
+  const game = await newGame("export const room = (event, state) => (event.is === 'asks' ? { state, reply: state } : { state: state ?? event });");
+  expect((await call(game, "POST", "/setup", { module_rooms: [{ key: "party", title: "Party" }] })).status).toBe(200);
+  for (const kind of ["duel", "party"]) {
+    expect((await call(game, "POST", "/module-rooms", { key: `a-${kind}`, kind, data: { level: 4 }, players: [] })).status).toBe(200);
+    expect((await ask(game, `a-${kind}`)).body.reply).toEqual({ is: "open", kind, data: { level: 4 } });
+  }
+});
+
 describe("a module room keeps its promise", () => {
   it("1: one event after the other, each with the moment of its arrival, also behind a slow answer and at a second try", async () => {
     const game = await newGame(PUPPET("1"));

@@ -244,7 +244,7 @@ describe("a copy key", () => {
     expect((await call(ann, "POST", `/studios/${ws}/copy-keys`, sent)).body).toEqual({ prefix: sent.prefix });
     await vi.waitFor(() => expect(mails).toHaveLength(2));
     expect(mails.map(({ to }) => to).sort()).toEqual([ann.email, bob.email].sort());
-    expect(mails[0]).toMatchObject({ subject: "A new copy key for your studio", text: expect.stringContaining('"Night Owl"') });
+    expect(mails[0]).toMatchObject({ subject: "A new export key for your studio", text: expect.stringContaining('"Night Owl"') });
     // The same call again changes nothing and mails nobody.
     expect(await said(ann, "POST", `/studios/${ws}/copy-keys`, sent)).toEqual([200]);
     expect(mails).toHaveLength(2);

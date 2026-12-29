@@ -2507,7 +2507,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
     ],
   },
   {
-    title: "Messages from players",
+    title: "Feedback from players",
     calls: [
       {
         id: "send-feedback",
@@ -3380,7 +3380,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         method: "GET",
         path: "/v1/studio/export",
         title: "Export a whole studio",
-        does: `Works only with a copy key, which the owner creates in the studio's Settings and which works for no other call. The response is one file with every app in the studio, including test apps. Each line is a JSON object. A complete file ends with a \`complete\` line. If yours ends any other way, fetch it again. A studio can be fetched up to ${COPIES_A_DAY} times a day, with all its copy keys together.`,
+        does: `Works only with an export key, which the owner creates in the studio's Settings and which works for no other call. The response is one file with every app in the studio, including test apps. Each line is a JSON object. A complete file ends with a \`complete\` line. If yours ends any other way, fetch it again. A studio can be fetched up to ${COPIES_A_DAY} times a day, with all its export keys together.`,
         by: ["copy"],
         example: {
           answer: [
@@ -4554,7 +4554,7 @@ export const CALLS_DOC: { title: string; calls: Call[] }[] = [
         method: "POST",
         path: "/v1/module-rooms",
         title: "Make a module room",
-        does: `Makes a room that your module runs alone, and a ticket for each of \`players\`. The module hears \`open\` with \`data\` before the response. It needs a kind under \`module_rooms\` in the setup, a module that exports \`room\` and one webhook with the event \`room.result\`. \`key\` is your own name for the room. Use a new one for each match. The same call again finds the same room, with \`duplicate: true\`, and other values with the same key get \`module_room_key_taken\`. \`players\` must name everyone whom \`data\` names, because a deletion finds the rooms by it. If one of them can't play, \`player\` in the response says who. A new room isn't made then, and one that is open goes on. An app has up to ${MODULE_ROOMS.rooms.open.toLocaleString("en-US")} open rooms. One real game runs its live matches in them. The guide \`module_rooms\` has the events and a whole example.`,
+        does: `Makes a room that your module runs alone, and a ticket for each of \`players\`. The module hears \`open\` with \`kind\` and \`data\` before the response. It needs a kind under \`module_rooms\` in the setup, a module that exports \`room\` and one webhook with the event \`room.result\`. \`key\` is your own name for the room. Use a new one for each match. The same call again finds the same room, with \`duplicate: true\`, and other values with the same key get \`module_room_key_taken\`. \`players\` must name everyone whom \`data\` names, because a deletion finds the rooms by it. If one of them can't play, \`player\` in the response says who. A new room isn't made then, and one that is open goes on. An app has up to ${MODULE_ROOMS.rooms.open.toLocaleString("en-US")} open rooms. One real game runs its live matches in them. The guide \`module_rooms\` has the events and a whole example.`,
         by: ["secret"],
         body: s.newModuleRoom,
         maxKb: 256,

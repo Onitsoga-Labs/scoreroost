@@ -1,4 +1,4 @@
-import { GIFT_CODES, MODULE, MODULE_ROOMS, MOST_JOINS, MOST_SIGN_INS } from "./numbers";
+import { BOARDS, GIFT_CODES, MODULE, MODULE_ROOMS, MOST_JOINS, MOST_SIGN_INS } from "./numbers";
 
 /** Every reason why we refuse something, with what to do about it. The API, the agent's tools and the docs read this one list. The codes never change. */
 export const REASONS = {
@@ -78,7 +78,7 @@ export const REASONS = {
   no_new_players: "The game cannot add new players right now. Existing players can keep playing. Try again after the next full hour.",
   platforms_off: "This app does not show its players the platforms. An owner or an admin can turn it on in the app's settings, or with `show_platforms` in the setup.",
   // What players write to the developer: app-object/feedback.ts.
-  feedback_off: "This app takes no messages from players. An owner or an admin can turn it on in the app's settings, or with `feedback` in the setup.",
+  feedback_off: "This app takes no feedback from players. An owner or an admin can turn it on in the app's settings, or with `feedback` in the setup.",
   player_restricted: "Processing of this player's data is restricted, so nothing new was saved. What is stored is kept until its own end date. Do not send it again unless you lift the restriction.",
   feedback_stopped: "The developer turned off messages for this player.",
   bad_feedback: "The message has contact details, a link or a key in it, so it was not saved. `why` says which. Let the player change it and send it again.",
@@ -187,7 +187,7 @@ export const REASONS = {
 
   // Boards and reads.
   board_in_use: "This board has entries, or scores that wait for your server, so its rules cannot change. To use other rules, create a new board with another key.",
-  too_many_boards: "An app can have up to 20 boards.",
+  too_many_boards: `An app can have up to ${BOARDS} boards.`,
   one_period_only: "This board has a separate entry for each period, so ask for one period at a time.",
   no_segments: "This board has no segments. Leave `segment` out.",
   no_buckets: "Turn on `buckets` for this board to see how many players have each score.",
@@ -195,7 +195,7 @@ export const REASONS = {
   no_entry: "This player has no place on this board in this period, so there is nothing to show.",
 
   // Public reads.
-  bad_copy_key: "Send a live copy key as `Authorization: Bearer sr_ck_...`. The studio's owner creates one in its settings, and it stops working when the studio gets a new owner.",
+  bad_copy_key: "Send a live export key as `Authorization: Bearer sr_ck_...`. The studio's owner creates one in its settings, and it stops working when the studio gets a new owner.",
   bad_public_key: "This public key does not exist or was stopped. Copy it again from the app's keys.",
   origin_not_allowed: "This public key does not allow this website. Add its origin to the key.",
   bad_player_token: "This player token is wrong or has expired. Get a new one from your own server.",
@@ -218,8 +218,8 @@ export const REASONS = {
   studio_closing: "This studio is closing, so nothing in it can be created or changed. You can still read, export and remove things.",
   studio_gone: "There is no studio with this id, or it is being deleted.",
   studio_frozen: "The person who runs this copy stopped this studio, and can turn it back on. You can still leave the studio, on the studio's own page.",
-  no_copy_key: "This studio has no live copy key with this prefix.",
-  too_many_copy_keys: "This studio has 2 copy keys, and that is the limit. Stop one first.",
+  no_copy_key: "This studio has no live export key with this prefix.",
+  too_many_copy_keys: "This studio has 2 export keys, and that is the limit. Stop one first.",
   too_many_copies: "This studio reached today's limit for exports. Try again after midnight UTC.",
   no_receiver: "This person cannot take over the studio now. Offer it to an admin of the studio.",
   offer_open: "There is already an open offer for this studio. Cancel that one first.",
@@ -344,7 +344,7 @@ export const REASONS = {
   ask_first: "Your person has to agree to this first. `ask` says what it does. Tell them, and wait for their answer. Then send the same call again with `person_agreed: true`.",
   read_only: "This connection can only read. The person can connect you again and allow changes. If you use an agent key, they have to create a new one that can change the setup.",
   not_with_a_key: "An agent key cannot create or change a secret key, a public key, a signing key or a webhook, because those would keep working after the agent key stops. Ask the person to do it on the app's Keys and webhooks page. An agent that signed in can do it too.",
-  key_in_chat: "The input has a whole key in it. Never use that key. Stop it if it works, and create a new one. revoke_key stops a secret key. The person can stop a copy key in the studio's settings, and an agent key under Agents. Send only the prefix and the hash.",
+  key_in_chat: "The input has a whole key in it. Never use that key. Stop it if it works, and create a new one. revoke_key stops a secret key. The person can stop an export key in the studio's settings, and an agent key under Agents. Send only the prefix and the hash.",
   no_app: "This studio has no app with that id. Call get_status for the list. Do not create a new app for a game that has one: ask the person which studio it is in.",
   no_key: "No live key has this name and prefix. Call get_status for the list.",
   too_many_apps: "This studio has no room for another app, or its owner reached today's limit for new apps. Delete one, or try again after midnight UTC.",

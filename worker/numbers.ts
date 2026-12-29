@@ -9,6 +9,11 @@ export const idForm = (most: number) => new RegExp(`^[A-Za-z0-9_.:|-]{1,${most}}
  * `three`: a new best on 3 boards, with an action that counts for a streak, points and an achievement. `later`: one more when the key of an event goes, about a week later, or a run code, after a day.
  */
 export const ROWS = { kept: 3, best: 7, first: 10, three: 19, run: 3, later: 1 };
+/** Boards in an app. Each one adds to the cost of an event. */
+export const BOARDS = 20;
+/** Keys of an app that work at once, for each kind. */
+export const MOST_KEYS = 5;
+export const MOST_PUBLIC_KEYS = 5;
 /** Of a season, and the most for a board that runs once. */
 export const SEASON_DAYS = { least: 7, most: 366 };
 export const TEAM_SIZE = { least: 2, most: 100, usual: 50 };

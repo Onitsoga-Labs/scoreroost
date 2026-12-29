@@ -62,15 +62,16 @@ export function Purchases() {
   const reload = async () => void (await Promise.all([setup.reload(), last.reload()]));
   const more = change && on && setup.data!.products.length > 0 && setup.data!.products.length < PURCHASES.products;
   return (
-    <Page title="Purchases" about="What players buy in your game with StoreKit or Play Billing." action={more && <Go to={`${base}/+new`} icon="plus">New product</Go>}>
+    <Page title="Purchases" about="Your game sells through Apple or Google. ScoreRoost checks each purchase with the store and gives the player what you set here." action={more && <Go to={`${base}/+new`} icon="plus">New product</Go>}>
       <Loaded from={setup} height="24rem">
         {(setup) => {
           const products = () => <Products setup={setup} change={change && !!setup.purchases} />;
           const settings = () => <Setting setup={setup} last={last} reload={reload} />;
-          const untried = (
+          // Gone once this app has a purchase that was no test.
+          const untried = !last.data?.last.some((one) => !one.test) && (
             <div className="note">
               <Icon name="flask" />
-              <p>Nobody has tried this with a real purchase yet. Buy each product once as a test before you sell it. <a href="/docs/purchases#try">How to test</a></p>
+              <p>ScoreRoost has never been tested with a real purchase at Apple or Google. Buy each product once as a test before you sell it. <a href="/docs/purchases#try">How to test</a></p>
             </div>
           );
           return setup.purchases ? (
@@ -100,7 +101,7 @@ export function Purchases() {
           ) : (
             <div className="stack wide">
               <Empty sign="purchase" title="Purchases are off">
-                <p className="quiet">With purchases on, players can buy gems, a hat or a season pass in your game, and get it here.</p>
+                <p className="quiet">With purchases on, a player buys gems, a hat or a season pass from the store in your game, and ScoreRoost gives it to them.{change && " Start by turning purchases on below, then add your game's ID at Apple or Google."}</p>
                 {!change && <p className="quiet">{why(app, "turn them on")}</p>}
               </Empty>
               {settings()}
@@ -264,7 +265,7 @@ function Bought({ list, setup: given, players }: { list: (PurchaseShown & { play
             <td data-name="Bought"><When time={one.bought_at} /></td>
             <td data-name="State">
               <div className="stack tight">
-                {one.refunded_at ? <span><State is="warn">refunded</State> <span className="quiet small"><When time={one.refunded_at} /></span></span> : one.ends_at && Date.parse(one.ends_at) <= now ? <State is="none">ended</State> : <State is="good">{one.ends_at ? "active" : "counted"}</State>}
+                {one.refunded_at ? <span><State is="warn">refunded</State> <span className="quiet small"><When time={one.refunded_at} /></span></span> : one.ends_at && Date.parse(one.ends_at) <= now ? <State is="none">ended</State> : <State is="good">{one.ends_at ? "active" : "given"}</State>}
                 {one.ends_at && !one.refunded_at && Date.parse(one.ends_at) > now && <span className="quiet small">until <span className="mono">{one.ends_at.slice(0, 10)}</span></span>}
                 {one.short.length > 0 && <span className="small">Used up, so not taken back: <Gives of={one.short} setup={setup} /></span>}
                 {one.test && <State is="none" icon="flask">test</State>}

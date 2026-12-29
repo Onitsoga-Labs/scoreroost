@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import type { AppInfo, KeyLine, KeyUses, PublicKeyLine, SigningKeyLine, SigningKeys as Signing } from "../worker/contract";
-import { SIGNING_KEYS } from "../worker/numbers";
+import { MOST_KEYS, MOST_PUBLIC_KEYS, SIGNING_KEYS } from "../worker/numbers";
 import { Sample, SendAction, troubleOf, useApp, useFirst } from "./app";
 import { api, useAct, useData } from "./api";
 import { Shell, keyLine } from "./first";
@@ -16,7 +16,7 @@ import { APP_VIEWS } from "./views";
 /** What a secret key opens, in the order of the choice. worker/which-key.ts has each call. */
 const OPENS: { value: SecretKind; sign: Thing; label: string; about: string }[] = [
   { value: "full", sign: "key", label: "Everything", about: "Sends, reads, changes the setup and deletes. For a server that you trust with the whole app." },
-  { value: "send", sign: "sendKey", label: "Sending only", about: "Events, messages from players, player tokens and score cards. It can change or remove a player's public name, and it sees that player's progress. It can't list players, change the setup or delete a player." },
+  { value: "send", sign: "sendKey", label: "Sending only", about: "Events, feedback from players, player tokens and score cards. It can change or remove a player's public name, and it sees that player's progress. It can't list players, change the setup or delete a player." },
   { value: "read", sign: "readKey", label: "Reading only", about: "Boards, players and their progress, saves and messages. It can't change anything." },
 ];
 const opens = (kind: SecretKind) => OPENS.find(({ value }) => value === kind)!;
@@ -184,7 +184,7 @@ function SecretKeys({ made, onMade }: { made?: Made | null; onMade: (made: Made)
   const taken = live.some((key) => key.name === name.trim());
   return (
     <Part alone sign="key" title="Secret keys">
-      <p className="quiet">Your game's server signs in with a secret key. Use one for each place, so that you can stop one without the others.</p>
+      <p className="quiet">Your game's server signs in with a secret key. No server? Use a <Link to={`/app/${app.id}/keys/public`} state={{ view: true }}>public key</Link> in the game, and never a secret key, because anyone can read it there. Use one for each place, so that you can stop one without the others. An app can have up to {MOST_KEYS}.</p>
       <Pointed onStop={clear ? setAsked : undefined} />
       {live.length ? (
         <table className="table">
@@ -367,7 +367,7 @@ function PublicKeys() {
   const close = () => (setAsked(undefined), change.clear(), stop.clear());
   return (
     <Part alone sign="key" title="Public keys">
-      <p className="quiet">A web page or a phone game reads your public boards with a public key. It is no secret, so it can stand in your code.</p>
+      <p className="quiet">A web page or a phone game reads your public boards with a public key. It is no secret, so it can stand in your code. An app can have up to {MOST_PUBLIC_KEYS} public keys.</p>
       {!app.boards.some((board) => board.public) && <p className="quiet">No board of this app is public yet, so your game can't read one with a public key. <Link to={`/app/${app.id}/boards`}>Choose a board</Link></p>}
       <Loaded from={keys} height="8rem">
         {({ keys }) => {

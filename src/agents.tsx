@@ -21,7 +21,7 @@ type Way = keyof typeof WAYS;
 /** How to let one in, and which ones reach the open studio. */
 export function Agents() {
   const { mcp } = useMe();
-  const { studio, where } = useStudio();
+  const { studio, studios, where } = useStudio();
   const at = `/api/people/${encodeURIComponent(studio!.id)}/agents`;
   const agents = useData<StudioAgents>(at, 30_000);
   const [asked, setAsked] = useState<StudioAgent>();
@@ -43,7 +43,7 @@ export function Agents() {
           </li>
           <li>
             <h2>Say yes on the page that opens</h2>
-            <p className="quiet">You choose there whether it may only read, set up too, or manage everything.</p>
+            <p className="quiet">{studios.length > 1 ? <>Pick <span className="long">{studio!.name}</span> there, because an agent reaches one studio only. Then choose</> : "You choose there"} whether it may only read, set up too, or manage everything.</p>
           </li>
           <li>
             <h2>Say what you want</h2>

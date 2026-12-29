@@ -271,7 +271,7 @@ describe("the groups", () => {
 
   it("ask before one goes off, because that deletes who is in it", async () => {
     const view = turn("Groups", { groups: [CITY] });
-    expect(words(view.out)).toMatch(/4 players are in one/);
+    expect(words(view.out)).toMatch(/4 players are in a group/);
     button(view.out, "Turn off").onClick();
     await settle();
     expect(sent()).toEqual([]);

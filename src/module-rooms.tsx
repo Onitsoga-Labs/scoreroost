@@ -22,10 +22,9 @@ export function ModuleParts({ setup, reload }: { setup: Rewards; reload: () => P
   const kinds = setup.module_rooms;
   const module = useData<RulesModule>(`${at}/rules-module`);
   const numbers = useData<ModuleRooms>(kinds.length ? `${at}/module-rooms` : null, MINUTE);
-  const judges = setup.rooms.some(({ referee, off }) => referee === "rules" && !off);
   return (
     <>
-      {(judges || kinds.length > 0 || module.data?.module) && <YourModule data={module} open={numbers.data?.open ?? 0} />}
+      <YourModule data={module} kinds={kinds.length} open={numbers.data?.open} />
       <RoomsOfModule kinds={kinds} module={module} numbers={numbers} live={setup.rooms.length > 0} reload={reload} />
     </>
   );
@@ -53,8 +52,8 @@ function Upload({ label, older, reload }: { label: string; older?: "keep" | "fol
   );
 }
 
-/** The file of the developer: what it can do, its last bad answer in a match, and a new version. */
-function YourModule({ data, open }: { data: Read<RulesModule>; open: number }) {
+/** The file of the developer: what it can do, its last bad answer in a match, and a new version. `open`: the module rooms, once they are counted. */
+function YourModule({ data, kinds, open }: { data: Read<RulesModule>; kinds: number; open?: number }) {
   const { app, at } = useApp();
   const [older, setOlder] = useState<"keep" | "follow">("keep");
   const [asked, setAsked] = useState(false);
@@ -65,9 +64,12 @@ function YourModule({ data, open }: { data: Read<RulesModule>; open: number }) {
   }, "The module is removed.");
   return (
     <Part alone sign="rulesModule" title="Your module">
-      <p className="quiet">One JavaScript file of yours that runs in this copy, so your game needs no server for it. Try it in a test app first. <a href="/docs/match-rules#module">How to write a module</a></p>
+      <p className="quiet">An app has one module: a JavaScript file of yours that runs in this copy. It can run up to {MODULE_ROOMS.kinds} kinds of module rooms, with many rooms open at once. Try it in a test app first. <a href="/docs/match-rules#module">How to write a module</a></p>
+      {data.data && (data.data.module || kinds > 0) && (
+        <p>{[data.data.module ? "1 module" : "No module", kinds ? `${kinds} ${kinds === 1 ? "kind" : "kinds"} of module rooms` : "no kind of module room", ...(open === undefined ? [] : [`${count(open)} ${open === 1 ? "room" : "rooms"} open`])].join(", ")}</p>
+      )}
       <Fold title="What the file can do">
-        <p className="quiet small">With a default export it judges moves instead of your webhook, and with a function <code>room</code> it runs module rooms.</p>
+        <p className="quiet small">With a default export it judges moves instead of your webhook, and with a function <code>room</code> it runs module rooms. Each new room tells it the <code>kind</code>, so one file can hold several game modes.</p>
       </Fold>
       <Loaded from={data} height="6rem">
         {({ possible, module }) => (
@@ -92,7 +94,7 @@ function YourModule({ data, open }: { data: Read<RulesModule>; open: number }) {
             )}
             {mayRooms(app) ? (
               <>
-                {possible && (module?.can.room || open > 0) && (
+                {possible && (module?.can.room || !!open) && (
                   <Pick
                     label="Module rooms that are open when you upload"
                     value={older}
@@ -134,7 +136,7 @@ function faultWords({ because }: { because: string }) {
 }
 
 /** The same for the first view of Rooms: an app can have only these. */
-export function ModuleNow() {
+export function ModuleNow({ others }: { others: boolean }) {
   const { app, at } = useApp();
   const numbers = useData<ModuleRooms>(`${at}/module-rooms`, MINUTE);
   return (
@@ -144,6 +146,7 @@ export function ModuleNow() {
           <>
             <RoomFacts now={now} />
             {now.fault && <State is="warn">Something went wrong in one of them</State>}
+            {others && <p className="quiet small">Matches in these rooms aren't in the lists and numbers below.</p>}
             <p><Link to={`/app/${app.id}/rooms/+module`} state={{ view: true }}>See your module and its rooms</Link></p>
           </>
         )}
@@ -172,15 +175,14 @@ function RoomsOfModule({ kinds, module, numbers, live, reload }: { kinds: Module
     <Part sign="room" title="Rooms your module runs" side={<a href="/docs/module-rooms">How module rooms work</a>}>
       {!kinds.length ? (
         <>
-          <p className="quiet">In a module room your module decides who gets what and when a match is over, and we tell players nothing on our own. First you need a module with a function <code>room</code>, a webhook with the event <code>{RESULTS}</code> and Cloudflare's Workers Paid plan.</p>
-          {may ? (
-            <div className="row">
-              {add}
-              {found?.possible && !found.module && <Upload label="Upload a module" reload={module.reload} />}
-            </div>
-          ) : (
-            <p className="quiet small">{whyNoRooms(app)}</p>
-          )}
+          <p className="quiet">In a module room, your module runs the whole match: it decides what each player gets and when the match is over. ScoreRoost keeps the connections and passes the result to your server.</p>
+          <p>Before a room can open, you need:</p>
+          <ol className="steps">
+            <li><p>A module with a function <code>room</code>, uploaded above.</p></li>
+            <li><p>A module room kind.</p></li>
+            <li><p>A webhook with the event “A module room has a result”. {webhooks}</p></li>
+          </ol>
+          {may ? <div>{add}</div> : <p className="quiet small">{whyNoRooms(app)}</p>}
         </>
       ) : (
         <>

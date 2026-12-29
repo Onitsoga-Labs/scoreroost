@@ -151,7 +151,7 @@ export function Total({ line, reload }: { line: CounterLine; reload?: () => Prom
   return (
     <>
       <p className="row small">
-        <span>Your players: <b className="mono">{count(line.value!)}</b></span>
+        <span>Your players' total: <b className="mono">{count(line.value!)}</b></span>
         {line.public && <span className="signed quiet"><Sign of="viewer" />everyone can read it</span>}
         {reload && app.may.manage && app.status === "live" && <Button kind="plain" aria-label={`Set the total of ${line.title}`} onClick={() => (setTo(String(line.value)), setAsked(true))}>Set the total</Button>}
       </p>

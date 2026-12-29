@@ -269,7 +269,7 @@ describe("the game versions", () => {
     const now = { platforms: { ios: { oldest: "1.4.0" } }, must: { en: "Update.", de: "Aktualisieren." }, refuse: true };
     const form = inside(one(await part(now), "Form"));
     expect(one(form.out, "SaveRow").props.dirty).toBe(false); // Nothing changed.
-    one(form.out, "Field", ({ label }) => label === "Newest").props.onChange("1.5.0");
+    one(form.out, "Field", ({ label }) => label === "Newest version").props.onChange("1.5.0");
     await settle();
     one(form.out, "form").props.onSubmit({ preventDefault: () => {} });
     await settle();

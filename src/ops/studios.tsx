@@ -145,7 +145,7 @@ function Info({ studio, path, reload }: Its) {
         <div><dt>Owner</dt><dd>{owner ? <Link className="long" to={`/ops/developers/${encodeURIComponent(owner.user)}`}>{owner.email}</Link> : "none"}</dd></div>
         <div><dt>Events today</dt><dd>{count(studio.events)}</dd></div>
         <div>
-          <dt>Copy keys that work</dt>
+          <dt>Export keys that work</dt>
           <dd>{count(studio.copy_keys.live)}{studio.copy_keys.live > 0 && <span className="quiet">, last used <When time={studio.copy_keys.last_used} /></span>}</dd>
         </div>
         <div><dt>Created</dt><dd><When time={studio.created} /></dd></div>
@@ -176,7 +176,7 @@ function Info({ studio, path, reload }: Its) {
       )}
       <Fold title="Changes">
         {studio.trail.length ? <AuditTable lines={studio.trail} /> : <p className="quiet">No change is on record.</p>}
-        <p className="small"><Link to={`/ops/audit?workspace=${encodeURIComponent(studio.id)}`}>Open in the audit</Link></p>
+        <p className="small"><Link to={`/ops/audit?workspace=${encodeURIComponent(studio.id)}`}>See all changes</Link></p>
       </Fold>
       {!gone && (stopped !== "itself" || may_end) && (
         <Part sign="stop" title={!may_end ? "Stop this studio" : stopped === "itself" ? "Delete this studio" : "Stop or delete"}>

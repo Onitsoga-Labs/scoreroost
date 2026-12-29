@@ -368,7 +368,7 @@ it("shows our own lines as ours, filters by who, and marks the studios", async (
   expect(await by("&by=developer")).toEqual([["developer", "app.create", 0]]);
   // The person did this, and not the owner of the copy.
   await run("INSERT INTO ops_audit (what, target, detail, time) VALUES ('person.left', 'somebody', 'account to deleted', 1)");
-  expect((await desk<OpsAudit>("/audit?by=developer")).body.lines).toContainEqual({ time: 1, by: "developer", who: null, what: "person.left", target: "somebody", studio: 0, detail: "account to deleted" });
+  expect((await desk<OpsAudit>("/audit?by=developer")).body.lines).toContainEqual({ time: 1, by: "developer", who: null, what: "person.left", target: "somebody", studio: 0, name: null, you: false, detail: "account to deleted" });
   expect(await said("/audit?by=nobody")).toEqual([400, "bad_request"]);
 });
 

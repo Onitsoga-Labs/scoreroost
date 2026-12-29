@@ -85,8 +85,9 @@ function Line({ line, at, save, off, about, bare }: LineProps) {
           <State is={line.full!.who === "all" ? "bad" : "warn"}>{full.title}</State>
           <p className="small">{full.then}</p>
         </div>
-      ) : !bare && of !== null && of >= 0.75 && <State is="warn">{Math.floor(of * 100)}% used</State>}
+      ) : !bare && of !== null && of >= 0.75 && <State is="warn">{Math.floor(of * 100)}% used{product === "worker_requests" ? ". This limit only warns." : per !== "month" && `. It counts as full at ${FULL}%.`}</State>}
       {!full && reaches && <State is="wait">At this pace it is reached on {reaches}</State>}
+      {!bare && limit === null && most !== undefined && <p className="quiet small">{at.level === "app" ? `The studio's limit is ${amount(product, most)}${PER[per]}, for all its apps together.` : `The owner of the copy allows this studio ${amount(product, most)}${PER[per]}.`}</p>}
       {lower && <p className="small">The {at.level === "app" ? "studio" : "copy"} allows {amount(product, most)}{PER[per]}. That is lower, so it counts.</p>}
       {about}
       {open && save && <Edit line={line} at={at} save={save} off={off} close={close} />}
@@ -231,6 +232,7 @@ function Choice({ level, path, live, data, reload }: { level: "app" | "studio"; 
         </p>
       )}
       {open && wants && !own && <p className="small">Set a limit on one of these. Until then, {above} count alone.</p>}
+      {level === "app" && !wants && lines.every(({ most }) => most === undefined) && <p className="quiet small">The studio has no limits of its own, so only those of the whole copy count.</p>}
       <LimitLines lines={lines} at={{ level, ends, rows_per_score }} save={open && wants ? save : undefined} />
       {rows_per_score === null && wants && <p className="quiet small">How many scores a limit allows is not known yet. We can say it after 100 scores in one month.</p>}
       <HowCounted />

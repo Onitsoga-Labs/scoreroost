@@ -212,6 +212,14 @@ describe("the page Messages", () => {
     expect(words(off.out)).toContain("An owner or an admin of Night Owl can turn them on.");
   });
 
+  it("says where a message rings, and nothing of push to an app for children", async () => {
+    const said = async (push: object | null) => words(loaded((await open(setup({ messages: { inbox_days: 12, push } }))).out));
+    expect(await said(null)).toContain("turn on push");
+    expect(await said({})).toContain("See what rang");
+    app.for_children = true;
+    expect(await said(null)).not.toContain("push");
+  });
+
   it("names the news that comes back when messages are off, and lets a person end it there", async () => {
     const view = await open(setup({ messages: null }), [line(), line({ id: 8, state: "draft", ends: "2020-01-02T00:00:00.000Z" }), line({ id: 9, state: "ended" })]);
     expect(words(inside(one(loaded(view.out), "Off")).out)).toContain("Players will also see your news again");
@@ -321,6 +329,17 @@ describe("the forms", () => {
     };
     expect(await hours("turn_ends")).toEqual([expect.stringContaining("before the time for the turn is over")]);
     expect(await hours("stand_in")).toEqual([]);
+  });
+
+  it("turns a text off when its tick On goes", async () => {
+    params = { key: "one" };
+    const view = await form("EditText", setup({ templates: [text({ key: "one" })] }), "TextForm", [], { saved: true, templates: [] });
+    expect(field(view.out, "On").checked).toBe(true);
+    await type(view, "On", false);
+    expect(field(view.out, "On").checked).toBe(false);
+    submit(view.out);
+    await settle();
+    expect(posts()[0]!.body.messages.templates).toMatchObject([{ key: "one", off: true }]);
   });
 
   it("asks before it publishes news, and saves a draft at once", async () => {

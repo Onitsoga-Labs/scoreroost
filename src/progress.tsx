@@ -24,7 +24,7 @@ const DID = { done_today: ["good", "done"], open: ["wait", "still open"], broken
 const why = (code: string) => {
   const [kind, ...rest] = code.split(":");
   const name = rest.join(":");
-  return kind === "on" ? `by \`${name}\` that day` : kind === "goal" ? `from the achievement \`${name}\`` : kind === "rule" ? `by the rule \`${name}\`` : kind === "call" ? `your server, \`${name}\`` : kind === "app" ? `changed here by a member, \`${name}\`` : kind === "merge" ? "from a merge" : kind === "import" ? "loaded from before" : kind === "buy" ? `bought \`${name}\`` : kind === "code" ? `with the gift code \`${name}\`` : kind === "prize" ? `a prize on the board \`${name}\`` : kind === "message" ? "a gift in a message" : kind === "news" ? "a gift in news" : code;
+  return kind === "on" ? `by \`${name}\` that day` : kind === "goal" ? `from the achievement \`${name}\`` : kind === "rule" ? `by the rule \`${name}\`` : kind === "call" ? `your server, \`${name}\`` : kind === "app" ? `changed here by a member, \`${name}\`` : kind === "merge" ? "from a merge" : kind === "import" ? "loaded from before" : kind === "buy" ? `bought \`${name}\`` : kind === "code" ? `with the gift code \`${name}\`` : kind === "prize" ? `a prize on the board \`${name}\`` : kind === "message" ? "a gift in a message" : kind === "news" ? "a gift in news" : kind === "purchase" ? `bought at a store, \`${name}\`` : kind === "refund" ? `taken back after a store refund, \`${name}\`` : kind === "tournament" ? `the tournament \`${rest[0]}\`, a fee or a prize` : code;
 };
 
 /* An Undo comes from a message, and another player may be open by then. The page then reads again. */

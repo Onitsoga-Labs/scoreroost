@@ -2,7 +2,7 @@ import { EMPTY_MADE_DAYS, LATE_DAYS } from "../end-dates";
 import { type Looks, looksInWords, picturesOn } from "../looks";
 import { needsOf, turnsOn } from "../consent";
 import type { FeatureNeed } from "../contract";
-import { PROOFS } from "../numbers";
+import { BOARDS, PROOFS } from "../numbers";
 import type { BoardInput, BoardSettings, Gift } from "../schemas";
 import { hasPeriods, windowOf } from "./day";
 import { formatScore } from "./format";
@@ -17,7 +17,6 @@ import { keepSigningKey } from "./waiting";
 
 export type Board = { id: number; key: string; title: string; settings: BoardSettings };
 
-const MOST = 20; // Each board adds to the cost of an event.
 
 /** What may change on a board in use. Left out of a save, each stays as it is: a new title must not make a board public or open it again. */
 export const LIVE = ["list_from", "public", "page", "archived", "least", "most", "run_code", "least_seconds", "most_each_second", "shown", "prizes", "description", "icon", "banner", "steam", "unusual", "signed", "proof", "keep_periods"];
@@ -104,7 +103,7 @@ export function planBoards(store: Store, boards: BoardInput[], pictures: string[
   const saved = new Map<string, Whole["boards"][number]>();
   const added = new Set(boards.map(({ key }) => key));
   const total = store.all<{ key: string }>("SELECT key FROM board").reduce((all, { key }) => all.add(key), added).size;
-  if (total > MOST) return { refused: "too_many_boards" };
+  if (total > BOARDS) return { refused: "too_many_boards" };
   for (const { key, title, ...given } of boards) {
     const old = boardFor(store, key);
     const settings = settled(given, old?.settings);
@@ -273,7 +272,7 @@ function shownInWords({ shown }: BoardSettings) {
 }
 
 /** What people call one period of a board. */
-export const wordOf = ({ period }: Pick<BoardSettings, "period">) => (period === "once" ? "event" : period);
+export const wordOf = ({ period }: Pick<BoardSettings, "period">) => (period === "once" ? "board" : period);
 
 function prizesInWords(board: BoardSettings) {
   const { prizes } = board;
@@ -283,7 +282,8 @@ function prizesInWords(board: BoardSettings) {
     const from = (prizes[i - 1]?.to ?? 0) + 1;
     return `${from === to ? `place ${to} gets` : `places ${from} to ${to} get`} ${gift.amount.toLocaleString("en-US")} \`${keyIn(gift)}\``;
   });
-  return `When ${period === "event" ? "the" : "a"} ${period} ends, ${lines.join(", ")}. Prizes are paid once, 5 minutes after the board stops taking scores for that ${period}. Players who share a place all get its prize, up to 1,000 players in all. Hidden players get nothing.`;
+  const once = board.period === "once";
+  return `When ${once ? "the" : "a"} ${period} ends, ${lines.join(", ")}. Prizes are paid once, 5 minutes after the board stops taking scores${once ? "" : ` for that ${period}`}. Players who share a place all get its prize, up to 1,000 players in all. Hidden players get nothing.`;
 }
 
 /** The sentences of the fair-play settings. Empty when all are off. */

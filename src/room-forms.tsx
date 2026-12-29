@@ -132,7 +132,7 @@ function MoveHook() {
               <p><State is={one && !one.off ? "good" : "warn"}>{!one ? "Nothing judges the moves yet" : one.off ? "The webhook that judges the moves is off" : "A webhook judges the moves"}</State></p>
               <p className="quiet small long">
                 {!one ? (
-                  <>Without one, no match of this kind can start. Save the room kind, then give one webhook the event “Judge the moves of a match”, or upload a module on the page for rooms. {link("Go to the webhooks")}</>
+                  <>Without one, no match of this kind can start. Save the room kind, then give one webhook the event “Judge the moves of a match”, or upload a module under Your module. {link("Go to the webhooks")}</>
                 ) : one.off ? (
                   <>Until it's on, no match of this kind can start. {link("Turn it on")}</>
                 ) : (
@@ -145,6 +145,27 @@ function MoveHook() {
       </Loaded>
       <p className="quiet small">So far this has only run in our own tests, so play a few whole matches before you release. <a href="/docs/match-rules">How your server judges a match</a></p>
     </div>
+  );
+}
+
+/** Whether your server is told of the end of a match that it decides. A match waits for its result, and without one it doesn't count. */
+function EndHook() {
+  const { app, at } = useApp();
+  const hooks = useData<Webhooks>(`${at}/webhooks`);
+  return (
+    <Loaded from={hooks} height="4rem">
+      {({ webhooks }) => {
+        const told = webhooks.some(({ events, off }) => !off && events.includes("room.finished"));
+        return (
+          <div className="stack tight">
+            <p><State is={told ? "good" : "warn"}>{told ? "A webhook tells your server when a match ends" : "No webhook tells your server when a match ends"}</State></p>
+            <p className="quiet small">
+              {told ? `Your server has ${ROOMS.record.days} days to send the result.` : <>Give one the event “A match ended”, and turn it on. A match without a result after {ROOMS.record.days} days doesn't count. <Link to={`/app/${app.id}/keys/webhooks`}>Go to the webhooks</Link></>}
+            </p>
+          </div>
+        );
+      }}
+    </Loaded>
   );
 }
 
@@ -275,10 +296,11 @@ function KindForm({ old, data }: { old?: RoomKindLine; data: Rewards }) {
           options={[
             { value: "none", label: "No one", about: "The match is only for fun. No result is kept." },
             { value: "agree", label: "The players' games", about: "It counts when they all report the same. Two players who agree on a lie can still fake one, so give nothing of value for it." },
-            { value: "server", label: "Your server, after the match", about: "It gets the whole record and decides. Use this when ratings or rewards matter." },
+            { value: "server", label: "Your server, after the match", about: "When a match is over, your server checks it and sends back who won. Use this when ratings or rewards matter." },
             { value: "rules", label: "Your server, move by move", about: moves === "turns" ? "It checks each move, and says what every player sees and who moves next. Use this for hidden cards, or when no one should see a move that breaks the rules." : "For this, choose “One after the other” under “Who moves when” first. Your server can still let several players move at once.", disabled: moves !== "turns" },
           ]}
         />
+        {referee === "server" && <EndHook />}
         {rules && <MoveHook />}
         {(referee !== "none" || !rated) && (
           <>

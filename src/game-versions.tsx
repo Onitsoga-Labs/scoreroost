@@ -52,7 +52,7 @@ export function VersionsPart({ setup, reload }: { setup: Rewards; reload: () => 
   const change = app.may.manage && app.status === "live";
   return (
     <Part sign="version" title="Game versions" alone>
-      <p className="quiet">Your game sends its version when it starts, and learns whether it can go on. <a href="/docs/health#versions">How to build it</a></p>
+      <p className="quiet">Set the newest version and the oldest one that still works, for each platform. Your game checks them when it starts. <a href="/docs/health#versions">How to build it</a></p>
       <Need of="game_versions" />
       {!now && <p><State is="none">Every version may play</State></p>}
       {change ? <Form key={JSON.stringify(now)} now={now} languages={setup.languages} reload={reload} /> : now && <Lines of={now} />}
@@ -74,7 +74,7 @@ const Lines = ({ of }: { of: Versions }) => (
       <tr>
         <th scope="col">Platform</th>
         <th scope="col">Oldest that may play</th>
-        <th scope="col">Newest</th>
+        <th scope="col">Newest version</th>
       </tr>
     </thead>
     <tbody>
@@ -82,7 +82,7 @@ const Lines = ({ of }: { of: Versions }) => (
         <tr key={name}>
           <td data-name="Platform">{PLATFORMS[name]}</td>
           <td data-name="Oldest" className="mono">{of.platforms[name]!.oldest ?? <span className="quiet">any</span>}</td>
-          <td data-name="Newest" className="mono">{of.platforms[name]!.newest ?? <span className="quiet">not set</span>}</td>
+          <td data-name="Newest version" className="mono">{of.platforms[name]!.newest ?? <span className="quiet">not set</span>}</td>
         </tr>
       ))}
     </tbody>
@@ -143,8 +143,8 @@ function Form({ now, languages, reload }: { now: Versions | null; languages: str
           <fieldset key={name} className="field versions-of">
             <legend>{PLATFORMS[name]}</legend>
             <div className="row">
-              <Field label="Oldest that may play" className="mono" placeholder="any" value={draft.platforms[name]!.oldest} onChange={(oldest) => put(name, { oldest })} maxLength={GAME_VERSIONS.length} autoComplete="off" spellCheck={false} wrong={wrongVersion(draft.platforms[name]!.oldest) ?? crossed(name)} />
-              <Field label="Newest" className="mono" placeholder="not set" value={draft.platforms[name]!.newest} onChange={(newest) => put(name, { newest })} maxLength={GAME_VERSIONS.length} autoComplete="off" spellCheck={false} wrong={wrongVersion(draft.platforms[name]!.newest)} />
+              <Field label="Oldest that may play" hint="Players below it can't go on until they update." className="mono" placeholder="any" value={draft.platforms[name]!.oldest} onChange={(oldest) => put(name, { oldest })} maxLength={GAME_VERSIONS.length} autoComplete="off" spellCheck={false} wrong={wrongVersion(draft.platforms[name]!.oldest) ?? crossed(name)} />
+              <Field label="Newest version" hint="Players below it are told about the update and can keep playing. Change it after each release." className="mono" placeholder="not set" value={draft.platforms[name]!.newest} onChange={(newest) => put(name, { newest })} maxLength={GAME_VERSIONS.length} autoComplete="off" spellCheck={false} wrong={wrongVersion(draft.platforms[name]!.newest)} />
             </div>
           </fieldset>
         ))}

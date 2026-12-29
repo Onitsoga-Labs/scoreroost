@@ -425,7 +425,7 @@ export const matchRules: Page = {
       </p>
       <h3>Upload it</h3>
       <p>
-        In your copy, open the app's Rooms page and find <b>Rules in this copy</b>. It shows once a room kind that's on has <code>referee</code> set to <code>rules</code>, and an owner or an admin of the studio can upload there. Or <Ref id="save-rules-module">send the file</Ref> from your computer:
+        In your copy, open the app's Rooms page and choose <b>Your module</b>. An owner or an admin of the studio can upload there. Or <Ref id="save-rules-module">send the file</Ref> from your computer:
       </p>
       <Code what="Your terminal">{`curl -X PUT ${APP}/v1/rules-module \\\n  -H "Authorization: Bearer $SCOREROOST_KEY" \\\n  --data-binary @rules.js`}</Code>
       <p>

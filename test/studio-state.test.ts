@@ -72,7 +72,7 @@ it("leaves a studio alone that has an owner, whatever its state says", async () 
 });
 
 it("asks nobody who restores the database to look at a plan, or to give out a free studio", () => {
-  expect(restore).toContain("Move studios each day");
+  expect(restore).toContain("Warn and delete studios without an owner");
   expect(restore).not.toMatch(/\bplans?\b|(other|their|each) free studio/i);
 });
 

@@ -164,8 +164,8 @@ const personNamed = async (c: Context<Desk>) => {
 /* ---- The audit: what the owner did, and what developers and their agents changed, in one list by time. ---- */
 
 const LINES = 100;
-/** Sign-ins stand on the page of their person only, or they would fill the list of everybody. */
-async function auditLines(db: D1Database, asked: { before?: number; app?: string; workspaces?: string[]; by?: AuditLine["by"] }) {
+/** Sign-ins stand on the page of their person only, or they would fill the list of everybody. `me`: the user id of whoever reads. */
+async function auditLines(db: D1Database, me: string, asked: { before?: number; app?: string; workspaces?: string[]; by?: AuditLine["by"] }) {
   // Lines of the same millisecond stay on one page, so that the cursor skips none.
   const { results } = await db
     .prepare(
@@ -177,11 +177,12 @@ async function auditLines(db: D1Database, asked: { before?: number; app?: string
          SELECT time, iif(who = '${US}', who, iif(who GLOB 'key:*', 'key', iif(via IS NULL, 'developer', 'agent'))), who, what, ifnull(app, workspace), via FROM trail
          WHERE time < ?1 AND (?2 IS NULL OR app = ?2) AND (?3 IS NULL OR workspace IN (SELECT value FROM asked)) AND (?3 IS NOT NULL OR what <> 'session.start')
        ), lines AS (SELECT * FROM every WHERE ?4 IS NULL OR "by" = ?4)
-       SELECT *, EXISTS (SELECT 1 FROM workspace WHERE id = target) AS studio FROM lines WHERE time >= ifnull((SELECT time FROM lines ORDER BY time DESC LIMIT 1 OFFSET ${LINES - 1}), 0) ORDER BY time DESC`,
+       SELECT *, EXISTS (SELECT 1 FROM workspace WHERE id = target) AS studio,
+         ifnull((SELECT name FROM app WHERE id = target), (SELECT name FROM workspace WHERE id = target)) AS name FROM lines WHERE time >= ifnull((SELECT time FROM lines ORDER BY time DESC LIMIT 1 OFFSET ${LINES - 1}), 0) ORDER BY time DESC`,
     )
     .bind(asked.before ?? Number.MAX_SAFE_INTEGER, asked.app ?? null, asked.workspaces ? JSON.stringify(asked.workspaces) : null, asked.by ?? null)
-    .all<AuditLine>();
-  return { lines: results.map((line) => ({ ...line, what: shownAs(line.what) })), next: results.length >= LINES ? results.at(-1)!.time : null } satisfies OpsAudit;
+    .all<Omit<AuditLine, "you">>();
+  return { lines: results.map((line) => ({ ...line, you: line.who === me, what: shownAs(line.what) })), next: results.length >= LINES ? results.at(-1)!.time : null } satisfies OpsAudit;
 }
 
 /** One line for what the owner did. `detail` has the old and the new value. */
@@ -326,7 +327,7 @@ ops.get("/people/:user", async (c) => {
   const [apps, { lines }] = await Promise.all([
     appsNow(c.env.DB, Date.now(), `WHERE app.workspace IN (${ownedBy("?3")})`, found.user),
     // A line about the account itself has the id of the person in the place of a studio.
-    auditLines(c.env.DB, { workspaces: [found.user, ...studios.filter(({ role }) => role === "owner").map(({ id }) => id)] }),
+    auditLines(c.env.DB, c.var.user, { workspaces: [found.user, ...studios.filter(({ role }) => role === "owner").map(({ id }) => id)] }),
   ]);
   return c.json({ ...found, you: isOwner(found.email), studios, list: apps.map(({ app }) => app), trail: lines } satisfies OpsPersonInfo);
 });
@@ -442,7 +443,7 @@ ops.get("/studios/:workspace", async (c) => {
       .bind(id)
       .all<Omit<OpsStudioInfo["pictures"][number], "shown"> & { shown: number }>(),
     db.prepare("SELECT count(*) AS live, max(last_used) AS last_used FROM copy_key WHERE workspace = ? AND revoked IS NULL").bind(id).first<OpsStudioInfo["copy_keys"]>(),
-    auditLines(db, { workspaces: [id] }),
+    auditLines(db, c.var.user, { workspaces: [id] }),
     db.prepare("SELECT value FROM ops_setting WHERE name = 'limits'").first<string>("value"),
     playerMailRow(db, id),
     sendersOf(c.env),
@@ -609,7 +610,7 @@ ops.get("/apps/:app", async (c) => {
     // Asking an app that is being deleted would build its tables again.
     app.status === "deleting" ? null : liveOf(c.env, app as App),
     backupsOf(c.env, app.id),
-    auditLines(db, { app: app.id }),
+    auditLines(db, c.var.user, { app: app.id }),
   ]);
   return c.json({
     ...line!.app,
@@ -793,7 +794,7 @@ ops.get("/audit", async (c) => {
   const { workspace, person, ...rest } = asked.ok;
   const owned = person === undefined ? [] : (await c.env.DB.prepare(ownedBy("?")).bind(person).all<{ workspace: string }>()).results.map(({ workspace }) => workspace);
   const workspaces = [workspace, person, ...owned].filter((id) => id !== undefined);
-  return c.json(await auditLines(c.env.DB, { ...rest, workspaces: workspaces.length ? workspaces : undefined }));
+  return c.json(await auditLines(c.env.DB, c.var.user, { ...rest, workspaces: workspaces.length ? workspaces : undefined }));
 });
 
 /* ---- Settings ---- */

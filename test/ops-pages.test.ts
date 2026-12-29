@@ -10,8 +10,8 @@ import type { AlertRules, AuditLine, OpsAppInfo, OpsApp, OpsDirectory, OpsEnding
 let answer: unknown;
 vi.mock("../src/api", async (original) => ({ ...(await original<object>()), useData: () => ({ data: answer, reload: () => {} }) }));
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
-const pages = Object.assign({}, ...(await Promise.all(Object.values(import.meta.glob<object>("../src/ops/{studios,people,apps,directory}.tsx")).map((load) => load())))) as Record<"Studio" | "Studios" | "Person" | "AppPage" | "Directory", () => unknown>;
-const { Studio, Studios, Person, AppPage, Directory } = pages;
+const pages = Object.assign({}, ...(await Promise.all(Object.values(import.meta.glob<object>("../src/ops/{studios,people,apps,directory}.tsx")).map((load) => load())))) as Record<"Studio" | "Studios" | "Person" | "AppList" | "AppPage" | "Directory", () => unknown>;
+const { Studio, Studios, Person, AppList, AppPage, Directory } = pages;
 const { Alone } = (await Object.values(import.meta.glob<object>("../src/ops/kit.tsx"))[0]!()) as { Alone: Context<{ is: boolean; look: () => void }> };
 vi.stubGlobal("location", { host: "copy.example" });
 
@@ -22,7 +22,7 @@ const html = (page: () => unknown, data: unknown, at = "/x", path = "/:workspace
 };
 
 const app: OpsApp = { id: "app-1", name: "Game", workspace: "ws-1", status: "live", used: 10, created: 1, events: 1, players: 1, refused: 0, rows: 1, storage: 1, month_players: 1, cost: 0 };
-const line: AuditLine = { time: 1, by: "scoreroost", who: "scoreroost", what: "studio.wait", target: "ws-1", studio: 1, detail: null };
+const line: AuditLine = { time: 1, by: "scoreroost", who: "scoreroost", what: "studio.wait", target: "ws-1", studio: 1, name: "Night Owl", you: false, detail: null };
 const member = (user: string, role: "owner" | "admin") => ({ user, email: `${user}@x.test`, role, frozen: false, created: 1 });
 const studio: OpsStudioInfo = {
   id: "ws-1", name: "Night Owl", created: 1, state: "active", state_until: null, frozen: false, owner: "ann@x.test", apps: 1, people: 2, events: 5, waits: null,
@@ -81,6 +81,23 @@ it("keeps the filter on the way to older studios", () => {
   expect(html(Studios, { studios: [], next: null })).toContain("No studio yet");
 });
 
+it("sorts the apps by what the address asks for, and by the most events when it asks for nothing it knows", () => {
+  const apps = [{ ...app, id: "app-busy", events: 9 }, { ...app, id: "app-refusing", events: 1, refused: 5 }];
+  const first = (at: string) => /href="\/ops\/apps\/(app-[a-z]+)"/.exec(html(AppList, { apps }, at, "/ops/apps"))![1];
+  expect(first("/ops/apps?sort=refused")).toBe("app-refusing");
+  for (const at of ["/ops/apps", "/ops/apps?sort=toString", "/ops/apps?sort=nothing"]) expect(first(at), at).toBe("app-busy");
+});
+
+it("shows what a change was on by name, and tells your own work in a studio from another person's", async () => {
+  const { AuditTable } = (await Object.values(import.meta.glob<object>("../src/ops/kit.tsx"))[0]!()) as { AuditTable: (props: { lines: AuditLine[] }) => null };
+  const table = (more: Partial<AuditLine>) => html(() => createElement(AuditTable, { lines: [{ ...line, ...more }] }), null, "/x", "/x");
+  for (const text of ['href="/ops/studios/ws-1"', ">Night Owl<", "ws-1"]) expect(table({}), text).toContain(text);
+  expect(table({ target: "app-1", studio: 0, name: "Game" })).toContain('href="/ops/apps/app-1"');
+  expect(table({ target: "gone", studio: 0, name: null })).not.toContain('href="/ops/apps/gone"');
+  expect(table({ target: null, name: null })).toContain("the whole copy");
+  for (const [more, says] of [[{ by: "developer", you: true }, "You, in a studio"], [{ by: "agent", you: true }, "Your agent"], [{ by: "developer" }, "A person"], [{ by: "agent" }, "An agent"], [{ by: "owner", you: true }, ">You<"]] as const) expect(table({ who: "u", ...more }), says).toContain(says);
+});
+
 it("leads from an app and from a person to each studio, also when nobody owns it", () => {
   const info: OpsAppInfo = { ...app, status: "suspended", user: "", keys: [], days: [], live: null, backups: [], trail: [] };
   const page = html(AppPage, info, "/x", "/:app");
@@ -137,7 +154,7 @@ it("shows the end of the service with what can be done now, and says UTC", async
 
   // Alone, the parts about other people are closed away. The way to the public game list is always there.
   const alone = views({ ...settings, ...none, alone: true });
-  for (const text of ["Delete unused logins", "Move studios each day", "Set the last day", "For when other people have a login here"]) expect([calm.includes(text), alone.includes(text)], text).toEqual(text.startsWith("For") ? [false, true] : [true, false]);
+  for (const text of ["Delete unused logins", "Warn and delete studios without an owner", "Set the last day", "For when other people have a login here"]) expect([calm.includes(text), alone.includes(text)], text).toEqual(text.startsWith("For") ? [false, true] : [true, false]);
   for (const page of [calm, alone]) expect(page).toContain('href="/ops/directory"');
   expect(views({ ...settings, ...none, alone: true, last_day: "2027-03-31" })).toContain("Move to a later day"); // One that is set stays in sight.
 

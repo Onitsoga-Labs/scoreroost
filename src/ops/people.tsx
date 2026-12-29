@@ -8,8 +8,8 @@ import { Alone, AppTable, AuditTable, Risk, Scroll, StudioStatus, num, useSend }
 
 const Frozen = ({ is, waits }: { is: boolean; waits: boolean }) => (is ? <State is="bad">frozen</State> : waits ? <State is="wait">not signed in yet</State> : <State is="good">open</State>);
 
-const Developers = ({ people }: { people: OpsPerson[] }) => (
-  <Scroll label="Developers">
+const Logins = ({ people }: { people: OpsPerson[] }) => (
+  <Scroll label="People">
     <table className="table">
       <thead>
         <tr>
@@ -48,7 +48,7 @@ export function People() {
   const found = useCheck<OpsPeople>("/api/ops/people/find", want && JSON.stringify({ find: want, before: older }));
   const alone = useContext(Alone);
   return (
-    <Page title="Developers" about="People and their studios.">
+    <Page title="People" about="Everyone who has a login on this copy. Who works in a studio is under People in that studio.">
       {alone.is && <p className="quiet">Only you have a login here. The desk shows more once you add somebody.</p>}
       <AddPerson
         hint="They sign in with this address and make their own studio. To share one of yours, add them under People in that studio."
@@ -61,7 +61,7 @@ export function People() {
       />
       {(!alone.is || !!find) && (
         <Field
-          label="Find a developer"
+          label="Find a person"
           hint="Part of an email address, or a user id."
           type="search"
           value={find}
@@ -75,7 +75,7 @@ export function People() {
       {want ? (
         found.said ? (
           <>
-            {found.said.people.length ? <Developers people={found.said.people} /> : <p className="quiet">No developer matches. Try part of the email address, or the whole user id.</p>}
+            {found.said.people.length ? <Logins people={found.said.people} /> : <p className="quiet">No person matches. Try part of the email address, or the whole user id.</p>}
             <div className="row">
               {older !== undefined && <Button kind="plain" onClick={() => setOlder(undefined)}>Back to the newest</Button>}
               {found.said.next !== null && <Button kind="plain" onClick={() => setOlder(found.said!.next!)}>Older</Button>}
@@ -91,9 +91,9 @@ export function People() {
           {({ people, next }) => (
             <>
               {people.length ? (
-                <Developers people={people} />
+                <Logins people={people} />
               ) : (
-                <Empty sign="players" title={before ? "No older developer" : "No developer yet"}>
+                <Empty sign="players" title={before ? "No older person" : "Nobody yet"}>
                   <p className="quiet">Add the first one above, or in a studio.</p>
                 </Empty>
               )}
@@ -122,7 +122,7 @@ export function Person() {
   };
   const data = person.data;
   return (
-    <Page title={data?.email ?? "Developer"}>
+    <Page title={data?.email ?? "Person"}>
       <Loaded from={person}>
         {(it) => {
           let ended = 0; // Known once the sessions are gone, and the message says it.
@@ -148,7 +148,7 @@ export function Person() {
               </dl>
               <Part sign="studio" title="Studios">
                 {it.studios.length ? (
-                  <Scroll label="Studios of this developer">
+                  <Scroll label="Studios of this person">
                     <table className="table">
                       <thead>
                         <tr>
@@ -169,19 +169,19 @@ export function Person() {
                     </table>
                   </Scroll>
                 ) : (
-                  <p className="quiet">This developer is in no studio.</p>
+                  <p className="quiet">This person is in no studio.</p>
                 )}
               </Part>
               <Part sign="app" title="Apps" side={<span className="small quiet">of the studios that they own</span>}>
                 {it.list.length ? (
-                  <AppTable label="Apps of this developer" apps={it.list} />
+                  <AppTable label="Apps of this person" apps={it.list} />
                 ) : (
-                  <p className="quiet">This developer has no app.</p>
+                  <p className="quiet">This person has no app.</p>
                 )}
               </Part>
               <Fold title="Changes">
                 {it.trail.length ? <AuditTable lines={it.trail} /> : <p className="quiet">No change is on record.</p>}
-                <p className="small"><Link to={`/ops/audit?person=${encodeURIComponent(it.user)}`}>Open in the audit</Link></p>
+                <p className="small"><Link to={`/ops/audit?person=${encodeURIComponent(it.user)}`}>See all changes</Link></p>
               </Fold>
               <Part sign="account" title={it.you ? "Your sign-ins" : "Sign-ins and account"}>
                 {it.you && <p className="quiet">This is your own login. You run this copy, so nobody can freeze or delete it here. To delete it, go to <Link to="/app/account">your account page</Link>.</p>}

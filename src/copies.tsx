@@ -51,19 +51,19 @@ function CopyKeys({ at }: { at: string }) {
     await api(`${at}/copy-keys`, { method: "POST", body: { prefix, hash } });
     setMade(key);
     from.reload();
-  }, "The copy key is made. Copy it now, because we can't show it again.");
+  }, "The export key is made. Copy it now, because we can't show it again.");
   const stop = useAct(async ({ prefix }: CopyKeyLine) => {
     await api(`${at}/copy-keys/revoke`, { method: "POST", body: { prefix } });
     await from.reload();
     setAsked(undefined);
-  }, "The copy key is stopped. Whatever used it is refused now.");
+  }, "The export key is stopped. Whatever used it is refused now.");
   return (
-    <Part sign="key" title="Copy keys">
-      <p className="quiet">With a copy key, a computer of yours fetches the same file on its own, up to {COPIES_A_DAY} times a day. It opens nothing else, and stops when the studio gets another owner.</p>
+    <Part sign="key" title="Export keys">
+      <p className="quiet">With an export key, a script can download this same file without signing in, up to {COPIES_A_DAY} times a day. It opens nothing else. A studio can have up to {MOST_COPY_KEYS}, and they stop working when it gets another owner.</p>
       {made && (
-        <Fresh title="Copy the copy key now" onDone={() => setMade(undefined)}>
+        <Fresh title="Copy the export key now" onDone={() => setMade(undefined)}>
           <p>We keep its first 12 characters and a hash, so nobody can show it again. Whoever has it can fetch all your players, so keep it like a password.</p>
-          <Code what="the copy key" wrap>{made}</Code>
+          <Code what="the export key" wrap>{made}</Code>
         </Fresh>
       )}
       <Loaded from={from} height="4rem">
@@ -78,20 +78,20 @@ function CopyKeys({ at }: { at: string }) {
                       <p className="quiet small">Made <When time={key.created} />, last used <When time={key.last_used} /></p>
                       <KeyHint of={key} />
                     </div>
-                    <Button kind="danger" aria-label={`Stop the copy key ${key.prefix}`} onClick={() => setAsked(key)}>Stop</Button>
+                    <Button kind="danger" aria-label={`Stop the export key ${key.prefix}`} onClick={() => setAsked(key)}>Stop</Button>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="quiet">No copy key yet.{!may.own && " Only the owner can make one."}</p>
+              <p className="quiet">No export key yet.{!may.own && " Only the owner can make one."}</p>
             )}
-            {may.own && may.manage && !made && (keys.length < MOST_COPY_KEYS ? <div><Button icon="key" {...make.button} onClick={make.act}>Make a copy key</Button></div> : <p className="quiet">You have {MOST_COPY_KEYS}, and that is the limit. Stop one to make a new one.</p>)}
+            {may.own && may.manage && !made && (keys.length < MOST_COPY_KEYS ? <div><Button icon="key" {...make.button} onClick={make.act}>Make an export key</Button></div> : <p className="quiet">You have {MOST_COPY_KEYS}, and that is the limit. Stop one to make a new one.</p>)}
           </>
         )}
       </Loaded>
       {make.problem && (make.problem.code === "sign_in_again" ? <div className="stack" role="alert"><SignInAgain /></div> : <Wrong>{make.problem.message}</Wrong>)}
       {asked && (
-        <Ask sign="stop" title="Stop this copy key?" yes="Stop the key" busy={stop.busy} problem={stop.problem} onYes={() => stop.act(asked)} onNo={() => (setAsked(undefined), stop.clear())}>
+        <Ask sign="stop" title="Stop this export key?" yes="Stop the key" busy={stop.busy} problem={stop.problem} onYes={() => stop.act(asked)} onNo={() => (setAsked(undefined), stop.clear())}>
           <p>Whatever uses it is refused from its next request on. A stopped key cannot start again.</p>
           <p className="quiet">It starts with <code>{asked.prefix}</code>. Last used: <When time={asked.last_used} />.</p>
         </Ask>

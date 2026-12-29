@@ -115,6 +115,7 @@ export function Config() {
               <Fold title="How your game reads them">
                 <p className="quiet">Build the defaults into your game, because a player can be offline when it starts. They stand in the first line of this code. A change can take up to half a minute to show.</p>
                 <PublicCall end="config" lines={sample(config)} />
+                <p className="quiet">This code gets the values for everyone. To get the ones for a player segment or an A/B test, add <code>/mine</code> to the address and send a player token. <a href="/docs/no-server#config">Values for some players</a></p>
               </Fold>
             )}
           </>

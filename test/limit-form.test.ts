@@ -97,6 +97,14 @@ describe("the part of an app and of a studio", () => {
     const page = app(ofApp({ own: true }, { rows_written: { limit: 100_000, most: 40_000 } }));
     for (const text of ["Change: Scores and changes", "Set a limit: Calls", "class=\"meter\"", "Room for about 10,000 scores a day from your server.", "The studio allows 40,000 rows a day."]) expect(page, text).toContain(text);
   });
+  it("says which limit of the level above counts where nothing is set here", () => {
+    expect(app(ofApp())).toContain("The studio has no limits of its own, so only those of the whole copy count.");
+    const under = app(ofApp({}, { rows_written: { most: 40_000 } }));
+    expect(under).toContain("The studio&#x27;s limit is 40,000 rows a day, for all its apps together.");
+    expect(under).not.toContain("no limits of its own");
+    expect(app(ofApp({ own: true }, { rows_written: { used: 80, limit: 100 } }))).toContain("80% used. It counts as full at 90%.");
+    expect(app(ofApp({ own: true }, { rows_written: { per: "month", used: 80, limit: 100 } }))).not.toContain("counts as full");
+  });
   it("shows a member everything and lets them change nothing", () => {
     const page = app(ofApp({ own: true, may: may(false) }, { rows_written: { limit: 100_000, full: { who: "all", level: "app" } } }));
     for (const text of ["This app has its own limits.", "An owner or an admin of Night Owl can change that.", "This limit is reached"]) expect(page, text).toContain(text);

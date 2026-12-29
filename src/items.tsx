@@ -19,7 +19,7 @@ import { Gone, SaveRow, arrive, usePost } from "./shared";
 import "./settings.css";
 import "./items.css";
 import { tell } from "./tell";
-import { Ask, Button, Check, Empty, Field, Fold, Go, Loaded, Num, Page, Part, Pick, Sign, State, Suggest, Trouble, When, Wrong, addTo, count, putIn, takeOut, wrongNumber } from "./ui";
+import { Ask, Button, Check, Empty, Field, Fold, Go, Loaded, Num, Page, Part, Pick, Sign, State, Suggest, Trouble, When, Wrong, addTo, count, putIn, takeOut, useWayTo, wrongNumber } from "./ui";
 import { SaveRow as Unsaved } from "./unsaved";
 
 /* What players can own: the items of an app, a form for an item and for a bundle, and what one player has. worker/app-object/items.ts keeps them. */
@@ -42,7 +42,7 @@ export function Items() {
   return (
     <Page
       title="Items"
-      about="What players can own, such as a hat or a potion. No real money is used here."
+      about={<>What players can own in your game, such as a hat or a potion. Prices here are in a currency of your game. To sell an item for real money, add it to a product under <Link to={`/app/${app.id}/purchases`}>Purchases</Link>.</>}
       action={may && page.data!.items.length > 0 && page.data!.items.length < ITEMS.items && <Go to="+new" icon="plus">New item</Go>}
     >
       <Loaded from={page} height="24rem">
@@ -65,7 +65,7 @@ export function Items() {
             )}
             {items.length > 0 && (
               <Fold title="How players get items">
-                <p className="quiet">As a reward, from a gift code, in a message or from your server. They can also buy one with a currency of your game, if you give it a price. <a href="/docs/items">How items work</a></p>
+                <p className="quiet">As a <Link to={`/app/${app.id}/rewards`}>reward</Link> or a prize, from a <Link to={`/app/${app.id}/gift-codes`}>gift code</Link>, in a <Link to={`/app/${app.id}/messages`}>message</Link> or from your server. If you set a price, they can buy it with a currency of your game. For real money, add it to a product under <Link to={`/app/${app.id}/purchases`}>Purchases</Link>. <a href="/docs/items">How items work</a></p>
               </Fold>
             )}
             <InGame use={item_use} reload={page.reload} />
@@ -93,6 +93,7 @@ function InGame({ use, reload }: { use: ItemUse; reload: () => Promise<void> }) 
     }
   }, (_, __, said) => said);
   const { from, show } = wanted ?? now;
+  useWayTo("use");
   const stuck = !app.may.manage || app.status !== "live";
   const FROM = { server: "Only your server uses items now.", signed_in: "Players who signed in can use items in the game.", everyone: "Every player can use items in the game." } as const;
   const turn = (to: typeof from) => save.act({ from: to, show }, FROM[to]);
@@ -128,8 +129,8 @@ function InGame({ use, reload }: { use: ItemUse; reload: () => Promise<void> }) 
 /** What one is, in a word or two. */
 const sortOf = (goods: Goods, { holds, stack, most, slots = [] }: ItemLine) => (
   <div>
-    <span className="long">{holds ? giftWords(goods, holds) : stack ? `Up to ${count(most!)}` : "One"}</span>
-    {slots.length > 0 && <p className="quiet small long">worn in the {slots.length > 1 ? "slots" : "slot"} {slots.map((slot, i) => <span key={slot}>{i > 0 && ", "}<code>{slot}</code></span>)}</p>}
+    <span className="long">{holds ? `A bundle: ${giftWords(goods, holds)}` : stack ? `Several, up to ${count(most!)} for each player` : "One of a kind"}</span>
+    {slots.length > 0 && <p className="quiet small long">where it's worn: {slots.map((slot, i) => <span key={slot}>{i > 0 && ", "}<code>{slot}</code></span>)}</p>}
   </div>
 );
 
@@ -159,7 +160,7 @@ function List({ items, owned, owners, goods, may }: { items: ItemLine[]; owned: 
           <thead>
             <tr>
               <th scope="col">Item</th>
-              <th scope="col">A player gets</th>
+              <th scope="col">What it is</th>
               {owners && <th scope="col" className="n">Players</th>}
               <th scope="col">Price</th>
               {may && <th scope="col"><span className="sr">What you can do</span></th>}
@@ -181,7 +182,7 @@ function List({ items, owned, owners, goods, may }: { items: ItemLine[]; owned: 
                       </div>
                     </div>
                   </td>
-                  <td data-name="A player gets">{sortOf(goods, one)}</td>
+                  <td data-name="What it is">{sortOf(goods, one)}</td>
                   {owners && <td data-name="Players" className="n">{one.holds ? <span className="quiet">none</span> : count(owners[one.key] ?? 0)}</td>}
                   <td data-name="Price">
                     {one.price ? (
@@ -231,7 +232,7 @@ export function EditItem() {
         if (!mayItems(app, item_use)) return <None title="Items" text={whyNot(app)} />;
         if (key && !old) return <None title="No item here" text="This app has none with that key." />;
         if (!key && items.length >= ITEMS.items) return <None title="Items" text={`An app can have ${ITEMS.items} items. One that nobody has can be changed into another.`} />;
-        return <Form key={key ?? ""} old={old} goods={{ currencies, goals, items }} />;
+        return <Form key={key ?? ""} old={old} goods={{ currencies, goals, items }} use={item_use} />;
       }}
     </Loaded>
   );
@@ -249,7 +250,7 @@ const SORTS = {
   bundle: { label: "A bundle", about: "Whoever gets it gets everything in it. Nobody owns the bundle itself." },
 } as const;
 
-function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
+function Form({ old, goods, use }: { old?: ItemLine; goods: Goods; use: ItemUse }) {
   const { app, at } = useApp();
   const go = useNavigate();
   const { currencies, items } = goods;
@@ -329,6 +330,7 @@ function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
                 {usable.length ? (
                   <>
                     <Pick label="Currency" value={currency} onChange={setCurrency} options={usable.map(({ key, title }) => ({ value: key, label: title }))} />
+                    {usable.find(({ key }) => key === currency)?.levels && <p className="quiet small">This currency has levels, so paying can move a player down a level. For a shop, use one without levels.</p>}
                     <Num label={sort === "stack" ? "How much one costs" : "How much it costs"} least={1} most={1e9} value={amount} onChange={setAmount} />
                   </>
                 ) : (
@@ -336,13 +338,14 @@ function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
                 )}
               </div>
             )}
+            {sells && (use?.from ?? "server") === "server" && <p className="quiet small">For now, only your server can buy it for a player. To let the game do it, an owner or an admin turns on “Let the game use items” on <Link to={`/app/${app.id}/items#use`}>the Items page</Link>.</p>}
           </fieldset>
           <More has={sort === "bundle" ? "icon, sale dates, kind, secret" : "icon, where it's worn, sale dates"} open={!!order || undefined}>
             {looks.fields}
             {sort !== "bundle" && (
               <fieldset className="field">
                 <legend>Where it's worn</legend>
-                <p className="hint">Optional. Your own word for a place, such as hat. A player wears one item in each, and an app can have {ITEMS.slots}. Name more places for one that fits several, such as a paint.</p>
+                <p className="hint">Optional. Your own word for a place, such as hat. The API calls it a slot. A player wears one item in each, and an app can have {ITEMS.slots}. Name more places for one that fits several, such as a paint.</p>
                 <div className="stack">
                   {places.map(({ id, at }, i) => (
                     <div key={id} className={places.length > 1 ? "gift" : undefined}>
@@ -401,7 +404,7 @@ function Form({ old, goods }: { old?: ItemLine; goods: Goods }) {
 const why = (code: string) => {
   const [kind, ...rest] = code.split(":");
   const name = `\`${rest.join(":")}\``;
-  const WHY: Record<string, string> = { call: `by your server or on this page, ${name}`, buy: `bought ${name}`, use: "used", goal: `from the achievement ${name}`, rule: `by the rule ${name}`, prize: `a prize on the board ${name}`, code: `with the gift code ${name}`, merge: "from a merge", ended: "its time was over" };
+  const WHY: Record<string, string> = { call: `by your server or on this page, ${name}`, buy: `bought ${name}`, use: "used", goal: `from the achievement ${name}`, rule: `by the rule ${name}`, prize: `a prize on the board ${name}`, code: `with the gift code ${name}`, merge: "from a merge", ended: "its time was over", purchase: `bought at a store, ${name}`, refund: `taken back after a store refund, ${name}`, tournament: `a prize in the tournament \`${rest[0]}\``, message: "a gift in a message", news: "a gift in news" };
   return WHY[kind!] ?? code;
 };
 

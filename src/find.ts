@@ -39,7 +39,7 @@ export const DOCS: [path: string, name: string, also: string][] = [
   ["/docs/sign-in", "Google and Apple sign-in", "game center gamecenter play games gamekit pgs steam steamworks login oauth oidc account players sign in with id token nonce ios android unity godot"],
   ["/docs/player-accounts", "Player accounts", "sign-in page login email code google apple redirect uri return url services id delete account web page translate words"],
   ["/docs/steam", "Steam leaderboards", "steamworks sync scores achievements steam_sync steamid publisher key valve deleted accounts"],
-  ["/docs/your-data", "Export your data", "export download backup copy key ndjson json sqlite weekly passkeys studio"],
+  ["/docs/your-data", "Export your data", "export download backup export key ndjson json sqlite weekly passkeys studio"],
   ["/docs/your-own-copy", "Run your own copy", "install deploy self host cloudflare setup update code domain access zero trust login"],
   ["/docs/cost", "What it can cost", "price bill billing money spending limit cloudflare free plan paid r2 d1 workers charge"],
   ["/docs/reading", "Read boards", "public key cors origin website top"],

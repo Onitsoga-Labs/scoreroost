@@ -223,7 +223,7 @@ export const NEEDS = {
     on: ({ checks }) => on(checks?.names && checks.country), // Alone it does nothing.
   },
   feedback: {
-    name: "Messages from players",
+    name: "Feedback from players",
     needs: "notice",
     who: "Every player who writes one.",
     why: "You get to read what a player wrote, and it can hold anything.",
@@ -278,7 +278,7 @@ export const NEEDS = {
     calls: ["DELETE /v1/public/:key/player/steam"],
   },
   feedback_checks: {
-    name: "The AI check of messages",
+    name: "The AI check of feedback",
     needs: "notice",
     who: "Every player who writes a message.",
     why: "Cloudflare reads the text of the message with an AI model, without the player ID. It can do that outside the EU.",
@@ -287,7 +287,7 @@ export const NEEDS = {
     open: "How a transfer outside the EU has to be covered.",
     docs: "/docs/checks",
     told: "setup",
-    children: "AI checks of messages",
+    children: "AI checks of feedback",
     on: ({ checks }) => on(checks?.feedback),
   },
   sent_checks: {
@@ -975,8 +975,8 @@ export const ABOUT = {
   ],
   always: "Some calls work even when a spending limit is reached or the app is stopped: deleting a player, a save or a message, removing a name, a sign-in, a friend, a device or an invite link, restricting a player, ending a player's secrets, and a no to public boards, segments and A/B tests, groups, invites, push, online status, Steam or your other games. Only while a backup is being loaded do you have to try again later. A copy of the data can be refused while the limit for calls or reads is reached.",
   leak: [
-    "Stop the key first. Secret and public keys are under “Keys and webhooks”, copy keys are in the studio's settings, and agent keys are under “Agents”.",
-    "Work out what it opened. A secret key opens every player of its app, and a copy key opens every player of the studio. A public key ships in your game anyway.",
+    "Stop the key first. Secret and public keys are under “Keys and webhooks”, export keys are in the studio's settings, and agent keys are under “Agents”.",
+    "Work out what it opened. A secret key opens every player of its app, and an export key opens every player of the studio. A public key ships in your game anyway.",
     "Was a player's secret stolen? End that player's secrets with `POST /v1/players/:id/end-secrets`.",
     "Write down what happened, when, and which apps and players it touched. Your copy counts what each secret key read, wrote and deleted on each day, for 90 days.",
     "In the EU, you may have to tell your data protection authority within 72 hours after you find out, and your players too if the risk to them is high.",

@@ -11,7 +11,7 @@ import { Empty, Fold, Loaded, Page, Pick, When } from "./ui";
 /* Who changed what in the open studio, in words. worker/changes.ts reads the lines. */
 
 const KIND: Record<string, string> = { goal: "achievement or quest", segment: "player segment", wording: "wording of the AI check for", experiment: "A/B test", room: "room kind", module_room: "module room kind" };
-const SETTING: Record<string, string> = { messages: "messages to players", languages: "the languages of your texts", crashes: "crash reports", game_versions: "the game versions that can play", guest_days: "the end date of quiet guests", daily_draw_size: "how many quests are drawn each day", quiet_days: "how long inactive players stay", feedback_days: "how long messages from players stay", ledger_days: "how long the history of points and items stays", log_days: "how long events stay in the log", names: "player names", checks: "the AI checks", privacy_url: "the address of the privacy notice", unique_visitors: "whether unique visitors are counted", sign_in: "sign-in by email and the sign-in page", show_platforms: "whether players see the platforms", feedback: "messages from players", friends: "friends", online: "online status", saves: "game saves", teams: "teams", studio_from: "the apps that may send actions", purchases: "whether purchases count", creations: "what players can build and share" };
+const SETTING: Record<string, string> = { messages: "messages to players", languages: "the languages of your texts", crashes: "crash reports", game_versions: "the game versions that can play", guest_days: "the end date of inactive guests", daily_draw_size: "how many quests are drawn each day", quiet_days: "how long inactive players stay", feedback_days: "how long feedback from players stays", ledger_days: "how long the history of points and items stays", log_days: "how long events stay in the log", names: "player names", checks: "the AI checks", privacy_url: "the address of the privacy notice", unique_visitors: "whether unique visitors are counted", sign_in: "sign-in by email and the sign-in page", show_platforms: "whether players see the platforms", feedback: "feedback from players", friends: "friends", online: "online status", saves: "game saves", teams: "teams", studio_from: "the apps that may send actions", purchases: "whether purchases count", creations: "what players can build and share" };
 const OUTSIDE: Record<string, string> = { apns: "push to Apple devices", fcm: "push with Firebase", web_push: "push to browsers", google_purchases: "Google Play purchases" };
 const outside = (on: string | null) => {
   const [kind = "", which] = (on ?? "").split(" ");
@@ -62,9 +62,9 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "board.file": (on) => `Saved the list of the board \`${on}\` as a file.`,
   "app.file": () => "Asked for a file with everything in the app.",
   "studio.file": () => "Asked for a file with everything in the studio.",
-  "studio.fetch": () => "Fetched everything in the studio with a copy key.",
-  "studio.viewers_on": () => "Let viewers read messages from players.",
-  "studio.viewers_off": () => "Viewers no longer read messages from players.",
+  "studio.fetch": () => "Downloaded everything in the studio with an export key.",
+  "studio.viewers_on": () => "Let viewers read what players write.",
+  "studio.viewers_off": () => "Viewers no longer read what players write.",
   "crash.mark": () => "Marked a crash as fixed, ignored or open.",
   "crash.delete": () => "Deleted crash reports.",
   "segment.file": (on) => `Saved the players of the player segment \`${on}\` as a file.`,
@@ -79,8 +79,8 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "signing_key.add": (on) => `Made the signing key ${on}.`,
   "signing_key.show": (on) => `Looked at the signing key ${on}.`,
   "signing_key.end": (on) => `Ended the signing key ${on}.`,
-  "copy.add": () => "Made a copy key.",
-  "copy.revoke": () => "Stopped a copy key.",
+  "copy.add": () => "Made an export key.",
+  "copy.revoke": () => "Stopped an export key.",
   "outside.add": (on) => `Added the key for ${outside(on)}.`,
   "outside.remove": (on) => `Removed the key for ${outside(on)}.`,
   "webhook.save": () => "Set a webhook.",
@@ -91,8 +91,8 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "rules_module.remove": () => "Removed your module.",
   "clock.forward": () => "Moved the clock of the test app.",
   "clock.reset": () => "Started the test app again.",
-  "feedback.delete": () => "Deleted messages from players.",
-  "feedback.answer": () => "Answered a message from a player.",
+  "feedback.delete": () => "Deleted feedback from players.",
+  "feedback.answer": () => "Answered feedback from a player.",
   "player.message": asked("send a message to players"),
   "news.save": () => "Saved news for players.",
   "news.publish": () => "Published news for players.",
@@ -126,7 +126,7 @@ export const SAYS: Record<string, (on: string | null) => string> = {
   "names.check": () => "Checked the names that are here.",
   "player.name": asked("decide about the name of a player"),
   "player.keep_name": asked("keep a name for one player, or let everybody use it again"),
-  "player.feedback": asked("change whether a player can send messages"),
+  "player.feedback": asked("change whether a player can send feedback"),
   "team.name": asked("decide about the name of a team"),
   "player.save": asked("delete a game save of a player"),
   "player.links": asked("end the invite links of a player"),

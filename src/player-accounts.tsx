@@ -148,7 +148,8 @@ export function PlayerAccounts({ setup, reload }: { setup: Rewards; reload: () =
   }, []);
   return (
     <Part sign="signIn" title="Player accounts" alone>
-      <p className="quiet">Players sign in, keep their progress and use it on another device. <a href="/docs/player-accounts">How player accounts work</a></p>
+      <p className="quiet">Two ways for players to sign in to this app, and you can use both. Their progress then comes along to another device. <a href="/docs/player-accounts">How player accounts work</a></p>
+      {!app.for_children && <p className="quiet">Sign-in inside your game with Google, Apple, Game Center, Play Games or Steam needs neither. You set it up once for all apps of the studio, under <Aside to={`/app/s/${encodeURIComponent(app.workspace.id)}/settings/sign-in`}>“Players sign in with”</Aside>.</p>}
       {app.for_children && <p className="quiet">This app is made for children, so codes by email and the sign-in page stay off. <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></p>}
       {app.test_of && <p className="quiet">This is a test app. Its page asks for a made-up name, and no email is sent.</p>}
       <Loaded from={from} height="20rem">{(accounts) => (

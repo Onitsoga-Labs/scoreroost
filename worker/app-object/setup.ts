@@ -999,7 +999,7 @@ const CHECK_WORDS = {
 export const checksInWords = (sent: NonNullable<s.Setup["checks"]>) => (Object.keys(CHECK_WORDS) as (keyof typeof CHECK_WORDS)[]).flatMap((name) => (sent[name] === undefined ? [] : [CHECK_WORDS[name](sent[name])])).join(" ");
 const WORDED = {
   names: ["The AI check of names", "names"],
-  messages: ["The AI check of messages", "feedback"],
+  messages: ["The AI check of feedback", "feedback"],
   texts: ["The AI check of texts from your server", "calls"],
   pictures: ["The AI check of pictures from your server", "calls"],
 } as const satisfies Record<AppPart, [string, keyof ReturnType<typeof checksOf>]>;
@@ -1079,7 +1079,7 @@ export function currencyInWords(one: CurrencyInput) {
         ".",
       ].join(""),
     ),
-    earn.length ? "" : "Players don't earn this currency from actions. It comes from your server, achievements, quests and rules.",
+    earn.length ? "" : "Players don't earn this currency from actions. It comes from elsewhere, such as your server, an achievement, a rule or a gift code.",
     boost
       ? `From ${new Date(boost.starts).toISOString()} until ${new Date(boost.ends).toISOString()}, actions give ${boost.times} times as much, going by \`occurred_at\`. Any \`day_cap\` still applies to the boosted amount. Penalties aren't boosted, and neither is what achievements, quests, rules and your server give.`
       : "",

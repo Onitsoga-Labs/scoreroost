@@ -22,7 +22,7 @@
 
 /* A page with many views has them beside the content. */
 @media (min-width: 75rem) {
-  .viewed.side { display: grid; grid-template-columns: 13rem minmax(0, 46rem); column-gap: var(--s-7); align-items: start; }
+  .viewed.side { display: grid; grid-template-columns: 15rem minmax(0, 46rem); column-gap: var(--s-6); align-items: start; }
   .viewed.side:not(:has(> .views)) { grid-template-columns: minmax(0, 46rem); }
   .views.side + .view { margin-top: 0; }
   .views.side { top: var(--s-5); background: none; flex-direction: column; gap: 2px; overflow: visible; box-shadow: none; }

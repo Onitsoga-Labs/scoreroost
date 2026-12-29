@@ -252,7 +252,7 @@ export function openapi() {
       components: {
         securitySchemes: {
           secretKey: { type: "http", scheme: "bearer", description: "A secret key, sr_sk_... It stays on your server. It is full, for sending or for reading, and each call says which one it needs." },
-          copyKey: { type: "http", scheme: "bearer", description: "A copy key, sr_ck_... It fetches everything in a studio and opens nothing else." },
+          copyKey: { type: "http", scheme: "bearer", description: "An export key, sr_ck_... It fetches everything in a studio and opens nothing else." },
           playerToken: { type: "http", scheme: "bearer", description: "A player token, sr_pt_... Your server makes it for one player." },
           playerSecret: { type: "http", scheme: "bearer", description: "The secret of a guest that a game without a server made, or of a player who signed in, sr_ps_..." },
         },

@@ -32,11 +32,11 @@ const CHECKS = {
     off: "New names are judged for the whole world only. The countries of names that still wait are deleted now.",
   },
   feedback: {
-    name: "Messages from players",
+    name: "Feedback from players",
     needs: "feedback_checks",
-    on: "New messages are checked from now on.",
-    ended: "Messages are not checked any more.",
-    asks: "Turn off the check of messages?",
+    on: "New feedback is checked from now on.",
+    ended: "Feedback is not checked any more.",
+    asks: "Turn off the check of feedback?",
     off: "New messages get no mark, and the marks you have now go. No message is deleted.",
   },
   calls: {
@@ -99,7 +99,7 @@ export function AiChecks({ setup: { checks, check_config: config, names, feedbac
   const wrong = (which: Name) => save.problem && !asked && last === which && <Wrong>{save.problem.message}</Wrong>;
   return (
     <Part sign="check" title="AI checks" alone>
-      <p className="quiet">An AI model on Cloudflare looks at what players write, before you or other players see it. It makes mistakes, so you have the last word, and it never bans a player. <a href="/docs/checks">How the checks work</a></p>
+      <p className="quiet">An AI model on Cloudflare looks at new names, at feedback from players, and at texts and pictures that your server sends. It makes mistakes, so you have the last word, and it never bans a player. <a href="/docs/checks">How the checks work</a></p>
       {!app.may.manage && <p className="quiet">An owner or an admin of {app.workspace.name} can change these.</p>}
       {app.for_children && <p className="quiet">This app is made for children, so these stay off.</p>}
       {!ready && !app.for_children && <p><State is="warn">This copy has no AI model</State> <span className="small">Whoever runs it has to update it first.</span></p>}
@@ -110,7 +110,7 @@ export function AiChecks({ setup: { checks, check_config: config, names, feedbac
           {wrong("names")}
           {wording("names", checks.names)}
         </Turn>
-        <Turn {...turn("unseen", checks.names)} about={<>{checks.unseen ? "A new name shows after the word check alone, and the model looks at it later." : `A new name stays hidden until the model has looked at it, for up to ${REFUSED_NAME_DAYS} days. Only its player sees it.`} <a href="/docs/names#unseen">When to turn it on</a></>}>
+        <Turn {...turn("unseen", checks.names)} about={<>{checks.unseen ? "A new name still goes to the model first. If the model can't answer, the name shows after the word check alone, and the model looks at it later." : `A new name stays hidden until the model has looked at it, for up to ${REFUSED_NAME_DAYS} days. Only its player sees it.`} <a href="/docs/names#unseen">When to turn it on</a></>}>
           {!checks.names && !app.for_children && <p className="small"><State is="none" icon="lock-simple">{checks.unseen ? "It does nothing while the check of names is off." : "This needs the check of names."}</State>{live && <> <Link to="#checks-names">Turn on that check first</Link></>}</p>}
           {wrong("unseen")}
         </Turn>
@@ -118,8 +118,8 @@ export function AiChecks({ setup: { checks, check_config: config, names, feedbac
           {!checks.names && !app.for_children && <p className="small"><State is="none" icon="lock-simple">{checks.country ? "It does nothing while the check of names is off." : "This needs the check of names."}</State>{live && <> <Link to="#checks-names">Turn on that check first</Link></>}</p>}
           {wrong("country")}
         </Turn>
-        <Turn {...turn("feedback", feedback)} about="Messages that look like insults, threats, ads or scams get a mark, and you can hide those on the Feedback page. You still get every message, and nothing is deleted.">
-          {!feedback && !checks.feedback && !app.for_children && <p className="small">Players can't send you messages yet. <Link {...to("players#feedback")}>Turn on messages first</Link></p>}
+        <Turn {...turn("feedback", feedback)} about="Messages that look like insults, threats, ads or scams get a mark, and you can hide those on the Feedback page. You still get every message, and nothing is deleted. The mark can come a little later.">
+          {!feedback && !checks.feedback && !app.for_children && <p className="small">Players can't send you feedback yet. <Link {...to("players#feedback")}>Turn on feedback first</Link></p>}
           {wrong("feedback")}
           {wording("messages", checks.feedback)}
         </Turn>
@@ -240,7 +240,7 @@ function Cost({ any, more, unseen }: { any: boolean; more: boolean; unseen: bool
       <Fold title="When the day's amount is used up">
         <ul className="dots small quiet">
           <li><b>Names:</b> {unseen ? "New names from players wait until there is room again. Names from your server show and are checked later, except those that the word check stops." : "New names wait until there is room again."}</li>
-          <li><b>Messages:</b> They still arrive, and get their mark later.</li>
+          <li><b>Feedback:</b> It still arrives, and gets its mark later.</li>
           <li><b>Texts and pictures:</b> The call says when to try again. Until then let a person look, or let it wait.</li>
         </ul>
       </Fold>

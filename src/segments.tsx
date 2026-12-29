@@ -1,5 +1,5 @@
-import { type FormEvent, useRef, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { type FormEvent, Fragment, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { PlayerList, PlayersFound, Rewards, SavedRewards, SegmentLine, Segments } from "../worker/contract";
 import { partsOf } from "../worker/listing-words";
 import type { SignedInBy } from "../worker/schemas";
@@ -25,16 +25,16 @@ export function SegmentList() {
   const live = app.status === "live";
   const makes = app.may.boards && live;
   const list = useData<Segments>(`${at}/segments`);
-  const made = list.data?.segments ?? [];
+  const setup = useData<Rewards>(`${at}/setup`).data;
   const recount = useAct(async () => {
-    const said = await api<Segments>(`${at}/segments/count`, { method: "POST", body: {} });
+    await api(`${at}/segments/count`, { method: "POST", body: {} });
     await list.reload();
-    return said.segments.some(({ segment, counted_at }) => counted_at !== made.find((one) => one.segment === segment)?.counted_at);
-  }, (fresh) => (fresh ? "The players are counted." : "Each size is less than an hour old, so it stays."));
+  }, () => "The sizes are up to date.");
+  const made = list.data?.segments ?? [];
   return (
     <Page
       title="Player segments"
-      about="Groups of players by a condition. Count one, or treat it differently with a rule or live config."
+      about="Named groups of players, such as everyone who was away for 14 days. A rule, a value of live config or a news post can then be for that group only. Boards can't be ranked by one."
       action={makes && made.length > 0 && made.length < MOST_SEGMENTS && <Go to="+new" kind="main" icon="plus">New segment</Go>}
     >
       <Beside now="segments">
@@ -42,12 +42,12 @@ export function SegmentList() {
           {({ segments }) =>
             segments.length ? (
               <div className="stack wide">
-                <ul className="holds">{segments.map((one) => <Line key={one.segment} one={one} change={makes} />)}</ul>
+                <ul className="holds">{segments.map((one) => <Line key={one.segment} one={one} change={makes} setup={setup} />)}</ul>
                 {makes && segments.some(({ off }) => !off) && (
                   <div className="stack tight">
-                    <div><Button icon="arrows-clockwise" {...recount.button} onClick={recount.act}>Count the players</Button></div>
+                    <div><Button icon="arrows-clockwise" {...recount.button} onClick={recount.act}>Update the sizes</Button></div>
                     {recount.problem && <Wrong>{recount.problem.message}</Wrong>}
-                    <p className="quiet small">It reads every player, which uses some of your Cloudflare plan. A size from the last hour stays.</p>
+                    <p className="quiet small">Only the sizes wait for this button. Rules and live config always check each player as they are now. Counting reads every player, which uses some of your Cloudflare plan, so a size from the last hour stays.</p>
                   </div>
                 )}
                 <Need of="segments" />
@@ -73,7 +73,7 @@ export function SegmentList() {
 
 function Size({ of: { size, players, counted_at } }: { of: Pick<Segments["segments"][number], "size" | "players" | "counted_at"> }) {
   const { app } = useApp();
-  if (size === null) return <p className="quiet">Not counted yet</p>;
+  if (size === null) return <p className="quiet">Size not counted yet</p>;
   return (
     <p>
       <b className="mono">{count(size)}</b> of {count(players ?? size)} {players === 1 ? "player" : "players"}, <span className="quiet">counted <When time={counted_at} ahead={app.ahead} /></span>
@@ -81,7 +81,24 @@ function Size({ of: { size, players, counted_at } }: { of: Pick<Segments["segmen
   );
 }
 
-function Line({ one: { segment, title, reads, off, size, players, counted_at }, change }: { one: Segments["segments"][number]; change: boolean }) {
+/** The rules and the values of live config that name a segment. News and tournaments can name one too, and `setup` has neither. */
+function UsedBy({ segment, setup }: { segment: string; setup: Rewards }) {
+  const { app } = useApp();
+  const rules = setup.rules.filter(({ off, when }) => !off && JSON.stringify(when).includes(`"segment.${segment}"`)); // A side of a condition is the only place for that text.
+  const values = setup.config.filter((one) => one.for?.some((other) => other.segment === segment));
+  const uses = [
+    ...rules.map(({ key, title }) => ({ kind: "rule", name: title, to: `/app/${app.id}/rewards/rules#rules-${key}` })),
+    ...values.map(({ key }) => ({ kind: "value", name: key, to: `/app/${app.id}/config#config-${key}` })),
+  ];
+  if (!uses.length) return <p className="quiet small">No rule or live config value uses it yet.</p>;
+  return (
+    <p className="quiet small long">
+      Used by {uses.map(({ kind, name, to }, i) => <Fragment key={to}>{i > 0 && (i === uses.length - 1 ? " and " : ", ")}the {kind} <Link to={to}>{name}</Link></Fragment>)}.
+    </p>
+  );
+}
+
+function Line({ one: { segment, title, reads, off, size, players, counted_at }, change, setup }: { one: Segments["segments"][number]; change: boolean; setup?: Rewards }) {
   const { app, at } = useApp();
   const place = useLocation();
   const named = place.hash === `#segment-${segment}`;
@@ -93,6 +110,7 @@ function Line({ one: { segment, title, reads, off, size, players, counted_at }, 
         {off ? (
           <State is="none" icon="minus-circle">off</State>
         ) : <Size of={{ size, players, counted_at }} />}
+        {setup && <UsedBy segment={segment} setup={setup} />}
       </div>
       <div className="row">
         {app.may.clear && !off && <Go to={`${segment}/players`} icon="users">Players<span className="sr"> in {title}</span></Go>}
@@ -226,7 +244,7 @@ function Form({ old, data }: { old?: SegmentLine; data: Rewards }) {
   const save = useAct(async () => {
     await api(`${at}/setup`, { method: "POST", body: { segments: [item], check: false } });
     go(`${back}#segment-${item!.key}`);
-  }, () => (old ? `The changes to ${item!.title} are saved.` : `${item!.title} is ready. Count its players next.`));
+  }, () => (old ? `The changes to ${item!.title} are saved.` : `${item!.title} is ready and works from now on. Update the sizes to see how many players are in it.`));
   useUnsaved(!old && (!!names.title || when.rows.some((row) => !unwritten(row))));
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -253,7 +271,7 @@ function Form({ old, data }: { old?: SegmentLine; data: Rewards }) {
           <h2>Who is in this segment</h2>
           <div aria-live="polite">{refused ? <Wrong>{refused}</Wrong> : reads ? <Rules reads={reads} /> : <p className="quiet">{lacks} Then you read here who is in it.</p>}</div>
           {reads && !refused && lacks && <p role="status">{lacks}</p>}
-          {old && item && !same && <p className="quiet small">A change forgets the size, so count again after it.</p>}
+          {old && item && !same && <p className="quiet small">A change forgets the size, so update the sizes after it.</p>}
           {old && save.problem && <Wrong>{save.problem.message}</Wrong>}
           {old ? <SaveRow dirty={!same} {...save.button} disabled={!item || !!refused}>Save the segment</SaveRow> : <MakeRow save={save} disabled={!item || !!refused} back={back}>Make the segment</MakeRow>}
         </aside>

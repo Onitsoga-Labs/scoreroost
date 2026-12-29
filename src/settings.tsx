@@ -1,5 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate } from "react-router";
 import type { Rewards, SteamSync } from "../worker/contract";
 import { GUEST_DAYS } from "../worker/numbers";
 import { useApp } from "./app";
@@ -7,6 +7,7 @@ import { api, useAct, useData } from "./api";
 import { NamesSeen } from "./blocked-names";
 import { AiChecks, ChecksSeen } from "./checks";
 import { ExportButton } from "./copies";
+import { Features } from "./features";
 import { VersionsPart, VersionsSeen } from "./game-versions";
 import { SpendingLimits } from "./limits";
 import { LogoField } from "./logo-field";
@@ -16,35 +17,38 @@ import { PlayerNames, PlayerSettings } from "./player-settings";
 import { PrivacyPart } from "./privacy";
 import { Profile } from "./profile";
 import "./settings.css";
-import { useApps } from "./shell";
+import { useApps, useMe } from "./shell";
 import { SocialPart, SocialSeen } from "./social";
 import { SteamPart, useTakeOff } from "./steam";
 import { StudioPart } from "./studio";
 import { atStudio } from "./studios";
 import { tell, tellProblem } from "./tell";
 import { TestPart } from "./test-app";
-import { Ask, Button, Field, Fold, Icon, Id, Loaded, Num, Page, Part, Views, Wrong, wrongNumber } from "./ui";
+import { Ask, Button, Field, Fold, Icon, Id, Loaded, Num, Page, Part, Views, Wrong, useWayTo, wrongNumber } from "./ui";
 import { SaveRow, useUnsaved } from "./unsaved";
 import { APP_VIEWS } from "./views";
 
 /** The views that show the setup, by the end of their address. It is read once for all of them, and not for the others. */
-const OF_SETUP = ["names", "players", "social", "accounts", "steam", "checks", "versions", "privacy"];
+const OF_SETUP = ["features", "names", "players", "social", "accounts", "steam", "checks", "versions", "privacy"];
 
 export function Settings() {
   const { app, at, reload } = useApp();
+  const { ops } = useMe();
   const { may } = app;
   const live = app.status === "live";
   const base = `/app/${app.id}/settings`;
   const open = useLocation().pathname.slice(base.length + 1).replace(/\/$/, "");
   const setup = useData<Rewards>(may.manage && OF_SETUP.includes(open) ? `${at}/setup` : null);
   const of = (draw: (setup: Rewards, reload: () => Promise<void>) => ReactNode) => () => <Loaded from={setup} height="28rem">{(data) => draw(data, setup.reload)}</Loaded>;
+  useWayTo("studio", "invites", "recent", "invite-links", "groups", "cards"); // From "All features". Their parts draw with the setup.
   return (
     <Page title="Settings">
       {may.clear && !live && (
         <div className="note warn">
           <Icon name="warning-circle" />
           <p>
-            {app.status === "restoring" ? "We are loading a backup of this app, so its settings cannot change for now." : "We suspended this app, so its settings cannot change."} You can still export its data or delete it.
+            {app.status === "restoring" ? "A backup of this app is being loaded, so its settings can't change for now." : "This app is suspended, so its settings can't change."} You can still export its data or delete it.
+            {ops && app.status === "suspended" && <> <Link to={`/ops/apps/${app.id}`}>Resume it on the desk</Link></>}
           </p>
         </div>
       )}
@@ -56,18 +60,20 @@ export function Settings() {
         side
         show={{
           "": () => (may.manage ? <><AppItself /><TestPart /></> : <AppSeen />),
+          features: may.manage && of((data) => <Features setup={data} />),
           profile: may.manage && !app.test_of && (() => <Profile />),
           names: may.manage
             ? of((data, again) => (
                 <>
                   <PlayerNames names={data.names} checked={data.checks.names} reload={again} live={live} />
                   <Part sign="guest" title="Guests">
+                    <p className="quiet">A guest is a player who hasn't signed in to your game.</p>
                     <GuestDays now={data.guest_days} reload={again} live={live} />
                   </Part>
                 </>
               ))
             : () => <NamesSeen />,
-          players: may.manage && of((data, again) => <><PlayerSettings setup={data} reload={again} /><StudioPart from={data.studio_from} reload={again} /></>),
+          players: may.manage && of((data, again) => <><PlayerSettings setup={data} reload={again} /><div id="studio"><StudioPart from={data.studio_from} reload={again} /></div></>),
           social: may.manage ? of((data, again) => <SocialPart setup={data} reload={again} />) : () => <SocialSeen />,
           accounts: may.manage && of((data, again) => <PlayerAccounts setup={data} reload={again} />),
           steam: may.manage ? of((data) => <SteamOf goals={data.goals} />) : may.clear && !app.test_of && (() => <SteamOf />),
@@ -162,13 +168,14 @@ function Delete() {
   }, () => (steam.off ? "The app is closed. We're asking Steam to remove its scores, and then we delete the rest." : "The app is deleted."));
   return (
     <Part sign="delete" title="Delete the app">
-      <p className="quiet">Every board, player, event and key is deleted. Servers that still use a key are refused.</p>
+      <p className="quiet">Every board, player, event and key is deleted. Servers that still use a key are refused.{app.test_app && " Its test app is deleted too."}</p>
       <div>
         <Button kind="danger" icon="trash" onClick={() => setAsked(true)}>Delete the app</Button>
       </div>
       {asked && (
         <Ask sign="delete" title={`Delete ${app.name}?`} typed={app.name} yes="Delete the app" disabled={!steam.ready} busy={remove.busy} problem={remove.problem} onYes={remove.act} onNo={() => (setAsked(false), steam.clear(), remove.clear())}>
           <p>You cannot undo it. If you may want the scores later, export the app first.</p>
+          {app.test_app && <p>Its test app is deleted too, with its players and keys.</p>}
           <p className="quiet small">Backups of the database and Cloudflare's history can hold older data for up to 30 days more. It can be longer if a new backup can't be made. A note with only the id stays for 60 days.</p>
           {steam.question}
           {remove.busy && <p className="quiet small">This can take a moment. Keep the page open.</p>}
@@ -190,19 +197,19 @@ function GuestDays({ now, reload, live }: { now: number; reload: () => Promise<v
     await api(`${at}/setup`, { method: "POST", body: { guest_days: number, check: false } });
     setAsked(false);
     await reload();
-  }, () => `A quiet guest is deleted after ${number} ${number === 1 ? "day" : "days"} now.`);
+  }, () => `An inactive guest is deleted after ${number} ${number === 1 ? "day" : "days"} now.`);
   // Fewer days remove guests that are quiet already, so that asks first.
   const submit = () => fits && number !== now && (number < now ? setAsked(true) : save.act());
   return (
     <>
       <form className="stack" onSubmit={(e) => (e.preventDefault(), submit())}>
-        <Num label="Days that a quiet guest stays" hint="A guest is deleted after this many days without an event or a new look." least={GUEST_DAYS.least} most={GUEST_DAYS.most} value={days} onChange={(to) => (setDays(to), save.clear())} disabled={!live} />
+        <Num label="Days until an inactive guest is deleted" hint="Counted from the guest's last sign, such as an event or a game save." least={GUEST_DAYS.least} most={GUEST_DAYS.most} value={days} onChange={(to) => (setDays(to), save.clear())} disabled={!live} />
         <SaveRow dirty={dirty} {...save.button} disabled={!live || !fits || number === now} onUndo={() => (setDays(String(now)), save.clear())}>Save the days</SaveRow>
         {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       </form>
       {asked && (
-        <Ask sign="guest" title="Remove quiet guests sooner?" yes={`Save ${days} days`} busy={save.busy} problem={save.problem} onYes={save.act} onNo={() => (setAsked(false), save.clear())}>
-          <p>Every guest who was quiet for more than {days} days goes at the next daily clean-up, with their results. You cannot undo that.</p>
+        <Ask sign="guest" title="Remove inactive guests sooner?" yes={`Save ${days} days`} busy={save.busy} problem={save.problem} onYes={save.act} onNo={() => (setAsked(false), save.clear())}>
+          <p>Every guest who was inactive for more than {days} days goes at the next daily clean-up, with their results. You cannot undo that.</p>
         </Ask>
       )}
     </>

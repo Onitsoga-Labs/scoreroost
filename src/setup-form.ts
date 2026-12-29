@@ -261,7 +261,7 @@ export const SHORT = {
     `One \`${on}\` a ${every} keeps it. ${Math.max(freezes?.start ?? 0, freezes?.max ?? 0) ? `A missed ${every} takes a freeze, or ends it without one.` : `A missed ${every} ends it.`}`,
   currencies: ({ earn = [] }: { earn?: One<"currencies">["earn"] }) =>
     !earn.length
-      ? "Your server, achievements, quests and rules give it."
+      ? "No action gives it. It comes from elsewhere, such as your server, an achievement or a gift code."
       : `${listed([
           ...earn.slice(0, 2).map(({ on, each, day_cap }, i) => {
             const verb = i && each < 0 === earn[0]!.each < 0 ? "" : each < 0 ? "takes " : "gives "; // Said once for two of a kind.

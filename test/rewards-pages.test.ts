@@ -84,6 +84,18 @@ describe("the views of the rewards", () => {
     expect((await open()).view.out.props.action).toBe(false);
   });
 
+  it("say that the levels of an achievement hold the same players, and that a quest counts every time", async () => {
+    const goal = (key: string, more: object) => ({ ...streak, key, title: key, steps: [{ on: "dive", count: 1 }], gives: [], for: "player", resets: "never", levels: null, after: [], starts: null, ends: null, secret: false, freeze: null, daily_draw: false, ...more });
+    setup.goals = [
+      goal("deep", { levels: [1, 10], players: [{ level: 1, count: 30 }, { level: 2, count: 26 }] }),
+      goal("today", { resets: "day", players: [{ level: 1, count: 1 }] }),
+    ];
+    const { kinds } = await open();
+    const rows = all(inside(viewOf(kinds.out, "goals")).out, ({ type }) => type?.name === "Reward").map((row) => words(inside(row).out));
+    expect(rows[0]).toContain("30 players reached level 1, 26 level 2.");
+    expect(rows[1]).toContain("1 player has done it at least once.");
+  });
+
   it("show how the made-up player stands only once it took a step", async () => {
     const { kinds } = await open();
     const play = (steps: unknown[]) => ({ steps, now: { currencies: [] }, shown: undefined });

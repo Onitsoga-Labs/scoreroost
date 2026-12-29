@@ -203,6 +203,30 @@ describe("the form of an item", () => {
     expect(dirty()).toBe(false);
   });
 
+  it("says who can buy while only the server may, and what paying with levels does", async () => {
+    expect(words((await open("red-hat")).out)).toContain("only your server can buy it");
+    expect(words((await open("red-hat")).out)).not.toContain("This currency has levels");
+    said["/items"] = listed([HAT], { from: "signed_in", show: false });
+    said["/setup"] = { ...SETUP, currencies: [{ ...SETUP.currencies[0], levels: { first: 100, growth: 10 } }], items: [HAT] };
+    const { EditItem } = await page("items");
+    said["/a1/setup"] = said["/setup"];
+    const view = show(() => EditItem());
+    await settle();
+    const form = words(inside(one(loaded(view.out), "Form")).out);
+    expect(form).not.toContain("only your server can buy it");
+    expect(form).toContain("This currency has levels");
+  });
+
+  it("has a tick that means on, for what a save calls off", async () => {
+    said["/items"] = listed([{ ...HAT, off: true }]);
+    const form = await open("red-hat");
+    const on = () => one(form.out, "Check", (props: any) => props.label === "On").props;
+    expect(on().checked).toBe(false);
+    on().onChange(true);
+    await settle();
+    expect((await save(form)).items[0].off).toBe(false);
+  });
+
   it("asks for a currency before a price", async () => {
     said["/setup"] = { currencies: [], goals: [] };
     params = { key: "potion" };
@@ -343,6 +367,14 @@ describe("the gift codes", () => {
     again.mockRestore();
     expect(has(viewer, "Go")).toBe(false);
     expect(words(viewer)).toContain("can make gift codes");
+  });
+
+  it("tell a member why a batch without codes can't be used", async () => {
+    said["/gift-codes"] = { batches: [batch()] };
+    const line = async () => words(inside(one(loaded((await open()).out), "Batch")).out);
+    expect(await line()).not.toContain("Nobody can use it yet.");
+    app.may.manage = false;
+    expect(await line()).toContain("Nobody can use it yet.");
   });
 
   it("show new codes once, until the person has them", async () => {

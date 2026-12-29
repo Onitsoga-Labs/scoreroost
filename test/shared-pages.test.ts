@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Element, all, mount, one, settle, viewOf } from "./hooks";
+import { type Element, all, mount, one, settle, viewOf, words } from "./hooks";
 
 /* What the pages share, pressed without a browser (test/hooks.ts): the way to a part, an ended sign-in, and the presses that are easy to lose something with. */
 
@@ -322,6 +322,14 @@ describe("Steam in the settings of a studio", () => {
     void add(); // The page then reads the list again, which nobody draws here.
     await settle();
     expect([field("App ID").value, field("Publisher key").value]).toEqual(["", ""]);
+  });
+
+  it("says for each app from Steam whether one of our apps sends its scores there", async () => {
+    const { steam } = await page([480, 481], [{ app: "a9", app_id: 480 }]);
+    await settle();
+    const lines = all(steam.out, ({ type }) => type === "li").map(({ props }) => words(props.children));
+    expect(lines.find((line) => line.includes("481"))).toContain("no app sends scores to it");
+    expect(lines.find((line) => line.includes("480"))).toContain("gets the scores of An app");
   });
 
   it("sends nothing that cannot be right", async () => {

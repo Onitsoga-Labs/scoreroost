@@ -68,18 +68,18 @@ function General({ at, yours }: { at: string; yours: boolean }) {
   );
 }
 
-/** Off, a viewer sees only how many new messages there are. Turning it off stays possible while the studio closes. */
+/** Off, a viewer sees only how many there are, of feedback and of creations. Turning it off stays possible while the studio closes. */
 function Viewers({ at, on }: { at: string; on: boolean }) {
   const apps = useApps();
   const save = useAct(async (messages: boolean) => {
     await api(`${at}/viewers`, { method: "PUT", body: { messages } });
     await apps.reload();
-    tell(messages ? "Viewers can read messages from players now." : "Viewers see only how many messages are new.", { label: "Undo", run: () => void save.act(!messages) });
+    tell(messages ? "Viewers can read what players write now." : "Viewers see only how many there are.", { label: "Undo", run: () => void save.act(!messages) });
   }, null); // It says it above, with an Undo.
   return (
-    <Part sign="feedback" title="Messages from players">
-      <Switch label="Viewers can read them" checked={on} disabled={save.busy} onChange={save.act} />
-      <p className="quiet">A message can hold anything, also something personal. Owners, admins and members always read them.</p>
+    <Part sign="feedback" title="What viewers can read">
+      <Switch label="Viewers can read what players write" checked={on} disabled={save.busy} onChange={save.act} />
+      <p className="quiet">This opens Feedback and Creations in every app of this studio. Without it, viewers see only how many there are. Owners, admins and members always read them. What players write can hold anything, also something personal.</p>
       {save.problem && <Wrong>{save.problem.message}</Wrong>}
     </Part>
   );

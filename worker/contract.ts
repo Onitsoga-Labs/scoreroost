@@ -613,7 +613,7 @@ export type KeyUses = { days: { day: string; key: string; reads: number; lists: 
 /* GET /api/apps/:app/export is a file of JSON lines: each board, each player with their entries, their event keys ("keys_of" lines), then the usage of each day. */
 
 /**
- * GET /api/studios/:workspace/export is a file with every app of the studio: worker/copies.ts. GET /v1/studio/export is the same file for a copy key.
+ * GET /api/studios/:workspace/export is a file with every app of the studio: worker/copies.ts. GET /v1/studio/export is the same file for an export key.
  * GET /api/studios/:workspace/copy-keys → { keys }. POST { prefix, hash } answers { prefix }. POST …/copy-keys/revoke { prefix } answers { revoked: true }.
  */
 export type CopyKeyLine = KeyHint & { prefix: string; created: number; last_used: number | null };
@@ -973,7 +973,7 @@ export type OpsJob = { job: string; late: boolean; runs: { started: number; ende
 
 /** GET /audit?before=&app=&workspace=&by= . What the owner did on the desk, and every change by developers and their agents, in one list. */
 export type OpsAudit = { lines: AuditLine[]; next: number | null };
-export type AuditLine = { time: number; by: "owner" | "scoreroost" | "developer" | "agent" | "key"; who: string | null; what: string; target: string | null; studio: 0 | 1; detail: string | null }; // `scoreroost`: what our daily job did. `studio`: whether the target is a studio that is there.
+export type AuditLine = { time: number; by: "owner" | "scoreroost" | "developer" | "agent" | "key"; who: string | null; what: string; target: string | null; studio: 0 | 1; name: string | null; you: boolean; detail: string | null }; // `scoreroost`: what our daily job did. `studio`: whether the target is a studio that is there. `name`: of the app or studio that the target is, while it is there. `you`: the person who reads this did it in a studio, or their agent did.
 
 /** Whether email works, from real sends only. `says` is what happened and `next` what to do, with the page of Cloudflare's dashboard for it. `codes`: a sentence when Cloudflare refuses mail to other people because of the plan. */
 export type MailNow = { state: "no_sender" | "not_tested" | "works" | "fails"; since: number | null; code: string | null; says: string; next: string | null; link: { name: string; url: string } | null; codes: string | null };

@@ -334,17 +334,18 @@ function Cloudflare() {
   );
 }
 
-/** The same switch as on the settings page: `intake`. */
+/** The switch `intake`. The settings page shows its state and leads here. */
 function StopAll() {
   const read = useData<OpsSettings>("/api/ops/settings", 60_000);
   const turn = async (intake: "on" | "off") => {
     await api("/api/ops/settings", { method: "PATCH", body: { intake } });
     await read.reload();
   };
-  const start = useAct(() => turn("on"), "This copy takes new data again.");
+  const start = useAct(() => turn("on"), "Games can save again.");
   return (
-    <Part sign="stop" title="Stop all writes" alone side={read.data && (read.data.intake === "on" ? <State is="good">data is taken</State> : <State is="bad">stopped</State>)}>
+    <Part sign="stop" title="Stop all writes" alone side={read.data && (read.data.intake === "on" ? <State is="good">games can write</State> : <State is="bad">all writes are stopped</State>)}>
       <p>For an emergency, such as an attack or a bug that writes without an end. No game can save anything until you start it again. Boards can still be read, and those calls still count.</p>
+      <p>This doesn't stop the cost of reading. For that, lower the <Link to="/ops/limits">limit of {WORDS.requests.name}</Link>, or use Cloudflare's own limit under <Link to="/ops/limits/plan">Plan and warnings</Link>.</p>
       <Loaded from={read} height="3rem">
         {({ intake }) => (
           <div>
@@ -353,7 +354,7 @@ function StopAll() {
                 <p>No app can save a score or a player until you start it again. Every game is affected at once.</p>
               </Risk>
             ) : (
-              <Button kind="main" {...start.button} onClick={start.act}>Take new data again</Button>
+              <Button kind="main" {...start.button} onClick={start.act}>Let games save again</Button>
             )}
           </div>
         )}

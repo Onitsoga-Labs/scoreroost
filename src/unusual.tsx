@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { BoardLine, Unusual, UnusualLine } from "../worker/contract";
 import { formatScore, nth } from "../worker/app-object/format";
+import { UNUSUAL_DAYS } from "../worker/end-dates";
+import { UNUSUAL } from "../worker/numbers";
 import { useApp } from "./app";
 import { api, useAct, useData } from "./api";
 import { goesToo } from "./player-place";
@@ -51,7 +53,7 @@ export function UnusualScores({ board, named, onCount }: { board: BoardLine; nam
 
   return (
     <Part id="unusual" sign="unusual" title="Unusual scores">
-      <p className="quiet">These scores are much further out than usual. That proves nothing, so look before you decide.{!(manage && clear) && ` An owner or an admin of ${app.workspace.name} can decide.`}</p>
+      <p className="quiet">These scores are far better than what most good players reach here. That proves nothing, so look before you decide.{!(manage && clear) && ` An owner or an admin of ${app.workspace.name} can decide.`}</p>
       <Loaded from={marks} height="6rem">
         {({ list: lines }) =>
           lines.length ? (
@@ -78,11 +80,11 @@ export function UnusualScores({ board, named, onCount }: { board: BoardLine; nam
               ))}
             </ul>
           ) : (
-            <p className="quiet">No score stands out now. A new board needs some scores first, to know what is usual.</p>
+            <p className="quiet">No score stands out now. We only check new scores, and only once this period or the one before it has {UNUSUAL.entries} players.</p>
           )
         }
       </Loaded>
-      <Fold title="What a mark does"><p className="quiet small">Nothing was refused: a marked score counts like any other. Only your studio sees this list.</p></Fold>
+      <Fold title="What a mark does"><p className="quiet small">A marked score counts like any other, and only your studio sees this list. The number compares two gaps: from a middle score to this one, and from a middle score to the best tenth. A mark goes away after {UNUSUAL_DAYS} days, and the score stays.</p></Fold>
       {fine.problem && <Wrong>{fine.problem.message}</Wrong>}
       {asked && (
         <Ask

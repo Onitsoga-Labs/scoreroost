@@ -363,7 +363,7 @@ export class ModuleRoom extends DurableObject<Env> implements RoomWords {
   }
   async #begin({ module: { code, ...module }, data, ...self }: Opening): Promise<Opened> {
     const now = Date.now();
-    const said = await askRoom(this.env, { app: self.app.id, hash: module.hash, code: () => code }, { event: { is: "open", data }, state: null, now });
+    const said = await askRoom(this.env, { app: self.app.id, hash: module.hash, code: () => code }, { event: { is: "open", kind: self.kind, data }, state: null, now });
     if ("because" in said) {
       const blame = async () => {
         const known = await appNow(this.env, self.app);

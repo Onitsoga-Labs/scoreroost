@@ -336,7 +336,7 @@ describe("the desk", () => {
       return renderToStaticMarkup(createElement(MemoryRouter, null, createElement(License as never)));
     };
     const license = { ...order };
-    expect(words({ state: "none" })).toContain("This copy has no license key. Everything works");
+    expect(words({ state: "none" })).toContain("This copy has no license key. If your studio earned less than");
     expect(words({ state: "none" })).toContain("/docs/license#buy");
     expect(words({ state: "none" })).not.toContain("Remove the license");
     expect(words({ state: "none" })).not.toContain("Your games are growing");

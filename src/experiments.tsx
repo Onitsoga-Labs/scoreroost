@@ -14,7 +14,7 @@ import { useNames } from "./reward-kit";
 import { type Draft, actionsOf, draftOf, kindOfValue, readDraft } from "./setup-form";
 import { Gone, SaveRow, arrive, keyOf } from "./shared";
 import { useUnsaved } from "./unsaved";
-import { Ask, Button, Empty, Field, Go, Loaded, Meter, Num, Page, Pick, Picks, Sign, State, Suggest, Wrong, count, numberOr, takeOut, putIn, wrongNumber } from "./ui";
+import { Ask, Button, Empty, Field, Go, Icon, Loaded, Meter, Num, Page, Pick, Picks, Sign, State, Suggest, Wrong, count, numberOr, takeOut, putIn, wrongNumber } from "./ui";
 
 /* A/B tests on live config: some players get other values, and the page says which ones did more. worker/app-object/experiment.ts counts, and worker/verdict.ts says how sure a result is. */
 
@@ -53,6 +53,7 @@ export function Tests() {
                 <div className="stack wide">
                   {open.length > 0 && <Need of="experiments" />}
                   <ul className="tests">{experiments.map((one) => <Line key={one.experiment} one={one} config={config} change={change} reload={reload} />)}</ul>
+                  {open.length > 0 && <p className="quiet small">Players only see their variant if your game reads each player's own values. <a href="/docs/health#read">How to read them</a></p>}
                   <p className="quiet small">
                     {open.length} of {EXPERIMENTS.open} tests planned or running. Your copy keeps the last {EXPERIMENTS.ended} that ended, for up to a year.
                     {!change && ` ${why}`}
@@ -266,6 +267,10 @@ function Form({ old, all, free, setup, month }: { old?: Test; all: Test[]; free:
       <form className="sheet" onSubmit={submit}>
         <div className="stack wide">
           <Need of="experiments" />
+          <div className="note">
+            <Icon name="warning-circle" />
+            <p>Before the test starts, your game has to read each player's own values. If it reads the values for everyone, all players see variant A and the test still counts them. <a href="/docs/health#read">How to read a player's own values</a></p>
+          </div>
           {names.fields}
           <Picks label="Values to test" hint={`Up to ${EXPERIMENTS.values} values of live config. With one value you know what made the difference.`} options={free.map(({ key }) => ({ value: key, label: key, says: key }))} value={keys} onChange={setKeys} most={EXPERIMENTS.values} />
           {keys.length > 0 && (
@@ -300,11 +305,17 @@ function Form({ old, all, free, setup, month }: { old?: Test; all: Test[]; free:
           <div aria-live="polite">{no ? <Wrong>{no}</Wrong> : nothing ? <p className="quiet">Nothing changes yet.</p> : item && reads ? <Rules reads={reads} /> : <p className="quiet">{lacks || "One field is not right yet."}</p>}</div>
           {each !== undefined && (
             <p className="small">
-              About {count(each)} {each === 1 ? "player" : "players"} in each variant, if as many play as in the last 30 days.{" "}
-              {each < EXPERIMENTS.least && <State is="warn">Too few for a result</State>}
+              About {count(each)} {each === 1 ? "player" : "players"} in each variant, if as many play as since the 1st of this month.{" "}
+              {each < EXPERIMENTS.least && <State is="warn">May be too few for a result</State>}
             </p>
           )}
-          <p className="quiet small">A result needs at least {EXPERIMENTS.least} players in each variant. Once the test has started, you can only stop it here. If a variant wins and your server sent the numbers, everyone gets its values automatically.</p>
+          <h3>When it ends</h3>
+          <ul className="rules">
+            <li>If a variant is clearly better and all numbers came from your server, everyone gets its values automatically.</li>
+            <li>If your game sent some of the numbers, or could have, nothing changes until you choose to use its values.</li>
+            <li>In every other case, nothing changes.</li>
+          </ul>
+          <p className="quiet small">A result needs at least {EXPERIMENTS.least} players in each variant. Once the test has started, you can only stop it.</p>
           <SaveRow save={save} disabled={!item || no !== undefined || nothing} back={back}>{old ? "Save the test" : "Plan the test"}</SaveRow>
         </aside>
       </form>

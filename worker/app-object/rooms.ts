@@ -915,7 +915,7 @@ export const isOfLadder = (store: Store, board: string) => store.extras && rules
 export const isAgreed = (store: Store, board: string) => store.extras && rulesOf(store).ladders.some((one) => one.board === board && one.referee === "agree");
 
 const span = (seconds: number) => (seconds % 86_400 === 0 ? `${seconds / 86_400} day${seconds === 86_400 ? "" : "s"}` : `${seconds} seconds`);
-const REFEREE = { none: "No result counts.", agree: "The result counts when all players' games report the same.", server: "Your server decides the result.", rules: "Your server judges each move and says who won." };
+const REFEREE = { none: "No result counts.", agree: "The result counts when all players' games report the same.", server: "Your server decides the result.", rules: "Your server or your module judges each move and says who won." };
 function kindInWords(one: RoomKind): string {
   if (one.off) return "Off: no new room of this kind. Matches that run go on.";
   if (!one.seats) return `Rooms for \`${one.key}\`.`;

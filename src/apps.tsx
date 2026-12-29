@@ -143,7 +143,7 @@ function NewApp({ onStop }: { onStop?: () => void }) {
   }, () => `${name.trim()} is made. Next comes its first event.`);
   return (
     <form className="stack" onSubmit={(e) => (e.preventDefault(), name.trim() && make.act())}>
-      <Field label="Name of the game" hint="Players never see it. For test scores, make a test app later, in the settings of this one." value={name} onChange={setName} maxLength={60} autoComplete="off" autoFocus={!!onStop} required />
+      <Field label="Name of the game" hint="Players can see this name, such as on a board's public page or in a sign-in email. For test scores, make a test app later, in the settings of this one." value={name} onChange={setName} maxLength={60} autoComplete="off" autoFocus={!!onStop} required />
       {studio.role !== "owner" && <p className="quiet">The app goes into {studio.name}, and everybody in it can see it.</p>}
       {make.problem && <Wrong>{make.problem.message}</Wrong>}
       <div className="row">

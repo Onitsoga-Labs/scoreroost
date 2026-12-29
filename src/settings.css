@@ -242,3 +242,6 @@
 .holds li > .group-form { flex: 1 0 100%; min-width: 0; }
 .holds li > .stack.group-form > * { justify-self: stretch; }
 @media (max-width: 40rem) { .behind, .card-eg > div { padding: var(--s-4); } }
+.holds.beside li { flex-wrap: nowrap; } /* All features: the state stays beside the name, also on a phone. */
+.holds.beside li > .stack { flex-basis: 0; }
+.holds.beside li > .row { flex: none; flex-wrap: nowrap; gap: var(--s-2); }

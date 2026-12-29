@@ -76,7 +76,7 @@ export function RuleForm({ old, data }: { old?: RuleLine; data: Rewards }) {
       {names.fields}
       <fieldset className="field">
         <legend><Icon name="pulse" /> When</legend>
-        <Suggest label="A player does this action" hint="The name your server sends, such as puzzle." className="mono" value={on} onChange={setOn} choices={actions} maxLength={32} wrong={wrongName(on)} />
+        <Suggest label="A player does this action" hint="Your own word for something a player does, such as puzzle. Your code sends exactly this word." className="mono" value={on} onChange={setOn} choices={actions} maxLength={32} wrong={wrongName(on)} />
       </fieldset>
       <fieldset className="field">
         <legend>If</legend>

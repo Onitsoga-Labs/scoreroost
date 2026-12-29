@@ -6,6 +6,7 @@ import { still } from "./gate";
 import { guards } from "./guard";
 import type { Holder, Pass } from "./app-object/made";
 import { SIGNED_IN } from "./app-object/player";
+import { MOST_PUBLIC_KEYS } from "./numbers";
 import type { BoardSettings, Provider, Shown } from "./schemas";
 import { LAST_DAY } from "./settings";
 
@@ -15,7 +16,6 @@ import { LAST_DAY } from "./settings";
  * Also the sealed texts of a score card, of a receipt for a deletion and of a ticket for a module room. We store none of them, the public key aside.
  */
 
-const MOST_PUBLIC_KEYS = 5;
 export const PUBLIC_KEY = /^sr_pk_[A-Za-z0-9_-]{32}$/;
 
 type Row = Omit<PublicKeyLine, "origins"> & { origins_json: string };

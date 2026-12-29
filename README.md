@@ -212,7 +212,7 @@ Every feature is in this repo, and none is locked. Open what you're curious abou
 | [Player names](https://scoreroost.com/docs/names) | Until you turn them on, players show up as something like Wise Hoopoe 79. Then your server sends nicknames or players pick their own, and a second Ann shows as Ann#7310. |
 | [One player in several games](https://scoreroost.com/docs/studio) | Use the same player ID everywhere. If the player agrees, what they do in one game can count in another. |
 | [Game saves](https://scoreroost.com/docs/saves) | A copy of each player's progress, in up to 5 slots of 64 KB. Save it from your server or from the game. |
-| [Messages from players](https://scoreroost.com/docs/feedback) | Bug reports and ideas sent from inside your game. Your studio can answer each one once, in the player's inbox. It isn't a chat. |
+| [Feedback from players](https://scoreroost.com/docs/feedback) | Bug reports and ideas sent from inside your game. Your studio can answer each one once, in the player's inbox. It isn't a chat. |
 | [Player segments](https://scoreroost.com/docs/rules#segments) | Groups such as players who've been away for 14 days, for rules, news and live config. A player can say no. |
 
 </details>
@@ -375,7 +375,7 @@ node examples/read-board.mjs
 
 ## Fresh out of the egg
 
-**ScoreRoost is young, and this is v1.275.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. The first game has only just started to use a copy. It plays its live matches in module rooms, which its own code runs. The ready-made match rooms, tournaments, push and store purchases have never been tried in a real game. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
+**ScoreRoost is young, and this is v1.276.** The number counts our changes, so it doesn't say how finished something is. Its tests run on Cloudflare's local runtime. The deploy button has worked on a real Cloudflare account. The first game has only just started to use a copy. It plays its live matches in module rooms, which its own code runs. The ready-made match rooms, tournaments, push and store purchases have never been tried in a real game. So start with a test game. If something breaks, please open an issue, because that's how it gets better.
 
 ## Built in the open
 

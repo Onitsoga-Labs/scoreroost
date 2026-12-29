@@ -71,7 +71,7 @@ export const moduleRooms: Page = {
       </ol>
       <Json what="In the body of POST /v1/setup">{MODULE_ROOMS_SETUP}</Json>
       <p>
-        A kind also takes <code>off</code>, <code>place</code>, <code>close</code> with your own close codes, <code>messages</code> and <code>message_bytes</code>. An app has up to {MODULE_ROOMS.kinds} kinds.
+        A kind also takes <code>off</code>, <code>place</code>, <code>close</code> with your own close codes, <code>messages</code> and <code>message_bytes</code>. An app has one module and up to {MODULE_ROOMS.kinds} kinds. The same file runs all of them, and <code>open</code> tells it the <code>kind</code>.
       </p>
 
       <h2 id="function">The function</h2>

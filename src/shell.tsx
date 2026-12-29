@@ -330,7 +330,7 @@ const opensIn = (may: AppInfo["may"] | undefined, { test, status }: AppLine) => 
   if (page === "analytics" && view === "online") return false; // It is there only while online status is on, and the search does not know that.
   if (page !== "settings") return true;
   if (view === "profile") return !!may?.manage && !test;
-  if (["players", "accounts", "privacy"].includes(view)) return !!may?.manage;
+  if (["features", "players", "accounts", "privacy"].includes(view)) return !!may?.manage;
   if (view === "steam") return !!may?.manage || (!!may?.clear && !test);
   return view !== "data" || !!may?.clear;
 };

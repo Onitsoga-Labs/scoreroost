@@ -5,6 +5,7 @@ import { QUIET_MONTHS } from "../../worker/numbers";
 import { api, saveFile, useAct, useData } from "../api";
 import { Words } from "../app";
 import { Bars } from "../chart";
+import { WORDS } from "../limit-words";
 import { wrongNotice } from "../notice";
 import { Need } from "../privacy";
 import { SaveRow, useUnsaved } from "../unsaved";
@@ -23,13 +24,13 @@ const monthName = (month: string) => new Date(`${month}-01T00:00:00Z`).toLocaleS
 export function Usage() {
   const usage = useData<OpsUsage>("/api/ops/usage");
   return (
-    <Page title="Usage and cost" about="What this copy costs, the most expensive app first.">
+    <Page title="Usage and cost" about="What the apps cost at Cloudflare's list prices, the most expensive app first.">
       <Loaded from={usage}>
         {({ month, apps, total, prices, read_on }) => (
           <>
             <div className="stack tight desk-cost">
               <p><b>{about(total)}</b> for all apps in {monthName(month)}.</p>
-              <p className="quiet small">An estimate from our counts and Cloudflare's prices. It leaves out taxes and charges that the prices don't name, so your Cloudflare bill has the real number.</p>
+              <p className="quiet small">An estimate, so your Cloudflare bill has the real number. We don't subtract what your Cloudflare plan includes. Not counted: the plan's own fee, CPU time, the main database, stored files, emails and taxes.</p>
               <Behind />
             </div>
             {apps.length ? (
@@ -40,9 +41,9 @@ export function Usage() {
                       <th scope="col">App</th>
                       <th scope="col" className="n">Cost</th>
                       <th scope="col" className="n">Events</th>
-                      <th scope="col" className="n">Requests</th>
-                      <th scope="col" className="n">Rows written</th>
-                      <th scope="col" className="n">Storage</th>
+                      <th scope="col" className="n">{WORDS.requests.name}</th>
+                      <th scope="col" className="n">{WORDS.rows_written.name}</th>
+                      <th scope="col" className="n">{WORDS.stored.name}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -57,9 +58,9 @@ export function Usage() {
                         </td>
                         <td className="n" data-name="Cost">{about(app.cost_month)}</td>
                         {num("Events", app.events_month)}
-                        {num("Requests", app.requests_month)}
-                        {num("Rows written", app.rows_month)}
-                        <td className="n" data-name="Storage">{bytes(app.storage)}</td>
+                        {num(WORDS.requests.name, app.requests_month)}
+                        {num(WORDS.rows_written.name, app.rows_month)}
+                        <td className="n" data-name={WORDS.stored.name}>{bytes(app.storage)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -70,6 +71,7 @@ export function Usage() {
                 <p className="quiet">An app shows here after its first event.</p>
               </Empty>
             )}
+            {apps.length > 0 && <p className="quiet small">Scores and changes are counted in rows, as Cloudflare bills them.</p>}
             <Fold title="The prices we count with" side={<span className="quiet small">read from Cloudflare on {read_on}</span>}>
               <dl className="asks">
                 {prices.map(({ what, price }) => (
@@ -119,7 +121,7 @@ export function UsageDay() {
                       <th scope="col" className="n">Events</th>
                       <th scope="col" className="n">Refused</th>
                       <th scope="col" className="n">Players</th>
-                      <th scope="col" className="n">Rows written</th>
+                      <th scope="col" className="n">{WORDS.rows_written.name}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -130,7 +132,7 @@ export function UsageDay() {
                         {num("Events", app.events)}
                         {num("Refused", app.refused)}
                         {num("Players", app.players)}
-                        {num("Rows written", app.rows)}
+                        {num(WORDS.rows_written.name, app.rows)}
                       </tr>
                     ))}
                   </tbody>
@@ -228,7 +230,7 @@ function Jobs({ jobs, reload }: { jobs: OpsJob[]; reload: () => Promise<void> })
       alone
       side={faults ? <State is="bad">{faults === 1 ? "1 needs a look" : `${faults} need a look`}</State> : jobs.some((job) => job.runs.length) ? <State is="good">all on time</State> : <State is="none">none has run yet</State>}
     >
-      <p className="quiet">These run by themselves. Run one by hand to try it again after a failure.</p>
+      <p className="quiet">These run by themselves, and running one twice does no harm. On a new copy the hourly ones start within the hour, and the others the first night.</p>
       <ul className="holds desk-jobs">
         {[...jobs].sort((a, b) => Number(fault(b)) - Number(fault(a))).map((job) => (
           <Job key={job.job} job={job} reload={reload} />
@@ -324,6 +326,7 @@ function Job({ job, reload }: { job: OpsJob; reload: () => void }) {
     <li>
       <div className="stack tight">
         <p><b>{name}</b> <span className="quiet small">{JOBS[job.job]?.[1]} <code>{job.job}</code></span></p>
+        <p className="quiet small">{JOBS[job.job]?.[2]}</p>
         <div className="row">
           <State is={is} icon={is === "warn" ? "clock" : undefined}>{words}</State>
           {last && last.ok !== null && <span className="small quiet">last run <When time={last.started} /></span>}
@@ -358,7 +361,7 @@ export function Audit() {
   const newest = new URLSearchParams(query);
   newest.delete("before");
   return (
-    <Page title="Audit" about="Who changed what: you, ScoreRoost by itself, developers and their agents." action={!!audit.data?.lines.length && <Button icon="download-simple" onClick={() => download(audit.data!.lines)}>Download these lines</Button>}>
+    <Page title="Changes" about="Who changed what in this copy in the last 12 months: you, people, agents, keys and ScoreRoost by itself. Each studio has its own list under Changes." action={!!audit.data?.lines.length && <Button icon="download-simple" onClick={() => download(audit.data!.lines)}>Download these lines</Button>}>
       {/* The key fills the fields again when a link or the back button changes the address. */}
       <Filter key={`${query.get("app")} ${query.get("workspace")}`} app={query.get("app") ?? ""} workspace={query.get("workspace") ?? ""} person={person} by={query.get("by") ?? ""} apply={setQuery} />
       <Loaded from={audit}>
@@ -384,9 +387,9 @@ export function Audit() {
 
 const WHO = [
   { value: "", label: "Everybody" },
-  { value: "owner", label: "You" },
+  { value: "owner", label: "You, on this desk" },
   { value: "scoreroost", label: "ScoreRoost" },
-  { value: "developer", label: "Developers" },
+  { value: "developer", label: "People, in their studios" },
   { value: "agent", label: "Agents" },
   { value: "key", label: "Keys" },
 ];
@@ -405,6 +408,7 @@ function Filter({ app: firstApp, workspace: firstWorkspace, person, by, apply }:
           <Field label="Studio id" value={workspace} onChange={setWorkspace} autoComplete="off" spellCheck={false} />
           <Button type="submit" icon="magnifying-glass">Filter</Button>
         </form>
+        <p className="quiet small">The id is under each name in the list, and on the page of the app or studio.</p>
       </Fold>
       {(firstApp || firstWorkspace || person || by) && <div><Button kind="plain" onClick={() => apply({})}>Show all</Button></div>}
     </div>
@@ -490,7 +494,7 @@ function ThisCopy({ settings, change }: Its) {
         ) : cloudflare ? (
           <p className="quiet">People sign in with Cloudflare, and its policy decides who may. Whoever it lets in has a login here, and nobody has to add them. To change the list, open the <a href="https://dash.cloudflare.com/">Cloudflare dashboard</a>, then Zero Trust, Access controls, Applications.</p>
         ) : (
-          <p className="quiet">Nobody can register. You add people under <Link to="/ops/developers">Developers</Link>. The owner and the admins of a studio can add people to it too, under People.</p>
+          <p className="quiet">Nobody can register. You add people under <Link to="/ops/developers">People</Link>. The owner and the admins of a studio can add people to it too, under People in that studio.</p>
         )}
       </Part>
       {forOthers(settings, <QuietLogins now={settings.quiet_login_months} change={change} />)}
@@ -534,18 +538,9 @@ function Mails({ settings, change }: Its) {
 function Switches({ settings, change }: Its) {
   return (
     <div className="settings">
-      <Part sign="event" title="New data" side={settings.intake === "on" ? <State is="good">taken</State> : <State is="bad">stopped</State>}>
-        <p className="quiet">When stopped, every call to <code>/v1</code> that writes is refused, for all apps.</p>
-        <Toggle
-          label="Take new data"
-          on={settings.intake === "on"}
-          change={(on) => change({ intake: on ? "on" : "off" })}
-          says={["This copy takes new data again.", "All writes are stopped."]}
-          title="Stop all intake?"
-          yes="Stop intake"
-        >
-          <p>No app can save a score or a player until you start it again. Every game is affected.</p>
-        </Toggle>
+      <Part sign="event" title="Writes" side={settings.intake === "on" ? <State is="good">on</State> : <State is="bad">stopped</State>}>
+        <p className="quiet">Whether games can save anything on this copy.</p>
+        <p className="small"><Link to="/ops/limits/stop">Stop or start all writes</Link></p>
       </Part>
       <Part sign="agent" title="Agents" side={settings.mcp === "on" ? <State is="good">let in</State> : <State is="bad">closed</State>}>
         <p className="quiet">When closed, <code>/mcp</code> refuses every agent. The games keep sending scores.</p>
@@ -564,15 +559,15 @@ function Switches({ settings, change }: Its) {
       <Uploads now={settings} change={change} />
       {forOthers(
         settings,
-        <Part sign="studio" title="Studios" side={settings.studio_moves === "on" ? <State is="good">moving</State> : <State is="warn">stopped</State>}>
-          <p className="quiet">When stopped, no studio is warned, opened or deleted by itself.</p>
+        <Part sign="studio" title="Studios without an owner" side={settings.studio_moves === "on" ? <State is="good">on</State> : <State is="warn">off</State>}>
+          <p className="quiet">When a studio loses its owner, its admins get mails 30, 7 and 1 days before it is deleted. One of them can take it over. One that is still played isn't deleted. When this is off, no studio is warned or deleted. No mail about the end of the service goes out either.</p>
           <Toggle
-            label="Move studios each day"
+            label="Warn and delete studios without an owner"
             on={settings.studio_moves === "on"}
             change={(on) => change({ studio_moves: on ? "on" : "off" })}
-            says={["Studios move again.", "Studios stay as they are."]}
-            title="Stop every move of a studio?"
-            yes="Stop them"
+            says={["Studios without an owner are warned and deleted again.", "Studios without an owner stay as they are."]}
+            title="Stop warning and deleting?"
+            yes="Turn it off"
           >
             <p>Each studio keeps its state until you start this again. Do this before D1 goes back to an older state.</p>
           </Toggle>
@@ -770,7 +765,7 @@ function LastDay({ ending, reload }: { ending: OpsEnding; reload: () => Promise<
           <span className="quiet">The job <code>studios</code> sends them at 03:15 UTC, {count(mails.a_day)} a day at most.</span>
         </p>
       )}
-      {mails.held && (last_day !== null || mails.wait > 0) && <p><State is="warn">held</State> No mail goes out while “Move studios each day” is off.</p>}
+      {mails.held && (last_day !== null || mails.wait > 0) && <p><State is="warn">held</State> No mail goes out while “Warn and delete studios without an owner” is off.</p>}
       {may_delete && left.studios > 0 && <p><State is="warn">Studios are still here.</State> Their time to download is over, and no job deletes the data of their players. Delete each studio.</p>}
       {over && (
         <p>

@@ -49,6 +49,7 @@ export function SocialPart({ setup, reload: again }: { setup: Rewards; reload: (
   const works = { setup, numbers, reload, live: app.status === "live" };
   return (
     <Part sign="invite" title={TITLE} alone>
+      {!setup.friends && !app.for_children && <p className="quiet">Invites and recent players need friends, which you turn on under <Link to={`/app/${app.id}/settings/players#friends`}>Friends, teams and saves</Link>.</p>}
       <div className="turns">
         <Invites {...works} />
         <Recent {...works} />
@@ -214,7 +215,7 @@ function Recent({ setup: { recent_players: now, friends }, reload, live }: Works
       on={!!now}
       disabled={!live || save.busy || (!friends && !now)}
       onChange={(on) => (on ? setAsked(true) : void save.act({ recent_players: null }, "Recent players are off. If you turn them on again, every list starts empty."))}
-      about={<>A player sees {listWords(is)}, and can ask them to be friends. A live room notes who played together when its match ends with a result. For other rounds your server says it. <a href="/docs/social#recent">How to build it</a></>}
+      about={<>A player sees {listWords(is)}, and can ask them to be friends. A live room notes who played together when its match ends with a result. For module rooms and other rounds your server says it. <a href="/docs/social#recent">How to build it</a></>}
     >
       {!friends && <NeedsFriends what="Recent players" />}
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
@@ -421,7 +422,8 @@ function Groups({ setup: { groups, groups_ending: ending }, numbers, reload, liv
   return (
     <section className="turn" id="groups">
       <h3>Groups on boards</h3>
-      <p className="quiet">A player is in a group, such as a city or a school, and every board can rank the players of one group. <a href="/docs/social#groups">How to build it</a></p>
+      <p className="quiet">Players can see how they rank inside their own city or school. You set up a kind, such as City, and each player can be in one group of it, such as Lisbon. Your game shows that ranking, and the board pages here don't. <a href="/docs/social#groups">How to build it</a></p>
+      <p className="quiet small">For players who score together, <Link to={`/app/${app.id}/settings/players#teams`}>use teams</Link>.</p>
       {!closed && <Need of="groups" />}
       <div role="status">
         {ending && (
@@ -448,7 +450,7 @@ function Groups({ setup: { groups, groups_ending: ending }, numbers, reload, liv
                       <h4 className="long">{group.title} <code className="quiet small">{group.key}</code></h4>
                       {group.off ? <State is="none">Off</State> : <State is={group.open ? "warn" : "good"} icon={group.open ? "globe" : undefined}>{group.open ? "On, and open to anyone" : "On"}</State>}
                       {!group.off && <p className="quiet small">{groupWords(group)}</p>}
-                      {!group.off && numbers.data && <p className="small">{members ? `${many(members, "player")} ${members === 1 ? "is" : "are"} in one.` : "No one is in one yet."}</p>}
+                      {!group.off && numbers.data && <p className="small">{members ? `${many(members, "player")} ${members === 1 ? "is" : "are"} in a group.` : group.from === "player" ? "No player has chosen a group yet." : "Your server hasn't put anyone in a group yet."}</p>}
                     </div>
                     <div className="row">
                       {group.off ? (
@@ -469,6 +471,7 @@ function Groups({ setup: { groups, groups_ending: ending }, numbers, reload, liv
       )}
       {edits === "" && <GroupForm groups={groups} setting={setting} live={live} onDone={close} />}
       {edits !== "" && !closed && (groups.length < GROUPS.kinds ? <div><Button icon="plus" data-add="" disabled={!live} onClick={() => (save.clear(), setPressed(""), setEdits(""))}>Add a kind of group</Button></div> : <p className="quiet small">An app can have {GROUPS.kinds} kinds of groups. One that is off counts too, and you can turn it on again.</p>)}
+      {groups.length > 0 && groups.length < GROUPS.kinds && <p className="quiet small">{groups.length} of {GROUPS.kinds} kinds.</p>}
       {gone && (
         <Ask title={`Turn off ${gone.title}?`} yes="Turn off and delete" busy={save.busy} problem={save.problem} onYes={() => turnOff(gone)} onNo={() => (setGone(undefined), save.clear())}>
           <p>This deletes which group each player is in{numbers.data?.groups?.[gone.key] ? `, for ${many(numbers.data.groups[gone.key]!, "player")}` : ""}. You can't undo it. Scores stay on the boards.</p>
@@ -605,13 +608,14 @@ function CardForm({ now, from, save, live }: { now: Card; from: ReturnType<typeo
     <form className="stack wide" onSubmit={(e) => (e.preventDefault(), live && !same && save.act({ player_cards: draft }, "The card is saved."))}>
       {from.levels.length > 0 || draft.level ? (
         <Pick
-          label="Level"
+          label="Level to show"
+          hint={`From a currency with levels, such as XP. The card shows the level${app.for_children ? "." : ", and the balance only if you add it under Numbers."}`}
           value={draft.level ?? ""}
           onChange={(key) => set({ level: key || null })}
           options={[{ value: "", label: "None", disabled: !live }, ...from.levels.map(({ key, title }) => ({ value: key, label: title, disabled: !live })), ...(draft.level && !level ? [{ value: draft.level, label: draft.level, disabled: !live }] : [])]}
         />
       ) : (
-        <p className="quiet small">A card can show a level too, once a currency has levels. <Link to={`/app/${app.id}/rewards`}>See the rewards</Link></p>
+        <p className="quiet small">A card can show a level too, once a currency has levels. <Link to={`/app/${app.id}/rewards/currencies`}>Go to the currencies</Link></p>
       )}
       <OnCard what="achievement or quest" title="Achievements and quests" hint="A card shows those that the player has." most={PLAYER_CARDS.goals} choices={from.goals} value={draft.goals} onChange={(goals) => set({ goals })} live={live} />
       {app.for_children && !draft.numbers.length ? (
@@ -625,7 +629,8 @@ function CardForm({ now, from, save, live }: { now: Card; from: ReturnType<typeo
       <div className="card-eg" aria-live="polite">
         <p className="quiet small">A made-up player, with made-up numbers:</p>
         <div>
-          <p><Named name="Ann" label="Ann" />{draft.level && <span className="quiet"> {level?.title ?? draft.level}, level 4</span>}</p>
+          <p><Named name="Ann" label="Ann" /></p>
+          {draft.level && <p className="quiet">Level 4 in {level?.title ?? draft.level}</p>}
           {draft.goals.length > 0 && <ul className="dots">{draft.goals.map((key) => <li key={key}>{titleIn(from.goals, key)}</li>)}</ul>}
           {draft.numbers.length > 0 && <dl className="facts small-facts">{draft.numbers.map((name, i) => <div key={name}><dt>{titleIn(from.numbers, name)}</dt><dd>{NUMBERS[i]}</dd></div>)}</dl>}
         </div>

@@ -95,7 +95,7 @@ const listOf = (names: string[]) => names.map((name) => `- ${plainName(name)}\n`
 /** One text for the first mail, each warning and a move, so that each says all of it. No link, as in our other mails. */
 function ends(day: string, studios: string[], moved: boolean, now: number) {
   const [date, until, left] = [dateInWords(Date.parse(day)), dateInWords(fetchUntil(day)), daysTo(day, now)];
-  const how = `Please download everything in your ${studios.length === 1 ? "studio" : "studios"}. You can do this until ${until}:\n${listOf(studios)}\nSign in the way you always do, open the settings of the studio, and press "Export the studio". A copy key fetches the same file.\n`;
+  const how = `Please download everything in your ${studios.length === 1 ? "studio" : "studios"}. You can do this until ${until}:\n${listOf(studios)}\nSign in the way you always do, open the settings of the studio, and press "Export the studio". An export key fetches the same file.\n`;
   if (left < 0) return { subject: "ScoreRoost has ended", text: `ScoreRoost has ended. Its last day was ${date}. Your games get no answer from it any more.\n\n${how}` };
   const when = left === 0 ? "today" : left === 1 ? "in 1 day" : `in ${left} days`;
   return {

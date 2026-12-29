@@ -80,7 +80,7 @@ describe("Analytics by source", () => {
     expect(labels(viewOf(view.out))).toEqual(["Everything", "iOS", "Windows, Steam", "Web, another store", "Other"]);
     const table = inside(one(loaded(viewOf(view.out)), "BySource")).out;
     const rows = all(table, ({ type }) => type === "tr").map((row) => all(row, ({ type }) => type === "th" || type === "td").map((cell) => words(cell)));
-    expect(rows.slice(0, 3)).toEqual([["Source", "Active today", "This week", "This month", "New", "Returning", "Opens"], ["iOS", "1", "2", "3", "4", "5", "6"], ["Windows, Steam", "7", "8", "9", "4", "5", "6"]]);
+    expect(rows.slice(0, 3)).toEqual([["Source", "Active today", "This week", "This month", "New", "Return visits", "Opens"], ["iOS", "1", "2", "3", "4", "5", "6"], ["Windows, Steam", "7", "8", "9", "4", "5", "6"]]);
     // On a phone each value stands beside its name.
     expect(all(table, ({ type }) => type === "td").every(({ props }) => props["data-name"])).toBe(true);
     expect(words(table)).toContain("counts in both, and once in the total");
@@ -134,6 +134,37 @@ describe("Analytics by source", () => {
     const week = (joined: number, after_7: number | null) => ({ week: "2026-12-14", joined, after_7, after_30: null });
     expect(drawn("coming-back", "ComeBack", { weeks: [week(9, null), week(6, 3), week(4, 1)] })).toContain("4 of 10 players came back 7 days or more after their first event. That is 40%.");
     expect(drawn("coming-back", "ComeBack", { weeks: [week(9, null)] })).toContain("It is too early to tell.");
+  });
+});
+
+describe("what a new number or group leads to", () => {
+  it("names the rules that are on and the values that use a segment", async () => {
+    const { SegmentList } = await page("segments");
+    const rules = [
+      { key: "back", title: "Welcome back", off: false, when: { all: [["segment.away", "==", 1]] } },
+      { key: "old", title: "Old", off: true, when: ["segment.away", "==", 1] },
+      { key: "any", title: "Any", off: false, when: null },
+    ];
+    const config = [{ key: "speed", for: [{ segment: "away", value: 2 }] }, { key: "coins", for: null }];
+    answer = (url) => (url.pathname.endsWith("/setup") ? { rules, config } : { segments: ["away", "rich"].map((segment) => ({ segment, title: segment, reads: "", off: false, size: null, players: null, counted_at: null })) });
+    const view = show<any>(() => SegmentList());
+    await settle();
+    const uses = named(loaded(view.out), "Line").map((line) => inside(one(inside(line).out, "UsedBy")).out);
+    expect(all(uses[0], ({ props }) => typeof props.to === "string").map(({ props }) => props.to)).toEqual(["/app/a1/rewards/rules#rules-back", "/app/a1/config#config-speed"]);
+    expect(words(uses[1])).toContain("No rule or live config value uses it yet.");
+  });
+
+  it("leads to the switch of unique visitors only who can turn it on", async () => {
+    const { Analytics } = await page("analytics");
+    answer = (url) => (url.pathname.endsWith("/stats") ? stats([]) : { unique_visitors: false, online: false });
+    const offered = async () => {
+      const view = show(() => Analytics());
+      await settle();
+      return all(loaded(viewOf(view.out, "opens")), ({ props }) => props.to === "/app/a1/settings/players#visitors").length;
+    };
+    expect(await offered()).toBe(1);
+    app.may = { ...app.may, manage: false };
+    expect(await offered()).toBe(0);
   });
 });
 

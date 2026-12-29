@@ -10,6 +10,7 @@ import { api, useAct, useData } from "./api";
 import { spread } from "./places";
 import { Screenshots } from "./screenshots";
 import "./settings.css";
+import { useMe } from "./shell";
 import { SIGN } from "./signs";
 import { Ask, Button, Check, Code, Drawn, Field, Fold, Loaded, Part, Pick, Picks, Stage, State, Wrong, count } from "./ui";
 import { SaveRow } from "./unsaved";
@@ -22,15 +23,14 @@ import { SaveRow } from "./unsaved";
 type Listing = NonNullable<ListingPage["listing"]>;
 const STATES: Record<ListingState, [is: "good" | "wait" | "bad" | "none", words: string]> = {
   draft: ["none", "not asked yet"],
-  waiting: ["wait", "waiting for our answer"],
+  waiting: ["wait", "waiting for the copy's owner"],
   shown: ["good", "public"],
-  refused: ["bad", "we said no"],
-  down: ["bad", "taken down by us"],
+  refused: ["bad", "the copy's owner said no"],
+  down: ["bad", "taken down"],
 };
-const NOT_OPEN = "The public game list is off in this copy.";
 
 const Stands = ({ listing }: { listing: ListingPage["listing"] }) => {
-  const [is, words] = listing ? STATES[listing.state] : (["none", "private"] as const);
+  const [is, words] = listing ? STATES[listing.state] : (["none", "no public page"] as const);
   return <State is={is}>{words}</State>;
 };
 
@@ -74,6 +74,7 @@ export const unlessTyped = <T,>(sent: T, saved: T) => (now: T) => (now === sent 
 
 function Editor({ saved, data, reload, children }: { saved: ProfileWords | null; data: ListingPage; reload: () => Promise<void>; children: ReactNode }) {
   const { app, at } = useApp();
+  const { ops } = useMe();
   const { listing } = data;
   const live = app.status === "live";
   const start: ProfileWords = saved ?? { type: "game", name: app.name, ...NOTHING };
@@ -103,7 +104,7 @@ function Editor({ saved, data, reload, children }: { saved: ProfileWords | null;
     const { screenshots: _, ...now } = profile!;
     setWords(unlessTyped(words, now));
     await reload();
-  }, () => (listing?.shown ? "The profile is saved. Visitors see the change after our yes." : "The profile is saved."));
+  }, () => (listing?.shown ? "The profile is saved. Visitors see the change once the owner of this copy says yes." : "The profile is saved."));
 
   const said = [words.status, words.price, words.languages.length, words.type === "game" && words.play_modes.length, chosen].filter(Boolean).length;
   const [more] = useState(said > 0);
@@ -111,7 +112,10 @@ function Editor({ saved, data, reload, children }: { saved: ProfileWords | null;
   return (
     <>
       <div className="stack">
-        <p className="quiet">What the app is, in one standard form with screenshots. {data.open ? "It is private until you ask for a public page." : `${NOT_OPEN} The profile is private, and only your studio reads it.`}</p>
+        <p className="quiet">
+          What the app is, in one form with screenshots. If you use invite links, their page shows its line and store links.{" "}
+          {data.open ? "The rest is private until you ask for a public page." : <>Nothing else is public, because the public game list is off in this copy. {ops ? <Link to="/ops/directory">Turn on the public game list</Link> : "The owner of this copy can turn it on."}</>}
+        </p>
         <Where data={data} />
       </div>
       <Stage sign="profile" title="In a list of apps" side={<span className="small quiet">Follows what you type</span>}>
@@ -174,7 +178,7 @@ function Editor({ saved, data, reload, children }: { saved: ProfileWords | null;
         </Fold>
         <p className="small">Made for children: <b>{FOR_CHILDREN.find(({ value }) => value === asSaid(app.for_children))!.label.toLowerCase()}</b>. The profile shows this. <Link to={`/app/${app.id}/settings/privacy#children`} state={{ view: true }}>Change the answer</Link></p>
         <div className="stack tight">
-          {listing?.shown && changed && <p className="hint">What you change waits for our yes. Until then visitors see the profile as it was.</p>}
+          {listing?.shown && changed && <p className="hint">Changes wait for a yes from the owner of this copy. Until then visitors see the old profile.</p>}
           {save.problem && <Wrong>{save.problem.message}{Array.isArray(save.problem.features) && ` On now: ${featureWords(save.problem.features)}.`}</Wrong>}
           {/* The first one can be saved as it is, with only the name of the app. */}
           {saved || changed ? (
@@ -247,7 +251,7 @@ function Where({ data: { open, listing } }: { data: ListingPage }) {
       </div>
       {listing?.reason && <p>{listing.reason.says} Change the profile or your site, then ask again.</p>}
       {quiet && <p className="small">An app needs an event in the last 14 days to show on the public game list.</p>}
-      {listing?.shown && listing.state !== "shown" && <p className="small">Visitors see the profile that we said yes to before, “<span className="long">{listing.shown.name}</span>”.</p>}
+      {listing?.shown && listing.state !== "shown" && <p className="small">Visitors still see the last profile that got a yes, “<span className="long">{listing.shown.name}</span>”.</p>}
       {!!listing?.misses && (
         <p className="small">
           <State is="warn">The weekly check did not find your code {listing.misses} {listing.misses === 1 ? "time" : "times"} in a row.</State> After 3 the public page is taken down.
@@ -295,16 +299,18 @@ function Proof({ listing, proof, reload, live }: { listing: Listing | null; proo
 /** What is still missing before they can ask, each line with a tick, and then the question. */
 function Ready({ data: { use, listing, missing }, saved, reload, live }: { data: ListingPage; saved: boolean; reload: () => Promise<void>; live: boolean }) {
   const { app, at } = useApp();
+  const { ops } = useMe();
   const [mine, setMine] = useState(false);
   const confirmed = !!listing?.confirmed || mine;
   const ask = useAct(async () => {
     await api(`${at}/listing/ask`, { method: "POST", body: { may_use_pictures: confirmed } });
     await reload();
-  }, "You asked for a public page. We read the profile now.");
+  }, ops ? "You asked for a public page. Now answer it on the desk." : "You asked for a public page. The owner of this copy decides.");
   if (listing?.state === "waiting" || listing?.state === "shown")
     return (
-      <Part sign="directory" title="Our answer">
-        <p className="quiet">{listing.state === "waiting" ? "The profile waits for our answer. You need to do nothing." : "We said yes. A change of the words or the pictures comes to us again."}</p>
+      <Part sign="directory" title="The answer">
+        <p className="quiet">{listing.state === "waiting" ? "The owner of this copy reads the profile and decides." : "The profile got a yes. If you change its words or pictures, it needs another one."}</p>
+        {ops && listing.state === "waiting" && <p><Link to="/ops/directory">Answer it on the desk</Link></p>}
       </Part>
     );
   const enough = use.events >= use.need_events && use.players >= use.need_players;
@@ -341,10 +347,10 @@ function Ready({ data: { use, listing, missing }, saved, reload, live }: { data:
               Ask for a public page
             </Button>
           </div>
-          {!saved && <p className="quiet small">We read the saved profile. Save your changes first.</p>}
+          {!saved && <p className="quiet small">Only the saved profile counts, so save your changes first.</p>}
         </div>
       ) : (
-        <p className="quiet small">You can ask when all of this has a tick. We read each profile before it is public.</p>
+        <p className="quiet small">You can ask when all of this has a tick. The owner of this copy reads each profile before it is public.</p>
       )}
     </Part>
   );
@@ -366,7 +372,7 @@ function Remove({ reload }: { reload: () => Promise<void> }) {
       </Button>
       {asked && (
         <Ask sign="delete" title="Remove the public page?" yes="Remove it" busy={remove.busy} problem={remove.problem} onYes={remove.act} onNo={() => (setAsked(false), remove.clear())}>
-          <p>The app is gone from the public game list within 5 minutes. The profile stays and is private again. A new page needs our yes again.</p>
+          <p>The app is gone from the public game list within 5 minutes. The profile stays, but has no public page. A new page needs a new yes from the owner of this copy.</p>
         </Ask>
       )}
     </div>

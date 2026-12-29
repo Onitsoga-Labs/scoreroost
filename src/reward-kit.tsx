@@ -23,7 +23,7 @@ export const KINDS = {
   goals: { one: "achievement", thing: "goal", sign: "achievement", title: "Achievements & quests", most: 50, about: "An achievement counts what a player does, and gives them a badge. One that starts again or has dates is a quest.", example: "`puzzle` 10 times, and the player gets a badge and 50 coins.", held: "only its title, its looks, who sends the action, the daily draw and whether it is on can change" },
   leagues: { one: "league", thing: "league", sign: "league", title: "Leagues", most: 3, about: "A league puts the players of one tier in groups for a week. The best go up, and the last go down.", example: "30 players in Bronze compare their `puzzle` count. The first 5 go up to Silver.", held: "the action that it counts cannot change" },
   counters: { one: "counter", thing: "counter", sign: "counter", title: "Counters", most: 20, about: "A counter is a number that you name, such as energy or lives. A rule or your server changes it.", example: "Energy from 0 to 5. It gains 1 every 30 minutes.", held: "who it is for and when it starts again cannot change" },
-  rules: { one: "rule", thing: null, sign: "rule", title: "Rules", most: 50, about: "A rule runs when a player does an action and your condition holds. It changes a counter, counts another action or tells your server.", example: "When a player does `play` and has energy, it takes 1 energy.", held: "" },
+  rules: { one: "rule", thing: null, sign: "rule", title: "Rules", most: 50, about: "A rule runs when a player does an action and your condition holds. It can change a counter, give or take points, give an item, send a message, count another action or tell your server.", example: "When a player does `play` and has energy, it takes 1 energy.", held: "" },
 } as const;
 export type Kind = keyof typeof KINDS;
 export type Line = Rewards[Kind][number];
@@ -85,7 +85,7 @@ export function Sheet({ kind, old, item, taken, needs, under, replay, word, befo
     <Page logo={<Sign of={sign} />} title={old ? `Change ${old.title}` : `New ${one}`} action={<Go to={back} icon="arrow-left">{KINDS[kind].title}</Go>}>
       <form className={`sheet ${under ? "under-form" : ""}`} onSubmit={submit} onChange={typed}>
         <div className="stack wide">
-          {old?.held && held && <p className="quiet">Players have something from this, so {held}. For that, make a new one with another key.</p>}
+          {old?.held && held && <p className="quiet">Players have something from this, so {held}. For anything else, make a new one with another key.</p>}
           {typeof children === "function" ? children(place) : children}
         </div>
         <aside className="reads">
@@ -125,14 +125,14 @@ export function useNames(lines: { key: string }[], old?: { key: string; title: s
   const fields = (
     <>
       <Field label="Title" hint={seen} value={title} onChange={setTitle} maxLength={80} required autoComplete="off" />
-      {!old && <Field label="Key" hint="Your server and ours name it with this. It cannot change later." className="mono" value={key} onChange={setOwn} maxLength={32} required autoComplete="off" spellCheck={false} wrong={taken ? "This app has one with that key." : wrongName(key)} />}
+      {!old && <Field label="Key" hint="Its short name in your code and in the API. You can't change it later." className="mono" value={key} onChange={setOwn} maxLength={32} required autoComplete="off" spellCheck={false} wrong={taken ? "This app has one with that key." : wrongName(key)} />}
     </>
   );
   const needs = !title.trim() ? "Add a title." : !key && "Add a key.";
   const onOff = old && (
     <fieldset className="field">
       <legend>On or off</legend>
-      <Check label="Turned off" about={whenOff} checked={off} onChange={setOff} />
+      <Check label="On" about={`While it's off, ${whenOff[0]!.toLowerCase()}${whenOff.slice(1)}`} checked={!off} onChange={(on) => setOff(!on)} />
     </fieldset>
   );
   return { key, title: title.trim(), off, taken, needs, ok: !!title.trim() && !!key && !wrongName(key), fields, onOff };

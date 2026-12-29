@@ -223,16 +223,16 @@ The app stays closed and says "Loading a backup". Nothing is lost, as long as th
 ## D1 has wrong data
 
 0. Look at Apps on `/ops`. While one is loading a backup, wait: its way back to now can stand in D1 only.
-1. Open Settings on `/ops` and turn off "Move studios each day" (`studio_moves`). Else the daily job at 03:15 UTC can delete a studio by an old date. Do not restore close to that time.
+1. Open Settings on `/ops` and turn off "Warn and delete studios without an owner" (`studio_moves`). Else the daily job at 03:15 UTC can delete a studio by an old date. Do not restore close to that time.
 2. Read Cloudflare's page "D1 Time Travel". It keeps 30 days on Workers Paid, 7 on Free.
 3. Ask the owner first. A restore replaces the whole database.
    In a copy from the deploy button, give the secret `SETUP_PASSWORD` a new value first, or delete it. The database knows that the old one was used, and a restore can lose that.
    Right after it, and before 03:15 UTC, run `UPDATE last_sign_in SET warned = NULL`. The restore brings back the old warning of somebody who signed in after it, and the daily job `logins` would delete them. After this line everybody hears it again and has 30 days.
-4. After it, open Settings on `/ops` again and turn off "Move studios each day" once more. The restore also brought back the old setting.
+4. After it, open Settings on `/ops` again and turn off "Warn and delete studios without an owner" once more. The restore also brought back the old setting.
 5. Revoke again each key that was revoked after that moment. Open each studio on `/ops` and look at “Player mail”. Turn it off again where it was turned off after that moment, and where the studio got a new owner.
-6. Look at the owner of each studio, and correct the ones that changed after that moment. The trail and the desk's audit are older now too, so ask the people. The next step comes by itself at 03:15 UTC. When it finds a studio whose owner deleted the account later, and that has no note and no admin, it leaves the studio closing without an end date and mails you its id. Open Studios on `/ops`, choose "Waiting for you", open that studio, and make the right person its owner under People. They must be signed in somewhere.
+6. Look at the owner of each studio, and correct the ones that changed after that moment. The trail and the list under Changes on the desk are older now too, so ask the people. The next step comes by itself at 03:15 UTC. When it finds a studio whose owner deleted the account later, and that has no note and no admin, it leaves the studio closing without an end date and mails you its id. Open Studios on `/ops`, choose "Waiting for you", open that studio, and make the right person its owner under People. They must be signed in somewhere.
 7. Open Errors and jobs on `/ops` and run the job `finish_deletions`. It deletes again each account, studio and app that was deleted before. It reads their ids from the notes in R2, under `deleted/`. A note stays 60 days.
-8. Look at the trail for people who left a workspace after that moment. They are back in it. Remove them again. A secret key, a copy key or an agent key that was stopped after that moment works again, so stop it again. Somebody who was removed before their first sign-in has a login again, so remove them again too.
+8. Look at the trail for people who left a workspace after that moment. They are back in it. Remove them again. A secret key, an export key or an agent key that was stopped after that moment works again, so stop it again. Somebody who was removed before their first sign-in has a login again, so remove them again too.
    An email address that was changed after that moment is the old one again. Somebody else may read that inbox, so tell the people that they have to change it again. The line `session.new_email` of the trail is lost too, so nothing names them.
 9. Player deletions stay safe: each app still has its own list. Cancelled sessions may work again, so end all sessions.
 10. Look at the state and the dates of each studio. An old date can be over by now. Correct what changed after that moment.
@@ -244,7 +244,7 @@ The app stays closed and says "Loading a backup". Nothing is lost, as long as th
    4. Is an old day back? Move it or call it off. When that day is over, the games are refused at once and the page cannot change it. Delete the row `last_day` of `ops_setting` in D1 by hand.
    5. The table `ending_mail` says who heard of which day. It is older now, so some people can get a mail again.
 13. Look at where the alerts go, in Settings on `/ops`. A restore can bring back an older address (`alert_to` in `ops_setting`) or lose the newer one. Choose "Use my sign-in address" or prove the right one again. Then send the test mail, because the state of email (`mail_state`) is older too. Look at "Alerts" too: which kinds send a mail (`alert_rules`) is older now.
-14. Turn on "Move studios each day" again.
+14. Turn on "Warn and delete studios without an owner" again.
 
 ## D1 is gone
 
@@ -260,12 +260,12 @@ The apps and their players are not in D1. Their objects stay. The control copy b
 8. Run the job `finish_deletions` from `/ops`. The copy can hold an account that was deleted after it.
 9. Look at "End of the service" in Settings, as in step 12 of "D1 has wrong data". The copy holds the row `last_day` and the table `ending_mail`.
 10. Look at where the alerts go, as in step 13 of "D1 has wrong data". The copy holds that address and the choices for alerts (`alert_rules`). It holds no errors and no alerts that wait for the summary (`ops_error`, `ops_error_hour`, `ops_alert`).
-11. Look at the state and the dates of each studio, and correct what changed after the copy. Then turn on "Move studios each day" in Settings.
+11. Look at the state and the dates of each studio, and correct what changed after the copy. Then turn on "Warn and delete studios without an owner" in Settings.
 
 No copy holds a session, a code, an agent's token or a key's hash. So after a full loss:
 
 - People sign in again.
-- Each developer makes a new secret key and puts it in their server. The copy has the name and the `kind` of the old ones (`full`, `send` or `read`), so they can make the same kind again. Whoever fetches copies makes a new copy key.
+- Each developer makes a new secret key and puts it in their server. The copy has the name and the `kind` of the old ones (`full`, `send` or `read`), so they can make the same kind again. Whoever downloads exports makes a new export key.
 - Each developer connects their coding agent again, and makes a new agent key for each job that had one.
 - Keys that were revoked can no longer be recognised. Never register an old key again.
 

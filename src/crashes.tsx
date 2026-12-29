@@ -300,7 +300,7 @@ function Marks({ one, reload }: { one: CrashInfo; reload: () => Promise<void> })
     await reload();
     void again(); // The number in the navigation too.
     setAsked(undefined);
-  }, (_, as) => (as.state === "fixed" ? `The crash is fixed in ${as.fixed_in}.` : as.state === "ignored" ? "The crash is ignored." : "The crash is open again."));
+  }, (_, as) => (as.state === "fixed" ? `The crash is fixed in ${as.fixed_in}.` : as.state === "ignored" ? "The crash is ignored. Its new reports aren't counted." : "The crash is open again."));
   const remove = useAct(async () => {
     await api(`${at}/crashes/delete`, { method: "POST", body: { crash: one.crash } });
     void again();
@@ -320,6 +320,7 @@ function Marks({ one, reload }: { one: CrashInfo; reload: () => Promise<void> })
         )}
         {app.may.clear && <Button kind="plain" icon="trash" onClick={() => setAsked("delete")}>Delete</Button>}
       </div>
+      {app.may.boards && live && one.state === "open" && <p className="quiet small">Ignoring a crash takes it off the open list. Its reports aren't counted until you open it again.</p>}
       {!app.may.boards && <p className="quiet small">A member, an admin or an owner of {app.workspace.name} can mark it.</p>}
       {mark.problem && !asked && <Wrong>{mark.problem.message}</Wrong>}
       {asked === "fixed" && (

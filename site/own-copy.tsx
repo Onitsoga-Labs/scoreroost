@@ -275,7 +275,7 @@ export const ownCopyBody = (button: string) => (
       <li>Remove them from the studio. Their agents lose access to it at the same time.</li>
       <li>Remove their address from the policy. If the policy allows their whole domain, exclude their address there.</li>
       <li>
-        Open the person under Developers on the owner's page, <code>/ops</code>, and press Freeze. That stops them and all their agents at once. It also stops every studio they own, including its games. If a studio has to keep running, ask them to hand it over first.
+        Open the person under People on the owner's page, <code>/ops</code>, and press Freeze. That stops them and all their agents at once. It also stops every studio they own, including its games. If a studio has to keep running, ask them to hand it over first.
       </li>
       <li>In Zero Trust, open Team & Resources, Users, and remove them. That frees up one of the 50 places.</li>
     </ol>
@@ -305,7 +305,7 @@ export const ownCopyBody = (button: string) => (
         <b>To a studio:</b> open it, go to People and press “Add the person”. Its owner and admins can do this. The person is in the studio at once.
       </li>
       <li>
-        <b>To the copy only:</b> on the owner's page, <code>/ops</code>, open Developers. The person makes a studio of their own.
+        <b>To the copy only:</b> on the owner's page, <code>/ops</code>, open People. The person makes a studio of their own.
       </li>
     </ul>
     <p>

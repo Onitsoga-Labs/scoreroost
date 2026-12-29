@@ -65,7 +65,7 @@ export function SteamPart({ from, goals }: { from: Now; goals?: GoalLine[] }) {
   const { app } = useApp();
   return (
     <Part sign="steam" title="Steam" alone>
-      <p className="quiet">Your players' scores and achievements can show up on Steam too. <a href="/docs/steam">How it works</a></p>
+      <p className="quiet">Your players' scores and achievements can show up on Steam too. Each app here connects with one Steam app of its own. <a href="/docs/steam">How it works</a></p>
       {app.for_children && <p className="quiet">This app is made for children, so nothing can go to Steam. <Link to={`/app/${app.id}/settings/privacy#children`}>Change the answer</Link></p>}
       {app.test_of ? (
         <p className="quiet">This is a test app, so it can't send made-up scores to Steam. Connect the live app. <Link to={`/app/${app.test_of.id}/settings/steam`}>Open the live app</Link></p>
@@ -96,7 +96,7 @@ function Sync({ now, goals, reload }: { now: SteamSync; goals?: GoalLine[]; relo
   return (
     <Turn id="steam-sync" needs={state === "leaving" ? undefined : "steam_sync"} name="Send scores to Steam" on={on} disabled={on ? !app.may.clear : !live || !app.may.manage || state === "leaving" || !choices.length} onChange={setAsked} about="A new score goes to the leaderboard that you pick on Steam, and an achievement unlocks there. Only for players who said yes in your game.">
       {state === "off" && !app.for_children && !choices.length && (
-        <p>There is no Steam app to pick. <Link to={toStudio(app.workspace.id)}>Add one with its key in the studio's settings</Link>. <span className="quiet">One that another app of the studio uses isn't free.</span></p>
+        <p>No Steam app is ready to connect. <Link to={toStudio(app.workspace.id)}>Add its App ID and key in the studio's settings</Link>. <span className="quiet">If another app of this studio uses it, disconnect it there first.</span></p>
       )}
       {state === "leaving" && <Leaving now={now} busy={save.busy} onEnd={() => setAsked(false)} reload={reload} />}
       {on && <Works now={now} goals={goals} reload={reload} />}

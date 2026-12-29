@@ -132,6 +132,7 @@ export function GiftCodesPage() {
 
 /** Its state by our clock and not by that of a test app, as the server counts it. */
 function Batch({ batch: { key, title, gives, shared, most, from, starts, ends, used, made, left }, goods }: { batch: GiftBatch; goods: Goods }) {
+  const { app } = useApp();
   const now = Date.now();
   const over = Date.parse(ends) <= now;
   const early = !!starts && Date.parse(starts) > now;
@@ -143,12 +144,13 @@ function Batch({ batch: { key, title, gives, shared, most, from, starts, ends, u
       <p><Sign of="gives" /> {giftWords(goods, gives)}</p>
       {all > 0 && <Meter at={used / all} />}
       <div className="row small">
-        {over ? <State is="none">ended</State> : early ? <State is="wait">not yet</State> : !all ? <State is="wait">no codes made yet</State> : left ? <State is="good">works</State> : <State is="none">all used</State>}
+        {over ? <State is="none">ended</State> : early ? <State is="wait">not yet</State> : !all ? <State is="wait">no codes yet</State> : left ? <State is="good">works</State> : <State is="none">all used</State>}
         {all > 0 && <span className="quiet"><span className="mono">{count(used)}</span> of <span className="mono">{count(all)}</span> used</span>}
         {early && <span className="quiet">starts <When time={starts} /></span>}
         <span className="quiet">{over ? "ended" : "ends"} <When time={ends} /></span>
         <span className="quiet">{shared ? "one code" : "each code works once"}, {FROM[from]}</span>
       </div>
+      {!shared && !made && !over && !app.may.manage && app.status === "live" && <p className="small">Nobody can use it yet. An owner or an admin of {app.workspace.name} has to make its codes.</p>}
     </div>
   );
 }
@@ -206,7 +208,7 @@ function Form({ old, batches, goods }: { old?: GiftBatch; batches: GiftBatch[]; 
   const save = useAct(async () => {
     await api(`${at}/gift-codes/${names.key}`, { method: "PUT", body });
     go(`${back}#batch-${names.key}`);
-  }, () => `${names.title} is ${old ? "saved" : "made"}.${!old && !shared ? " Now make its codes." : ""}`);
+  }, () => `${names.title} is ${old ? "saved" : "made"}.${old || shared ? "" : app.may.manage ? " Now make its codes." : " An owner or an admin has to make its codes."}`);
   return (
     <Page logo={<Sign of="giftCode" />} title={old ? `Change ${old.title}` : "New gift code"} action={<Go to={back} icon="arrow-left">Gift codes</Go>}>
       <form className="sheet" onSubmit={(e: FormEvent) => (e.preventDefault(), fits && save.act())} onChange={typing}>

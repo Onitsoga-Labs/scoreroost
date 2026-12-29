@@ -84,18 +84,19 @@ export function useSend() {
   );
 }
 
-/** What each job is called, and how often it runs. Its name in the code stands beside it. */
-export const JOBS: Record<string, [name: string, when: string]> = {
-  clean: ["Daily clean-up", "every night"],
-  logins: ["Unused logins", "every night"],
-  finish_deletions: ["Finishing deletions", "every night"],
-  studios: ["Moving studios", "every night"],
-  steam_deleted: ["Accounts deleted on Steam", "every night"],
-  backup: ["Backups", "every night"],
-  watch: ["Warnings", "every hour"],
-  restores: ["Restores that stopped half way", "every hour"],
-  goodbyes: ["Removals from Steam", "every hour"],
-  voided: ["Refunds from Google", "every hour"],
+const NIGHTLY = "every night at 03:15 UTC";
+/** What each job is called, when it runs (worker/jobs.ts) and what it does. Its name in the code stands beside it. */
+export const JOBS: Record<string, [name: string, when: string, does: string]> = {
+  clean: ["Daily clean-up", NIGHTLY, "Deletes old records and unused pictures that reached their end date."],
+  logins: ["Unused logins", NIGHTLY, "Warns people about logins nobody uses, and deletes them 30 days later."],
+  finish_deletions: ["Finishing deletions", NIGHTLY, "Finishes deletions that stopped halfway."],
+  studios: ["Studios without an owner", NIGHTLY, "Warns the admins of a studio without an owner, and deletes it when its time is over."],
+  steam_deleted: ["Accounts deleted on Steam", NIGHTLY, "Asks Steam which accounts are gone, and deletes players who signed in only with Steam."],
+  backup: ["Backups", "every night from 03:30 UTC", "Saves the main database and each app that changed."],
+  watch: ["Warnings", "every hour", "Checks for limits that are close, late jobs and old backups, and alerts you."],
+  restores: ["Restores that stopped half way", "every hour", "Continues restores that stopped halfway."],
+  goodbyes: ["Removals from Steam", "every hour", "Finishes deleting apps once their scores are off Steam."],
+  voided: ["Refunds from Google", "every hour", "Asks Google which purchases were refunded, once a day for each app."],
 };
 export const jobName = (job: string) => JOBS[job]?.[0] ?? job;
 
@@ -204,7 +205,9 @@ function Did({ line }: { line: AuditLine }) {
   );
 }
 
-const WHO: Record<AuditLine["by"], string> = { owner: "You", scoreroost: "ScoreRoost", developer: "A developer", agent: "An agent", key: "A key" };
+const WHO: Record<AuditLine["by"], string> = { owner: "You", scoreroost: "ScoreRoost", developer: "A person", agent: "An agent", key: "A key" };
+/** The owner of the copy also works in studios, under the same login. */
+const whoDid = ({ by, you }: AuditLine) => (you && by === "developer" ? "You, in a studio" : you && by === "agent" ? "Your agent" : WHO[by]);
 
 export function AuditTable({ lines }: { lines: AuditLine[] }) {
   return (
@@ -223,10 +226,21 @@ export function AuditTable({ lines }: { lines: AuditLine[] }) {
             <tr key={i}>
               <td data-name="When"><When time={line.time} /></td>
               <td data-name="By">
-                {line.who && line.by !== "owner" && line.by !== "key" && line.by !== "scoreroost" ? <Link to={`/ops/developers/${encodeURIComponent(line.who)}`}>{WHO[line.by]}</Link> : WHO[line.by]}
+                {line.who && line.by !== "owner" && line.by !== "key" && line.by !== "scoreroost" ? <Link to={`/ops/developers/${encodeURIComponent(line.who)}`}>{whoDid(line)}</Link> : whoDid(line)}
               </td>
               <td data-name="What" className="desk-did"><Did line={line} /></td>
-              <td data-name="On">{line.target ? line.studio ? <StudioId>{line.target}</StudioId> : <Id>{line.target}</Id> : <span className="quiet">the whole copy</span>}</td>
+              <td data-name="On">
+                {!line.target ? (
+                  <span className="quiet">the whole copy</span>
+                ) : line.name === null ? (
+                  <Id>{line.target}</Id>
+                ) : (
+                  <div>
+                    <Link className="long" to={`/ops/${line.studio ? "studios" : "apps"}/${encodeURIComponent(line.target)}`}>{line.name}</Link>
+                    <p className="quiet small"><Id>{line.target}</Id></p>
+                  </div>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

@@ -11,8 +11,8 @@ import { SaveRow } from "./unsaved";
 /** What each role means, from the list in worker/gate.ts. */
 export const ROLES: Record<Role, { label: string; about: string }> = {
   owner: { label: "Owner", about: "Does everything, and can delete an app. A studio has one." },
-  admin: { label: "Admin", about: "Makes apps, keys and boards, changes settings, and adds people." },
-  member: { label: "Member", about: "Makes and changes boards, and sees results." },
+  admin: { label: "Admin", about: "Makes apps, keys, webhooks and boards, changes settings, adds people, and can export or delete players." },
+  member: { label: "Member", about: "Makes and changes boards and rewards, publishes news, and reads and answers feedback from players. Can't manage keys, webhooks, people or most settings." },
   viewer: { label: "Viewer", about: "Sees boards, events and players. Changes nothing." },
 };
 const choices = <R extends Role>(...roles: R[]) => roles.map((value) => ({ value, sign: value, ...ROLES[value] }));

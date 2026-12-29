@@ -98,8 +98,9 @@ describe("the page of purchases", () => {
   });
 
   it("says that nobody tried it, what a refund could not take, and who is gone", () => {
-    const html = draw(SETUP, { ...LAST, last: [{ ...BOUGHT, player: null }] });
-    expect(html).toContain("Nobody has tried this with a real purchase yet");
+    const html = draw(SETUP, { ...LAST, last: [{ ...BOUGHT, test: true, player: null }] });
+    expect(html).toContain("never been tested with a real purchase");
+    expect(draw(SETUP, { ...LAST, last: [{ ...BOUGHT, player: null }] })).not.toContain("never been tested");
     expect(html).toMatch(/Used up, so not taken back:.*70.*Gems/);
     expect(html).toContain("deleted");
     expect(draw(SETUP)).toContain("No purchase yet");

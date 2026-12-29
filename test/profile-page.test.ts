@@ -7,8 +7,10 @@ import { expect, it, vi } from "vitest";
 
 let app: object;
 let answer: object;
+let me: object = {};
 vi.mock("../src/api", async (original) => ({ ...(await original<object>()), useData: () => ({ data: answer, reload: async () => {} }) }));
 vi.mock("../src/app", () => ({ useApp: () => ({ app, at: "/api/apps/a1", reload: async () => {} }) }));
+vi.mock("../src/shell", () => ({ useMe: () => me }));
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
 const { Profile } = (await Object.values(import.meta.glob<object>("../src/profile.tsx"))[0]!()) as { Profile: () => unknown };
 
@@ -40,11 +42,20 @@ it("asks for the right to the pictures once, and says what visitors see while a 
   expect(page({ ...ready, listing })).toContain("I may use the pictures");
   expect(page({ ...ready, listing: { ...listing, confirmed: true } })).not.toContain("I may use the pictures");
   const waits = page({ ...ready, listing: { ...listing, confirmed: true, state: "waiting", shown: { ...profile, name: "Old Nest" }, address: "/apps/nest" } });
-  for (const text of ["waiting for our answer", "Old Nest", "See the public page"]) expect(waits, text).toContain(text);
+  for (const text of ["waiting for the copy&#x27;s owner", "Old Nest", "See the public page"]) expect(waits, text).toContain(text);
   expect(waits).not.toContain("Ask for a public page");
 });
 
 it("keeps the form while the directory is closed", () => {
   const closed = page({ profile, open: false });
-  expect([closed.includes("The public game list is off in this copy."), closed.includes("Save the profile"), closed.includes("Before you ask")]).toEqual([true, true, false]);
+  expect([closed.includes("the public game list is off in this copy."), closed.includes("Save the profile"), closed.includes("Before you ask")]).toEqual([true, true, false]);
+  expect(closed).not.toContain('href="/ops/directory"');
+});
+
+it("links the desk for the owner of the copy only, who can turn the list on and answer", () => {
+  const waits = { profile, listing: { ...listing, state: "waiting" } };
+  expect(page(waits)).not.toContain('href="/ops/directory"');
+  me = { ops: true };
+  for (const more of [{ profile, open: false }, waits]) expect(page(more)).toContain('href="/ops/directory"');
+  me = {};
 });

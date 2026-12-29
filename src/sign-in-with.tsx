@@ -17,7 +17,7 @@ export function SignInWith({ at }: { at: string }) {
   const from = useData<SignInWays>(`${at}/sign-in`);
   return (
     <Part sign="signIn" title="Players sign in with" alone>
-      <p className="quiet">Players sign in inside your game with one of these, and their scores come along to a new phone. <a href="/docs/sign-in">How to build it</a></p>
+      <p className="quiet">These IDs and keys belong to the studio, and every app in it can use them. Players then sign in inside your game with one of these, and their scores come along to a new phone. <a href="/docs/sign-in">How to build it</a></p>
       <Need of="sign_in" />
       <Loaded from={from} height="16rem">{(ids) => (
         <div className="providers">
@@ -186,7 +186,7 @@ function Steam({ at, apps, onSaved, open }: { at: string; apps: number[]; onSave
     setId("");
     setKey("");
     await onSaved();
-  }, "Steam accepted the key. Players can sign in with Steam.");
+  }, "Steam accepted the key. Players can sign in with Steam, and an app can now be connected in its settings.");
   const change = useAct(async ({ app, to }: NonNullable<typeof asked>) => {
     await (to === "replace" ? send("PUT", { app_id: app, key: nextKey }) : send("DELETE", { app_id: app, ...steam.sent }));
     await Promise.all([onSaved(), uses.reload()]);
@@ -200,7 +200,7 @@ function Steam({ at, apps, onSaved, open }: { at: string; apps: number[]; onSave
         <ul className="holds">
           {apps.map((one) => (
             <li key={one}>
-              <span>App ID <span className="mono">{one}</span>{sender(one) && <span className="quiet small long"> · gets the scores of {sender(one)}</span>}</span>
+              <span>App ID <span className="mono">{one}</span>{uses.data && <span className="quiet small long"> · {sender(one) ? `gets the scores of ${sender(one)}` : "no app sends scores to it"}</span>}</span>
               <div className="row">
                 <Button kind="plain" disabled={change.busy} onClick={() => setAsked({ app: one, to: "replace" })}>Replace the key<span className="sr"> of {one}</span></Button>
                 <Button kind="plain" disabled={change.busy} onClick={() => setAsked({ app: one, to: "remove" })}>Remove<span className="sr"> {one}</span></Button>
@@ -209,6 +209,7 @@ function Steam({ at, apps, onSaved, open }: { at: string; apps: number[]; onSave
           ))}
         </ul>
       )}
+      <p className="quiet small">This key does two things. Players can sign in with Steam, and an app can send its scores there. The second is off until you connect the app under Settings, Steam.</p>
       {/* Beside the form and not in it, or the answer to the question would also send the form. */}
       <form className="stack" aria-label="Steam" autoComplete="off" onSubmit={(e) => (e.preventDefault(), ready && add.act())}>
         <Field label="App ID" hint="The number of your game on Steam." className="mono" inputMode="numeric" autoComplete="off" value={id} onChange={(to) => (setId(to), add.clear())} wrong={wrongId} />

@@ -83,7 +83,7 @@ function HandOver({ people, goes }: { people: Member[]; goes: Goes }) {
           <Pick label="Who becomes the owner" value={to?.user ?? ""} onChange={setPicked} options={admins.map(({ user, email, since }) => ({ value: user, label: email, about: `In the studio since ${dayOf(since, true)}` }))} />
           <ul className="dots">
             <li>They have {OFFER_DAYS} days at most to say yes. Until then nothing changes, and you can take it back.</li>
-            <li>The games run on. The secret keys and the agents stay as they are. Your copy keys stop.</li>
+            <li>The games run on. The secret keys and the agents stay as they are. Your export keys stop.</li>
             <li>A Steam key in the studio settings stays too. Valve's terms don't let you give it to another company, so remove it first in that case.</li>
             <li>You become an admin.</li>
           </ul>

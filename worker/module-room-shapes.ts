@@ -21,7 +21,7 @@ export type Closes = { moved: number; over: number; noisy: number; old: number }
 export type RoomModule = { hash: string; code: string; rules: string | null };
 
 export type Event =
-  | { is: "open"; data: Json }
+  | { is: "open"; kind: string; data: Json }
   | { is: "join"; who: string; data: Json }
   | { is: "says"; who: string; what: Json }
   | { is: "away" | "gone"; who: string }

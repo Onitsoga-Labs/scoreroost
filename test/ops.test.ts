@@ -470,6 +470,12 @@ it("merges the audit with what developers did, filters it, and pages by time", a
   const bobsLines = (await list(`?workspace=${bobs.actor.workspace}`)).lines;
   expect(bobsLines.map(({ by, what }) => `${by} ${what}`)).toEqual(expect.arrayContaining(["owner app.status", "developer app.create", "developer key.add full"]));
   expect(JSON.stringify(bobsLines)).not.toContain(anns.app);
+  // By name, and nothing that another person did is taken for the reader's own.
+  expect(bobsLines).toContainEqual(expect.objectContaining({ what: "app.create", target: bobs.app, name: "bobs-game", you: false }));
+  const me = await env.DB.prepare("SELECT id FROM user WHERE email = ?").bind(owner.email.toLowerCase()).first<string>("id");
+  await env.DB.prepare("INSERT INTO trail (workspace, who, via, what, time) VALUES ('mine', ?, NULL, 'x', 1), ('mine', ?, 'client-1', 'y', 2)").bind(me, me).run();
+  expect((await list("?workspace=mine")).lines.map(({ by, you, name }) => [by, you, name])).toEqual([["agent", true, null], ["developer", true, null]]);
+  await env.DB.prepare("DELETE FROM trail WHERE workspace = 'mine'").run();
   expect(bobsLines.map(({ time }) => time)).toEqual([...bobsLines.map(({ time }) => time)].sort((a, b) => b - a));
   expect((await list(`?app=${bobs.app}`)).lines.every(({ target }) => target === bobs.app)).toBe(true);
 

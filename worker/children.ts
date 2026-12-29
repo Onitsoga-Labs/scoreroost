@@ -15,7 +15,10 @@ export const onlyBlocked = (names: Feature[]) => names.filter((name) => lineOf(n
 const wordsOf = (names: Feature[], last: string) => listed([...new Set(names.map((name) => lineOf(name).children ?? name))], last);
 export const featureWords = (names: string[]) => wordsOf(names as Feature[], "or");
 
-/** What `for_children` does, for the docs, the guide and the page of the profile. */
+/** What an app made for children cannot have, one line each, for the view "Privacy" of its settings. */
+export const notForChildren = [...new Set(BLOCKED.map((name) => lineOf(name).children!))];
+
+/** What `for_children` does, for the docs and the guide. */
 export const childrenInWords = () => {
   const [set, called] = [BLOCKED.filter((name) => lineOf(name).on), BLOCKED.filter((name) => !lineOf(name).on)];
   return `The profile shows this. An app made for children cannot use ${wordsOf(set, "or")}. You cannot turn one on while this is set, and you cannot set this while one is on. It also takes no ${wordsOf(called, "and no")}.`;

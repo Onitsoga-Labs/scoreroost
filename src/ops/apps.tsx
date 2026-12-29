@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { DAY, HISTORY_DAYS, MINUTE, minuteName } from "../../worker/app-object/day";
 import type { KeyLine, OpsApp, OpsAppInfo, OpsApps } from "../../worker/contract";
 import { api, useData } from "../api";
 import { Words, why } from "../app";
+import { WORDS } from "../limit-words";
 import { Button, Empty, Field, Fold, Icon, Id, Loaded, Meter, Page, Part, Pick, State, When, Wrong, LastCame, count } from "../ui";
 import { KeyFor } from "../keys";
 import "./desk.css";
@@ -13,7 +14,7 @@ import { dayLines, usedOf } from "./normal";
 type Sort = "busy" | "near" | "refused" | "cost" | "name";
 const SORTS: Record<Sort, [label: string, order: (a: OpsApp, b: OpsApp) => number]> = {
   busy: ["Busiest", (a, b) => b.events - a.events],
-  near: ["Nearest a limit", (a, b) => usedOf(b) - usedOf(a)],
+  near: ["Nearest its write limit", (a, b) => usedOf(b) - usedOf(a)],
   refused: ["Most refused", (a, b) => b.refused - a.refused],
   cost: ["Cost", (a, b) => b.cost - a.cost],
   name: ["Name", (a, b) => a.name.localeCompare(b.name)],
@@ -21,7 +22,7 @@ const SORTS: Record<Sort, [label: string, order: (a: OpsApp, b: OpsApp) => numbe
 
 /** How far into what it may write today, as a line and a number. */
 const Used = ({ of }: { of: number }) => (
-  <td className="desk-used" data-name="Used today">
+  <td className="desk-used" data-name="Write limit used today">
     <div>
       <Meter at={of} />
       <span>{Math.floor(of * 100)}%</span>
@@ -92,7 +93,8 @@ function Minute({ app, path, reload }: { app: OpsAppInfo; path: string; reload: 
 export function AppList() {
   const apps = useData<OpsApps>("/api/ops/apps", 60_000);
   const [find, setFind] = useState("");
-  const [sort, setSort] = useState<Sort>("busy");
+  const asked = useSearchParams()[0].get("sort") ?? ""; // The overview leads here with the order that it means.
+  const [sort, setSort] = useState<Sort>(Object.hasOwn(SORTS, asked) ? (asked as Sort) : "busy");
   // The server looks for a key. Of a secret one the field keeps the first 12 characters only, so the rest is never sent.
   const key = /^sr_[sp]k_/.test(find.trim()) ? find.trim() : "";
   const keyed = useData<OpsApps>(key ? `/api/ops/apps?key=${encodeURIComponent(key)}` : null);
@@ -120,7 +122,7 @@ export function AppList() {
                 autoComplete="off"
                 spellCheck={false}
               />
-              <Pick label="First in the list" value={sort} onChange={setSort} options={(Object.keys(SORTS) as Sort[]).map((value) => ({ value, label: SORTS[value][0] }))} />
+              <Pick label="First in the list" hint="At 100% an app takes no more scores, usually until midnight UTC." value={sort} onChange={setSort} options={(Object.keys(SORTS) as Sort[]).map((value) => ({ value, label: SORTS[value][0] }))} />
               <p className="sr" role="status">{want && match && `${found.length} found`}</p>
               {!match ? (
                 keyed.problem ? <Wrong>{keyed.problem.message}</Wrong> : <p className="quiet">Searching.</p>
@@ -132,7 +134,7 @@ export function AppList() {
                         <th scope="col">App</th>
                         <th scope="col">State</th>
                         <th scope="col" className="n">Events today</th>
-                        <th scope="col">Used today</th>
+                        <th scope="col">Write limit used today</th>
                         <th scope="col" className="n">Refused today</th>
                         <th scope="col" className="n">Cost today</th>
                       </tr>
@@ -154,6 +156,7 @@ export function AppList() {
               ) : (
                 <p className="quiet">{key ? "No app has a key that starts like this." : "No app matches. Try part of the name or the id."}</p>
               )}
+              {found.length > 0 && <p className="quiet small">How much of the scores and changes that an app may write in a day is used. <Link to="/ops/limits">See the limits</Link></p>}
             </>
           );
         }}
@@ -190,7 +193,7 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
         <div className="note bad">
           <Icon name="warning-circle" />
           <div className="stack tight">
-            <p><b>This app is suspended.</b> Its secret keys are refused, so its game can't send scores.</p>
+            <p><b>This app is suspended.</b> Players can't send scores or see boards.</p>
             <div>
               <Button icon="check" {...send.button} onClick={() => send.act(path, { status: "live" }, `${app.name} is live again.`, reload, "PATCH")}>Resume app</Button>
             </div>
@@ -220,7 +223,7 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
         {!live && <p className="quiet">{gone ? "The app is being deleted." : "The app did not answer. The errors page says why."}</p>}
         <div className="desk-limit">
           <p>
-            <b>{Math.floor(usedOf(app) * 100)}%</b> <span className="quiet">of what it may write today is used.</span>
+            <b>{Math.floor(usedOf(app) * 100)}%</b> <span className="quiet">of the write limit is used today.</span>
           </p>
           <Meter at={usedOf(app)} />
         </div>
@@ -228,8 +231,8 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
       <Part sign="cost" title="Size and cost">
         <dl className="facts">
           <div><dt>Players this month</dt><dd>{count(app.month_players)}</dd></div>
-          <div><dt>Rows written today</dt><dd>{count(app.rows)}</dd></div>
-          <div><dt>Storage</dt><dd>{bytes(app.storage)}</dd></div>
+          <div><dt>{WORDS.rows_written.name} today</dt><dd>{count(app.rows)}</dd></div>
+          <div><dt>{WORDS.stored.name}</dt><dd>{bytes(app.storage)}</dd></div>
           <div><dt>Cost today</dt><dd><Link to="/ops/usage">{about(app.cost)}</Link></dd></div>
         </dl>
         <Behind />
@@ -245,7 +248,7 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
                   <th scope="col" className="n">Events</th>
                   <th scope="col" className="n">Players</th>
                   <th scope="col" className="n">Refused</th>
-                  <th scope="col" className="n">Rows written</th>
+                  <th scope="col" className="n">{WORDS.rows_written.name}</th>
                   <th scope="col" className="n">Cost</th>
                 </tr>
               </thead>
@@ -258,7 +261,7 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
                       {num("Events", line.day.events)}
                       {num("Players", line.day.players)}
                       {num("Refused", line.day.refused)}
-                      {num("Rows written", line.day.rows)}
+                      {num(WORDS.rows_written.name, line.day.rows)}
                       <td className="n" data-name="Cost">{about(line.day.cost)}</td>
                     </tr>
                   ) : (
@@ -363,11 +366,11 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
       </Fold>
       <Fold title="Changes">
         {app.trail.length ? <AuditTable lines={app.trail} /> : <p className="quiet">No change is on record.</p>}
-        <p className="small"><Link to={`/ops/audit?app=${encodeURIComponent(app.id)}`}>Open in the audit</Link></p>
+        <p className="small"><Link to={`/ops/audit?app=${encodeURIComponent(app.id)}`}>See all changes</Link></p>
       </Fold>
       {app.status === "live" && (
         <Part sign="stop" title="Stop this app">
-          <p className="quiet">A suspended app keeps its data, and its game can't send scores until you resume it.</p>
+          <p className="quiet">Suspending turns the app off for players: no scores, boards, embeds or score cards. Its test app stops too. All data is kept, and you can resume it at any time.</p>
           <div>
             <Risk
               label="Suspend app"
@@ -380,7 +383,7 @@ function Info({ app, path, reload }: { app: OpsAppInfo; path: string; reload: ()
                 reload();
               }}
             >
-              <p>Its secret keys are refused from the next request, so its game cannot send scores. Nothing is removed, and you can resume it.</p>
+              <p>Players can't send scores or see boards, and embeds and score cards stop showing. The game's server can still copy or delete a player's data. Nothing is removed, and you can resume it.</p>
             </Risk>
           </div>
         </Part>

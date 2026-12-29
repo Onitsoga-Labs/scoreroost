@@ -56,11 +56,11 @@ export function typeOf(schema: Schema): string {
   return "string";
 }
 
-export const BY: Record<By, string> = { secret: "secret key", public: "public key", player: "player token", guest: "player secret", copy: "copy key", ticket: "ticket" };
+export const BY: Record<By, string> = { secret: "secret key", public: "public key", player: "player token", guest: "player secret", copy: "export key", ticket: "ticket" };
 /** A board can be read without a token. The other reads of a page are about one player, and need one. */
 export const needsToken = ({ by, path }: Call) => by.includes("player") && !path.includes("/boards/");
 const who = (call: Call) =>
-  call.by.includes("ticket") ? "Needs a ticket" : call.by.includes("copy") ? "Needs a studio's copy key" : needsToken(call) ? `Needs a public key and a player token${call.by.includes("guest") ? " or the player secret" : ""}` : call.by.includes("guest") ? "Needs a public key and the player secret" : call.by.includes("player") ? "Needs a public key, plus a player token to get the player's own place" : call.by.includes("public") ? "Needs a public key" : `Needs ${keyOfCall(call)}`;
+  call.by.includes("ticket") ? "Needs a ticket" : call.by.includes("copy") ? "Needs a studio's export key" : needsToken(call) ? `Needs a public key and a player token${call.by.includes("guest") ? " or the player secret" : ""}` : call.by.includes("guest") ? "Needs a public key and the player secret" : call.by.includes("player") ? "Needs a public key, plus a player token to get the player's own place" : call.by.includes("public") ? "Needs a public key" : `Needs ${keyOfCall(call)}`;
 
 /** The example of a file of JSON lines. */
 export const linesOf = ({ example }: Call) => (example.answer as object[]).map((line) => JSON.stringify(line)).join("\n");
@@ -199,7 +199,7 @@ const Intro = () => (
       Near a <a href="/docs/limits#day">spending limit</a>, reads can return <Codes of={["over_budget"]} /> too, sooner than events from your server do.
     </p>
     <p>
-      <a href="/docs/your-data#weekly">A copy key</a> only fetches the studio export, and that call can also return <Codes of={always("copy")} />.
+      <a href="/docs/your-data#weekly">An export key</a> only fetches the studio export, and that call can also return <Codes of={always("copy")} />.
     </p>
     <p className="quiet">
       The examples use made-up data from <code>{EXAMPLE_NOW.slice(0, 10)}</code>. Send the time of your own result, because one older than 7 days is refused.

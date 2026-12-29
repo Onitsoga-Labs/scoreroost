@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import type { MessageLine, WebhookLine, Webhooks as Said } from "../worker/contract";
 import { RULES } from "../worker/numbers";
 import type { WEBHOOK_EVENTS } from "../worker/schemas";
@@ -63,7 +64,7 @@ const HEALTH: Record<Health, [is: "good" | "warn" | "bad" | "none" | "wait", wor
   stopped: ["bad", "Turned off by us"],
   off: ["none", "Off"],
   waiting: ["wait", "No answer yet"],
-  quiet: ["none", "No messages lately"],
+  quiet: ["none", "Nothing sent lately"],
 };
 
 /** The events that only one webhook can have, by the refusal for a second one. The server names them by their codes. */
@@ -134,7 +135,7 @@ export function Webhooks() {
 
   return (
     <Part alone sign="webhook" title="Webhooks">
-      <p className="quiet">We send a signed message to your server when something happens that it did not ask about. <a href="/docs/webhooks#check">How to check the signature</a></p>
+      <p className="quiet">We call your server when something happens that it did not ask about. Each call is signed. <a href="/docs/webhooks#check">How to check the signature</a></p>
       <Loaded from={data} height="16rem">
         {({ webhooks, messages }) => (
           <>
@@ -260,6 +261,8 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
   const { is, arrived, failed, lost } = healthOf(hook, messages);
   const [state, words] = HEALTH[is];
   const told = hook.events.filter((kind) => kind !== JUDGES);
+  // Questions and results go straight from a match and are never queued, so the list of messages says nothing about them.
+  const direct = hook.events.every((kind) => kind === JUDGES || kind === RESULTS);
   const problem = show.problem ?? turn.problem ?? send.problem;
   return (
     <li className="hook">
@@ -268,11 +271,11 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
           <h3 className="long">{hostOf(hook.url)}</h3>
           <code className="long quiet">{hook.url}</code>
         </div>
-        {manage && <Switch label="Send messages" checked={wanted ?? !hook.off} disabled={!live || turn.busy} onChange={change} />}
+        {manage && <Switch label="Use this webhook" checked={wanted ?? !hook.off} disabled={!live || turn.busy} onChange={change} />}
       </header>
       <div className="stack tight">
         <p className="health">
-          <State is={state}>{words}</State>
+          {direct && is === "quiet" ? <State is="none">On, not tracked here</State> : <State is={state}>{words}</State>}
         </p>
         {is === "on" && arrived && (
           <p className="quiet">
@@ -291,7 +294,14 @@ function Hook({ hook, messages, test, onTest, secret, onSecret, onAsk, reload }:
           </p>
         )}
         {is === "off" && <p className="quiet">It was turned off here or by your server.</p>}
-        {(is === "quiet" || is === "waiting") && manage && live && <p className="quiet">Send a test to see that it arrives.</p>}
+        {direct && is === "quiet" ? (
+          <p className="quiet">Matches call this webhook directly, so only tests show in the list below.</p>
+        ) : (
+          (is === "quiet" || is === "waiting") && manage && live && <p className="quiet">Send a test to see that it arrives.</p>
+        )}
+        {hook.events.includes(RESULTS) && (
+          <p className="quiet small">Gets the results of module rooms. <Link to={`/app/${app.id}/rooms/+module`}>See if any are waiting</Link></p>
+        )}
         {lost > 0 && (is === "on" || is === "off") && (
           <p className="small">
             {lost === 1 ? "1 of the last messages did not arrive." : `${lost} of the last messages did not arrive.`} {failed && advice(failed.status)}

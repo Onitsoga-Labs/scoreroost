@@ -184,18 +184,18 @@ it("takes a player out and cancels only after a question, and only for who may",
   one(loaded(view.out), "Ask").props.onYes();
   await settle();
   expect(posts().at(-1)).toMatchObject({ url: `/api/apps/a1/tournaments/${ID}/remove`, body: { player: "bob" } });
-  press(loaded(view.out), "Cancel the tournament");
+  press(loaded(view.out), "Cancel this run");
   await settle();
   one(loaded(view.out), "Ask").props.onYes();
   await settle();
   expect(posts().at(-1)).toMatchObject({ url: `/api/apps/a1/tournaments/${ID}/cancel`, body: {} });
-  expect(tell.mock.lastCall![0]).toBe("The tournament is cancelled. 3 players get the fee back.");
+  expect(tell.mock.lastCall![0]).toBe("This run is cancelled. 3 players get the fee back.");
 
   app.may = { read: true };
   const read = show(() => EditionPage());
   await settle();
   expect(one(loaded(read.out), "Entrants").props.onRemove).toBeUndefined();
-  expect(has(loaded(read.out), "Button", "Cancel the tournament")).toBe(false);
+  expect(has(loaded(read.out), "Button", "Cancel this run")).toBe(false);
 });
 
 it("says when a tournament by score ends, and then that it waits for the last scores", async () => {
@@ -344,6 +344,25 @@ it("reads a match again only while its tournament still goes on", async () => {
   expect(await after(1)).toBeGreaterThan(0);
 });
 
+it("says that later runs go ahead only for a tournament that repeats and is on", async () => {
+  const { EditionPage } = await page("tournaments");
+  params = { id: ID };
+  let line: object = CUP;
+  answer = ({ url }) => (url.endsWith("/setup") ? { ...EMPTY, tournaments: [line] } : RUNS);
+  const asked = async () => {
+    const view = show(() => EditionPage());
+    await settle();
+    press(loaded(view.out), "Cancel this run");
+    await settle();
+    return words(one(loaded(view.out), "Ask")).includes("Later runs still go ahead.");
+  };
+  expect(await asked()).toBe(true);
+  line = { ...CUP, off: true };
+  expect(await asked()).toBe(false);
+  line = { ...CUP, repeats: "never" };
+  expect(await asked()).toBe(false);
+});
+
 it("shows the tournaments of one player, and nothing while there are none", async () => {
   const { TournamentsOf, clockWords, nextSignUp, prizePlaces, roundName } = await page("tournaments");
   let list: object[] = [];
@@ -367,6 +386,11 @@ it("shows the tournaments of one player, and nothing while there are none", asyn
   expect(nextSignUp({ ...CUP, repeats: "never" }, [], at("2027-01-01T19:00:00Z"))).toBeNull();
   expect(nextSignUp(CUP, [{ state: "running" }, { state: "running" }], 0)).toBe("full");
   expect(nextSignUp(CUP, [{ state: "running" }], 0)).toEqual(expect.any(Number));
+  // A run that was cancelled before its start leaves that start out.
+  const gone = (starts_at: string) => ({ state: "cancelled", starts_at });
+  expect(nextSignUp(CUP, [gone("2027-01-01T19:00:00.000Z")], at("2026-12-31T20:00:00Z"))).toBe(at("2027-01-07T19:00:00Z"));
+  expect(nextSignUp(CUP, [gone("2027-01-08T19:00:00.000Z")], at("2027-01-02T00:00:00Z"))).toBe(at("2027-01-14T19:00:00Z"));
+  expect(nextSignUp({ ...CUP, repeats: "never" }, [gone("2027-01-01T19:00:00.000Z")], at("2026-12-31T20:00:00Z"))).toBeNull();
   expect(prizePlaces([{ to: 1 }, { to: 2 }, { to: 4 }])).toEqual(["Place 1", "Place 2", "Places 3 to 4"]);
   expect([1, 2, 3, 4].map((round) => roundName(round, 4))).toEqual(["Round 1", "Quarterfinals", "Semifinals", "Final"]);
 });

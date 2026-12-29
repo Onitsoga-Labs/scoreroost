@@ -24,7 +24,7 @@ const WORDS: Record<string, string> = {
   rotated_before: "This key was rotated already, and still works for some hours. To end that now, press Stop beside it.",
   too_many_old_keys: "Too many old keys of this app still work for some hours. Stop one first, or let this one stop now.",
   used_before: "This key was used before. Make a new one.",
-  no_copy_key: "This copy key is stopped already.",
+  no_copy_key: "This export key is stopped already.",
   board_in_use: "This board has results now, or scores that wait for your server, so its rules stay as they are. Make a new board for other rules.",
   unchecked_pays: "Players can fake what the game itself sends, so no points, rule, player segment or checked achievement can come from it.",
   one_period_only: "This board shows one period at a time.",

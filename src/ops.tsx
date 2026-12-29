@@ -23,14 +23,14 @@ moreIcons(import.meta.glob<string>("./ops/icons/*.svg", { query: "?raw", import:
 
 const PAGES = [
   ["/ops", SIGN.overview, "Overview"],
-  ["/ops/developers", SIGN.players, "Developers"],
+  ["/ops/developers", SIGN.players, "People"],
   ["/ops/studios", SIGN.studio, "Studios"],
   ["/ops/apps", SIGN.app, "Apps"],
   ["/ops/directory", SIGN.directory, "Public game list"],
   ["/ops/usage", SIGN.cost, "Usage and cost"],
   ["/ops/limits", SIGN.limit, "Spending limits"],
   ["/ops/errors", SIGN.errors, "Errors and jobs"],
-  ["/ops/audit", SIGN.audit, "Audit"],
+  ["/ops/audit", SIGN.audit, "Changes"],
   ["/ops/license", SIGN.license, "License"],
   ["/ops/settings", SIGN.appSettings, "Settings"],
 ] as const;

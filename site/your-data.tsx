@@ -117,7 +117,7 @@ set -eu
 umask 077
 folder="$HOME/scoreroost"
 file="$folder/$(date -u +%Y-%m-%d).ndjson"
-printf 'Authorization: Bearer %s\\n' "$(cat "$folder/copy-key")" |
+printf 'Authorization: Bearer %s\\n' "$(cat "$folder/export-key")" |
   curl --fail --silent --show-error --header @- --output "$file.part" ${APP}/v1/studio/export
 # If the download was cut off, the last line is different and the file keeps the name .part.
 tail -n 1 "$file.part" | grep -q '^{"complete":' || { echo "The export is incomplete: $file.part" >&2; exit 1; }
@@ -134,7 +134,7 @@ export const yourData: Page = {
       <h1>Export your players and scores</h1>
       <p>Download everything in your studio as one file: every app with its boards, players, scores and passkeys. Each line is a JSON object, so you can load it into a database of your own.</p>
       <p>In your copy, an owner or an admin opens “Your data” in the studio's Settings and presses “Export the studio”. To export a single app, open “Data and deletion” in that app's Settings. If you signed in more than 10 minutes ago, you sign in again first, because the file has every player in it.</p>
-      <p>Each export is listed under Changes with the person or the copy key that fetched it.</p>
+      <p>Each export is listed under Changes with the person or the export key that fetched it.</p>
       <Code what="The start and the end of a file">{[
         { studio: { format: 1, id: "Kd81nQ0zPwX4mB7c", name: "Night Owl", made_at: "2026-12-22T18:31:00.000Z", sign_in: { google: [], apple: [], play_games: [], steam: [] } } },
         { app: { id: "Tz5rVb2LkQ9sWc3n", name: "Sky Hopper", test_of: null } },
@@ -248,17 +248,17 @@ u_1002,2026-12-01`}</Code>
 
       <h2 id="weekly">Export automatically every week</h2>
       <p>
-        A copy key can fetch this file and nothing else. The owner creates one in the studio's Settings. A studio can have up to {LIMITS.copyKeys}, so you can replace one without a gap.
+        An export key can fetch this file and nothing else. The owner creates one in the studio's Settings. A studio can have up to {LIMITS.copyKeys}, so you can replace one without a gap.
       </p>
       <p>
-        Save the key in <code>~/scoreroost/copy-key</code>, where only you can read it. Then save this script next to it:
+        Save the key in <code>~/scoreroost/export-key</code>, where only you can read it. Then save this script next to it:
       </p>
       <Code what="export.sh">{SCRIPT}</Code>
       <p>This cron line runs it every Monday at 4:17:</p>
       <Code what="crontab">{'17 4 * * 1 /bin/sh "$HOME/scoreroost/export.sh"'}</Code>
       <ul className="points">
         <li>
-          You can export a studio with copy keys up to {LIMITS.copiesADay} times a day. After that you get <Err of="too_many_copies" /> until midnight UTC. When your studio or the whole copy reaches a <a href="/docs/limits#day">spending limit</a> for reads, also of the main database, an export gets <Err of="over_budget" />.
+          You can export a studio with export keys up to {LIMITS.copiesADay} times a day. After that you get <Err of="too_many_copies" /> until midnight UTC. When your studio or the whole copy reaches a <a href="/docs/limits#day">spending limit</a> for reads, also of the main database, an export gets <Err of="over_budget" />.
         </li>
         <li>Anyone with the key can fetch all your players. An owner or an admin can stop it at any time, and can see when it was last used.</li>
         <li>The key stops working when the studio gets a new owner, who then has to create a new one.</li>

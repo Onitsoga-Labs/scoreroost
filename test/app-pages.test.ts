@@ -24,7 +24,7 @@ vi.mock("../src/tell", async (original) => ({ ...(await original<object>()), tel
 vi.mock("../src/picture", () => ({ redraw: async () => ({ fill: new Blob(["x"]), shape: "wide" }) }));
 
 // By a glob, as in test/kit.test.ts: the types of a browser are not here.
-const PAGES = import.meta.glob<Record<string, any>>("../src/{analytics,api,boards,events,feedback,keys,limits,ops/system,players,privacy,profile,progress,rewards,rule-form,screenshots,settings,teams,ui,unusual,waiting,webhooks}.{ts,tsx}");
+const PAGES = import.meta.glob<Record<string, any>>("../src/{analytics,api,boards,events,feedback,keys,limits,ops/system,players,privacy,profile,progress,rewards,rule-form,screenshots,settings,share,teams,ui,unusual,waiting,webhooks}.{ts,tsx}");
 const page = (name: string) => (PAGES[`../src/${name}.tsx`] ?? PAGES[`../src/${name}.ts`])!();
 
 type Call = { url: string; method: string; body: any };
@@ -132,7 +132,7 @@ describe("an event board", () => {
     answer = () => ({ boards: [{ reads: "" }] });
     const form = inside(EditBoard());
     expect(one(form.out, "SaveRow").props.disabled).toBe(true);
-    expect(words(form.out)).toContain("An event needs a start and an end.");
+    expect(words(form.out)).toContain("A board with fixed dates needs a start and an end.");
   });
 });
 
@@ -204,6 +204,23 @@ describe("the teams", () => {
     press(loaded(view.out), "Show more");
     await settle();
     expect(all(loaded(view.out), ({ type }) => type === "li").map(({ key }) => key)).toEqual(["a", "b", "c"]);
+  });
+
+  it("say in the empty list whether they are on, and lead to the settings only who may change them", async () => {
+    const { Teams } = await page("teams");
+    let teams: object | null = null;
+    answer = ({ url }) => (url.includes("/setup") ? { teams } : { teams: [], next: null });
+    const links = async () => {
+      const view = inside(one(Teams(), "Every"));
+      await settle();
+      return all(loaded(view.out), ({ props }) => !!props.to).map(({ props }) => props.to);
+    };
+    expect(await links()).toEqual(["/app/a1/settings/players#teams"]);
+    teams = { size: 20 };
+    expect(await links()).toEqual(["/app/a1/boards"]);
+    teams = null;
+    app.may = { read: true };
+    expect(await links()).toEqual([]);
   });
 });
 
@@ -496,6 +513,21 @@ describe("the webhook that judges the moves of matches", () => {
   const FAULT = { at: "2026-12-27T10:00:00.000Z", status: 200 };
   const has = (tree: unknown, name: string) => all(tree, ({ type }) => type?.name === name).length > 0;
 
+  it("says of a webhook that only matches call that the list shows its tests only", async () => {
+    const says = async (events: string[]) => {
+      const line = inside(one(loaded((await open([{ ...hook, events, rules_fault: null }])).out), "Hook"));
+      return all(line.out, ({ type }) => type?.name === "State" || type === "p").map((found: any) => words(found.props.children)).join(" | ");
+    };
+    for (const events of [["room.move"], ["room.result"], ["room.move", "room.result"]]) {
+      const page = await says(events);
+      expect(page, events.join()).toContain("On, not tracked here");
+      expect(page, events.join()).not.toContain("Send a test to see");
+    }
+    const queued = await says(["room.result", "goal.done"]);
+    expect(queued).toContain("Nothing sent lately");
+    expect(queued).not.toContain("not tracked");
+  });
+
   it("shows the last answer that failed, with what was wrong and what to do", async () => {
     expect(has(await judge({}), "State")).toBe(false);
     for (const [because, status, says] of [
@@ -661,7 +693,7 @@ describe("a board for the last 24 hours or 7 days", () => {
     answer = () => ({ currencies: [], boards: [{ reads: "" }] });
     const form = inside(EditBoard());
     const time = pick(form.out, "What time the list covers");
-    expect(time.options.map(({ label }: { label: string }) => label)).toEqual(["All time", "Each day", "Each week", "Each month", "Each season", "One event", "Last 24 hours", "Last 7 days"]);
+    expect(time.options.map(({ label }: { label: string }) => label)).toEqual(["All time", "Each day", "Each week", "Each month", "Each season", "Fixed dates", "Last 24 hours", "Last 7 days"]);
     expect(time.hint).toBe("Old scores leave as time passes. The board keeps the best score or the total.");
     const trial = () => words(show<any>(() => one(form.out, "Trial").type(one(form.out, "Trial").props)).out);
     expect(trial()).toMatch(/It is worse, so it waits behind the \d+\./);
@@ -683,6 +715,31 @@ describe("a board for the last 24 hours or 7 days", () => {
     expect(await says({ unchecked: true, proof: true })).toContain("The list fills when your server says yes to a score that your game sent.");
     expect(await says({ unchecked: true })).toContain("The list fills as your game sends scores with a public key.");
     expect(await says({})).toContain("The list fills as your server sends results.");
+  });
+
+  it("offers no call on an empty board that a ladder fills, and leads to the ladder", async () => {
+    const { BoardPage } = await page("boards");
+    params = { board: "hot" };
+    app.boards = [{ ...hot, period: "all", mode: "latest" }];
+    answer = ({ url }) => (url.endsWith("/setup") ? { ladders: [{ key: "duel", title: "Duel", board: "hot" }] } : { list: [], of: 0, next: null });
+    const view = show(() => BoardPage());
+    await settle();
+    expect(all(view.out, ({ props }) => props.to === "/app/a1/rooms/+ladders#ladder-duel")).toHaveLength(1);
+    const places = inside(one(view.out, "Places"));
+    await settle();
+    expect(words(loaded(places.out))).toContain("match of the ladder Duel");
+    expect(all(loaded(places.out), ({ type }) => type?.name === "Sample")).toEqual([]);
+  });
+
+  it("says on the share page that a board can have a link, and offers the setting only to who may turn it on", async () => {
+    const { Share } = await page("share");
+    params = { board: "hot" };
+    app.boards = [{ ...hot, public: true, page: false }];
+    answer = () => ({ keys: [] });
+    const to = () => all(show(() => Share()).out, ({ type }) => type?.name === "Go").map(({ props }) => props.to);
+    expect(to()).toContain("/app/a1/boards/hot/edit");
+    app.may.manage = false;
+    expect(to()).not.toContain("/app/a1/boards/hot/edit");
   });
 
   it("shows from when scores are on the list, and no day to pick", async () => {
@@ -788,8 +845,8 @@ describe("unusual scores", () => {
     const { view, shown } = await listed([line, { ...line, player: "p-2", hidden: "public" }]);
     expect(words(shown())).toMatch(/9,000 in 1st place, 25 December7\.4 times further out than usual/);
     expect(words(shown())).toContain("hidden from the public");
-    expect(words(view.out)).toContain("Nothing was refused");
-    expect(words(view.out)).toContain("Only your studio sees this list.");
+    expect(words(view.out)).toContain("A marked score counts like any other");
+    expect(words(view.out)).toContain("only your studio sees this list.");
   });
 
   it("says one line when there is none", async () => {
@@ -969,6 +1026,19 @@ describe("the two checks for scores that a game sends", () => {
     expect([tick(off.form.out, SIGNED).disabled, tick(off.form.out, WAITS).disabled]).toEqual([undefined, true]);
     expect(words(off.form.out)).toContain("This app is made for children");
     expect(tick((await form({ proof: true })).form.out, WAITS).disabled).toBe(false);
+  });
+});
+
+describe("how long an inactive guest stays", () => {
+  it("is never longer than the time of an inactive player", async () => {
+    const { PrivacyPart } = await page("privacy");
+    const days = (guest_days: number, quiet_days: number) => {
+      const part = show<any>(() => PrivacyPart({ setup: { guest_days, quiet_days, feedback_days: 180, ledger_days: 30, log_days: 30, creations: null }, reload: async () => {} }));
+      const times = inside(one(part.out, "Times"));
+      return words(one(times.out, "div", ({ children }) => words(children).startsWith("Inactive guests")).props.children);
+    };
+    expect(days(90, 730)).toContain("90 days");
+    expect(days(90, 30)).toContain("30 days");
   });
 });
 

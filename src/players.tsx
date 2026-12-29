@@ -759,6 +759,7 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
   const made = !!player.made_by_game;
   const ways: Way[] = [...new Set([...(player.sign_ins?.map(({ provider }) => provider) ?? (player.signed_in_with ? [player.signed_in_with] : [])), ...(player.said_sign_ins ?? []).map((one) => one.signed_in_with)])];
   const { current, others } = splitEntries(player.entries, app.boards, Date.now() + (app.ahead ?? 0));
+  const inSegment = others.some((entry) => entry.segment);
   const views = OF_ONE.filter(({ at }) => (at === "access" ? manage || (clear && (made || !!player.signed_in)) : at === "data" ? clear || !!player.saves?.length : true));
   const view = views.find(({ at }) => at === query.get("view"))?.at ?? "";
   return (
@@ -836,7 +837,7 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
                       <tr>
                         <th scope="col">Board</th>
                         <th scope="col">Period</th>
-                        <th scope="col">Segment</th>
+                        {inSegment && <th scope="col">Board segment</th>}
                         <th scope="col" className="n">Place</th>
                         <th scope="col" className="n">Score</th>
                         <th scope="col">When</th>
@@ -848,7 +849,7 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
                         <tr key={`${entry.board} ${entry.creation} ${entry.creation_version} ${entry.period}`}>
                           <td data-name="Board"><Link className="whole" to={listAt(app.id, entry)}>{entry.title}</Link></td>
                           <td data-name="Period" className="mono">{periodWords(boardOf(entry.board), entry.period, entry.creation, entry.creation_version)}</td>
-                          <td data-name="Segment" className="mono">{entry.segment ?? <span className="quiet">none</span>}</td>
+                          {inSegment && <td data-name="Board segment" className="mono">{entry.segment ?? <span className="quiet">none</span>}</td>}
                           <td data-name="Place" className="n">{entry.place === null ? <span className="quiet">none</span> : `${count(entry.place)} of ${count(entry.of)}`}</td>
                           <td data-name="Score" className="n">{formatScore(entry.score, shownOn(entry.board))}</td>
                           <td data-name="When"><When time={entry.occurred_at} ahead={app.ahead} /></td>
@@ -857,6 +858,7 @@ function Player({ id, onAlso, onGone }: { id: string; onAlso: (gone: Gone) => vo
                       ))}
                     </tbody>
                   </table>
+                  {inSegment && <p className="quiet small">A board segment is a group that a result names, such as a country. <Link to={`/app/${app.id}/players/segments`}>Player segments</Link> are something else.</p>}
                 </Part>
               )}
             </>
@@ -1082,7 +1084,7 @@ function Stands({ entry, player, onRemove }: { entry: Entry; player: string; onR
         <Link className="whole" to={listAt(app.id, entry)}>{entry.title}</Link>
         <p className="small quiet">
           <span className="mono">{periodWords(board, entry.period, entry.creation, entry.creation_version)}</span>
-          {entry.segment && <>, segment <span className="mono">{entry.segment}</span></>}, <When time={entry.occurred_at} ahead={app.ahead} />
+          {entry.segment && <>, board segment <span className="mono">{entry.segment}</span></>}, <When time={entry.occurred_at} ahead={app.ahead} />
         </p>
       </div>
       <b className="p-score mono">{formatScore(entry.score, board.shown)}</b>

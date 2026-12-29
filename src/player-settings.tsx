@@ -32,7 +32,7 @@ export function PlayerSettings({ setup, reload }: { setup: Rewards; reload: () =
           <Teams size={setup.teams?.size} {...works} />
         </div>
       </Part>
-      <Part sign="player" title="Progress and messages">
+      <Part sign="player" title="Progress and feedback">
         <div className="turns">
           <Saves of={setup.saves} {...works} />
           <Messages on={setup.feedback} days={setup.feedback_days} {...works} />
@@ -224,18 +224,18 @@ function Messages({ on, days, reload, live }: Works & { on: boolean; days: numbe
     await api(`${at}/setup`, { method: "POST", body: { feedback, check: false } });
     await reload();
     setAsked(false);
-  }, (_, on) => (on ? "Players can send you messages now." : "Players can send you nothing more. The messages that you have stay until their last day."));
+  }, (_, on) => (on ? "Players can send you feedback now." : "Players can't send feedback any more. What you have stays until its last day."));
   return (
-    <Turn id="feedback" needs="feedback" name="Messages from players" on={on} disabled={!live || save.busy} onChange={(on) => (on ? setAsked(true) : void save.act(false))} about="A bug, an idea or something else, sent from inside your game. Only your studio reads it.">
+    <Turn id="feedback" needs="feedback" name="Feedback from players" on={on} disabled={!live || save.busy} onChange={(on) => (on ? setAsked(true) : void save.act(false))} about="A bug, an idea or something else, sent from inside your game. Only your studio reads it, on the page Feedback.">
       {save.problem && !asked && <Wrong>{save.problem.message}</Wrong>}
       <p className="small row">
-        <Link to={`/app/${app.id}/feedback`}>Read the messages{app.feedback ? ` (${count(app.feedback)} new)` : ""}</Link>
+        <Link to={`/app/${app.id}/feedback`}>Read the feedback{app.feedback ? ` (${count(app.feedback)} new)` : ""}</Link>
         <a href="/docs/feedback">How to build it into your game</a>
       </p>
       {asked && (
-        <Ask title="Turn on messages from players?" yes="Turn on messages" calm busy={save.busy} problem={save.problem} onYes={() => save.act(true)} onNo={() => (setAsked(false), save.clear())}>
+        <Ask title="Turn on feedback from players?" yes="Turn on feedback" calm busy={save.busy} problem={save.problem} onYes={() => save.act(true)} onNo={() => (setAsked(false), save.clear())}>
           <p>Your game needs a form with a notice above its Send button, and a list where players see and delete what they sent. <a href="/docs/feedback#notice" target="_blank">The text of the notice</a></p>
-          <p>A message is deleted {days} days after it was sent, or sooner. Not for games made for children.</p>
+          <p>Feedback is deleted {days} days after it was sent, or sooner. Not for games made for children.</p>
         </Ask>
       )}
     </Turn>
@@ -374,7 +374,7 @@ function Saves({ of, reload, live }: Works & { of: SavesSetup | null }) {
     await api(`${at}/setup`, { method: "POST", body: { saves, check: false } });
     await reload();
     setAsked(undefined);
-  }, (_, saves) => (saves ? "Game saves are on. Your server can send them now." : "Game saves are off."));
+  }, (_, saves) => (saves ? "Game saves are on, for your server only. If your game has no server, change who can save." : "Game saves are off."));
   const remove = useAct(async () => {
     // One part in each call. A second try after a failure goes on where the first one ended.
     for (let more = true; more; ) more = (await api<{ more: boolean }>(`${at}/saves/delete`, { method: "POST", body: {} })).more;
@@ -442,7 +442,7 @@ function SavesForm({ of: { from, room_mb, bytes, guest_bytes }, reload, live }: 
           </p>
         )}
       </div>
-      <Fold title="Who can save, and how much room" icon={SIGN.appSettings}>
+      <Fold title="Who can save, and how much room" icon={SIGN.appSettings} side={<span className="quiet">{from === "game" ? "your server and the game" : "only your server"}</span>}>
         <form className="stack" onSubmit={(e) => (e.preventDefault(), fits && dirty && save.act())}>
           <Pick
             label="Who can save"

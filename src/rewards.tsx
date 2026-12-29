@@ -22,7 +22,7 @@ import { Need } from "./privacy";
 import { GoalSteam, namesOf, useSteam, wrongApiName } from "./steam";
 import { useOtherApps } from "./studio";
 import { tell, tellFailure } from "./tell";
-import { Ask, Button, Check, Empty, Field, Fold, Go, Icon, Loaded, Meter, Num, Page, Part, Pick, Picks, Sign, State, Switch, Views, When, Wrong, count, numberOr, putIn, takeOut, wrongNumber } from "./ui";
+import { Ask, Button, Check, Empty, Field, Fold, Go, Icon, Loaded, Meter, Num, Page, Part, Pick, Picks, Sign, State, Suggest, Switch, Views, When, Wrong, count, numberOr, putIn, takeOut, wrongNumber } from "./ui";
 import { APP_VIEWS } from "./views";
 import "./rewards.css";
 
@@ -32,10 +32,13 @@ const ALL = Object.keys(KINDS) as Kind[];
 /** The kinds in the order of their views. A view and its kind have the same name. */
 const VIEWS = APP_VIEWS.rewards.filter(({ at }) => at);
 
-const havePlayers = ({ players, levels }: GoalLine) => {
+/** Each number counts everyone who ever got that far, so the levels hold the same players again. */
+const havePlayers = ({ players, levels, resets = "never" }: GoalLine) => {
   if (!players.length) return "Nobody has it yet.";
-  if (!levels) return `${count(players[0]!.count)} ${players[0]!.count === 1 ? "player has" : "players have"} it.`;
-  return `${players.map(({ level, count: n }) => `${count(n)} at level ${level}`).join(", ")}.`;
+  const ever = resets !== "never";
+  const first = players[0]!.count;
+  if (!levels) return `${count(first)} ${first === 1 ? "player has" : "players have"} ${ever ? "done it at least once" : "it"}.`;
+  return `${players.map(({ level, count: n }, i) => (i ? `${count(n)} level ${level}` : `${count(n)} ${n === 1 ? "player" : "players"} reached level ${level}`)).join(", ")}${ever ? ", at least once" : ""}.`;
 };
 
 /** The kinds, each with what it is for, an example and the way to make one. For a new reward. */
@@ -66,7 +69,7 @@ function Choose({ data }: { data: Setup }) {
   );
 }
 
-const Full = ({ kind }: { kind: Kind }) => <>An app can have {KINDS[kind].most} {KINDS[kind].title.toLowerCase()}. One that no player has anything from can be changed into another.</>;
+const Full = ({ kind }: { kind: Kind }) => <>An app can have {KINDS[kind].most} {KINDS[kind].title.toLowerCase()}. One can't be deleted, but one that no player has anything from can be changed into another.</>;
 
 /** A rule that acts in another app reaches past this one, so only an owner or an admin saves it. worker/pages.ts. */
 const reaches = (line: Line) => "do" in line && line.do.some(({ app }) => app);
@@ -284,6 +287,7 @@ function OfKind({ kind, data, play, switches }: { kind: Kind; data: Setup } & Wo
             <Reward key={line.key} kind={kind} line={line} play={tried ? play : undefined} switches={switches} />
           ))}
         </ul>
+        {lines.length < most && <p className="quiet small">{count(lines.length)} of {most} {title.toLowerCase()}. One can't be deleted, only turned off, and it still counts toward the {most}.</p>}
       </Part>
       {kind === "currencies" && <Flow data={data} />}
     </>
@@ -494,8 +498,8 @@ export function EditReward() {
   );
 }
 
-const Action = ({ value, onChange, label = "Action" }: { value: string; onChange: (value: string) => void; label?: string }) => (
-  <Field label={label} hint="The name your server or your game sends, such as puzzle." className="mono" value={value} onChange={onChange} maxLength={32} autoComplete="off" spellCheck={false} wrong={wrongName(value)} />
+const Action = ({ value, onChange, data, label = "Action" }: { value: string; onChange: (value: string) => void; data: Setup; label?: string }) => (
+  <Suggest label={label} hint="Your own word for something a player does, such as puzzle. Your code sends exactly this word." className="mono" value={value} onChange={onChange} choices={actionsOf(data).map((value) => ({ value }))} maxLength={32} wrong={wrongName(value)} />
 );
 
 /** Monday is 1, as the API counts. */
@@ -545,7 +549,7 @@ function StreakForm({ old, data }: { old?: StreakLine; data: Setup }) {
           {names.fields}
           {!old?.held && (
             <>
-              <Action value={on} onChange={setOn} label="Action that counts" />
+              <Action data={data} value={on} onChange={setOn} label="Action that counts" />
               <Pick label="What has to be in a row" value={every} onChange={setEvery} options={[{ value: "day", label: "Days" }, { value: "week", label: "Weeks" }]} />
             </>
           )}
@@ -654,11 +658,11 @@ function CurrencyForm({ old, data }: { old?: CurrencyLine; data: Setup }) {
       )}
       <fieldset className="field">
         <legend>Actions that give or take it</legend>
-        <p className="hint">Each time is multiplied by the amount of the action. Without an action here, only your server, achievements and rules change it.</p>
+        <p className="hint">Each time is multiplied by the amount of the action. You can leave this empty: players can also get it from your server, achievements, rules, prizes, gift codes, messages and purchases.</p>
         <div className="stack">
           {earn.map((one, i) => (
             <div key={keyOf(one)} className="stack group" role="group" aria-label={`Earning rule ${i + 1}`}>
-              <Action value={one.on} onChange={(on) => change(i, { on })} />
+              <Action data={data} value={one.on} onChange={(on) => change(i, { on })} />
               <Field label="Points each time" hint={Number(one.each) < 0 ? <>It takes {count(-Number(one.each))} each time, as far as 0.</> : "Below 0 takes points away."} className="mono" inputMode="text" autoComplete="off" value={one.each} wrong={one.each.trim() ? wrongEach(one.each) : undefined} onChange={(each) => change(i, { each })} />
               <details open={!!(old?.earn[i]?.day_cap || old?.earn[i]?.wait_seconds)}>
                 <summary>Limits</summary>
@@ -816,7 +820,7 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
                 <legend>What counts</legend>
                 {kind === "levels" ? (
                   <div className="stack">
-                    <Action value={steps[0]!.on} onChange={(on) => change(0, { on })} />
+                    <Action data={data} value={steps[0]!.on} onChange={(on) => change(0, { on })} />
                     <Field label="Count of each level" hint="2 to 10 rising numbers, such as 10 100 1000." className="mono" value={levels} onChange={setLevels} autoComplete="off" wrong={wrongList(levels, 2, 10)} />
                   </div>
                 ) : (
@@ -824,7 +828,7 @@ function GoalForm({ old, data }: { old?: GoalLine; data: Setup }) {
                     {steps.map((step, i) => (
                       <div key={keyOf(step)} className="stack group" role="group" aria-label={`Step ${i + 1}`}>
                         <div className="pair top">
-                          <Action value={step.on} onChange={(on) => change(i, { on })} />
+                          <Action data={data} value={step.on} onChange={(on) => change(i, { on })} />
                           <Num label="How many times" hint="An action with an amount counts that many." least={1} most={1e12} value={step.count} onChange={(n) => change(i, { count: n })} />
                         </div>
                         {steps.length > 1 && (

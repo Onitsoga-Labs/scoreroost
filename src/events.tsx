@@ -45,7 +45,7 @@ const TITLES: Partial<Record<Reason, string>> = {
   name_stopped: "names are blocked for this player",
   name_too_soon: "too soon for another name",
   player_restricted: "this player's data is only kept",
-  feedback_off: "messages from players are off",
+  feedback_off: "feedback from players is off",
   feedback_stopped: "you stopped messages of this player",
   bad_feedback: "contact details or a link in it",
   too_much_feedback: "too many messages from this player",
@@ -274,7 +274,7 @@ export function Events() {
       return (
         <Empty sign="event" title={without ? "No line for today's events" : show === "refused" ? "Nothing was refused today" : "No event yet today"}>
           {without && <p className="quiet">The reason is above.</p>}
-          <Button onClick={() => look({ days: "all" })}>Show the last days</Button>
+          <Button onClick={() => look({ days: "all" })}>Show all we keep</Button>
         </Empty>
       );
     }
@@ -289,10 +289,10 @@ export function Events() {
     );
   };
   return (
-    <Page title="Events" about="What your server sent, the newest first. Open a line to see all of it." action={<Button icon={live ? "minus-circle" : "arrows-clockwise"} onClick={() => (setLive(!live), live || read.reload())}>{live ? "Hold still" : "Follow again"}</Button>}>
+    <Page title="Events" about={`What your server sent, and what someone did for a player on these pages, such as giving points. We keep the last ${MOST_KEPT} that counted, ${MOST_KEPT} refused and ${MOST_KEPT} other calls, for up to 7 days.`} action={<Button icon={live ? "minus-circle" : "arrows-clockwise"} onClick={() => (setLive(!live), live || read.reload())}>{live ? "Pause the view" : "Resume"}</Button>}>
       <div className="sift">
         <Field label="Find in these events" hideLabel placeholder="Find a player, board or action" type="search" autoComplete="off" spellCheck={false} value={text} onChange={type} />
-        <Pick label="Which days" hideLabel value={days} onChange={(days) => look({ days })} options={[{ value: "today", label: "Today" }, { value: "all", label: "Last 7 days" }]} />
+        <Pick label="Which days" hideLabel value={days} onChange={(days) => look({ days })} options={[{ value: "today", label: "Today" }, { value: "all", label: "All we keep" }]} />
         <Pick label="Which events" hideLabel value={show} onChange={(show) => look({ show })} options={[{ value: "all", label: "All" }, { value: "refused", label: "Refused", sign: "stop" }]} />
       </div>
       <Loaded from={read} height="24rem">
@@ -412,7 +412,7 @@ function List({ all, wanted, filter, live, children }: { all: EventLine[]; wante
         {waits ? (
           <Button className="new" icon="plus" onClick={showNew}>{waits} new {waits === 1 ? "line" : "lines"}</Button>
         ) : (
-          <State is={live ? "good" : "none"} icon={live ? "pulse" : undefined}>{live ? "New events show by themselves" : "Standing still"}</State>
+          <State is={live ? "good" : "none"} icon={live ? "pulse" : undefined}>{live ? "New events show by themselves" : "Paused. Events still count."}</State>
         )}
         {lines.length > 0 && <span className="quiet small">{lines.length === shown.length ? `${shown.length} ${shown.length === 1 ? "line" : "lines"}` : `${lines.length} of ${shown.length} lines`}</span>}
       </div>

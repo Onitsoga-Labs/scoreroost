@@ -47,6 +47,13 @@ it("shows each form once it is on, and what a card can't show any more", () => {
   expect(html).not.toMatch(/undefined|\[object|NaN/);
 });
 
+it("says first that two of them need friends, only while friends are off", () => {
+  expect(draw(OFF)).not.toContain("Invites and recent players need friends");
+  expect(draw({ ...OFF, friends: null })).toContain("Invites and recent players need friends");
+  app.for_children = true;
+  expect(draw({ ...OFF, friends: null })).not.toContain("Invites and recent players need friends");
+});
+
 it("stays closed for a game made for children, but for the card without numbers", () => {
   app.for_children = true;
   expect(switches(draw(OFF))).toEqual([[false, true], [false, true], [false, true], [false, false]]);

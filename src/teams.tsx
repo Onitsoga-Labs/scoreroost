@@ -1,10 +1,10 @@
 import { Link } from "react-router";
 import { birdName } from "../worker/bird-name";
-import type { BoardLine, TeamInfo, TeamList, TeamTop } from "../worker/contract";
+import type { BoardLine, Rewards, TeamInfo, TeamList, TeamTop } from "../worker/contract";
 import { EMPTY_TEAM_DAYS } from "../worker/end-dates";
 import { formatScore } from "../worker/app-object/format";
 import { useApp } from "./app";
-import { api } from "./api";
+import { api, useData } from "./api";
 import { useHashId } from "./boards";
 import { SECRET_REFUSED } from "./find";
 import { teamAt } from "./player-place";
@@ -68,7 +68,7 @@ export function Teams() {
   return (
     <Page
       title="Teams"
-      about={!id && "Your server makes the teams and says who is in one."}
+      about={!id && "Your server makes the teams and says who is in one. A board can rank them beside the players, and they can earn achievements together."}
       action={id && <Go to={`/app/${app.id}/players/teams`} icon="arrow-left">All teams</Go>}
     >
       {refused && <Wrong>{SECRET_REFUSED}</Wrong>}
@@ -80,6 +80,7 @@ export function Teams() {
 function Every() {
   const { app, at } = useApp();
   const pages = usePaged((from) => `${at}/teams${from ? `?${new URLSearchParams({ from })}` : ""}`, ({ teams }: TeamList) => teams, ({ team }) => team);
+  const setup = useData<Rewards>(`${at}/setup`).data; // The empty list says whether teams are on.
   return (
     <Loaded from={pages.first} height="18rem">
       {(data) => {
@@ -87,7 +88,14 @@ function Every() {
         if (!teams.length)
           return (
             <Empty sign="team" title="No team yet">
-              <p className="quiet">Turn teams on in the <Link to={`/app/${app.id}/settings/players#teams`}>settings</Link>. Then your server makes the first one with a call.</p>
+              {setup &&
+                (setup.teams ? (
+                  <p className="quiet">Teams are on. Your server makes the first one with a call. To rank teams on a board, turn on “Rank teams too” in its settings. <Link to={`/app/${app.id}/boards`}>Go to the boards</Link></p>
+                ) : app.may.manage ? (
+                  <p className="quiet">Teams are off. <Link to={`/app/${app.id}/settings/players#teams`}>Turn them on in the settings</Link>, then your server can make the first one.</p>
+                ) : (
+                  <p className="quiet">Teams are off. An owner or an admin of {app.workspace.name} can turn them on in the settings.</p>
+                ))}
               <p><a href="/docs/teams">How teams work</a></p>
             </Empty>
           );

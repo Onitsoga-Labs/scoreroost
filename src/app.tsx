@@ -11,7 +11,7 @@ import { Live } from "./live";
 import { go } from "./motion";
 import { page } from "./page";
 import { actionsOf } from "./setup-form";
-import { useApps } from "./shell";
+import { useApps, useMe } from "./shell";
 import { TestBar } from "./test-app";
 import type { Thing } from "./signs";
 import { Button, Code, Figure, Fold, Go, Icon, LastCame, Loaded, Logo, Page, Part, Pick, Sign, State, Trouble, When, count } from "./ui";
@@ -167,6 +167,7 @@ export function troubleOf(hooks: AppInfo["hooks"] = []) {
 /** What stops the app, or is about to. It stands before everything else. */
 function Notes() {
   const { app } = useApp();
+  const { ops } = useMe();
   const { used } = app.today;
   const { failing, stopped } = troubleOf(app.hooks);
   const since = failing.map((hook) => hook.failing_since!).sort()[0];
@@ -175,7 +176,7 @@ function Notes() {
       {app.status === "suspended" && (
         <div className="note bad">
           <Icon name="prohibit" />
-          <p>We suspended this app. It takes no events and answers no reads. Its data is still here, and you can export it.</p>
+          <p>This app is suspended. It takes no events and answers no reads. Its data is still here, and you can export it.{ops && <> <Link to={`/ops/apps/${app.id}`}>Resume it on the desk</Link></>}</p>
         </div>
       )}
       {app.status === "live" && used !== null && used >= 80 && (

@@ -417,9 +417,9 @@ it("takes the module that judges the moves, says what went wrong with it, and as
   let now: object = { possible: false, module: null };
   let kinds: object[] = [DUEL];
   answer = ({ url, method }) => (method === "PUT" ? { result: "saved", module: MODULE } : method === "DELETE" ? { removed: true } : url.endsWith("/setup") ? { ...EMPTY, rooms: kinds } : url.endsWith("/rules-module") ? now : NUMBERS);
-  expect((await moduleParts()).has("YourModule")).toBe(false); // No kind has rules of its own.
+  let mine = (await moduleParts()).mine(); // Also before any kind has rules of its own, so that a person finds what a module is.
   kinds = [{ ...DUEL, referee: "rules" }];
-  let mine = (await moduleParts()).mine();
+  mine = (await moduleParts()).mine();
   expect(words(loaded(mine.out))).toContain("Workers Paid");
   expect([has(loaded(mine.out), "Button"), has(loaded(mine.out), "Upload")]).toEqual([false, false]);
   now = { possible: true, module: null };
@@ -450,13 +450,117 @@ const RUNS = { ...MODULE, can: { judge: false, room: true, rules: "7" } };
 it("says what a module room is and what it needs, and offers the buttons only to who may press them", async () => {
   answer = ({ url }) => (url.endsWith("/setup") ? EMPTY : url.endsWith("/rules-module") ? { possible: true, module: null } : NUMBERS);
   let rooms = await (await moduleParts()).rooms();
-  expect(words(rooms.out)).toContain("a webhook with the event room.result and Cloudflare's Workers Paid plan.");
+  expect(words(rooms.out)).toContain("A webhook with the event “A module room has a result”.");
+  expect(all(rooms.out, ({ props }) => props.to === "/app/a1/keys/webhooks")).toHaveLength(1);
   expect(one(rooms.out, "Go").props.to).toBe("/app/a1/rooms/+new?module");
-  expect(has(rooms.out, "Upload")).toBe(true);
+  expect(has(rooms.out, "Upload")).toBe(false); // The one upload is above, with the module.
   expect(calls.some(({ url }) => url.endsWith("/module-rooms"))).toBe(false); // Nothing to count yet.
   app.may = { read: true };
   rooms = await (await moduleParts()).rooms();
-  expect([has(rooms.out, "Go"), has(rooms.out, "Upload"), has(rooms.out, "p", "An owner or an admin")]).toEqual([false, false, true]);
+  expect([has(rooms.out, "Go"), has(rooms.out, "p", "An owner or an admin")]).toEqual([false, true]);
+});
+
+it("sums up the module, its kinds and the open rooms, once something is there", async () => {
+  let module: object | null = null;
+  let kinds: object[] = [];
+  answer = ({ url }) => (url.endsWith("/setup") ? { ...EMPTY, module_rooms: kinds } : url.endsWith("/rules-module") ? { possible: true, module } : url.endsWith("/webhooks") ? { webhooks: [], messages: [] } : { open: 14, results: { waiting: 0, since: null }, fault: null });
+  const sum = async () => /(1|No) module, (no kind of module room|\d+ kinds? of module rooms)(, \d+ rooms? open)?/.exec(words((await moduleParts()).mine().out))?.[0];
+  expect(await sum()).toBeUndefined();
+  module = RUNS;
+  expect(await sum()).toBe("1 module, no kind of module room"); // No kind, so no room is counted.
+  kinds = [NEST, { ...NEST, key: "other" }];
+  expect(await sum()).toBe("1 module, 2 kinds of module rooms, 14 rooms open");
+  module = null;
+  expect(await sum()).toBe("No module, 2 kinds of module rooms, 14 rooms open");
+});
+
+it("says on the other views that a module runs kinds of its own, only while some are on", async () => {
+  const { RoomsPage } = await page("live-rooms");
+  let setup: object = { ...EMPTY, module_rooms: [{ ...NEST, off: true }] };
+  answer = ({ url }) => (url.endsWith("/setup") ? setup : url.endsWith("/module-rooms") ? { open: 0, results: { waiting: 0, since: null }, fault: null } : NUMBERS);
+  const read = async () => {
+    const view = show(() => RoomsPage());
+    await settle();
+    const kinds = inside(one(shown(view, "+kinds"), "Kinds"));
+    const rooms = inside(one(shown(view), "ModuleNow"));
+    await settle();
+    return { kinds: words(kinds.out), now: words(loaded(rooms.out)) };
+  };
+  expect((await read()).kinds).toContain("No room kind yet, so no one can play.");
+  setup = { ...EMPTY, module_rooms: [NEST] };
+  const alone = await read();
+  expect([alone.kinds.includes("No room kind here. Your module runs 1 kind."), alone.now.includes("aren't in the lists")]).toEqual([true, false]);
+  setup = { ...EMPTY, rooms: [DUEL], module_rooms: [NEST, { ...NEST, key: "other" }] };
+  const both = await read();
+  expect([both.kinds.includes("Your module runs 2 more kinds."), both.now.includes("aren't in the lists")]).toEqual([true, true]);
+});
+
+it("warns on the line of a kind that nothing judges, and on no other", async () => {
+  const { RoomsPage } = await page("live-rooms");
+  let kind: object = { ...DUEL, referee: "rules" };
+  let webhooks: object[] = [{ id: "h1", url: "https://rules.example/", events: ["room.move"], off: true }];
+  let module: object | null = null;
+  let possible = true;
+  answer = ({ url }) => (url.endsWith("/setup") ? { ...EMPTY, rooms: [kind] } : url.endsWith("/webhooks") ? { webhooks, messages: [] } : url.endsWith("/rules-module") ? { possible, module } : NUMBERS);
+  const line = async () => {
+    const view = show(() => RoomsPage());
+    await settle();
+    const kinds = inside(one(shown(view, "+kinds"), "Kinds"));
+    await settle();
+    return words(inside(one(kinds.out, "Kind")).out);
+  };
+  expect(await line()).toContain("Nothing judges the moves.");
+  webhooks = [{ ...webhooks[0], off: false }];
+  expect(await line()).not.toContain("No match can start");
+  module = MODULE; // It judges in place of the webhook, and only where the copy can run it.
+  possible = false;
+  expect(await line()).toContain("This copy can't run your module.");
+  possible = true;
+  expect(await line()).not.toContain("No match can start");
+  [module, webhooks] = [null, []];
+  for (const other of [{ ...DUEL, referee: "rules", off: true }, DUEL]) {
+    kind = other;
+    calls = [];
+    expect(await line()).not.toContain("No match can start");
+    expect(calls.some(({ url }) => url.endsWith("/webhooks"))).toBe(false); // Nothing to ask about.
+  }
+});
+
+it("says which room kinds move a ladder, and warns when none uses it", async () => {
+  const { RoomsPage } = await page("live-rooms");
+  const LINE = { key: "ranked", title: "Ranked", off: false, board: "ratings", referee: "server", reads: "" };
+  let rooms: object[] = [];
+  let ladders: object[] = [LINE];
+  answer = ({ url }) => (url.endsWith("/setup") ? { ...EMPTY, rooms, ladders } : { ...NUMBERS, ladders: [{ ladder: "ranked", steps: [] }] });
+  const line = async () => {
+    const view = show(() => RoomsPage());
+    await settle();
+    const list = inside(one(shown(view, "+ladders"), "Ladders"));
+    const tree = inside(one(list.out, "Ladder")).out;
+    const named = all(tree, ({ type }) => type?.name === "KindLinks").map((links) => all(inside(links).out, ({ props }) => !!props.to).map(({ props }) => props.to));
+    return { words: words(tree), named };
+  };
+  const unused = await line();
+  expect([unused.words.includes("No room kind uses it"), unused.words.includes("No one has a rating yet."), unused.named]).toEqual([true, false, []]);
+  rooms = [{ ...DUEL, ladder: "ranked" }, { ...DUEL, key: "practice", ladder: "ranked", rated: false }, { ...DUEL, key: "gone", ladder: "ranked", off: true }];
+  const used = await line();
+  expect([used.words.includes("No room kind uses it"), used.words.includes("No one has a rating yet."), used.named]).toEqual([false, true, [["/app/a1/rooms/+kinds#room-duel"], ["/app/a1/rooms/+kinds#room-practice"]]]);
+  ladders = [{ ...LINE, off: true }];
+  expect((await line()).named).toEqual([]);
+});
+
+it("says whether a webhook tells your server that a match it decides has ended", async () => {
+  const form = await editKind();
+  expect(has(form.out(), "EndHook")).toBe(false);
+  await form.set("Who says how it ended", "server");
+  const says = async (webhooks: object[]) => {
+    answer = () => ({ webhooks, messages: [] });
+    const part = inside(one(form.out(), "EndHook"));
+    await settle();
+    return one(loaded(part.out), "State").props.is;
+  };
+  const hook = { id: "h1", url: "https://rules.example/", events: ["room.finished"], off: false };
+  expect([await says([]), await says([{ ...hook, events: ["room.move"] }]), await says([{ ...hook, off: true }]), await says([hook])]).toEqual(["warn", "warn", "warn", "good"]);
 });
 
 it("shows how many module rooms are open, which results wait and what failed, and turns a kind off", async () => {
